@@ -122,7 +122,7 @@ impl XServerFrontendPresentClockRouter {
 
     pub fn observe_source(&self, sample: crate::AuthorityPresentClockSample) -> Result<(), X11SetupSocketError> {
         let stats = &self.registry.pending_presentations;
-        let _ = stats.source_observations.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+        let _ = stats.source_observations.try_update(Ordering::Relaxed, Ordering::Relaxed,
             |n| Some(n.saturating_add(1)));
         if let Some(index) = self.registry.present_clock_interests.get() {
             let needs_runtime = {
@@ -150,7 +150,7 @@ impl XServerFrontendPresentClockRouter {
         let mut runtime = runtime.as_ref().map(|runtime| runtime.lock()
             .map_err(|_| X11SetupSocketError::new("Present clock runtime poisoned"))).transpose()?;
         if runtime.is_some() {
-            let _ = stats.observation_runtime_locks.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+            let _ = stats.observation_runtime_locks.try_update(Ordering::Relaxed, Ordering::Relaxed,
                 |n| Some(n.saturating_add(1)));
         }
         let ready = if let Some(runtime) = runtime.as_deref_mut() {

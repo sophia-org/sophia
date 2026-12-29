@@ -71,7 +71,7 @@ pub fn apply_policy_output_key_records(
         {
             return Err(invalid());
         }
-        for record in chunk.bytes.chunks_exact(24) {
+        for record in chunk.bytes.as_chunks::<24>().0 {
             let id = u64::from_le_bytes(record[0..8].try_into().unwrap());
             let generation = u64::from_le_bytes(record[8..16].try_into().unwrap());
             let key = u64::from_le_bytes(record[16..24].try_into().unwrap());

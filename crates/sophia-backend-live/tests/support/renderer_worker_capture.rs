@@ -347,8 +347,8 @@ fn native_worker_capture_keeps_pixels_with_the_exact_exported_owner() {
                 image
                     .image()
                     .rgba()
-                    .chunks_exact(4)
-                    .all(|p| p == [red, 23, 45, 255])
+                    .as_chunks::<4>().0.iter()
+                    .all(|p| *p == [red, 23, 45, 255])
             );
             if retained.is_none() {
                 retained = Some(image);
@@ -375,7 +375,7 @@ fn native_worker_capture_keeps_pixels_with_the_exact_exported_owner() {
             .unwrap()
             .image()
             .rgba()
-            .chunks_exact(4)
-            .all(|p| p == [17, 23, 45, 255])
+            .as_chunks::<4>().0.iter()
+            .all(|p| *p == [17, 23, 45, 255])
     );
 }

@@ -250,7 +250,9 @@ fn a_complete_frame_keeps_later_close_behind_it_in_the_file_queue() {
     let hex = line.split('\t').nth(2).unwrap();
     let bytes: Vec<_> = hex
         .as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
         .collect();
     let ShellFrameRecord::Commit(mut commit) =

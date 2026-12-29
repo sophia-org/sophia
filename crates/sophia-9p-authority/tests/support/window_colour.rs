@@ -34,7 +34,7 @@ fn correct(bytes: &[u8]) -> bool {
     if bytes.len() != TOTAL {
         return false;
     }
-    let mut pixels = bytes.chunks_exact(4);
+    let mut pixels = bytes.as_chunks::<4>().0.iter();
     [
         (32 * 24, [0x21, 0x48, 0xa5, 255]),
         (32 * 24, [0xce, 0x85, 0x17, 255]),
@@ -42,7 +42,7 @@ fn correct(bytes: &[u8]) -> bool {
         (40 * 30, [0x91, 0xbf, 0x38, 255]),
     ]
     .into_iter()
-    .all(|(count, colour)| pixels.by_ref().take(count).all(|p| p == colour))
+    .all(|(count, colour)| pixels.by_ref().take(count).all(|p| *p == colour))
 }
 
 fn sequence(files: &mut WindowExport, id: ConnectionId, w: WindowName) {

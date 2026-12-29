@@ -30,17 +30,13 @@ fn x11_left_ptr_is_stable_and_uses_its_canonical_hotspot() {
     assert_eq!(first.hotspot(), (1, 1));
     assert_eq!(first.digest(), next_generation.digest());
     assert_eq!(first.pixels().len(), 10 * 16 * 4);
+    assert!(first.pixels().as_chunks::<4>().0.contains(&[0, 0, 0, 0xff]));
     assert!(
         first
             .pixels()
-            .chunks_exact(4)
-            .any(|pixel| pixel == [0, 0, 0, 0xff])
-    );
-    assert!(
-        first
-            .pixels()
-            .chunks_exact(4)
-            .any(|pixel| pixel == [0xff, 0xff, 0xff, 0xff])
+            .as_chunks::<4>()
+            .0
+            .contains(&[0xff, 0xff, 0xff, 0xff])
     );
 }
 
@@ -73,13 +69,17 @@ fn x11_hand2_is_the_cursor_fonts_hand_and_is_told_from_the_arrow() {
     assert_eq!(pixel(8, 15), [0, 0, 0, 0]);
     let black = hand
         .pixels()
-        .chunks_exact(4)
-        .filter(|p| *p == [0, 0, 0, 0xff])
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| **p == [0, 0, 0, 0xff])
         .count();
     let white = hand
         .pixels()
-        .chunks_exact(4)
-        .filter(|p| *p == [0xff; 4])
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| **p == [0xff; 4])
         .count();
     assert_eq!((black, white), (48, 99));
 }

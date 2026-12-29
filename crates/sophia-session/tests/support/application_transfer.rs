@@ -301,7 +301,7 @@ fn check_repair(name: &str, width: u32, height: u32) {
         for y in patch.y..patch.y + patch.height {
             let start = y as usize * stride + patch.x as usize * 4;
             let row = &mut pixels[start..start + patch.width as usize * 4];
-            for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+            for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 pixel.copy_from_slice(&[x as u8, y as u8, frame as u8, 255]);
             }
             changed.extend_from_slice(row);

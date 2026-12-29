@@ -57,7 +57,7 @@ fn run_session(
     // anything the owner would otherwise sleep past.
     let owner_wake = OwnerWake::new()?;
     let session_generation = NEXT_SESSION_GENERATION
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
             generation.checked_add(1)
         })
         .map_err(|_| "Sophia session generation exhausted")?;

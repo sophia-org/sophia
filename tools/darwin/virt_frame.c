@@ -50,6 +50,14 @@ static int send_scene(void) {
                 xy[0] >= FRAME_WIDTH || xy[1] >= FRAME_HEIGHT ||
                 fprintf(commands, "%u %u\n", xy[0], xy[1]) < 0)
                 break;
+#ifdef SOPHIA_PRIVATE_WM
+        } else if (command == '3') {
+            if (fputs("add\n", commands) < 0)
+                break;
+        } else if (command == 'H' || command == 'L') {
+            if (fprintf(commands, "Super+%c\n", command == 'H' ? 'h' : 'l') < 0)
+                break;
+#endif
         } else if ((command != 'R' && command != 'N') ||
                    fputs(command == 'R' ? "reset\n" : "next\n", commands) < 0) {
             break;
@@ -104,12 +112,32 @@ static int click(int mouse, struct viewport area, int *down, unsigned char *xy) 
 static char read_input(int keyboard, int mouse, struct viewport area, int *down, unsigned char *xy) {
     // PDHIDEventQueue.h, PDHIDKbdEvent. An empty queue returns EAGAIN.
     unsigned char event[8];
+#ifdef SOPHIA_PRIVATE_WM
+    static unsigned modifiers;
+#endif
     for (;;) {
         ssize_t n = read(keyboard, event, sizeof(event));
+#ifdef SOPHIA_PRIVATE_WM
+        if (n == sizeof(event) && event[4] >= 224 && event[4] <= 231) {
+            unsigned mask = 1u << (event[4] - 224);
+            modifiers = event[5] ? modifiers | mask : modifiers & ~mask;
+        }
+#endif
         if (n == sizeof(event) && event[5] == 1) {
             switch (event[4]) {
+#ifdef SOPHIA_PRIVATE_WM
+            case 32: // 3 adds the third synthetic surface
+                if (!modifiers)
+                    return '3';
+                break;
+            case 11: case 15: // Super+h and Super+l
+                if (modifiers == 8 || modifiers == 128)
+                    return event[4] == 11 ? 'H' : 'L';
+                break;
+#else
             case 44: return 'N'; // Space
-            case 21: return 'R'; // R
+#endif
+            case 21: return 'R'; // Reset the fixture or restart its WM
             case 40: return 'Q'; // Return
             case 41: return 'Q'; // Escape
             }

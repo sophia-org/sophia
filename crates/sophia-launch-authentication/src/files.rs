@@ -138,7 +138,7 @@ impl EndpointBudget {
         let slot = if independent {
             self.global
                 .independent
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                     (n < INDEPENDENT_TRANSPORTS).then_some(n + 1)
                 })
                 .map_err(|_| Errno::EAGAIN)?;
@@ -148,13 +148,13 @@ impl EndpointBudget {
         };
         self.global
             .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < GLOBAL_TRANSPORTS).then_some(n + 1)
             })
             .map_err(|_| Errno::EAGAIN)?;
         if self
             .used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < ENDPOINT_TRANSPORTS).then_some(n + 1)
             })
             .is_err()
@@ -169,7 +169,7 @@ impl EndpointBudget {
         let id = self
             .global
             .next
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
             .map_err(|_| Errno::ENOSPC)?
             + 1;
         Ok((id, permit))

@@ -422,7 +422,7 @@ fn declared_zero_dri3_buffer_size_is_taken_from_the_descriptor_and_still_bounded
             "{tag}: answer must be whole 32-byte records, got {} bytes",
             answer.len(),
         );
-        let records = answer.chunks_exact(32).collect::<Vec<_>>();
+        let records = answer.as_chunks::<32>().0.iter().collect::<Vec<_>>();
         let errors = records
             .iter()
             .filter(|record| record[0] == 0)

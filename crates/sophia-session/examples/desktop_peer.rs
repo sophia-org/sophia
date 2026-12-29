@@ -154,7 +154,7 @@ impl Peer {
             let Ok(data) = self.read(u64::from(serial) << 32 | index as u64, count)? else {
                 return Err("pixels_refused");
             };
-            if data.chunks_exact(4).any(|p| p != pixel) {
+            if data.as_chunks::<4>().0.iter().any(|p| *p != pixel) {
                 return Err("pixels");
             }
         }
@@ -213,7 +213,7 @@ impl Peer {
                 Err(ESTALE) => return Ok(None),
                 Err(_) => return Err("pixels_refused"),
             };
-            for (i, pixel) in data.chunks_exact(4).enumerate() {
+            for (i, pixel) in data.as_chunks::<4>().0.iter().enumerate() {
                 let at = index / 4 + i;
                 if pixel[3] != 0xff {
                     return Err("alpha");
@@ -221,7 +221,7 @@ impl Peer {
                 if at.is_multiple_of(width) {
                     run = 0;
                 }
-                run = if pixel == fill { run + 1 } else { 0 };
+                run = if *pixel == fill { run + 1 } else { 0 };
                 if run == 32 {
                     return Ok(Some((at % width, at / width)));
                 }
@@ -465,11 +465,11 @@ fn checked_lock_frame(frames: &mut Peer, f: Header) -> Result<Header, &'static s
             Err(ESTALE) => return Err("withdrawn"),
             Err(_) => return Err("pixels_refused"),
         };
-        for pixel in data.chunks_exact(4) {
+        for pixel in data.as_chunks::<4>().0 {
             if pixel[3] != 255 {
                 return Err("alpha");
             }
-            if pixel == NOTICE {
+            if *pixel == NOTICE {
                 return Err("notice");
             }
         }

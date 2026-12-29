@@ -410,7 +410,9 @@ pub fn decode_x11_core_request_on_host(
                 bytes.len(),
             )?;
             let keysyms = bytes[8..]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|word| context.byte_order.u32(word))
                 .collect();
             Ok(XWireRequest::Core(

@@ -367,7 +367,7 @@ impl Client {
                 other => stash.push_back(other),
             }
         }
-        stash.extend(self.queued.drain(..));
+        stash.append(&mut self.queued);
         self.queued = stash;
         self.clunk(transaction)
     }

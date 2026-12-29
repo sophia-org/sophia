@@ -87,6 +87,7 @@ impl ContentEpochRegistry {
     /// Legacy caller chooses its next connection identity. The content epoch
     /// comes from the common owner, never a transport-local counter. Admission
     /// publishes the watermark only after its complete reservation succeeds.
+    #[cfg(target_os = "linux")]
     pub(crate) fn next_grant(
         &self,
         connection_epoch: u64,
@@ -205,6 +206,7 @@ impl ContentEpochRegistry {
             .map_or((0, 0), ContentAllocationStore::queued_bulk_occupancy)
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn control_occupancy(&self, grant: ContentGrant) -> usize {
         self.resources(grant)
             .map_or(0, ContentResourceStore::control_occupancy)

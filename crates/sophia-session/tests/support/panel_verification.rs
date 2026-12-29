@@ -24,11 +24,14 @@ fn debit(owner: &mut UnixStream) {
     let mut buf = [0; 25];
     owner.read_exact(&mut buf).unwrap();
     assert_eq!(buf[0], b'E');
-    for (word, expected) in buf[1..]
-        .chunks_exact(8)
-        .zip([SOURCE.dev, SOURCE.ino, SOURCE.bytes])
+    for (word, expected) in
+        buf[1..]
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip([SOURCE.dev, SOURCE.ino, SOURCE.bytes])
     {
-        assert_eq!(word, expected.to_le_bytes());
+        assert_eq!(*word, expected.to_le_bytes());
     }
 }
 

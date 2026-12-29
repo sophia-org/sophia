@@ -172,7 +172,11 @@ fn external_provider_renders_both_outputs_and_prioritizes_feedback() {
                     // must be an opaque whole color, not just one changed pixel.
                     let color = u32::from_le_bytes(pixels[..4].try_into().unwrap());
                     let solid = feedback_at.is_some()
-                        && pixels.chunks_exact(4).all(|p| p == color.to_le_bytes());
+                        && pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .all(|p| *p == color.to_le_bytes());
                     resources.insert(resource, solid.then_some(color));
                     assert!(resources.len() <= 4, "resource custody grew");
                 }

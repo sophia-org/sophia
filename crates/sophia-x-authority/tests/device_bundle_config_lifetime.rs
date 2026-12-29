@@ -113,8 +113,10 @@ fn pinned_generation(stream: &mut UnixStream) -> Vec<u64> {
     let count = u32::from_le_bytes(header[12..16].try_into().unwrap()) as usize;
     let mut body = vec![0; count * 8];
     stream.read_exact(&mut body).unwrap();
-    body.chunks_exact(8)
-        .map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap()))
+    body.as_chunks::<8>()
+        .0
+        .iter()
+        .map(|bytes| u64::from_le_bytes(*bytes))
         .collect()
 }
 

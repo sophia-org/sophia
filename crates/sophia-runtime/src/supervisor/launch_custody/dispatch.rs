@@ -95,7 +95,7 @@ impl<'a> CustodyDispatch<'a> {
             }
             return Err(error.into());
         }
-        for (custody, pair) in custodies.iter().zip(fds.chunks_exact(2)) {
+        for (custody, pair) in custodies.iter().zip(fds.as_chunks::<2>().0) {
             if pair.iter().any(|fd| !fd.revents().is_empty()) {
                 custody.inner.active.store(false, Ordering::Release);
             }

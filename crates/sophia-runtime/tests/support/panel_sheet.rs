@@ -340,8 +340,10 @@ fn sheet_export_is_read_only_and_ends_with_its_attachment() {
     }
     assert_eq!(&data[..8], b"SS1D\x80\0\0\0");
     let fields: Vec<_> = data[8..]
-        .chunks_exact(8)
-        .map(|w| u64::from_le_bytes(w.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|w| u64::from_le_bytes(*w))
         .collect();
     assert_eq!(
         fields,

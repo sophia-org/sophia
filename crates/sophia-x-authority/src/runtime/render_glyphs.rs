@@ -493,7 +493,7 @@ impl XAuthorityRuntime {
         // colour exceeds its alpha. A client can send one -- nothing on the
         // wire enforces the invariant -- so clamp at ingest rather than
         // storing an image the engine would later refuse.
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             let alpha = pixel[3];
             for channel in &mut pixel[0..3] {
                 *channel = (*channel).min(alpha);

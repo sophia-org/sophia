@@ -25,8 +25,8 @@ fn encode_cursor_reply(byte_order: XByteOrder, reply: XClientReply) -> Result<Ve
             // Xorg answers with the premultiplied ARGB words it was given,
             // which is what the stored [b, g, r, a] bytes are as a word.
             for (word, pixel) in out[X_CLIENT_OUTPUT_RECORD_LEN..]
-                .chunks_exact_mut(4)
-                .zip(pixels.chunks_exact(4))
+                .as_chunks_mut::<4>().0.iter_mut()
+                .zip(pixels.as_chunks::<4>().0)
             {
                 put_u32(byte_order, word, u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]));
             }

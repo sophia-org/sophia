@@ -29,7 +29,7 @@ fn decode_present(
                 (raw != 0).then(|| XResourceId::new(u64::from(raw), 1))
             };
             let notifies = bytes[72..]
-                .chunks_exact(8)
+                .as_chunks::<8>().0.iter()
                 .map(|notify| {
                     (
                         XResourceId::new(u64::from(context.byte_order.u32(&notify[..4])), 1),

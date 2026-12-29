@@ -334,7 +334,7 @@ impl Client {
             return Err(reply[1]);
         }
         Ok(reply[32..]
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|w| read_u32(self.order, w))
             .collect())
     }

@@ -283,7 +283,7 @@ fn prepare_recorded(
 ) -> Option<PreparedLaunch> {
     let id = shared
         .next
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         .ok();
     let prepared = (|| -> io::Result<(u64, Option<std::os::fd::OwnedFd>)> {
         let id = id.ok_or_else(|| io::Error::other("launch identity exhausted"))?;

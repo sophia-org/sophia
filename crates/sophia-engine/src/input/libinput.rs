@@ -99,7 +99,7 @@ impl LibinputEventSource {
     }
 
     pub fn drain_events(&mut self) -> Vec<InputEventPacket> {
-        self.pending.drain(..).collect()
+        std::mem::take(&mut self.pending)
     }
 
     pub fn pending_len(&self) -> usize {
@@ -196,6 +196,6 @@ impl QueuedInputPoller {
 
 impl NonBlockingInputPoller for QueuedInputPoller {
     fn poll_ready(&mut self) -> io::Result<Vec<InputEventPacket>> {
-        Ok(self.queued.drain(..).collect())
+        Ok(std::mem::take(&mut self.queued))
     }
 }

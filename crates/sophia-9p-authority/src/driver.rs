@@ -552,7 +552,7 @@ impl DriverService {
         }
         // The low two QID bits distinguish the window and its input file.
         let next = NEXT_WINDOW
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 (n <= u64::MAX >> 2).then_some(n + 1)
             })
             .map_err(|_| Errno::ENOSPC)?;
@@ -870,7 +870,7 @@ impl DriverService {
             .ok_or(io::ErrorKind::PermissionDenied)?;
         let transport = stream.try_clone()?;
         let generation = NEXT_GRANT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .map_err(|_| io::Error::other("driver grant generation exhausted"))?;
         let id = self.0.adopt(stream).map_err(|e| e.error)?;
         let grant = Grant {

@@ -82,7 +82,7 @@ fn decode_x_input(
                 keyboard_mode: bytes[19],
                 owner_events: bytes[20] != 0,
                 event_mask: bytes[24..]
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
                     .collect(),
             }))
@@ -156,11 +156,11 @@ fn decode_x_input(
                 owner_events: bytes[29],
                 // The mask is a byte array that Xorg never swaps.
                 event_mask: bytes[32..modifiers_at]
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
                     .collect(),
                 modifiers: bytes[modifiers_at..]
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .map(|word| context.byte_order.u32(word))
                     .collect(),
             }))
@@ -175,7 +175,7 @@ fn decode_x_input(
                 device_id: context.byte_order.u16(&bytes[12..14]),
                 grab_type: bytes[16],
                 modifiers: bytes[20..]
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .map(|word| context.byte_order.u32(word))
                     .collect(),
             }))
@@ -224,7 +224,7 @@ fn decode_x_input(
                     });
                 }
                 let mask = bytes[offset..end]
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
                     .collect();
                 masks.push((device_id, mask));

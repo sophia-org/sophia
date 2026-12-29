@@ -1,0 +1,392 @@
+---
+id: x6z262h3
+date: 2026-12-29
+kind: plan
+tags: [plan, portability, darwin, freebsd]
+---
+# Evaluate Procage for protected Sophia launches
+
+## Target order
+
+**PureDarwin first, FreeBSD second.** The next milestone for
+[t256](../../../todo.md) is a protected headless Sophia Session in the
+pinned PureDarwin ARM64 guest under QEMU. macOS hosts the guest and runs
+the [regression tests](#test-the-supervisor). Run Linux comparisons throughout
+the port. Keep Bubblewrap as the Linux default until its replacement
+qualifies. A failed launch must never retry with weaker protection.
+
+1. **PureDarwin.** Keep the [native sandbox check](#run-the-trial)
+   passing. Resolve the compiler and process information requirements
+   before admitting a protected client. Repeat the
+   [headless layout test](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#headless-wm-layout-on-macos)
+   with real Session startup and retirement. Use the existing framebuffer
+   and input demo to bring up a visible desktop, then exercise ordinary
+   X11 applications. The desktop profile belongs in its own repository.
+2. **FreeBSD.** Repeat the same admission, layout and revocation tests in
+   the disposable VM on Crunch. Evaluate Capsicum against those requirements
+   before selecting a launcher. Keep the physical installation detached.
+3. **Linux.** Replace Bubblewrap across all protected roles. Qualify
+   the replacement against the installed launcher, switch the default,
+   verify rollback and then remove the Bubblewrap dependency.
+4. **macOS.** Defer AppKit until after the two native ports. Run Sophia
+   as a windowed or full-screen application in the user's existing session.
+   Keep the window and input adapter separate from the shared Darwin code.
+
+## Shared launch requirements
+
+1. **Check each host.** Use the [resource check](#run-the-trial)
+   to cover checkpoint replacement by rename and access refusals for
+   unrelated files and endpoints. Check that the child cannot write the
+   policy. Compare the result with the actual [WM launch spec](../../../crates/sophia-session/src/live_session/wm/public_policy.rs).
+   A Procage receipt only describes the policy it received.
+2. **Isolate the launcher in Runtime.** Keep launch generations, reservations,
+   role selection, child supervision and authority in Sophia. Start with
+   an explicitly selected, single-role backend. Retain the Procage child
+   until teardown. Distinguish the supervisor from the program it runs.
+   Refuse unrepresented path remapping, device grants, extra descriptors,
+   policy approximations and missing lifetime evidence. Procage 0.17.1
+   requires Rust 1.98 or newer. Sophia pins Rust 1.101.0. Keep the
+   dependency optional for builds that use the 1.96 workspace minimum.
+3. **Prove a real Session launch.** Separate the headless owner from
+   physical login, the X server and seat dependencies. Implement the
+   missing Darwin role admission and exit checks. Verify the exact child
+   and reservation through [Factotum](../../factotum-launch-authentication.md#protected-channel-handoff).
+   Require rejection without authority, a successful [WM attach](../../sophia-wm-files.md),
+   policy activation and one committed layout. Kill and restart the WM,
+   reject stale access, and verify fresh authority and complete cleanup.
+   Leave the public wire and both SDKs unchanged unless separately reviewed.
+
+## Host checks
+
+**PureDarwin.** [Issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
+is closed. Use the [full ARM64 image](../../puredarwin-vm.md#full-arm64-image)
+to check the shipped shared library. Keep the minimal disk as a control. The
+[native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
+covers case-sensitive fixtures and grouped expressions. Procage still
+rejects the volume. The [channel profile test](#test-the-channel-profile-in-puredarwin)
+installs the unmodified strict policy in the development guest and
+requires the kernel to deny execution without a grant.
+
+The [program grant test](#test-a-program-grant-in-puredarwin)
+binds one executable when the guest launcher installs the profile.
+The [Rust launcher](#test-the-rust-launcher-in-puredarwin) exercises
+a separate single-process grant with both private streams. The fork's
+compatibility handles still confer no authority.
+
+The [protected WM check](../../puredarwin-vm.md#protected-wm-check)
+now stages a read-only policy file and a writable checkpoint directory,
+authenticates both launches and drives two surfaces on the virtual head.
+It uses the single-process probe under Sophia's supervisor. Keep the
+macOS token path separate. Check case and normalization variants, unrelated
+files, public socket refusal and unplanned child loss before considering a
+general backend. Keep rejecting paths whose identity the backend cannot verify.
+
+[Compare the compilers](#compare-the-puredarwin-compilers)
+after each change. Preserve every denial. Require the full image's stock
+kernel to refuse the unsupported launch before running the protected
+session with the development kernel.
+Test a native implementation in the
+[development fork](https://github.com/greenm01/procage) only where it can
+enforce the requested policy. Repeat the same positive and negative
+controls on the pinned guest before enabling a role there.
+
+**Linux.** Use Bubblewrap as the control. Procage is a candidate.
+The [private stream trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#wm-resources-over-a-private-stream)
+still needs an exact read grant for the policy file (`fs-literal`) and
+trust-handoff protection that holds after spawn (`hd-trust-handoff`).
+A named socket also needs `ipc-unix-sockets`. Reject approximations.
+Verify checkpoint replacement, authentication, revocation and cleanup
+through both launchers on the deployed kernel. Cover device, lock,
+portal and application roles as well as the WM. Test installed login,
+recovery and rollback before removing the old launcher.
+
+**FreeBSD.** Follow [Procage issue 6](https://github.com/hupe1980/procage/issues/6).
+Start with the FreeBSD 15.2 VM and a small Capsicum feasibility test.
+Check executable loading, access to the intended socket and files, and
+child lifetime. Agree on scope before a pull request. If upstream declines,
+we can carry a separate backend in the fork under the
+[project license](https://github.com/hupe1980/procage/blob/v0.17.1/LICENSE-MIT),
+retaining the notices. That choice makes us responsible for updates,
+platform tests and security maintenance.
+
+## Run the trial
+
+On an Apple silicon Mac, run `tools/darwin/run sandbox-check` from the
+Sophia root. The command builds two C fixtures with Clang and boots
+the pinned QEMU guest with a temporary disk and networking disabled.
+The guest applies the [test profile](../../../tools/darwin/wm-check.sb)
+with its own `sandbox-exec`. This check runs independently of Procage.
+
+The [standalone test](../../../tools/probes/procage/tests/launch.rs)
+uses its own Cargo workspace and lockfile. Use a native C compiler and
+the pinned Rust toolchain. Run from the Sophia root.
+
+```sh
+cd tools/probes/procage
+cargo test --locked -- --include-ignored --nocapture --test-threads=1
+```
+
+The default tests cover one launch channel and a second run with a
+separate, connected role stream. Both opt-in WM tests check the same
+policy file and checkpoint. One requests a named socket and the other
+uses a private stream. A rejected policy fails the corresponding test.
+Record the backend, host release, toolchain and exact refusal.
+The binary includes the C fixture so the ARM64 build can also run in
+a disposable guest without a compiler.
+
+## Test the supervisor
+
+On macOS, run the [protected login test](../../../crates/sophia-launch-authentication/tests/support/procage_wm.rs)
+from the Sophia root. Procage requires both the feature and an explicit
+`ProtectionDomainSpec::procage_wm()` selection.
+
+```sh
+cargo test --locked -p sophia-launch-authentication --lib \
+  --features experimental-procage-wm login_run -- --test-threads=1
+```
+
+The empty test root exercises Factotum and 9P attach, forced termination,
+normal exit and restart. The child replaces its checkpoint and checks
+three access refusals. For the pinned PureDarwin guest, copy the same
+test binary as `/launch` and run this separate negative control.
+
+```sh
+/launch procage_wm::missing_sandbox --ignored --nocapture --test-threads=1
+```
+
+To include the [headless WM test](../../../crates/sophia-session/tests/headless-wm/lib.rs),
+use the private stream feature. Engine links libxkbcommon. On a Mac
+with Homebrew and libxkbcommon installed, run this from the Sophia root.
+
+```sh
+LIBRARY_PATH="$(brew --prefix libxkbcommon)/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" \
+  cargo test --locked -p sophia-launch-authentication --lib \
+  --features experimental-private-wm-test login_run -- --test-threads=1
+```
+
+The supervisor makes a fresh pair for each launch. The child receives
+one end without a named socket grant. The test checks that the child
+cannot connect to the original socket. A descriptor can change hands.
+Keep the Factotum check and revoke access when the supervised child
+exits. Review any public launch change with both SDKs.
+
+The [private test](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#headless-wm-layout-on-macos)
+serves Session's WM files and commits a synthetic window layout with
+Engine. The named socket still serves an empty control root.
+
+Next, have the Session owner drive startup, configuration admission
+and retirement. Test rejection of a mismatched profile before the first
+cycle. Then run a separately built policy client and present one frame.
+Keep the test descriptor out of the installed launcher until the public
+handoff and both SDKs have been reviewed.
+
+## Compare the PureDarwin compilers
+
+From `tools/probes/procage` on macOS, set `PD` to a PureDarwin checkout.
+The [example](../../../tools/probes/procage/examples/profile.rs) emits
+Procage's channel policy before host path resolution. The
+[comparison](../../../tools/probes/procage/compare_sbpl.c) links the
+selected compiler directly and never installs a profile.
+
+```sh
+src="$PD/src/Libraries/libsandbox"
+out=$(mktemp -d)
+cargo run --locked --example profile > "$out/probe.sb"
+cc -I"$src" "$src/sbpl.c" compare_sbpl.c -o "$out/compare"
+"$out/compare" "$out/probe.sb"
+```
+
+Exit 1 means at least one compiler refused the grouped deny rule or
+the policy. Exit 2 means the input could not be read or was missing.
+Keep the first refusal for each mode. A successful compile still needs
+separate enforcement tests.
+
+## Test process information in PureDarwin
+
+Use the local `sandbox/strict-pidinfo` branch of the PureDarwin fork.
+The [investigation](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#process-information-in-puredarwin)
+records the revisions. On a Linux build host, from a full PureDarwin
+checkout with its submodule initialized, build the debug kernel
+collection for ARM64 virt.
+
+```sh
+nix build .#kc.arm64.virt.debug --out-link result-kc
+```
+
+Copy the uncompressed `result-kc/kernel` to the Mac. Set `PD` to a local
+checkout of the matching PureDarwin sources and `KC` to the copied file.
+Run both checks from the Sophia root on Apple silicon.
+
+```sh
+tools/darwin/run pidinfo-check "$PD"
+tools/darwin/run pidinfo-check "$PD" "$KC"
+```
+
+The [runner](../../../tools/darwin/sandbox_profiles.py) builds a separate
+`sandbox-exec` and two tests from the fork. Both boots use a fresh
+copy of the pinned disk and repeat the Sophia file and stream checks.
+The first requires the pinned kernel to accept version 6 and refuse
+version 7 with exit 71. The second prints the local kernel's SHA-256,
+checks the copy on the guest disk and requires the guest to enforce
+the process rules. Record the two results separately. Neither test
+authorizes a protected Sophia launch.
+
+## Test sysctl reads in PureDarwin
+
+Use the local `sandbox/strict-sysctl` branch of PureDarwin at `4e46c1d`.
+Follow the [same build steps](#test-process-information-in-puredarwin)
+for the ARM64 debug kernel collection. Set `PD` and `KC` as above.
+
+```sh
+tools/darwin/run sysctl-check "$PD"
+tools/darwin/run sysctl-check "$PD" "$KC"
+```
+
+The first boot requires version 6 to run and version 8 to fail at
+installation with exit 71. The second requires the kernel to enforce
+both PIDINFO and sysctl rules. Both boots exercise the compiler's
+hexadecimal ioctl handling, the file grants and the two streams.
+Keep the [observations](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#sysctl-reads-in-puredarwin)
+separate from the full Procage trial. The test launcher compiles
+profiles in strict mode. The ordinary shared library still uses its
+existing compiler settings.
+
+## Test Mach rules in PureDarwin
+
+Use the local `sandbox/strict-task-ports` branch at `0463f82`. Follow
+the [ARM64 build steps](#test-process-information-in-puredarwin) above.
+Set `PD` to that checkout and `KC` to the uncompressed debug kernel
+collection. Run the following on the Mini from the Sophia root.
+
+```sh
+tools/darwin/run mach-check "$PD"
+tools/darwin/run mach-check "$PD" "$KC"
+tools/darwin/run ports-check "$PD"
+tools/darwin/run ports-check "$PD" "$KC"
+```
+
+Without a kernel argument, the pinned guest must run the version 6
+control and reject the new profile before starting the child. With
+the kernel argument, `mach-check` requires version 9 support for global
+service prefixes. The guest queries its own sandbox using fictional
+service names. The `ports-check` run adds version 10 denials of task
+port acquisition by PID. Each child lives only for the test. The
+runner also checks earlier versions on the same boot.
+
+For a negative control, supply a version 8 kernel to `mach-check` or a
+version 9 kernel to `ports-check`. Require rejection of the new profile
+at installation. An earlier failure in the test setup is inconclusive.
+Keep the [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#mach-service-prefixes-and-task-ports)
+separate from testing the full Procage policy.
+
+## Test execution rules in PureDarwin
+
+Use the local PureDarwin branch `sandbox/strict-exec-mode` at `0f3866f`.
+Follow the [ARM64 build steps](#test-process-information-in-puredarwin)
+and set `PD` and `KC` as above. Run both commands from the Sophia root.
+
+```sh
+tools/darwin/run modes-check "$PD"
+tools/darwin/run modes-check "$PD" "$KC"
+```
+
+The first run requires the pinned kernel to accept version 6 and
+reject version 11 before the child starts. The second runs the earlier
+checks, then tests four profiles against four script modes on each of
+two filesystems. The runner creates a 32 MiB ext4 disk in its temporary
+directory. QEMU attaches it in snapshot mode. The guest mounts it
+with `nosuid` over its own `/private/tmp` for the second set of trials.
+
+Require both sets to pass. On the root filesystem the kernel's existing
+guard denies every set-ID script. On the second filesystem each rule
+must deny only its own bit. For the previous kernel control, pass a
+version 10 collection and verify that installation fails after the
+task port trials. See the [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#set-id-execution-in-puredarwin).
+
+## Test the channel profile in PureDarwin
+
+Use the local `sandbox/strict-signal-others` branch at `09b34e7` and
+follow the [ARM64 build steps](#test-process-information-in-puredarwin).
+Set `PD` and `KC` as above. Run from the Sophia root on Apple silicon.
+
+```sh
+tools/darwin/run info-check "$PD"
+tools/darwin/run info-check "$PD" "$KC"
+tools/darwin/run signal-check "$PD"
+tools/darwin/run signal-check "$PD" "$KC"
+```
+
+Each pinned boot must run the version 6 control and refuse the new
+profile. The development boots repeat the earlier kernel checks.
+The process information trials compare the caller, an inherited
+sandbox and the outside parent. The signal trials check permission
+without delivering a signal. For the previous kernel controls, supply
+version 11 to `info-check` and version 12 to `signal-check`. Check that
+the prior suite finishes before installation of the new profile fails.
+
+With a development kernel, `signal-check` also runs the locked Procage
+example offline. Cache its dependencies first using the
+[compiler comparison](#compare-the-puredarwin-compilers). The runner
+prints the source digest and copies the resulting profile unchanged
+into the guest. Require strict compilation, a kernel denial for
+`/signal-guest` and launcher exit 126. Exit 71 means the launcher
+could not install the profile. A protected launch still needs the
+[positive grant test](#test-a-program-grant-in-puredarwin). See the
+[guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#strict-channel-profile-in-puredarwin).
+
+## Test a program grant in PureDarwin
+
+Use the local PureDarwin branch `sandbox/strict-program-grant` at
+`7b8e8df`. Follow the [ARM64 build steps](#test-process-information-in-puredarwin)
+and set `PD` and `KC` as above. Cache the
+[Procage profile example](#compare-the-puredarwin-compilers) on the
+Mini. From the Sophia root run both commands.
+
+```sh
+tools/darwin/run program-check "$PD"
+tools/darwin/run program-check "$PD" "$KC"
+```
+
+The first boot must accept version 6, refuse version 14 and decline
+to run the command when the kernel ignores a native grant request.
+The second boot repeats the earlier suites, compiles the unchanged
+channel policy and checks its default refusal. The guest launches
+a private copy of the test with `sandbox-exec -G`. Require the grant
+to follow the installed profile across a fork. Verify isolation from
+a second installation, case and normalization variants, a replacement
+at the same path, the moved file, an explicit path denial and
+retirement by an inheriting process.
+
+For the previous kernel control use the version 13 collection. The
+signal trials should finish before the kernel rejects the version 14
+channel profile. Keep the [native results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-program-grants-in-puredarwin)
+separate from Procage launcher admission.
+
+## Test the Rust launcher in PureDarwin
+
+On the Mini, set `PD` to PureDarwin branch `sandbox/single-program`
+at `5fce239` and `PROCAGE` to Procage branch `darwin/native-program-probe`
+at `87fee2f`. Use the [ARM64 build steps](#test-process-information-in-puredarwin)
+to build the kernel collection and set `KC` to its path. From the Sophia
+root, cache the dependencies once and run all three checks.
+
+```sh
+export CARGO_SLOTS=1
+(cd tools/probes/procage && cargo-slot sophia-procage cargo build --locked --example profile)
+cargo-slot sophia-procage cargo build --release --locked --manifest-path "$PROCAGE/Cargo.toml" \
+    -p procage --lib --no-default-features --features puredarwin-probe
+tools/darwin/run rust-check "$PD" "$PROCAGE"
+tools/darwin/run rust-check "$PD" "$PROCAGE" "$KC"
+tools/darwin/run program-check "$PD" "$KC"
+```
+
+The runner builds offline, links the strict compiler from `PD` and
+compares the guest policy with the released Procage example byte for
+byte. The pinned kernel must refuse the launch and both streams must
+close. The development kernel must enforce two separate launches.
+Each child checks its descriptors and uses both streams. Require
+`fork` and `posix_spawn` to fail before and after grant retirement.
+The last boot checks the original inheritable grant independently.
+
+The [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#rust-launcher-in-puredarwin)
+cover a disposable child. Keep the feature off in ordinary builds.

@@ -449,19 +449,14 @@ fn borrowed_composition_draws_a_high_contrast_software_cursor() {
         compose_live_cpu_frame_ref_with_cursor(size, &[layer], Some(Point { x: 2.8, y: 3.2 }))
             .unwrap();
 
+    assert!(report.frame.bytes.as_chunks::<4>().0.contains(&[0xff; 4]));
     assert!(
         report
             .frame
             .bytes
-            .chunks_exact(4)
-            .any(|pixel| pixel == [0xff; 4])
-    );
-    assert!(
-        report
-            .frame
-            .bytes
-            .chunks_exact(4)
-            .any(|pixel| pixel == [0, 0, 0, 0xff])
+            .as_chunks::<4>()
+            .0
+            .contains(&[0, 0, 0, 0xff])
     );
     assert_ne!(report.checksum, baseline.checksum);
 }

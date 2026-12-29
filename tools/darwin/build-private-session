@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Run inside a dedicated cargo-slot with the SDK and guest compiler available.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+pd=$(cd "$1" && pwd)
+fork=$(cd "$2" && pwd)
+out=$3
+# Cargo may update a lockfile for a local patch. Only the copy is writable.
+work="$CARGO_TARGET_DIR/private-wm"
+mkdir -p "$work"
+cp "$root"/Cargo.{toml,lock} "$work"
+for name in crates vendor tools protocol docs; do ln -sfn "$root/$name" "$work/$name"; done
+cd "$work"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+clang -O2 -c "$pd/src/Libraries/libsandbox/sbpl.c" -o sbpl.o
+object="sbpl-$(shasum -a 256 sbpl.o | cut -d' ' -f1).o"
+mv sbpl.o "$object"
+export RUSTFLAGS="-C link-arg=$work/$object --cfg sophia_puredarwin -L native=$(brew --prefix libxkbcommon)/lib"
+cargo build --offline --config "patch.crates-io.procage.path='$fork/crates/procage'" \
+    -p sophia-runtime -p sophia-launch-authentication --example private_wm_session \
+    --features experimental-private-wm-test,procage/puredarwin-probe
+cp "$CARGO_TARGET_DIR/debug/examples/private_wm_session" "$out/session"
+strip -x "$out/session"

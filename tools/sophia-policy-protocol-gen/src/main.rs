@@ -810,7 +810,9 @@ fn decode_hex(text: &str) -> Result<Vec<u8>, String> {
         return Err("hex sample must have an even length".into());
     }
     text.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             let pair = std::str::from_utf8(pair).map_err(|_| "hex sample is not ASCII")?;
             u8::from_str_radix(pair, 16).map_err(|_| format!("invalid hex byte `{pair}`"))

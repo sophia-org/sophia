@@ -17,7 +17,7 @@ fn reviewed_release(file: &'static str, hex: &str) -> Option<Release> {
         return None;
     }
     let mut digest = [0u8; 32];
-    for (dst, pair) in digest.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+    for (dst, pair) in digest.iter_mut().zip(hex.as_bytes().as_chunks::<2>().0) {
         *dst = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     Some(Release { file, digest })
@@ -71,7 +71,7 @@ pub(super) fn identify(
     ];
     let mut header = [0u8; 52];
     header[..4].copy_from_slice(b"SES1");
-    for (word, value) in header[4..].chunks_exact_mut(8).zip(fields) {
+    for (word, value) in header[4..].as_chunks_mut::<8>().0.iter_mut().zip(fields) {
         word.copy_from_slice(&value.to_le_bytes());
     }
     if send(verifier, &header, SendFlags::DONTWAIT | SendFlags::NOSIGNAL) != Ok(header.len()) {

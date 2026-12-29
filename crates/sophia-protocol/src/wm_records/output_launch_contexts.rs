@@ -63,7 +63,7 @@ pub fn decode_policy_output_launch_contexts_records(
         {
             return Err(invalid());
         }
-        for b in c.bytes.chunks_exact(OUTPUT_LAUNCH_CONTEXT_RECORD_LEN) {
+        for b in c.bytes.as_chunks::<OUTPUT_LAUNCH_CONTEXT_RECORD_LEN>().0 {
             let read = |i| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
             records.push(PolicyOutputLaunchContext {
                 output: OutputId::from_raw(read(0)),

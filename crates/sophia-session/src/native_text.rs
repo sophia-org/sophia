@@ -132,7 +132,7 @@ impl NativeTextSeat {
         // Seats may serve the same editor at once. Their receipts must be distinct.
         static NEXT_LEASE: AtomicU64 = AtomicU64::new(1);
         let serial = NEXT_LEASE
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .map_err(|_| denied())?;
         let service = TextService::start(serial, editor, physical_keys, method, now)?;
         self.retire(End::Replaced);

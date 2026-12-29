@@ -7,6 +7,8 @@ mod inside_process;
 mod launch_channel;
 mod launch_custody;
 mod policy;
+#[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+mod procage_wm;
 mod process;
 mod protection;
 

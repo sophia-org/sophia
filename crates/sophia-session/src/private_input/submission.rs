@@ -167,7 +167,7 @@ impl PrivateInputSubmission {
             .ok_or(PrivateInputSubmitError::Exhausted)?;
         let serial = self
             .serial
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
                 held.checked_add(1)
             })
             .map_err(|_| PrivateInputSubmitError::Exhausted)?;

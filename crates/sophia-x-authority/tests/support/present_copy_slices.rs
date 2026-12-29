@@ -179,7 +179,7 @@ fn a_slice_copies_no_more_than_it_may() {
         let mut aside = images.images_for_present(PIXMAP, WINDOW);
         let copied = |aside: &crate::software::XPresentAside| {
             let kept = aside.images.presentation_snapshot(WINDOW).unwrap();
-            let same = kept.bytes.chunks_exact(4).zip(before.bytes.chunks_exact(4));
+            let same = kept.bytes.as_chunks::<4>().0.iter().zip(before.bytes.as_chunks::<4>().0);
             same.filter(|(kept, _)| **kept != [0; 4]).inspect(|(kept, old)| assert_eq!(kept, old)).count() * 4
         };
         let mut count = 0;
@@ -198,7 +198,7 @@ fn a_slice_copies_no_more_than_it_may() {
         }
         assert_eq!(count, passes, "{} areas", areas.len());
         let kept = aside.images.presentation_snapshot(WINDOW).unwrap();
-        for (at, (kept, old)) in kept.bytes.chunks_exact(4).zip(before.bytes.chunks_exact(4)).enumerate() {
+        for (at, (kept, old)) in kept.bytes.as_chunks::<4>().0.iter().zip(before.bytes.as_chunks::<4>().0).enumerate() {
             let (x, y) = (at as i32 % SIZE.width, at as i32 / SIZE.width);
             let filled = areas.iter().any(|area| {
                 (area.x..area.x + area.width).contains(&x) && (area.y..area.y + area.height).contains(&y)
@@ -268,7 +268,7 @@ fn the_worker_has_every_page_the_service_copies_into() {
     let map = std::fs::File::open("/proc/self/pagemap").unwrap();
     map.read_exact_at(&mut entries, first as u64 * 8).unwrap();
     // Bit 63: in memory. Bit 62: was, and is swapped out.
-    let missing = entries.chunks_exact(8).filter(|entry| entry[7] & 0xc0 == 0).count();
+    let missing = entries.as_chunks::<8>().0.iter().filter(|entry| entry[7] & 0xc0 == 0).count();
     assert_eq!(missing, 0, "of {pages} pages");
 }
 
@@ -290,7 +290,7 @@ fn a_part_of_an_image_is_read_in_small_pieces_and_each_row_once() {
     let rows: Vec<_> = asked.into_iter().flat_map(|(rows, _)| rows).collect();
     assert_eq!(rows, (10..290).collect::<Vec<_>>());
     let after = images.images_for_present(PIXMAP, WINDOW).images.buffers[&PIXMAP].bytes.clone();
-    for (at, (old, new)) in before.chunks_exact(4).zip(after.chunks_exact(4)).enumerate() {
+    for (at, (old, new)) in before.as_chunks::<4>().0.iter().zip(after.as_chunks::<4>().0).enumerate() {
         let (x, y) = (at % 1024, at / 1024);
         let read = (1..1001).contains(&x) && (10..290).contains(&y);
         let row = [y as u8; 4];

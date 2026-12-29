@@ -103,6 +103,17 @@ them.
 | To test | Use | Read |
 |---|---|---|
 | A desktop experiment without a live login | `sophia-agent` | [Disposable development](#disposable-development) |
+| Protected macOS login to an empty 9P root | `crates/sophia-launch-authentication/tests/support/procage_wm.rs` | [Test the supervisor](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor) |
+| Procage launch channel and WM resource requirements | `tools/probes/procage` | [Run the trial](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial) |
+| Native PureDarwin file grants and two private streams | `tools/darwin/run sandbox-check` | [Run the trial](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial) |
+| PureDarwin process information rules | `tools/darwin/run pidinfo-check PD_TREE [KERNEL]` | [Test process information](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-process-information-in-puredarwin) |
+| PureDarwin sysctl read rules and ioctl command compilation | `tools/darwin/run sysctl-check PD_TREE [KERNEL]` | [Test sysctl reads](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-sysctl-reads-in-puredarwin) |
+| PureDarwin global Mach service prefixes and task port denials | `tools/darwin/run mach-check PD_TREE [KERNEL]` or `tools/darwin/run ports-check PD_TREE [KERNEL]` | [Test Mach rules](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-mach-rules-in-puredarwin) |
+| PureDarwin set-ID execution on the root and `nosuid` filesystems | `tools/darwin/run modes-check PD_TREE [KERNEL]` | [Test execution rules](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-execution-rules-in-puredarwin) |
+| PureDarwin process information, signals and the strict Procage profile | `tools/darwin/run info-check PD_TREE [KERNEL]` or `tools/darwin/run signal-check PD_TREE [KERNEL]` | [Test the channel profile](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-channel-profile-in-puredarwin) |
+| PureDarwin program grants and retirement | `tools/darwin/run program-check PD_TREE [KERNEL]` | [Test a program grant](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-a-program-grant-in-puredarwin) |
+| PureDarwin Rust launch and private streams | `tools/darwin/run rust-check PD_TREE PROCAGE_TREE [KERNEL]` | [Test the Rust launcher](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin) |
+| A protected WM, two synthetic windows and a restart in PureDarwin | `tools/darwin/run wm-check PD_TREE PROCAGE_TREE KERNEL WM PROFILE [--full BUNDLE]` | [Protected WM check](puredarwin-vm.md#protected-wm-check) |
 | The portable scene and virtual USB input on an Apple silicon Mac | `tools/darwin/run desktop-check` | [PureDarwin VM window](puredarwin-vm.md) |
 | X11 protocol behavior on the wire, with no session or GPU | `tools/probes/x11_conformance/check.py` and `cargo xtask check x11-profile` | [X11 conformance profiles and XTS5](validation.md#x11-conformance-profiles-and-xts5), `tools/probes/x11_conformance/README.md` |
 | One small X11 application from connect to close, with its pixels read back and no display | `tools/probes/x11_first_window.c`, driven by `cargo test -p sophia-x-authority --test first_window` | the header of each |

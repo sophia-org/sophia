@@ -42,7 +42,7 @@ impl PortalExecutionFence {
     /// V2 trial. Count a full object even when the source only knows a lower bound.
     pub(crate) fn reserve_clipboard(&self) -> Option<Arc<ClipboardSlot>> {
         self.clipboard_slots
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                 (used < 8).then_some(used + 1)
             })
             .ok()?;

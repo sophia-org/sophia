@@ -68,9 +68,11 @@ fn vello_output_is_deterministic_premultiplied_and_value_changes_only_its_resour
     assert_eq!(a.len(), batch.pixel_bytes());
     assert_eq!(a, raster.render(&batch, || false).unwrap());
     assert_eq!(&a[..4], &[40, 30, 20, 255]);
-    assert!(a.chunks_exact(4).any(|p| p[0] > 40));
+    assert!(a.as_chunks::<4>().0.iter().any(|p| p[0] > 40));
     assert!(
-        a.chunks_exact(4)
+        a.as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
     );
     if let Command::Text { text, .. } = &mut batch.commands[1] {

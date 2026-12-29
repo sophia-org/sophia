@@ -55,7 +55,7 @@ impl DemoSteps {
         let mut bytes = [0; Self::BYTES];
         bytes[..64].copy_from_slice(self.recipe.bytes());
         let numbers = [self.size.0, self.size.1, self.click.0, self.click.1];
-        for (to, number) in bytes[64..].chunks_exact_mut(4).zip(numbers) {
+        for (to, number) in bytes[64..].as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
             to.copy_from_slice(&number.to_le_bytes());
         }
         bytes

@@ -1,0 +1,817 @@
+---
+id: uen9g46f
+date: 2026-12-29
+kind: investigation
+status: investigating
+tags: [investigation, portability, darwin, freebsd]
+---
+# Which Linux dependencies block a portable Sophia Session?
+
+## Scope and evidence
+
+Local master `702c971ff`, Apple silicon macOS and the pinned PureDarwin
+25.5.0 ARM64 minimal guest. This is an inventory for [t256](../../../todo.md)
+and the [portable interface direction](../concepts/fp9o6pdb-portable-plan-9-interfaces-with-native-frame-mechanisms.md).
+It changes no role contract or platform support claim.
+
+The CPU scene passed `tools/darwin/run desktop-check`. The two
+`sophia-launch-authentication` library tests filtered by `login_run`
+passed on the host and in the guest. They use an ordinary application
+and real Factotum. The ignored application helper runs as a child.
+[Earlier evidence](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
+also covers FreeBSD 15.2. This run did not repeat the FreeBSD login test.
+
+On both Darwin systems, a fresh launch channel for a WindowManager with
+no protection domain returned `ProtectedLaunchRequired`. With the
+SpatialPolicy domain the supervisor returned `InvalidBubblewrap` for
+`/usr/bin/bwrap`. Both attempts left no child or protection evidence
+and the owner read EOF. This tests the supervisor before authentication.
+No protected WM attached.
+
+## What needs a host implementation?
+
+| Area | Current dependency | Portable boundary |
+| --- | --- | --- |
+| [Launch](../../../crates/sophia-runtime/src/supervisor/protection.rs) | Bubblewrap creates the restricted process and its view of paths and devices. [Process supervision](../../../crates/sophia-runtime/src/supervisor/process.rs) verifies the inner child with pidfds and Linux procfs. | Restrict a fresh child before client code runs. Preserve only approved descriptors and verify the identity, lifetime and termination of the actual role process. Keep Linux as one implementation. |
+| [Role admission](../../../crates/sophia-runtime/src/lib.rs) | RoleEndpoint, policy socket and profile I/O, output transport, control, inspection and parts of shell transport are Linux-gated. The WM path checks Linux peer credentials. | Retain Factotum, the exact launch reservation, epoch and grant checks. Peer metadata can refuse a connection. A PID or matching user alone cannot authorize it. Darwin deliberately [refuses connector identity](../../../crates/sophia-linux-peer/src/unsupported.rs). |
+| [Session composition](../../../crates/sophia-session/Cargo.toml) | The WM service is inside native Session. Even a library build without defaults pulls in X authority and the PAM helper library. | Separate headless Session ownership and WM service from physical seat, X server and login dependencies. Retain one shared 9P core and one Engine. |
+| [Login](../../../crates/sophia-session/src/live_session/login.rs) | login1, active seat and VT assumptions. The [locked page](../../../crates/sophia-factotum-pam/src/locked_page.rs) uses `MADV_DONTDUMP`. The PAM executable uses `prctl`. | Provide local session and lock integration plus tested secret protection per host. Preserve the required protections on Linux. PAM itself is a separate choice. |
+| [X11](../../../crates/sophia-x-authority/src/connection_wait.rs) and [reload](../../../crates/sophia-config/src/watch.rs) | Direct eventfd use, RDHUP, NOSIGNAL and CMSG_CLOEXEC fail to compile on the Mac. Automatic reload requires inotify. | Evaluate the existing [wake abstraction](../../../crates/sophia-wake/src/lib.rs), preserving counting and ordering where required. Test hangup, signal handling, descriptor ownership and change notifications independently. |
+| [Shared images](../../../crates/sophia-linux-peer/src/pixel_source.rs) | Linux memfd and seals, descriptor transfer, fence admission and optional rings. Some FreeBSD operations exist. Darwin refuses unsealable fences. | Prove fixed size, lifetime, synchronization, revocation and safe failure before enabling images. See [descriptor transfer evidence](xq0jqjef-what-the-descriptor-side-channels-need-from-each-host.md). |
+| [Physical devices](../../../crates/sophia-backend-live/Cargo.toml) | libseat, udev, libinput, sysfs, DRM/KMS and page flips. [Rendering](../../../crates/sophia-renderer-live/Cargo.toml) adds GBM, EGL, DMA-BUF and fences. | Supply seat, device discovery, input, presentation and completion per backend. Reuse available libraries where their semantics match. Keep CPU composition independently testable. |
+
+The Mac exposed these build failures with `cargo check --locked --workspace
+--lib --keep-going` (libseat, locked page and seven X authority errors)
+and `cargo check --locked -p sophia-session --lib --features native-session`
+(libseat and libudev). Passing a default library check does not cover
+Linux-gated modules. The 9P2000.L wire dialect can operate directly on a
+stream without mounting Linux v9fs.
+
+The Mac also failed `cargo test` in the SDK's `sophia-isb` (memfd,
+file seals, LinuxDontFork) and native EGL (device identifier types).
+`cargo xtask check` failed in the same SDK dependency and the seat and
+device builds. Address SDK issues upstream and update reviewed pins.
+
+## Rust launcher search
+
+No candidate examined establishes the whole [launch contract](../../factotum-launch-authentication.md)
+across Linux, Darwin and the BSDs.
+
+- [Procage 0.17.1](https://docs.rs/crate/procage/0.17.1/source/src/options.rs)
+  can pass an explicit descriptor to an external child. Its [macOS backend](https://docs.rs/crate/procage/0.17.1/source/src/macos/sys.rs)
+  uses private compilation and extension APIs. It supports Linux and macOS.
+- [Birdcage 0.8.1](https://docs.rs/crate/birdcage/0.8.1/source/src/macos.rs)
+  calls `sandbox_init` on the caller before spawn. Evaluate only in a dedicated
+  helper. Its [stated scope](https://github.com/phylum-dev/birdcage#about)
+  is filesystem and network restrictions. [Nono](https://docs.rs/nono/0.84.0/nono/)
+  also targets Linux and macOS.
+- [ai-sandbox 0.2.1](https://docs.rs/crate/ai-sandbox/0.2.1)
+  lists FreeBSD and OpenBSD, but still requires Bubblewrap on Linux and
+  selects sandbox-exec on macOS. [Capsicum](https://docs.rs/capsicum/)
+  and [pledge](https://docs.rs/pledge/) are host-specific building blocks.
+  Evaluate each BSD independently, including how clients acquire their
+  endpoint after exec. NetBSD remains open.
+
+Read-only inspection of the pinned minimal image found
+`/usr/bin/sandbox-exec`, Sandbox.kext and `sandbox_init` in
+`/usr/lib/system/libsystem_sandbox.dylib`. The image lacked
+`/usr/lib/libsandbox.1.dylib`. The system sandbox library did not export
+`sandbox_compile_string`. A later [guest check](#loading-libsandbox-in-puredarwin)
+found the extension functions in `libsystem_c.dylib`. The
+[upstream build recipe](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/nix/pkgs/apple/libsandbox.nix)
+is distinct from what the image ships. The runtime results follow below.
+
+## First portable test
+
+Use a disposable headless Session with a generic child and a real protected
+WM role. Verify resource restrictions, exact launch channel inheritance,
+authenticated attach, rejection without authority, exit and revocation,
+then restart with a fresh epoch. Also prove cleanup if the launcher exits
+first. Require the same observations on Linux and each new backend. Keep
+unsupported roles unavailable. Defer physical display and login acceptance
+to their own checks.
+
+## FreeBSD feasibility
+
+On 29 December 2026 a checksum-verified FreeBSD 15.2-RELEASE amd64
+cloud image booted under QEMU/KVM on Crunch with a disposable qcow2
+overlay. The test account logged in and found the system C compiler.
+The physical FreeBSD disk stayed detached. Procage 0.17.1 at
+`e41ed2e` exposes its [runtime API](https://github.com/hupe1980/procage/blob/e41ed2e2fdcdd5ae541d416b4490452f2dbd426b/crates/procage/src/lib.rs#L244-L270)
+only on Linux and macOS. No Procage test has run in the guest yet.
+
+We asked about scope in [Procage issue 6](https://github.com/hupe1980/procage/issues/6). A first experiment
+could test whether a child can start under Capsicum, receive an approved
+descriptor across exec and end with its supervisor. Check unsupported
+policies explicitly. A successful policy build alone would leave every
+runtime guarantee unproved. The [maintainer's guidance](https://github.com/hupe1980/procage/pull/3#issuecomment-8004614607)
+favours one issue per capability.
+
+## Procage launch trials
+
+On 29 December 2026 the [standalone trial](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial)
+used upstream Procage 0.17.1 with default features off. Sophia's existing
+C handoff fixture ran as a single process with no procfs requirement.
+The parent supplied a connected Unix stream and kept an unrelated
+inheritable descriptor. The child checked its descriptors, set close on
+exec and replied on the stream. A second launch exercised forced stop.
+Both paths required reaping, EOF and a receipt with no relaxation.
+This variant checks the close-on-exec flag. The original Bubblewrap
+fixture also forks and executes itself to check the result.
+
+| Host | Launch channel | WM resources |
+| --- | --- | --- |
+| macOS 27.3.1 arm64, Rust 1.99.1 | Passed, same child and program PID | Passed reading the candidate, writing the checkpoint and connecting to a private Unix socket |
+| Void Linux 6.18.71_1 amd64, Rust 1.100.1 | Passed on T1, Landlock ABI 7. The program and supervisor had distinct PIDs | Refused before spawn. Literal file access, Unix socket access and trust-handoff protections required approximations |
+| PureDarwin 25.5.0 arm64 | Procage refused at cage creation. The guest lacked `sandbox_compile_string` | Unrun |
+
+An earlier Linux trial used an executable directory rule with the
+runtime base. A static fixture ran and a dynamically linked fixture got
+EACCES. The final test uses `Exec::Never` on Linux for the initial
+program and its ELF interpreter, and `Exec::Program` on macOS, which
+allows re-executing the same program. Neither requests fork permission.
+The original tests used ordinary fixture bytes. They do not run Session, issue a
+grant, authenticate a client or exercise checkpoint replacement.
+
+The Mini retained logs in
+`~/.local/state/sophia-mini/puredarwin/history/` under `host-final.log`,
+`linux3.log` and `guest-final.serial`. The same macOS test executable
+ran in the guest, SHA-256
+`4e9010ee88792f6f222d0a765be120287de0d2ede089f62508ac4c65e8e21495`.
+The [fork](https://github.com/greenm01/procage) started at upstream
+`e41ed2e`. No fork changes were needed for these observations.
+
+## Protected login on macOS
+
+On 29 December 2026 the Mini ran the [supervisor test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor)
+with Rust 1.101.0 and Procage 0.17.1. Runtime selected the experimental
+macOS backend for one spatial policy client. The program and supervised
+child had the same PID. The client used the inherited channel, the SDK
+login client, the shared Factotum owner and an empty authenticated root
+on the 9P core. It read the policy, replaced a checkpoint by rename and
+could neither write the policy, read an unrelated file nor connect to
+an unrelated Unix socket.
+
+A bare attach from the right child with the right names returned
+`EACCES`. After a fresh Tversion the same client logged in with Factotum.
+A different reservation with the same generation failed the custody
+check. The old authentication factory returned `ESTALE` on the
+replacement connection. A termination request withdrew access immediately. The replacement
+authenticated with a fresh reservation. Its normal exit ended access
+before reap. Both registrations retired on the same Factotum connection.
+An early version of the test dropped the authentication owner with
+cleanup pending, which invalidated that connection. The test now sends
+the owner through Session's retirement queue.
+
+The same executable in the pinned PureDarwin guest failed at cage creation
+because `sandbox_compile_string` was missing. The supervisor returned
+no protection evidence, closed the launch channel and made no endpoint
+connection. On Crunch the standalone channel still passed and the three
+Linux policy gaps still prevented a WM resource launch. The existing
+Bubblewrap path remained the default.
+
+The Mini retained `auth-bare.log`, `guest-auth-1798559662.serial`,
+`probe101.log` and `linux4.log` in the directory above. The guest test
+binary had SHA-256
+`f2b1cce6e567cf9dbfc82060177739164a84bb25b6b30142af3c20d2c38c1c55`.
+The empty root did not check the connecting PID, serve WM files,
+activate a policy or commit a layout. Session still needs those checks.
+
+The Mini passed 12 consecutive runs of the protected tests. The
+[handover test](../../../crates/sophia-linux-peer/tests/peer_handover.rs)
+also confirmed that Darwin's `LOCAL_PEERPID` and `LOCAL_PEERTOKEN` can
+change when another process writes to the same socket. Runtime still
+returns `Unsupported` for the original connector. The protected login
+test checks that refusal. The launch reservation identifies the supervised
+child and says nothing about who originally opened a separate socket.
+
+## A private role stream
+
+On the Mini, Rust 1.101.0 passed all three standalone tests. The new
+test passes one connected stream for the launch relay and another for
+role traffic. It checks separate replies, close-on-exec flags, exclusion
+of an unrelated descriptor and EOF on both streams after normal exit
+and forced termination.
+
+The supervisor repeated the named and private login tests 12 times.
+The private client authenticated with Factotum and replaced its
+checkpoint. The named socket stayed open as a control. The client got
+`PermissionDenied` trying to connect to it. The supervisor refused
+both transports together, neither transport, a caller-supplied
+`PROBE_ROLE_FD` and a private launch through Bubblewrap. The extra
+descriptor exists only in the macOS experiment. Both SDKs and the
+installed launch path are unchanged.
+
+The test binds a fresh pair to a launch. It does not identify every
+subsequent writer. The empty 9P root still leaves actual WM files,
+activation and layout to test. See `private.log`, `private-loop12.log`
+and `fd-test.log` in the Mini's trial directory.
+
+On Crunch, the same standalone one-stream and two-stream tests passed
+on Linux 6.18.71_1 with Rust 1.101.0 and Landlock ABI 7. The opt-in
+resource test still failed before launch. Procage could only approximate
+the literal file, named socket and trust-handoff rules. Passing a private
+stream removes the need for a socket grant. The other two limits remain.
+
+The Linux workspace check passed at `55f345dbd`, including all six
+promoted archives and the render-node pixel checks. It still emitted a
+deprecation warning in the pinned Rust portal client. At `9cc4278b9`,
+16 launch-channel tests and two login tests passed on Linux. These use
+Sophia's existing launcher. The Procage supervisor trial runs on macOS
+only. See `linux5.log`, `linux5-resources.log`, `gate101e-linux.log` and
+`private-linux-check.log` in the Mini's trial directory.
+
+## Headless WM layout on macOS
+
+On 29 December 2026 the [protected test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor)
+ran Session's WM file worker and Engine's projection reducer on the Mini.
+The [client](../../../crates/sophia-launch-authentication/tests/support/private_wm_client.rs)
+ran under Procage. A bare attach failed. The client logged in through
+Factotum, read `api` and `limits` on the authenticated root and negotiated
+configuration, chrome and profile activation.
+
+The test policy contains one width divisor. The client verified the
+candidate digest and epoch on prepare and applied the matching profile
+on activation. It read the published snapshot, proposed a focused window
+and received the commit outcome. Engine committed exactly once and
+rejected a repeated proposal as stale. The first launch changed the
+window width from 800 to 400 pixels. After forced termination the
+replacement received a fresh stream and changed it from 400 to 200.
+Both launches used the same reducer and qid allocator. The second client
+exited normally. Each exit revoked the worker's authority.
+
+The harness supplies the synthetic scene and accepts the test
+configuration. It drives the launch coordinator and Factotum itself.
+We have yet to exercise installed Session startup, an independent WM
+or frame presentation. The public 9P contract and SDKs are unchanged.
+
+The three macOS Procage tests passed 20 consecutive runs. On Crunch,
+98 Session worker and wake tests and two login tests passed. The macOS
+workspace tests and `cargo xtask check` still stop in `sophia-isb` on
+Linux memory-file seals and `LinuxDontFork`. See `private-files.log`,
+`wm-repeat20.log` and `wm-linux-test.log` in the Mini's trial directory.
+
+We also booted the pinned guest with temporary copies of libxkbcommon
+and the release sandbox library. Procage refused the case-sensitive
+policy path before spawning the private WM client. The guest never
+reached file admission. See `guest-wm-files-1798562963.serial`.
+
+## Loading libsandbox in PureDarwin
+
+On 29 December 2026 we tested a copy of the
+[minimal ARM64 virt image](https://github.com/PureDarwin/PureDarwin/releases/tag/v2026.12.1)
+with the matching kernel fix in QEMU with HVF on the Mini. The guest
+reported Darwin 25.5.0. We built the release's
+[compiled_profile.c](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/src/Libraries/libsandbox/compiled_profile.c)
+and [sbpl.c](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/src/Libraries/libsandbox/sbpl.c)
+with Apple Clang for ARM64 and put the resulting library at
+`/usr/lib/libsandbox.1.dylib` in a temporary guest root. The test used
+the host SDK. We have yet to build an image with PureDarwin's Nix package.
+
+The guest already resolved `sandbox_extension_issue_file` and
+`sandbox_extension_consume` from `libsystem_c.dylib`. Loading the shared
+library supplied the five missing profile and parameter functions.
+A small test compiled and freed a deny-by-default profile. Symbol
+resolution and successful compilation alone say nothing about enforcement.
+
+Two separate refusals remain.
+
+- The Procage channel test reached profile compilation. The compiler
+  rejected a grouped regular expression. A smaller deny rule compiled
+  with `^/tmp/red$` and failed with `^/tmp/(red|blue)$`. The
+  [compiler](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/src/Libraries/libsandbox/sbpl.c#L2134-L2141)
+  omits unsupported allow patterns and refuses unsupported deny patterns.
+- The protected WM test refused the policy path on the guest's
+  case-sensitive volume. Procage could not limit the grant to one spelling.
+  The test stopped before launch. We kept both restrictions in force.
+
+The Mini retained the guest transcripts `guest-symbols-1798560625.serial`,
+`guest-deny-1798560862.serial` and `guest-library-1798560575.serial` under
+`~/.local/state/sophia-mini/puredarwin/history/`. The library had SHA-256
+`645364740376bf4364c7ec449ea3c10d6e989a0c2b5e4161b3b09a6c3734b551`.
+
+## PureDarwin packaging and strict compilation
+
+Local commit `9e7ffb8` on `arm64/include-libsandbox` in the
+[PureDarwin fork](https://github.com/greenm01/PureDarwin) adds the existing
+library to the minimal ARM64 virt debug, release and netboot images.
+Crunch parsed both Nix files and evaluated the three package lists
+with stand-in derivations. We have yet to build or boot these images.
+
+We [compared the compilers](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-puredarwin-compilers)
+from `v2026.12.1` and the fork at `9e7ffb8`. Both ran on the Mini and in
+the pinned ARM64 guest. Each gave the same first refusal in each mode.
+
+| Profile | Ordinary compilation | Strict compilation |
+| --- | --- | --- |
+| Deny reads matching `^/tmp/(red\|blue)$` | Unsupported regular expression | Compiled |
+| Procage runtime base with `Exec::Program` | Grouped expression on line 19 | Cannot enforce the denial of `process-info-pidinfo` on line 5 |
+
+Strict mode expands the simple group. It still cannot compile the
+channel policy. The profile came from Procage's policy library before
+any host-specific additions. The test never applied the result or
+started a protected child. We kept the original deny rules.
+
+The Mini retained `package-check2.log` and `guest-compare-1798561695.serial`
+in the trial directory. The input profile had SHA-256
+`8c2a5d01fba4638205fe2ba713ece057a2d90c843cfc38f04a176792860782be`.
+
+## Native sandbox on PureDarwin
+
+On 29 December 2026, `tools/darwin/run sandbox-check` passed in the
+pinned PureDarwin 25.5.0 ARM64 guest. The guest's own `sandbox-exec`
+ran the [profile](../../../tools/darwin/wm-check.sb) without adding
+a shared library to the image. The parent checked that the volume was
+case sensitive and created distinct files for each spelling.
+
+The child could read `policy`. It could neither write it nor read
+`Policy`. It replaced `state/current` by rename and could neither read
+nor write `State/current`. Grouped expressions allowed reads of `red`
+and `blue` while excluding `green`, and denied writes to `state/red`
+and `state/blue` within the writable directory. The parent checked
+both private streams, reaped the child and saw EOF on both.
+
+Removing the read grant for `policy` from a temporary copy made the
+child fail on that read. The guest emitted no success marker. The
+separate desktop check matched all ten frames and exited on Return.
+See `path2.log`, `path-negative.log` and `priority-desktop.log` in the
+Mini's trial directory.
+
+These observations cover the ASCII fixtures in this profile. Procage
+still rejects the case-sensitive volume. The guest has yet to enforce
+the full channel policy, authenticate a protected WM with Factotum or
+commit a Session layout.
+
+## WM resources over a private stream
+
+On 29 December 2026 we repeated the [standalone tests](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial)
+with Rust 1.101.0 and Procage 0.17.1. Both WM variants request the same
+read-only candidate and writable checkpoint directory. Only the named
+variant asks for a socket grant. All four tests passed on macOS.
+
+On Crunch, Linux 6.18.71_1 with Landlock ABI 7 passed both channel
+tests. Procage refused both WM policies before starting a child.
+
+| WM transport | Rules Procage could only approximate on Linux T1 |
+| --- | --- |
+| Named socket | `fs-literal`, `ipc-unix-sockets`, `hd-trust-handoff` |
+| Private stream | `fs-literal`, `hd-trust-handoff` |
+
+The private stream eliminated the socket grant. The literal file rule
+remains approximate and the trust handoff reflects the filesystem at
+spawn. Neither test accepted those limits. Checkpoint replacement
+therefore remains untested under Procage on Crunch. See
+`priority-probe.log` and `priority-linux.log` in the Mini's trial directory.
+
+## Process information in PureDarwin
+
+PureDarwin's XNU already calls `mac_proc_check_proc_info` for
+`PROC_INFO_CALL_PIDINFO`. At `b2385bf` the Sandbox extension has no
+handler for it. The strict compiler refuses the denial and the ordinary
+compiler treats process information as unenforced.
+
+Local commit `b188d64` on `sandbox/strict-pidinfo` in the
+[PureDarwin fork](https://github.com/greenm01/PureDarwin) adds the hook
+and a strict profile format for explicit PIDINFO rules. The hook compares
+the referenced target with the caller for `self` and compares the actual
+profile objects for `same-sandbox`. It leaves other calls alone. Strict
+profiles without this operation still use version 6.
+
+On 29 December 2026 all 13 policy cases passed on the Mini and in
+the pinned ARM64 guest. They exercise the compiler and the kernel's
+rule selection function in user space. In the
+[stock kernel control](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-process-information-in-puredarwin)
+the new launcher ran a version 6 child. The kernel refused version 7
+and the launcher exited with status 71 before starting that child.
+
+Crunch built the ARM64 Sandbox extension and the debug virt kernel
+collection from the fork's sandbox sources on top of `b2385bf`. The
+build checkout exposed the individual extension as an extra Nix
+target. The five compiler and kernel source files matched the local
+commit byte for byte. The kernel collection had SHA-256
+`b583f6974fa65b2a4029d4e68ecad17ab0e8a90f61f2397e9190a4e1d175941c`.
+
+The Mini booted the collection twice on fresh copies of the release
+disk under QEMU/HVF. Both runs reported Darwin 25.5.0 ARM64 virt
+debug and passed the file grants, private streams and PIDINFO checks.
+The tests call `proc_pidinfo` with `PROC_PIDT_SHORTBSDINFO`. Each denial
+required `EPERM`. The inherited child queried its sandboxed parent.
+The outside target was the unsandboxed launcher.
+
+| Profile | Self | Inherited child querying parent | Outside |
+| --- | --- | --- | --- |
+| Version 6 control | Allowed | Allowed | Allowed |
+| Deny PIDINFO | Denied | Denied | Denied |
+| Except self | Allowed | Denied | Denied |
+| Except same sandbox | Allowed | Allowed | Denied |
+
+Substituting the stock kernel for the development kernel failed the
+enforcement test as expected. The separate desktop regression on the
+stock kernel matched all ten frames, including the idle interval.
+
+The unchanged Procage input now stops at line 6 in strict mode, on
+the `sysctl-read` denial for `kern.bootargs`. Ordinary compilation still
+stops at line 19. These tests leave `process-info*`, the case-sensitive
+volume check and full protected Session admission unresolved. The
+Mini retained the collection as `pidinfo/kernel` and the logs as
+`pidinfo/stock-check.log`, `pidinfo/wrong-kernel.log`,
+`pidinfo/dev-check.log` and `pidinfo/guest-kc-1798564844.serial`
+under `~/.local/state/sophia-mini/puredarwin/history/`.
+
+## Sysctl reads in PureDarwin
+
+On 29 December 2026 the local PureDarwin branch `sandbox/strict-sysctl`
+added the XNU `mpo_system_check_sysctlbyname` hook in `b7ad4d4`. A strict
+profile that explicitly names `sysctl-read` requires version 8. XNU
+supplies a textual name for numeric and named requests. The matcher
+uses exact strings or literal prefixes, applies the default and respects
+the compiler's rule order. Size queries go through the same check as
+value reads. Denials of `sysctl-write` still fail strict compilation.
+
+Crunch built Sandbox.kext and the ARM64 virt debug kernel collection.
+The collection had SHA-256
+`e466f015b11abf76f28aadf7b3b1b32d60f6d7e5c11efa38984329ada506442c`.
+On the Mini the [guest test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-sysctl-reads-in-puredarwin)
+ran these profiles against three keys on fresh copies of the pinned disk.
+
+| Profile | kern.ostype | kern.osrelease | kern.version |
+| --- | --- | --- | --- |
+| Version 6 control | Allowed | Allowed | Allowed |
+| Deny exact kern.ostype | Denied | Allowed | Allowed |
+| Deny prefix kern.os | Denied | Denied | Allowed |
+| Deny reads, allow the group, then deny exact kern.ostype | Denied | Allowed | Allowed |
+| Deny PIDINFO and prefix kern.os | Denied | Denied | Allowed |
+
+All 60 calls matched. Each cell covers named and numeric requests
+for both size and value. A denial had to return `EPERM`. The group
+combined a `kern.os` prefix with the exact `kern.version` name. Another
+15 tests in user space covered compilation, defaults, precedence and
+refusals. They included the `kern.bootargs` rule without reading that
+value from the host. The pinned and version 7 kernels both refused
+version 8. The version 7 PIDINFO regression passed, as did PIDINFO,
+the file grants and both streams on version 8.
+
+The unchanged Procage profile first stopped on line 18 at the
+hexadecimal ioctl command. Commit `4e46c1d` compiled `#x80017472`
+to the same bytes as decimal `2147578994`. The test checked the
+operation, deny action and command, and rejected malformed and
+oversized numbers. The strict compiler now stops on line 28 at
+`global-name-prefix` in a Mach lookup denial. Ordinary compilation
+still stops at the grouped expression on line 19. No Procage policy
+was installed.
+
+The Mini retained the kernel, `stock.log`, `older.log`, `dev.log`,
+`version7.log` and `guest-kc-1798565239.serial` under
+`~/.local/state/sophia-mini/puredarwin/history/sysctl/`.
+
+## Mach service prefixes and task ports
+
+On 29 December 2026 Crunch built two ARM64 virt debug kernel collections
+from the local PureDarwin fork. The Mini booted each under QEMU/HVF
+with a fresh copy of the pinned disk. Both used Darwin 25.5.0.
+The [guest checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-mach-rules-in-puredarwin)
+used a separate launcher compiled with each revision's strict compiler.
+
+| Profile | Commit | Kernel collection SHA-256 |
+| --- | --- | --- |
+| 9 | `639ba66` | `049a8e8ac56ea98e3511da721eb7a37e816afb7aa0a5fe3073df8c6b8ef28fe1` |
+| 10 | `0463f82` | `e2df7b26ea7f852fc37faf0504d294aa8dca6191bb22b91bcb39a57c07605a1b` |
+
+Version 9 passed ten compiler cases and 66 kernel decisions across
+six profiles. Global prefixes matched literal bytes, including dots
+and case. The tests covered the prefix itself, longer names, shorter
+names, a later exact exception, registration and local and XPC names.
+They queried the calling process's own kernel sandbox. They did not
+contact launchd or register a service.
+
+Version 10 passed eleven compiler cases and 24 task port requests.
+The existing kernel checks allowed a target sharing the caller's
+profile. The new rule denies the named types even within that profile.
+The strict compiler accepts unconditional denials and rejects explicit
+grants and filtered task port rules. The guest requested control, name,
+inspect and read rights for a disposable child. It checked the control,
+the combined denial and each denial separately. It released returned
+rights immediately. The minimal guest lacked the inspect wrapper in
+libSystem, so the test used the BSD system calls for inspect and read.
+This exercised requests by PID. Token conversion and task exposure
+remain untested.
+
+The pinned kernel refused both new formats. Version 8 refused version 9
+and version 9 refused version 10. The version 10 guest also passed the
+earlier PIDINFO, sysctl, hexadecimal ioctl, file and stream checks.
+
+The same Procage input stopped at line 30 on `mach-priv-task-port`
+after the prefix change. It now stops at line 32 on a `file-mode`
+filter. The next two execution rules name modes `#o2000` and `#o4000`.
+PureDarwin already refuses set-ID execution on mounts that honor the
+bits. Its current `sb_vnode_setid` skips that check on `MNT_NOSUID`
+mounts. This does not establish the requested mode filters. Ordinary
+compilation still stops on line 19. The full profile was never installed.
+
+The Mini retained `mach/guest-kc-1798566070.serial` and
+`ports/guest-kc-1798566290.serial` under
+`~/.local/state/sophia-mini/puredarwin/history/`. Each directory contains
+the kernel collection and the `stock.log`, `dev.log` and `previous.log`
+results for that revision.
+
+## Set-ID execution in PureDarwin
+
+The Mini booted an ARM64 debug kernel collection built on Crunch from
+the local PureDarwin fork at `0f3866f`. Its SHA-256 was
+`4ac6768a47a2d27a0bff307def6417303a9622901ee386f9612eaabeb346b933`.
+The [execution tests](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-execution-rules-in-puredarwin)
+checked profile version 11 in a disposable QEMU guest.
+
+The strict compiler accepts separate `process-exec*` denials for
+`#o2000` and `#o4000`. It rejects unsupported mode masks, grants and
+negated mode filters. The guest checked the owner, group and mode
+of a private script before each group of trials. The interpreter
+only recorded success through its exit status. Each denial had to
+return `EPERM`.
+
+| Profile | Executions allowed on the root filesystem | Executions allowed on the `nosuid` disk |
+| --- | --- | --- |
+| Version 6 control | Plain | All four |
+| Deny set-group-ID | Plain | Plain and set-user-ID only |
+| Deny set-user-ID | Plain | Plain and set-group-ID only |
+| Deny both | Plain | Plain |
+
+All 32 decisions matched. The fourth script mode had both bits set.
+The pinned kernel ran the version 6 control and refused version 11.
+The version 10 kernel passed the task port trials and then refused
+the first version 11 profile. The new kernel also passed the PIDINFO,
+sysctl, hexadecimal ioctl, Mach, file grant and private stream checks.
+
+The unchanged Procage input now stops on line 34 at `process-info*`.
+The fork's `sb_proc_check_proc_info` handles only
+`PROC_INFO_CALL_PIDINFO`. The ordinary compiler still stops on the
+grouped expression on line 19. The full profile never installed and
+Procage still rejects the case-sensitive volume.
+
+The Mini retained `guest-kc-1798566863.serial`, `stock.log`, `dev.log`
+and `previous.log` in `~/.local/state/sophia-mini/puredarwin/history/modes/`.
+
+## Strict channel profile in PureDarwin
+
+The Mini booted both ARM64 debug kernel collections built on Crunch.
+The [runner](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-channel-profile-in-puredarwin)
+checked the kernel bytes after copying them to each disposable disk.
+
+| Version | Local PureDarwin commit | Kernel SHA-256 |
+| --- | --- | --- |
+| 12 | `16617e5` | `2cc9f3ffa0dbfc3e9530c65eda8bc3f6ec10950e244910608319254457da4fb7` |
+| 13 | `09b34e7` | `684b31ce6ac438450965a598d2e33b82a059a895e1684fa24001932573f22e7e` |
+
+Version 12 confines process queries to the installed sandbox. The
+six operations in Procage's Seatbelt vocabulary map to the following
+checks in this XNU tree.
+
+| Operation | Guest check |
+| --- | --- |
+| `listpids` | A size request has no single target. The wildcard denies it. |
+| `pidinfo` | A short BSD record follows the existing PIDINFO rules inside the sandbox. |
+| `pidfdinfo` | The test inspects its own private pipe. |
+| `rusage` | The test requests resource usage for its own processes. |
+| `codesignature` | A status read exercises the separate code signature hook. |
+| `setcontrol` | XNU accepts only self. The test names its own thread. |
+
+All six test profiles passed, including a deny default with a
+same-sandbox PIDINFO exception. The restriction applies to queries
+routed through `mpo_proc_check_proc_info` and `mpo_proc_check_get_cs_info`.
+It does not cover arbitrary XNU interfaces. Coalition enumeration and
+foreground hardware eligibility follow separate paths. The strict
+compiler then reached line 35 of the channel policy.
+
+Version 13 interprets `(deny signal (target others))` conservatively.
+It denies non-self targets, including another process in the same
+sandbox. Four profiles passed twelve permission checks using signal
+zero. In a separate macOS control, the isolated rule under an allow
+default still permitted the test's parent checks. Do not assume
+identical signal behavior on the two systems.
+
+The pinned guest refused versions 12 and 13 after the version 6 control.
+Version 11 refused version 12 and version 12 refused version 13.
+The version 13 guest also passed the earlier kernel checks, including
+the two set-ID filesystems and Sophia's two private streams.
+
+The input from Procage 0.17.1 before host path resolution had SHA-256
+`8c2a5d01fba4638205fe2ba713ece057a2d90c843cfc38f04a176792860782be`.
+The ordinary compiler still refused line 19. The strict compiler
+accepted all 38 lines. The guest launcher installed the policy.
+The kernel logged a `process-exec` denial for `/signal-guest` and
+the launcher exited 126. The same executable ran in the controls.
+
+No executable grant was issued. The strict compiler currently treats
+extension filters as matching nothing. The kernel's compatibility
+handles confer no file access. A real Procage launch also still faces
+the case-sensitive volume check and the missing library in the
+pinned image. The Mini retained `signal/guest-kc-1798567406.serial`
+and the runner logs under `~/.local/state/sophia-mini/puredarwin/history/`.
+
+## Native program grants in PureDarwin
+
+On 29 December 2026, the Mini ran the
+[program grant test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-a-program-grant-in-puredarwin)
+against the local PureDarwin fork. Commit `f75862b` implements strict
+version 14. Commit `7b8e8df` adds the case and Unicode fixtures.
+Crunch built the ARM64 kernel collection with SHA-256
+`af8b97fabe7cbd1f8bfb7e51dc032096fd1c34a29b471985bcd1baff7f143e90`.
+The Procage channel input had the same digest as in the
+[version 13 trial](#strict-channel-profile-in-puredarwin).
+
+The guest's development `sandbox-exec -G` opened the absolute command
+before installing the profile. The kernel bound its descriptor to
+the `procage.exec.program` rule. The launcher required a written
+acknowledgement and a sandboxed credential before execution. The
+descriptor closed on exec. The profile stores no transferable grant.
+The kernel compares the live vnode, its generation and the path on
+a case-sensitive mount. It releases the grant storage with the last
+profile reference. The release check now uses the count after the
+decrement. XNU's `OSDecrementAtomic` returned the old count.
+
+| Guest trial | Result |
+| --- | --- |
+| Designated binary and a fork that inherited the grant | Read and execution succeeded. |
+| Different binary or the same policy installed without a grant | Execution failed. |
+| Separate grant retired in a second sandbox | The first sandbox could still launch its program. |
+| Identical bytes with a capitalized initial or a decomposed accent | Reads and execution failed for both names. |
+| Original file moved and a copy put at its old name | Both executions failed. Restoring the original file and name allowed execution. |
+| Explicit path denial after the grant rule | The launcher exited 126 and the kernel logged the denial. |
+| No program rule with `-G` | The launcher refused installation. |
+| Retirement by an inheriting process | Subsequent execution failed in both processes. A new open in the parent failed. A second retirement returned `ENOENT`. |
+
+The pinned kernel accepted the version 6 control, refused version 14
+and supplied no acknowledgement for the new call. Version 13 passed
+the signal checks before refusing the new channel profile. The longer
+suite exceeded the guest's serial input line on one boot. The runner
+now checks the script bytes on the temporary guest disk and sends a
+short command. It accepts only a complete numeric exit status.
+
+This exercised the native guest launcher under the policy emitted by
+Procage 0.17.1 before host path resolution. The Rust Procage launcher
+still uses macOS extension tokens and rejects this volume. The tests
+cover a regular file on the guest's ext4 root. They do not establish
+content immutability, separate executable mapping controls or revocation
+of already open descriptors. Retirement affects future matches and
+leaves running code alone. No protected Sophia Session ran.
+
+The Mini retained `guest-kc-1798568114.serial`, `verified.log`,
+`stock.log`, `signal.log` and `desktop.log` in
+`~/.local/state/sophia-mini/puredarwin/history/program/`.
+
+## Rust launcher in PureDarwin
+
+On December 29, 2026, the Mini ran the [Rust launcher checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin)
+in disposable ARM64 guests under QEMU. The Procage fork at `87fee2f`
+produced the same profile as the released 0.17.1 example. Its SHA256 was
+`8c2a5d01fba4638205fe2ba713ece057a2d90c843cfc38f04a176792860782be`.
+
+Sophia's supervisor expects one process. The first native grant
+allows inheritance, so PureDarwin `5fce239` adds a separate installation
+call. The restriction stays with the profile when the child retires
+the executable grant. The development kernel collection had SHA256
+`d7ce119b2aeacff9343980a99fde51184618819c8c5e964a4f22d1eadc01b676`.
+
+| Guest | Observation |
+| --- | --- |
+| Pinned kernel | The launcher reported an unsupported grant. Both parent streams reached EOF without a message. |
+| Earlier version 14 kernel | The kernel logged the unknown call and left the acknowledgement untouched. The launcher stopped before execution. |
+| Single-process kernel | Two children passed independently. The kernel denied both attempts to open `/private/var/empty` after installation. Each child saw only the two expected descriptors above standard I/O, set close-on-exec, exchanged messages on both and exited successfully. |
+| Grant retirement | Each child could open its program before retirement. Afterwards a new open failed with `EPERM`. Both `fork` and `posix_spawn` returned `EPERM` before and after retirement. |
+| Original installation call | The cumulative `program-check` suite passed, including inheritance and retirement by another process. |
+
+The opt-in launcher links the strict compiler directly and returns a
+standard Rust child. It exercises Sophia's descriptor fixture. WM file
+grants, Procage child supervision, Factotum admission and a protected
+headless Session remain unverified together in this guest.
+
+The Mini retained `runner-pinned.log`, `runner-dev.log`, `program.log`,
+`development-1798568641.serial` and `development-1798568646.serial` under
+`~/.local/state/sophia-mini/puredarwin/rust/`.
+
+## Protected WM on the PureDarwin virtual display
+
+On December 29, 2026, the [private Session check](../../puredarwin-vm.md#protected-wm-check)
+ran on the Mini with the ARM64 image above, kernel `5fce239` and Procage
+`2c8188c`. The runner linked the strict compiler and selected a single
+program with one policy input and one writable checkpoint directory.
+Sophia supervised the direct child. The pinned kernel still refused the
+grant in `rust-check`.
+
+The WM authenticated through the shared Factotum launch owner and the
+private 9P worker. It negotiated the required capabilities, activated the
+profile and committed two columns on a 640 × 360 output. Engine placed
+the surfaces at (8, 8) and (324, 8), each 308 × 344. The fixture painted
+only committed placements. QEMU returned six exact 1280 × 800 matches.
+
+| Action | Focus |
+| --- | --- |
+| First commit | Left |
+| Wait 47 seconds and press Super+l | Right |
+| Super+h | Left |
+| Click the right column | Right |
+| R, new launch and checkpoint refresh | Right |
+| Super+h in the new epoch | Left |
+
+The first trial missed the client's dirty request after restoration.
+The check now requires that request for the current epoch and output,
+admits its policy generation and commits the refresh before taking input.
+Both processes encountered the sandbox canary denial. Session withdrew
+each launch, reaped each child and verified retirement. Return exited
+successfully. A separate Cocoa run kept focus on the right through two
+restarts and exited on Escape. All inputs came from QEMU's virtual devices.
+
+This establishes a single-process fixture with a real WM client. The
+guest uses the private probe and Sophia's supervisor. General Procage
+lifetime handling, unexpected exits, public socket admission, a login
+session and physical devices remain separate work. The Mini retained
+`verified.log`, `cocoa.log` and the two display captures under
+`~/.local/state/sophia-mini/puredarwin/session/`.
+
+## Preparing the full ARM64 guest
+
+On December 29, 2026, the Mini rebuilt the protected guest after
+`7dbc52380`. The 21 compiler warnings came from helpers whose callers
+only build on Linux. The guest build emitted no warnings. The minimal
+control still matched all six frames, including the first key after
+47 seconds idle and the restored state after restarting the WM.
+
+For a separate test of the [full disk tools](../../puredarwin-vm.md#full-arm64-image),
+Crunch staged the Argon job and a locally built sandbox library on a
+read-only copy of the minimal image. The preparer found both partitions
+and QEMU compared the resulting disk with the modified raw copy byte
+for byte. Both test boots loaded the staged library and compiled a
+parameterized profile. The pinned kernel refused the grant. The
+development kernel ran the protected session with all six frames
+matching. These results cover the preparation and boot code only.
+They do not establish which library the full image ships or that the
+full desktop image boots.
+
+## Full ARM64 guest results
+
+Crunch built `image-arm64-virt-full` from upstream PureDarwin
+`b2385bf56d37946682209cd46994c95c7c43cc72` on December 29, 2026. The
+original image was 8,659,140,608 bytes. The [full guest check](../../puredarwin-vm.md#full-arm64-image)
+used Sophia `4093122e0`, Procage `2c8188c` and development kernel
+`5fce239`. QEMU compared the compressed development disk with the edited
+raw copy byte for byte before transfer.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Original full image | `67f3f9b1b1917edbee2c2f128deb056e1be10e83b5de6bdf0722f2ea0288f6e6` |
+| Packaged sandbox library | `978d65abaaebfe6772dfa0a3365ebc0675ca6b027e461d6e61a874619a34a3c5` |
+| Upstream kernel | `64b6ca05875f73db3cc36a546a5a00ecda9d63a56aa7143492c0f0d375964196` |
+| Development kernel | `d7ce119b2aeacff9343980a99fde51184618819c8c5e964a4f22d1eadc01b676` |
+
+The Mini booted both kernels against the same full userland with 6 GiB
+of guest memory. On both boots, the packaged library resolved the five
+profile and parameter functions and compiled and freed a profile.
+The upstream kernel refused the required program grant. The protected
+session still needs the development compiler and kernel.
+
+One repeat with the stock console login enabled reached the automatic
+login prompt without the test startup marker. The preparer now removes
+both the console login and Argon jobs from the disposable disk. Three
+consecutive stock boots and the stock half of the combined check then
+reported the library success, grant refusal and exit status zero.
+
+On the development boot, all six 1280 × 800 frames matched after one
+readback each. The test covered 47 seconds idle, both keyboard directions,
+a tablet click, restart, checkpoint recovery and another key. The
+supervisor observed two distinct sandbox denials and two retirements.
+Return exited successfully. In the Cocoa window, the right column kept
+focus through two restarts and Escape exited. This covers virtual devices
+and two synthetic surfaces. The guest build emitted no warnings.
+
+On Crunch, four Session tests failed during a parallel workspace run.
+All four passed when run serially with the same all-features binary.
+`RUST_TEST_THREADS=1 cargo xtask check` then passed, including all 1,876
+active Session library tests. The vendored SDK still reported the
+deprecated `fetch_update` call and missing manifest lint inheritance.
+
+The Mac passed the four disk-tool tests, formatting, five selected
+login tests and Clippy on the configuration and runtime libraries. The
+complete Mac workspace still fails to compile under `cargo test` and
+`cargo xtask check`. The failures include Linux memory seals, the
+Linux-only memory advice in ISB and GBM scanout type mismatches.
+
+## Three surfaces and startup order
+
+On December 29, 2026, the Mini saw another stock boot reach the account
+daemons without `SOPHIA_FULL_BOOT`. Console login was already disabled.
+The earlier passes did not isolate the cause. The disposable copy now
+uses the [launchctl startup hook](https://github.com/PureDarwin/PureDarwin/blob/b2385bf56d37946682209cd46994c95c7c43cc72/src/Libraries/XPC/launchctl/launchctl.c#L2421-L2424)
+to start the test once and return before the other daemons load. Three
+stock boots and both combined checks then reached the expected refusal.
+The original full image, sandbox library and both kernels stayed the same.
+
+The virtual keyboard's 3 key adds one opaque surface to the existing
+scene. The WM still chooses geometry and focus. The host compares
+visible pixels against the committed output and reports the original
+signed coordinates, including positions outside the virtual head.
+On the full and minimal disks the external three-surface check matched
+ten frames, including two clicks, a restart with an offscreen surface,
+and navigation after recovery. The two-surface control matched six
+frames on each disk. Each run required one sandbox denial and one
+retirement per launch. The visible full guest also restored the exact
+pre-restart frame. No physical devices or application windows were tested.

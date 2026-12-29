@@ -103,7 +103,7 @@ fn deterministic_random_pixels_and_budget_sequences_match_scalar_scan() {
     for case in 0..512 {
         let len = ((next(&mut seed) % 1024 + 1) * 4) as usize;
         let mut bytes = vec![0; len];
-        for pixel in bytes.chunks_exact_mut(4) {
+        for pixel in bytes.as_chunks_mut::<4>().0 {
             let alpha = (next(&mut seed) & 255) as u8;
             for value in &mut pixel[..3] {
                 *value = (next(&mut seed) % (u64::from(alpha) + 1)) as u8;
@@ -152,7 +152,7 @@ fn mostly_opaque_random_pixels_keep_the_scalar_predicate() {
     for case in 0..256 {
         let len = ((next(&mut seed) % 1024 + 1) * 4) as usize;
         let mut bytes = vec![0; len];
-        for pixel in bytes.chunks_exact_mut(4) {
+        for pixel in bytes.as_chunks_mut::<4>().0 {
             let alpha = if next(&mut seed).is_multiple_of(10) {
                 (next(&mut seed) & 255) as u8
             } else {

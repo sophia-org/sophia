@@ -7,7 +7,7 @@ fn decode_free_colors(
     Ok(XWireRequest::Core(crate::XCoreRequest::FreeColors {
         colormap: XResourceId::new(u64::from(context.byte_order.u32(&bytes[4..8])), 1),
         plane_mask: context.byte_order.u32(&bytes[8..12]),
-        pixels: bytes[12..].chunks_exact(4).map(|pixel| context.byte_order.u32(pixel)).collect(),
+        pixels: bytes[12..].as_chunks::<4>().0.iter().map(|pixel| context.byte_order.u32(pixel)).collect(),
     }))
 }
 
@@ -34,7 +34,7 @@ fn decode_query_colors(
     Ok(XWireRequest::Core(crate::XCoreRequest::QueryColors {
         colormap: XResourceId::new(u64::from(context.byte_order.u32(&bytes[4..8])), 1),
         pixels: pixel_bytes
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|pixel| context.byte_order.u32(pixel))
             .collect(),
     }))
@@ -219,7 +219,7 @@ fn decode_set_clip_rectangles(
         });
     }
     let mut rectangles = Vec::with_capacity(rectangle_bytes.len() / 8);
-    for rectangle in rectangle_bytes.chunks_exact(8) {
+    for rectangle in rectangle_bytes.as_chunks::<8>().0 {
         rectangles.push(Rect {
             x: i32::from(context.byte_order.i16(&rectangle[0..2])),
             y: i32::from(context.byte_order.i16(&rectangle[2..4])),

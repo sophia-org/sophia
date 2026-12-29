@@ -472,7 +472,7 @@ impl PrivateIngress {
             // requests the same number, and the number is what distinguishes
             // one of this producer's requests from another in the context its
             // execution is validated against.
-            let request = self.requests.fetch_update(
+            let request = self.requests.try_update(
                 std::sync::atomic::Ordering::Relaxed,
                 std::sync::atomic::Ordering::Relaxed,
                 |current| current.checked_add(1),

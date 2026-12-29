@@ -24,6 +24,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+#[path = "procage_wm.rs"]
+mod procage_wm;
+
 const SOCKETS: &str = "SOPHIA_LOGIN_RUN_SOCKETS";
 const SERVICE: &[u8] = b"application";
 const AUDIENCE: u64 = 2;

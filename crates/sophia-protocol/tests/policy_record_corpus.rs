@@ -15,7 +15,9 @@ fn corpus_lines(corpus: &str) -> impl Iterator<Item = &str> {
 
 fn decode_hex(text: &str) -> Vec<u8> {
     text.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
@@ -158,8 +160,8 @@ fn shared_record_codecs_match_every_golden_record() {
             "snapshot_output_policy_key" => {
                 assert_eq!(data.len(), 24);
                 let mut encoded = Vec::new();
-                for field in data.chunks_exact(8) {
-                    let value = u64::from_le_bytes(field.try_into().unwrap());
+                for field in data.as_chunks::<8>().0 {
+                    let value = u64::from_le_bytes(*field);
                     assert_eq!(value, 1);
                     encoded.extend(value.to_le_bytes());
                 }

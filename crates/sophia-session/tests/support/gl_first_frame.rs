@@ -404,8 +404,8 @@ fn assert_pixels(pixels: &[u8]) {
         [0x11, 0x99, 0xdd, 0xff],
     ];
     assert_eq!(pixels.len(), (SIZE * SIZE * 4) as usize);
-    for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+    for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         let x = index % SIZE as usize;
-        assert_eq!(pixel, colors[x / (SIZE as usize / 3)], "pixel {index}");
+        assert_eq!(*pixel, colors[x / (SIZE as usize / 3)], "pixel {index}");
     }
 }

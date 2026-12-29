@@ -39,7 +39,7 @@ impl WindowInput {
             self.driver_namespace.raw(),
             self.demo.map_or(0, ClientAdmissionId::raw),
         ];
-        for (to, number) in bytes.chunks_exact_mut(8).zip(numbers) {
+        for (to, number) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(numbers) {
             to.copy_from_slice(&number.to_le_bytes());
         }
         bytes[48..].copy_from_slice(self.window.name().as_bytes());

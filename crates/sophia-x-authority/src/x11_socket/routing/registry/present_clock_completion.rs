@@ -148,7 +148,7 @@ impl XServerFrontendRouteRegistry {
                     clock.rejected = 0;
                 }
                 Some(_) => {
-                    let _ = self.pending_presentations.rejected_clock_samples.fetch_update(
+                    let _ = self.pending_presentations.rejected_clock_samples.try_update(
                         Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
                     clock.rejected = clock.rejected.saturating_add(1).min(crate::runtime::X_PRESENT_CLOCK_REJECTION_LIMIT);
                     clock.lost = clock.rejected == crate::runtime::X_PRESENT_CLOCK_REJECTION_LIMIT;
@@ -177,7 +177,7 @@ impl XServerFrontendRouteRegistry {
             let Some(clock) = p.clock.as_mut().filter(|clock| !clock.lost) else { return Ok(()); };
             let Some(sample) = samples.clone().find(|evidence| evidence.sample.source == clock.binding.source) else { return Ok(()); };
             if sample.historical {
-                let _ = stats.completion_historical_samples.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
+                let _ = stats.completion_historical_samples.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
                 return Ok(());
             }
             let sample = sample.sample;
@@ -194,7 +194,7 @@ impl XServerFrontendRouteRegistry {
         let mut runtime = runtime.as_ref().map(|runtime| runtime.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)).transpose()?;
         if runtime.is_some() {
-            let _ = stats.completion_runtime_locks.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
+            let _ = stats.completion_runtime_locks.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
         }
         let mut pending = stats.entries.lock().map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
         let Some(p) = pending.get_mut(&transaction).filter(|p| !p.phases.completed()) else { return Ok(()); };
@@ -206,7 +206,7 @@ impl XServerFrontendRouteRegistry {
         if let Some(runtime) = runtime.as_deref_mut() {
             let (ready, historical) = runtime.observe_retirement_present_clock(p.window, clock.binding, sample);
             if historical {
-                let _ = stats.completion_historical_samples.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
+                let _ = stats.completion_historical_samples.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
             }
             if ready { self.service_wake.notify(); }
         }

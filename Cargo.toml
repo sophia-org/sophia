@@ -74,6 +74,7 @@ version = "0.1.0"
 rust-version = "1.96"
 
 [workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(sophia_puredarwin)'] }
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]

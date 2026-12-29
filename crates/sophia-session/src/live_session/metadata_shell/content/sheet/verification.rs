@@ -41,7 +41,12 @@ pub(super) fn register(fd: BorrowedFd<'_>, dev: u64, ino: u64, bytes: u64, until
     }
     let mut debit = [0; 25];
     debit[0] = b'E';
-    for (dst, word) in debit[1..].chunks_exact_mut(8).zip([dev, ino, bytes]) {
+    for (dst, word) in debit[1..]
+        .as_chunks_mut::<8>()
+        .0
+        .iter_mut()
+        .zip([dev, ino, bytes])
+    {
         dst.copy_from_slice(&word.to_le_bytes());
     }
     if write(fd, &debit).is_err() {

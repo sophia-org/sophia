@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use sophia_protocol::lock_files::LockResourceId;
 
-use super::leases::{IsbLease, IsbLeases};
+#[cfg(target_os = "linux")]
+use super::leases::IsbLease;
+use super::leases::IsbLeases;
 use crate::SharedPixels;
 
 #[derive(Clone)]
@@ -37,6 +39,7 @@ impl Resources {
     }
 
     /// Preserve every live or retiring lease across connection replacement.
+    #[cfg(target_os = "linux")]
     pub(super) fn take_isb_leases(&mut self) -> Vec<IsbLease> {
         let mut leases: Vec<_> = self
             .images

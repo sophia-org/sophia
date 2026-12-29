@@ -70,7 +70,7 @@ impl DeveloperLaunchTicket {
         let _ = self
             .state
             .phase
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |p| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |p| {
                 matches!(p, 0 | 3 | 4).then_some(2)
             });
         self.shared.owner_wake.notify();

@@ -82,7 +82,7 @@ fn reference_sheet_uses_bundled_text_and_composites_translucent_background() {
             output.size.width, output.size.height
         )
         .unwrap();
-        for pixel in report.frame.bytes.chunks_exact(4) {
+        for pixel in report.frame.bytes.as_chunks::<4>().0 {
             file.write_all(&[pixel[2], pixel[1], pixel[0]]).unwrap();
         }
     }

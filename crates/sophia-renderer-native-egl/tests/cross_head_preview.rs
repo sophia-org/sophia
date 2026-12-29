@@ -363,7 +363,13 @@ fn a_cached_snapshot_can_change_donor_without_changing_image_identity() {
             .buffer
             .unwrap_or_else(|| panic!("turn {turn}: {:?}", report.detail));
         let pixels = read(&path, &buffer);
-        assert!(pixels.chunks_exact(4).all(|pixel| pixel == color));
+        assert!(
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| *pixel == color)
+        );
     }
     recipient.evict_renderer_image_imports(id).unwrap();
     drop(snapshots);

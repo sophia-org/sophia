@@ -1066,7 +1066,7 @@ fn render_cursors_store_the_pictures_premultiplied_pixels() {
     assert_eq!(&image.premultiplied_bgra[0..4], &[0, 0, 0x80, 0x80]);
     // Every channel is at or below its alpha, which is the invariant the
     // engine validates -- so a stored image is always one it could accept.
-    for pixel in image.premultiplied_bgra.chunks_exact(4) {
+    for pixel in image.premultiplied_bgra.as_chunks::<4>().0 {
         assert!(
             pixel[0..3].iter().all(|channel| *channel <= pixel[3]),
             "not premultiplied: {pixel:?}"

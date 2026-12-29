@@ -92,6 +92,36 @@ int main(int argc, char **argv) {
             return fail("stdin must be null");
     }
 
+#ifdef SOPHIA_PROBE_NO_PROCFS
+    /* Only the standalone trial can request a second, private stream.
+       No role protocol or SDK adopts this test-only environment name. */
+    int role = -1;
+    const char *role_text = getenv("PROBE_ROLE_FD");
+    if (role_text) {
+        long n = strtol(role_text, &end, 10);
+        if (*end || n < 3 || n > 0x7fffffff || n == fd || issuer >= 0)
+            return fail("invalid role fd");
+        role = (int)n;
+        length = sizeof(type);
+        if (getsockopt(role, SOL_SOCKET, SO_TYPE, &type, &length) || type != SOCK_STREAM)
+            return fail("role not a stream");
+        length = sizeof(address);
+        if (getpeername(role, &address, &length) || address.sa_family != AF_UNIX)
+            return fail("role not a connected Unix socket");
+        if (fcntl(role, F_GETFD) != 0 || fcntl(role, F_SETFD, FD_CLOEXEC)
+            || fcntl(role, F_GETFD) != FD_CLOEXEC)
+            return fail("role CLOEXEC");
+    }
+    /* The portable trial has no procfs grant. Inspect the descriptor table
+       directly under the inherited, unchanged descriptor limit. */
+    int limit = getdtablesize();
+    if (limit <= fd || limit <= role) return fail("fd limit");
+    for (int i = 3; i < limit; i++) {
+        if (i == fd || i == issuer || i == role) continue;
+        if (fcntl(i, F_GETFD) != -1 || errno != EBADF)
+            return fail("unrelated inherited descriptor");
+    }
+#else
     DIR *directory = opendir("/proc/self/fd");
     if (!directory) return fail("fd inventory");
     struct dirent *entry;
@@ -105,8 +135,24 @@ int main(int argc, char **argv) {
         }
     }
     closedir(directory);
+#endif
     /* What SDK adoption must do; this C observation does not qualify the SDK. */
     if (fcntl(fd, F_SETFD, FD_CLOEXEC) || (issuer >= 0 && fcntl(issuer, F_SETFD, FD_CLOEXEC))) return fail("set CLOEXEC");
+#ifdef SOPHIA_PROBE_SINGLE_PROCESS
+    /* The portable trial runs with process creation denied. */
+    extern int check_wm_resources(void);
+    if (fcntl(fd, F_GETFD) != FD_CLOEXEC) return fail("check CLOEXEC");
+#ifdef SOPHIA_PROBE_NO_PROCFS
+    if (role >= 0) {
+        struct pollfd incoming = { .fd = role, .events = POLLIN };
+        char byte;
+        if (poll(&incoming, 1, 5000) <= 0 || read(role, &byte, 1) != 1
+            || byte != 'R' || write(role, "ROLE", 4) != 4)
+            return fail("role round trip");
+    }
+#endif
+    if (check_wm_resources()) return fail("WM resource check");
+#else
     pid_t child = fork();
     if (child < 0) return fail("fork");
     if (child == 0) {
@@ -116,6 +162,7 @@ int main(int argc, char **argv) {
     int status;
     if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status))
         return fail("ordinary exec exclusion");
+#endif
     if (write(fd, "READY\n", 6) != 6) return fail("write");
     struct pollfd pending = { .fd = fd, .events = POLLIN };
     if (poll(&pending, 1, 5000) <= 0) return fail("owner deadline");

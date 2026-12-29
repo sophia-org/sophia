@@ -27,8 +27,8 @@ fn text_contract_dispatch(
 
 fn xrgb_pixels(bytes: &[u8]) -> Vec<u32> {
     bytes
-        .chunks_exact(4)
-        .map(|pixel| u32::from_le_bytes(pixel.try_into().unwrap()))
+        .as_chunks::<4>().0.iter()
+        .map(|pixel| u32::from_le_bytes(*pixel))
         .collect()
 }
 

@@ -1,0 +1,14 @@
+# Evaluate the launcher independently of Sophia's release toolchain.
+[workspace]
+
+[package]
+name = "sophia-procage-probe"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[dev-dependencies]
+procage = { version = "=0.17.1", default-features = false }
+rustix = "1"
+tempfile = "3"

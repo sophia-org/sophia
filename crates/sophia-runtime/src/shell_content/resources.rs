@@ -759,6 +759,7 @@ impl ContentResourceStore {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn isb_release_pending(&self, resource: ContentResourceId) -> bool {
         self.accepted
             .get(&resource)

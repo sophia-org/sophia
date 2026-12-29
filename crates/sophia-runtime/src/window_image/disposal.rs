@@ -76,7 +76,7 @@ impl Worker {
         let reason = self
             .0
             .fault
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |state| {
                 (state != 0 && state != REPORTED).then_some(REPORTED)
             })
             .ok()?;
@@ -95,7 +95,7 @@ impl Worker {
         }
         self.0
             .available
-            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| n.checked_sub(1))
+            .try_update(Ordering::AcqRel, Ordering::Relaxed, |n| n.checked_sub(1))
             .ok()
             .map(|_| Ticket(self.0.clone()))
     }

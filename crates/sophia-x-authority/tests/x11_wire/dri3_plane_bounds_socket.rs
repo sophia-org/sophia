@@ -177,7 +177,7 @@ fn opaque_dri3_planes_are_bounded_by_their_descriptors_before_any_allocation() {
             "{tag}: answer must be whole 32-byte records, got {} bytes",
             answer.len(),
         );
-        let records = answer.chunks_exact(32).collect::<Vec<_>>();
+        let records = answer.as_chunks::<32>().0;
         let errors = records
             .iter()
             .filter(|record| record[0] == 0)

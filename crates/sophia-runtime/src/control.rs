@@ -197,7 +197,7 @@ impl ControlTicket {
     fn cancel_queued(&self) -> bool {
         self.state
             .phase
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
                 matches!(phase, 0 | 3 | 4).then_some(2)
             })
             .is_ok()

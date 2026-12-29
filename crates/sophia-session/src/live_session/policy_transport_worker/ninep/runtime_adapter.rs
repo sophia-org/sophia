@@ -17,7 +17,25 @@ mod nim_peer_tests;
 pub(super) struct NinePPolicyAdapter {
     startup: FileStartup,
 }
+#[cfg(target_os = "macos")]
+impl super::super::PolicyTransportWorker {
+    pub(in crate::live_session) fn new_private_files(
+        stream: UnixStream,
+        limits: WmFileLimits,
+        qids: super::super::PolicyFilesystemQids,
+        identity: sophia_protocol::PolicyProfileIdentity,
+        authentication: Box<dyn FileAuthenticationFactory>,
+    ) -> Result<Self, String> {
+        let epoch = identity.connection_epoch;
+        let adapter = NinePPolicyAdapter {
+            startup: FileStartup::private(stream, epoch, limits, qids.0, authentication)?,
+        };
+        Self::spawn(adapter, epoch, Some(identity.into())).map_err(|e| e.to_string())
+    }
+}
+
 impl NinePPolicyAdapter {
+    #[cfg(target_os = "linux")]
     pub(super) fn pending(
         endpoint: sophia_runtime::RoleEndpoint,
         supervisor: &sophia_runtime::ProcessSupervisor,

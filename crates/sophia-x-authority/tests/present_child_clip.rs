@@ -169,8 +169,10 @@ impl World {
         let (mut outside, mut missing) = (0, 0);
         for (at, (now, old)) in self
             .seen
-            .chunks_exact(4)
-            .zip(before.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(before.as_chunks::<4>().0)
             .enumerate()
         {
             let (x, y) = (at as i32 % SHOWN.width, at as i32 / SHOWN.width);

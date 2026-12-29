@@ -487,7 +487,9 @@ fn joined(selection_name: &str, mode: Mode) {
             );
             assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[16..20]), 4);
             let advertised: Vec<_> = reply[32..48]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|bytes| read_u32(XByteOrder::LittleEndian, bytes))
                 .collect();
             assert_eq!(

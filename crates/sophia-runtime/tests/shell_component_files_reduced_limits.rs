@@ -113,15 +113,19 @@ fn full_size_images_with_limits(limits: ContentLimits) {
         first
             .cpu_bytes()
             .unwrap()
-            .chunks_exact(4)
-            .all(|p| p == [30, 0, 0, 255])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [30, 0, 0, 255])
     );
     assert!(
         second
             .cpu_bytes()
             .unwrap()
-            .chunks_exact(4)
-            .all(|p| p == [90, 0, 0, 255])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [90, 0, 0, 255])
     );
     let accounting = registry.accounting();
     assert_eq!(accounting.memory.resident, 8 * MIB);

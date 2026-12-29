@@ -164,11 +164,11 @@ fn decode_render(
                 })?;
             require_len(X_RENDER_MAJOR_OPCODE, header_len, bytes.len())?;
             let ids = bytes[12..12 + ids_len]
-                .chunks_exact(4)
+                .as_chunks::<4>().0.iter()
                 .map(|id| context.byte_order.u32(id))
                 .collect::<Vec<_>>();
             let mut glyphs = Vec::with_capacity(count);
-            for entry in bytes[12 + ids_len..header_len].chunks_exact(12) {
+            for entry in bytes[12 + ids_len..header_len].as_chunks::<12>().0 {
                 glyphs.push(XRenderGlyphInfo {
                     width: context.byte_order.u16(&entry[0..2]),
                     height: context.byte_order.u16(&entry[2..4]),
@@ -197,7 +197,7 @@ fn decode_render(
             Ok(XWireRequest::Render(crate::XRenderRequest::RenderFreeGlyphs {
                 glyphset: XResourceId::new(u64::from(context.byte_order.u32(&bytes[4..8])), 1),
                 ids: bytes[8..]
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .map(|id| context.byte_order.u32(id))
                     .collect(),
             }))
@@ -244,7 +244,7 @@ fn decode_render(
             let cursor = context.byte_order.u32(&bytes[4..8]);
             context.validate_new_resource_id(cursor)?;
             let frames = bytes[8..]
-                .chunks_exact(8)
+                .as_chunks::<8>().0.iter()
                 .map(|frame| {
                     (
                         XResourceId::new(u64::from(context.byte_order.u32(&frame[0..4])), 1),
@@ -342,7 +342,7 @@ fn decode_render(
                 source_x: context.byte_order.i16(&bytes[20..22]),
                 source_y: context.byte_order.i16(&bytes[22..24]),
                 trapezoids: body
-                    .chunks_exact(40)
+                    .as_chunks::<40>().0.iter()
                     .map(|trap| crate::XRenderTrapezoid {
                         top: fixed(&trap[0..4]),
                         bottom: fixed(&trap[4..8]),
@@ -373,7 +373,7 @@ fn decode_render(
             }
             let fixed = |slice: &[u8]| context.byte_order.u32(slice) as i32;
             let triangles = if minor == X_RENDER_TRIANGLES_MINOR_OPCODE {
-                body.chunks_exact(24)
+                body.as_chunks::<24>().0.iter()
                     .map(|tri| crate::XRenderTriangle {
                         p1: (fixed(&tri[0..4]), fixed(&tri[4..8])),
                         p2: (fixed(&tri[8..12]), fixed(&tri[12..16])),
@@ -385,7 +385,7 @@ fn decode_render(
                 // means one rasteriser serves all three requests and the
                 // runtime never has to know which arrived.
                 let points: Vec<(i32, i32)> = body
-                    .chunks_exact(8)
+                    .as_chunks::<8>().0.iter()
                     .map(|point| (fixed(&point[0..4]), fixed(&point[4..8])))
                     .collect();
                 points
@@ -601,7 +601,7 @@ fn decode_render_picture_values(
 
 fn decode_render_rectangles(byte_order: XByteOrder, bytes: &[u8]) -> Vec<Rect> {
     bytes
-        .chunks_exact(8)
+        .as_chunks::<8>().0.iter()
         .map(|rectangle| Rect {
             x: i32::from(byte_order.i16(&rectangle[0..2])),
             y: i32::from(byte_order.i16(&rectangle[2..4])),

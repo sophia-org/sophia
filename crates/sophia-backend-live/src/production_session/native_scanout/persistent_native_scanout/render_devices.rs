@@ -77,7 +77,7 @@ static NEXT_ALLOCATION_CONTEXT: AtomicU64 = AtomicU64::new(1);
 
 fn next_allocation_context(counter: &AtomicU64) -> Option<u64> {
     counter
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
             current.checked_add(1)
         })
         .ok()

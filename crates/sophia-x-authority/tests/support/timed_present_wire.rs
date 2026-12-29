@@ -536,7 +536,13 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
         .copied()
         .collect::<Vec<_>>();
     assert_eq!(pixels.len(), 64);
-    assert!(pixels.chunks_exact(4).all(|p| p[..3] == [0x55; 3]));
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[..3] == [0x55; 3])
+    );
     {
         let entries = pending.entries.lock().unwrap();
         assert!(!entries.contains_key(&id));

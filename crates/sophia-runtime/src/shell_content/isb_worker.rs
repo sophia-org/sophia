@@ -494,7 +494,7 @@ static NEXT_VALIDATOR_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::
 ))]
 fn next_validator_serial() -> u64 {
     NEXT_VALIDATOR_SERIAL
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |serial| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |serial| {
             serial.checked_add(1)
         })
         .unwrap_or(0)

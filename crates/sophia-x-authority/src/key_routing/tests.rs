@@ -85,7 +85,7 @@ fn delivery_stops_at_the_focus_rather_than_climbing_past_it() {
     // Only a window above the focus wants the event, and the path ends at the
     // focus, so nobody gets it. The ceiling is the path's last element rather
     // than a rule inside the walk, which is how the two callers can differ.
-    let selects = |window: XResourceId| Ok::<_, ()>(Some(true).filter(|_| window == parent()));
+    let selects = |window: XResourceId| Ok::<_, ()>((window == parent()).then_some(true));
     assert_eq!(
         Ok(XKeyTarget::Unselected),
         x_key_delivery_target(
@@ -102,7 +102,7 @@ fn delivery_stops_at_the_focus_rather_than_climbing_past_it() {
 fn a_do_not_propagate_mask_below_the_focus_stops_the_walk() {
     // The grandchild forbids propagation, so the focus above it is never
     // offered the event even though it would have taken it.
-    let selects = |window: XResourceId| Ok::<_, ()>(Some(true).filter(|_| window == child2()));
+    let selects = |window: XResourceId| Ok::<_, ()>((window == child2()).then_some(true));
     assert_eq!(
         Ok(XKeyTarget::Blocked),
         x_key_delivery_target(
@@ -231,7 +231,7 @@ fn a_block_still_lets_the_focus_be_retried_where_a_caller_asks_for_it() {
     // streams and then trying the focus directly, and its controls pin that.
     // The mask ends the walk up the tree; it does not withdraw the focus's
     // own claim, so Blocked must not short-circuit the retry.
-    let selects = |window: XResourceId| Ok::<_, ()>(Some(true).filter(|_| window == child2()));
+    let selects = |window: XResourceId| Ok::<_, ()>((window == child2()).then_some(true));
     assert_eq!(
         Ok(XKeyTarget::Found {
             window: child2(),
