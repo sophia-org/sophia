@@ -507,6 +507,20 @@ impl ShellComponentSession {
                 .gpu
                 .panel_target(key.grant.connection_epoch, evidence, outputs)?;
         self.sheet_start.check_output(key, output)?;
+        // The journal receipt can outlive the supervised launch. Retain
+        // the exact activation through the worker's last send check.
+        let supervision = self.processes.take_sheet_authority(key).and_then(|authority| {
+            let process = authority.operator_custody().0.try_clone_peer().ok()?;
+            Some(sophia_linux_peer::panel_sheet::Supervision::new(process, move || {
+                authority.live().unwrap_or(false)
+            }))
+        }).ok_or_else(|| {
+            crate::session_println!(
+                "sophia_panel_sheet schema=1 status=stop connection_epoch={} content_grant_epoch={} cause=custody_ended",
+                key.grant.connection_epoch, key.grant.content_grant_epoch
+            );
+            "sheet launch authority unavailable"
+        })?;
         let clock = self.sheet_clocks[key.slot]
             .take()
             .filter(|(active, _)| *active == key)
@@ -516,14 +530,7 @@ impl ShellComponentSession {
             let ShellComponentService::Bar(bar) = service else {
                 return Err("sheet requires the bar");
             };
-            bar.attach_panel_sheet(
-                wire,
-                output,
-                &device,
-                sophia_runtime::image_budget::ImageBudget::new(12 * 1024 * 1024),
-                wake(),
-                clock,
-            )
+            bar.attach_panel_sheet(wire, output, &device, supervision, wake(), clock)
         })??;
         Ok(())
     }

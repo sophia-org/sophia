@@ -186,7 +186,9 @@ fn stop_during_charge_suppresses_send_without_refunding() {
 fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
     use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
     use sophia_linux_peer::{byte_stream, panel_sheet::Listener};
+    use std::sync::Arc;
     struct Debit {
+        revoke: Option<Arc<AtomicBool>>,
         held: u64,
         interrupt: Option<std::os::fd::OwnedFd>,
     }
@@ -197,6 +199,9 @@ fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
         fn retain_source(&mut self, bytes: u64) -> bool {
             assert_eq!(self.held, 0);
             self.held = bytes;
+            if let Some(active) = self.revoke.take() {
+                active.store(false, Ordering::Release);
+            }
             if let Some(socket) = self.interrupt.take() {
                 net::send(socket, b"x", SendFlags::NOSIGNAL).unwrap();
             }
@@ -204,7 +209,13 @@ fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
         }
     }
 
-    for interrupt in [true, false] {
+    for (interrupt, revoke, early) in [
+        (false, true, false),
+        (true, false, false),
+        (false, false, true),
+        (false, false, false),
+    ] {
+        let active = Arc::new(AtomicBool::new(true));
         let (role, _panel) = UnixStream::pair().unwrap();
         byte_stream::restrict(role.as_fd()).unwrap();
         let path = std::env::temp_dir().join(format!("egl-sheet-{}", std::process::id()));
@@ -217,9 +228,17 @@ fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
         )
         .unwrap();
         net::connect(&socket, &SocketAddrUnix::new(&path).unwrap()).unwrap();
-        let endpoint = Endpoint::paired(listener.join(role.as_fd()).unwrap(), LAYOUT);
+        let pin = sophia_linux_peer::socket_peer_pidfd(role.as_fd()).unwrap();
+        let check = active.clone();
+        let supervisor = Supervision::new(pin, move || check.load(Ordering::Acquire));
+        let paired = listener.join(role.as_fd()).unwrap();
+        let endpoint = Endpoint::supervised(supervisor.bind(paired).unwrap(), LAYOUT);
+        if early {
+            active.store(false, Ordering::Release);
+        }
         let mut debit = Debit {
             held: 0,
+            revoke: revoke.then(|| active.clone()),
             interrupt: interrupt.then(|| socket.try_clone().unwrap()),
         };
         let source = std::fs::File::open("/dev/null").unwrap();
@@ -234,10 +253,11 @@ fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
                 &AtomicBool::new(false),
                 Instant::now() + Duration::from_secs(2)
             ),
-            !interrupt
+            !interrupt && !revoke && !early,
+            "launch or socket withdrawn at debit must prevent delivery"
         );
-        assert_eq!(debit.held, LAYOUT.bytes);
-        if !interrupt {
+        assert_eq!(debit.held, if early { 0 } else { LAYOUT.bytes });
+        if !interrupt && !revoke && !early {
             check_received(socket.as_fd(), source.as_fd());
             continue;
         }
@@ -306,7 +326,10 @@ fn two_process_sheet_marker_delivered_once() {
     let mut signal = [0u8];
     stream.read_exact(&mut signal).unwrap();
     assert_eq!(&signal, b"A");
-    let endpoint = Endpoint::paired(pending.join(stream.as_fd()).unwrap(), LAYOUT);
+    let pin = sophia_linux_peer::child_exit_handle(child.id()).unwrap();
+    let supervisor = Supervision::new(pin, || true);
+    let paired = pending.join(stream.as_fd()).unwrap();
+    let endpoint = Endpoint::supervised(supervisor.bind(paired).unwrap(), LAYOUT);
     let (_unused, mut guard) = pair(LAYOUT.bytes);
     assert!(attempt(&mut guard, endpoint, file.as_fd()));
     assert_eq!(guard.held, LAYOUT.bytes);

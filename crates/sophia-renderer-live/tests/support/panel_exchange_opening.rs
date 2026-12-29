@@ -31,8 +31,11 @@ fn paired() -> (Endpoint, OwnedFd, UnixStream, UnixStream) {
     )
     .unwrap();
     net::connect(&side, &SocketAddrUnix::new(&path).unwrap()).unwrap();
+    let pin = sophia_linux_peer::socket_peer_pidfd(role.as_fd()).unwrap();
+    let supervision = sophia_linux_peer::panel_sheet::Supervision::new(pin, || true);
+    let paired = listener.join(role.as_fd()).unwrap();
     (
-        Endpoint::paired(listener.join(role.as_fd()).unwrap(), ACTUAL),
+        Endpoint::supervised(supervision.bind(paired).unwrap(), ACTUAL),
         side,
         role,
         panel,

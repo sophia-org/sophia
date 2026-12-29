@@ -1,9 +1,12 @@
 //! One outgoing handle per charged source. Only a kernel-paired side
-//! channel can reach this worker. Session checks its own grant separately.
+//! channel for the supervised panel can reach this worker. Recheck the
+//! live launch before charging and immediately before the only send.
 use super::{AtomicBool, Layout, Ordering, Reservation};
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
-use sophia_linux_peer::panel_sheet::Peer;
+use sophia_linux_peer::panel_sheet::Recipient;
+#[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+pub use sophia_linux_peer::panel_sheet::Supervision;
 use std::io::IoSlice;
 use std::mem::MaybeUninit;
 use std::os::fd::BorrowedFd;
@@ -18,14 +21,14 @@ pub struct Endpoint {
 
 enum Socket {
     #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
-    Paired(Peer),
+    Paired(Recipient),
     #[cfg(test)]
     Fixture(UnixStream),
 }
 
 impl Endpoint {
     #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
-    pub fn paired(peer: Peer, layout: Layout) -> Self {
+    pub fn supervised(peer: Recipient, layout: Layout) -> Self {
         Self {
             socket: Socket::Paired(peer),
             layout,

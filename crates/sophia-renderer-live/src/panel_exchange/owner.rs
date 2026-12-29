@@ -2,6 +2,7 @@
 //! supplies current device evidence and decides whether to allow a launch.
 //! Only the worker can deliver a handle. No frame or owner call waits for it.
 use super::{Endpoint, Lane, Launch, Opening, Refusal, SheetRequest, timing::Timing};
+use sophia_renderer_native_egl::exchange::handoff::Supervision;
 use sophia_renderer_native_egl::exchange::{
     State,
     capture::{Job, PanelView, Picture, Receipt, Slot, Visibility},
@@ -312,6 +313,7 @@ pub struct Controller {
     retained: Arc<AtomicU64>,
     device: SheetRequest,
     opening: Opening,
+    supervision: Option<Supervision>,
     binding: Option<PanelSheetBinding>,
     copies: Copies<SheetOffer>,
     stopped: Option<&'static str>,
@@ -324,6 +326,7 @@ impl Controller {
         launch: Launch,
         wake: sophia_wake::Notifier,
         clock: Timing,
+        supervision: Supervision,
     ) -> std::result::Result<Self, Refusal> {
         let device = launch.request;
         let retained = launch.debit.retained.clone();
@@ -335,6 +338,7 @@ impl Controller {
             retained,
             device,
             opening,
+            supervision: Some(supervision),
             binding: None,
             copies: Copies::new(lane, clock),
             stopped: None,
@@ -374,6 +378,7 @@ impl Controller {
         self.stopped.get_or_insert(reason);
         self.copies.close();
         self.opening.stop();
+        self.supervision = None;
         self.binding = None;
         self.copies.pending = None;
         self.slots = [None, None];
@@ -555,14 +560,21 @@ impl Controller {
             pitch: l.pitch,
             bytes: l.bytes,
         };
+        // No allocation grant on a known end of the protected launch.
+        let supervision = self
+            .supervision
+            .take()
+            .filter(Supervision::live)
+            .ok_or("custody_ended")?;
         wire.stage_panel_sheet(layout).map_err(|e| e.label())?;
         wire.grant_content_allocation(p.request_id, p.snapshot.clone(), &[])
             .map_err(|_| "allocation_lost")?;
         let (mut binding, actual, peer) = wire.take_panel_sheet().map_err(|e| e.label())?;
-        if binding.snapshot() != p.snapshot
-            || actual != layout
-            || !request.reply(Endpoint::paired(peer, l))
-        {
+        if binding.snapshot() != p.snapshot || actual != layout {
+            return Err("sheet_refused");
+        }
+        let recipient = supervision.bind(peer).map_err(|_| "custody_ended")?;
+        if !request.reply(Endpoint::supervised(recipient, l)) {
             return Err("sheet_refused");
         }
         binding.notify_on_retirement(self.wake.clone());

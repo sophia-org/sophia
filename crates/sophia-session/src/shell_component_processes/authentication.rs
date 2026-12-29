@@ -100,10 +100,6 @@ impl ShellComponentProcesses {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "private sheet join follows separately")
-    )]
     pub(crate) fn take_sheet_authority(
         &mut self,
         key: ComponentConnectionKey,

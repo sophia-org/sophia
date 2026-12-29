@@ -3,6 +3,7 @@
 use super::super::PanelComponentService;
 use super::*;
 use sophia_backend_live::{LiveProductionVisualRuntime, LiveRenderDeviceIdentitySnapshot};
+use sophia_linux_peer::panel_sheet::Supervision;
 use sophia_protocol::{ContentAllocationRequest, ContentGrant, TransactionId};
 use sophia_renderer_live::panel_exchange::{
     Controller, CopyBudget, Launch, PanelClock, Placement, Record, SheetRequest,
@@ -65,6 +66,7 @@ pub(super) struct Sheet {
     output: HeadlessOutput,
     node: LiveRenderDeviceIdentitySnapshot,
     budget: ImageBudget,
+    supervision: Option<Supervision>,
     wake: sophia_wake::Notifier,
     clock: Option<PanelClock>,
     covered: bool,
@@ -85,7 +87,7 @@ impl PanelComponentService {
         wire: &mut ShellTransportConnection<'_>,
         output: HeadlessOutput,
         node: &LiveRenderDeviceIdentitySnapshot,
-        budget: ImageBudget,
+        supervision: Supervision,
         wake: sophia_wake::Notifier,
         clock: PanelClock,
     ) -> Result<(), &'static str> {
@@ -107,7 +109,8 @@ impl PanelComponentService {
             grant: self.grant(),
             output,
             node: node.clone(),
-            budget,
+            budget: ImageBudget::new(3 * EXTENT),
+            supervision: Some(supervision),
             wake,
             covered: clock.locked(),
             clock: Some(clock),
@@ -281,6 +284,7 @@ impl Sheet {
             return;
         }
         self.stopped = Some(reason);
+        self.supervision = None;
         crate::session_println!(
             "sophia_panel_sheet schema=1 status=stop connection_epoch={} content_grant_epoch={} cause={reason}",
             self.grant.connection_epoch,
@@ -363,6 +367,11 @@ impl Sheet {
             reserved_bytes: EXTENT,
         };
         if self.running.is_none() {
+            let supervision = self
+                .supervision
+                .take()
+                .filter(Supervision::live)
+                .ok_or("custody_ended")?;
             let budget = CopyBudget {
                 per_target: EXTENT,
                 total: 3 * EXTENT,
@@ -373,6 +382,7 @@ impl Sheet {
                 launch,
                 self.wake.clone(),
                 self.clock.take().ok_or("attempt_ended")?,
+                supervision,
             )
             .map_err(|_| "sheet_refused")?;
             self.running = Some(Running {
