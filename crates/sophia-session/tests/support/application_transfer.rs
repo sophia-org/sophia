@@ -456,3 +456,72 @@ fn retiring_a_configure_after_receipt_rejects_even_an_identically_sized_frame() 
     assert!(matches!(lane.publish(&mut owner), Err(Failure::Stale)));
     assert!(owner.queue.current(lane.surface).is_none());
 }
+
+// The compound Session test owns the clock, never the window's grant
+// or image. Keep the real application connection open until teardown.
+#[cfg(feature = "experimental-panel-transfer")]
+pub(crate) struct WindowPeer {
+    owner: Owner,
+    lane: Lane,
+    _app: Application,
+    now: Instant,
+}
+
+#[cfg(feature = "experimental-panel-transfer")]
+impl WindowPeer {
+    pub(crate) fn open(name: &str) -> Self {
+        let (mut owner, app) = Owner::connect(name);
+        let lane = owner.bind(&app);
+        Self {
+            owner,
+            lane,
+            _app: app,
+            now: Instant::now(),
+        }
+    }
+
+    pub(crate) fn draw(&mut self, n: u64) {
+        self.lane
+            .show(&mut self.owner, n, self.now, &picture(n as u8));
+    }
+
+    pub(crate) fn withhold_suffix(&mut self, n: u64) {
+        let request = self.lane.begin(&mut self.owner, n, self.now).unwrap();
+        self.lane.send(request, &picture(n as u8)[..BYTES - 1]);
+        assert_eq!(
+            self.lane.turn(&mut self.owner, self.now),
+            Ok(Step::Progress)
+        );
+        assert_eq!(self.lane.turn(&mut self.owner, self.now), Ok(Step::Waiting));
+        assert!(matches!(
+            self.lane.publish(&mut self.owner),
+            Err(Failure::Incomplete)
+        ));
+        self.retained(n - 1);
+    }
+
+    fn retained(&mut self, n: u64) {
+        assert!(self.owner.queue.use_next(self.lane.surface, true).is_none());
+        let current = self.owner.queue.current(self.lane.surface).unwrap();
+        assert_eq!(current.id().frame, n);
+        assert_eq!(current.bytes(), picture(n as u8));
+    }
+
+    pub(crate) fn expire(mut self, n: u64) {
+        let due = offer(n, self.now).deadline;
+        assert_eq!(
+            self.lane
+                .turn(&mut self.owner, due - Duration::from_nanos(1)),
+            Ok(Step::Waiting)
+        );
+        assert_eq!(self.lane.turn(&mut self.owner, due), Err(Failure::Deadline));
+        assert!(matches!(
+            self.lane.publish(&mut self.owner),
+            Err(Failure::Closed)
+        ));
+        self.retained(n - 1);
+        let budget = self.owner.images.budget.clone();
+        drop(self);
+        assert_eq!(budget.used(), 0);
+    }
+}

@@ -575,4 +575,4 @@ fn monotonic_usec() -> u64 {
 }
 
 #[path = "../../tests/support/application_images.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;

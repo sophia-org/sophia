@@ -1,0 +1,41 @@
+// Disposable Session conformance profile only. No public file or capability.
+// Single Linux bar. Session supplies one positive epoch for all three IDs.
+// The exact private welcome selects 16 and 0x02000783. Ordinary records use
+// the revision 8 subset. Reject other profiles and never replay a failed loan.
+// One offer at a time. The offer number is the frame number starting at one.
+// All IDs, sizes, sequence numbers and fixed fields must match before use.
+fixture "private-panel-pt3" byte-order="little" {
+    control "pixel-trial" {
+        prefix magic=0 length-u32=4 connection-u64=8 grant-u64=16 channel-u64=24
+        read "PT3D" size=88 {
+            u64 offset=32 "topology" "allocation" "allocation-generation" "output" "output-generation" "width" "height"
+            values 1 1 1 1 1 1920 24
+        }
+        write "PT3O" size=128 {
+            u64 offset=32 "number" "resource" "generation" "allocation" "allocation-generation" "output" "output-generation" "topology"
+            values "n" "n" 1 1 1 1 1 1
+            i32 offset=96 "width" "height" "stride" "format" "x" "y" "damage-width" "damage-height"
+            values 1920 24 7680 1 0 0 1920 24
+        }
+        // The two events share the normal journal and cumulative ACK.
+        event "PT3Q" size=96 {
+            u64 offset=32 "sequence" "number" "resource" "generation"
+            values "seq" "n" "n" 1
+            i32 offset=64 "x" "y" "width" "height"
+            values 0 0 1920 24
+            u64 offset=80 "bytes" "reserved"
+            values 184320 0
+        }
+        // Success requires ResourceStatus accepted first. Any other outcome
+        // ends this run. Only the separate ResourceReleased returns a reader.
+        event "PT3R" size=96 {
+            u64 offset=32 "sequence" "number" "resource" "generation" "reserved" "reserved" "reserved" "reason"
+            values "seq" "n" "n" 1 0 0 0 0
+        }
+    }
+    stream "t533.sock" {
+        u64 offset=0 "number" "bytes"
+        values "n" 184320
+        bytes offset=16 size=184320 format="premultiplied-bgra"
+    }
+}

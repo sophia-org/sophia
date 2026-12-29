@@ -64,6 +64,11 @@ pub use backing::SheetKey;
     feature = "experimental-panel-transfer"
 ))]
 mod panel;
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+pub use panel::frames::PanelFrameLane;
 #[cfg(any(
     test,
     feature = "test-support",

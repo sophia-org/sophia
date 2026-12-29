@@ -7,6 +7,12 @@ use crate::EngineInstance;
 use crate::private_transfer::{Failure, Input, Offer, Receiver, Request, Scope, Step, Target};
 use std::time::Instant;
 
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+pub(super) mod frames;
+
 struct Pending {
     resource: ContentResourceId,
     owner: Arc<()>,
@@ -25,6 +31,7 @@ pub struct PanelReceiver<I> {
 
 /// The description comes from the live allocation owner. The byte stream
 /// cannot select either the allocation or the resource generation.
+#[derive(Clone)]
 pub struct PanelUpload {
     pub description: ContentResourceBegin,
     pub transaction: TransactionId,
@@ -146,12 +153,10 @@ impl<I: Input> PanelReceiver<I> {
         self.input.invalidate_baseline();
     }
 
-    fn advance(
-        &mut self,
-        store: &mut ContentResourceStore,
-        scope: Scope,
-        read_at: Option<Instant>,
-    ) -> Result<Step, Failure> {
+    fn reservation<'a>(
+        &self,
+        store: &'a ContentResourceStore,
+    ) -> Result<(ContentResourceId, &'a Transfer), Failure> {
         let pending = self.pending.as_ref().ok_or(Failure::Incomplete)?;
         let resource = pending.resource;
         let transfer = store
@@ -163,6 +168,16 @@ impl<I: Input> PanelReceiver<I> {
                     .is_some_and(|p| p.ptr_eq(&Arc::downgrade(&pending.owner)))
             })
             .ok_or(Failure::Stale)?;
+        Ok((resource, transfer))
+    }
+
+    fn advance(
+        &mut self,
+        store: &mut ContentResourceStore,
+        scope: Scope,
+        read_at: Option<Instant>,
+    ) -> Result<Step, Failure> {
+        let (resource, transfer) = self.reservation(store)?;
         if let Some((reason, transaction)) = transfer.stopped {
             self.input.close();
             self.pending = None;

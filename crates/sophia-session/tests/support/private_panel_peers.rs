@@ -1,0 +1,153 @@
+//! Both roles use the bounded receiver. Admission, application offers,
+//! the application clock and the final display choices are supplied.
+use super::*;
+use crate::namespace_launch::images::tests::transfer::WindowPeer;
+use std::process::{Child, Command, Stdio};
+
+#[test]
+fn a_partial_panel_and_a_partial_window_each_leave_the_other_running() {
+    let _slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut session = Session::new("shared-streams");
+    let mut window = WindowPeer::open("shared-streams");
+    let (key, path) = session.begin_private(std::process::id());
+    let (tell, pause) = channel();
+    let (resume, wait) = channel();
+    let peer = std::thread::spawn(move || {
+        let mut panel = PrivatePanel::connect(&path, key.grant);
+        panel.draw(1);
+        panel.draw_with_pause(2, || {
+            tell.send(()).unwrap();
+            wait.recv_timeout(WAIT).unwrap();
+        });
+        for n in 3..=22 {
+            panel.draw(n);
+        }
+        panel
+    });
+    while pause.try_recv().is_err() {
+        assert!(!peer.is_finished());
+        session.turn();
+    }
+    // A panel writer still owes one byte. Do not let its deadline
+    // advance the application fixture's independent supplied clock.
+    for n in 1..=20 {
+        session.turn();
+        assert_eq!(session.accepted(1), 1);
+        let (number, _, _) = session.owner.connections[1]
+            .trial
+            .as_ref()
+            .unwrap()
+            .request
+            .unwrap();
+        assert_eq!(number, 2);
+        let (frame, lease) = session.held[0].leases.front().unwrap();
+        assert_eq!(*frame, 1);
+        check_pixels(1, HEIGHT, lease.cpu_bytes().unwrap()).unwrap();
+        window.draw(n);
+    }
+    window.withhold_suffix(21);
+    resume.send(()).unwrap();
+    let mut panel = session.join(peer);
+    assert_eq!(session.accepted(1), 22);
+    window.expire(21);
+    session.held[0].release(0);
+    session.held[0].keep = 0;
+    let panel = session.join(std::thread::spawn(move || {
+        panel.draw(23);
+        panel.collect(23);
+        panel.peer.no_event();
+        panel
+    }));
+    assert_eq!(session.accepted(1), 23);
+    session.close();
+    drop(panel);
+}
+
+// The child owns the SDK, both sockets and its drawing memory. The
+// parent keeps its process handle even when a journal check fails.
+struct Producer(Child);
+impl Drop for Producer {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn sdk(session: &mut Session, frames: u64) -> Running {
+    let mut child = Producer(
+        Command::new(std::env::var_os("SOPHIA_PRIVATE_PANEL_PEER").unwrap())
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let (key, path) = session.begin_private(child.0.id());
+    assert_eq!(key.grant.content_grant_epoch, key.grant.connection_epoch);
+    let mut tx = child.0.stdin.take().unwrap();
+    let mut replies = child.0.stdout.take().unwrap();
+    let (tell, told) = channel();
+    let (go, start) = channel();
+    let thread = std::thread::spawn(move || {
+        writeln!(
+            tx,
+            "{} {} {frames}",
+            key.grant.connection_epoch,
+            path.display()
+        )
+        .unwrap();
+        for (expected, count) in [
+            ("ready\n", 0),
+            ("settled\n", frames),
+            ("returned\n", frames),
+        ] {
+            let mut reply = [0; 9];
+            replies.read_exact(&mut reply[..expected.len()]).unwrap();
+            assert_eq!(&reply[..expected.len()], expected.as_bytes());
+            tell.send(count).unwrap();
+            if count == 0 {
+                start.recv_timeout(WAIT).unwrap();
+                writeln!(tx, "go").unwrap();
+            }
+        }
+        assert_eq!(
+            start.recv_timeout(WAIT),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+        writeln!(tx, "exit").unwrap();
+        drop(tx);
+        let end = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                assert!(status.success(), "{status:?}");
+                break;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(replies.read(&mut [0]).unwrap(), 0);
+    });
+    let mut running = Running { go, told, thread };
+    assert_eq!(session.told(&mut running), 0);
+    running
+}
+
+#[test]
+#[ignore = "requires SOPHIA_PRIVATE_PANEL_PEER built in a separate SDK checkout"]
+fn sdk_panel_with_window_and_neighbours() {
+    let _slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut session = Session::new("sdk-window");
+    let mut window = WindowPeer::open("sdk-window");
+    window.draw(1);
+    let panel = sdk(&mut session, 120);
+    window.withhold_suffix(2);
+    panel.go.send(()).unwrap();
+    session.finish(1, panel);
+    assert_eq!(session.accepted(1), 120);
+    window.expire(2);
+    session.close();
+    stalled("sdk-stalled", sdk);
+    flood("sdk-flood", sdk);
+}

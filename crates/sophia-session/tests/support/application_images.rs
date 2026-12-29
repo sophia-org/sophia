@@ -899,4 +899,4 @@ fn one_picture(served: &Served, output: &std::process::Output) {
 mod rings;
 
 #[path = "application_transfer.rs"]
-mod transfer;
+pub(crate) mod transfer;

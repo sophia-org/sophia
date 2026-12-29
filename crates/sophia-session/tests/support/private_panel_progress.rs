@@ -17,6 +17,32 @@ fn word(record: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(record[at..at + 8].try_into().unwrap())
 }
 
+// Match each first-frame record against the SDK vectors. Only assigned
+// epochs and journal positions vary between Session runs.
+fn check_record(tag: &str, bytes: &[u8], grant: ContentGrant, sequence: Option<u64>) {
+    let hex = include_str!("private-panel-pt3.tsv")
+        .lines()
+        .find_map(|line| line.split_once('\t').filter(|(name, _)| *name == tag))
+        .unwrap()
+        .1;
+    assert_eq!(hex.len(), 2 * bytes.len());
+    let mut expected: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    for (at, value) in [
+        (8, grant.connection_epoch),
+        (16, grant.content_grant_epoch),
+        (24, grant.content_grant_epoch),
+    ] {
+        expected[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    if let Some(seq) = sequence {
+        expected[32..40].copy_from_slice(&seq.to_le_bytes());
+    }
+    assert_eq!(expected, bytes);
+}
+
 struct PrivatePanel {
     peer: raw::Peer,
     stream: UnixStream,
@@ -83,6 +109,7 @@ impl PrivatePanel {
                 HEIGHT as u64
             ]
         );
+        check_record("PT3D", &discovery, grant, None);
         panel
     }
 
@@ -165,6 +192,10 @@ impl PrivatePanel {
     }
 
     fn draw(&mut self, n: u64) {
+        self.draw_with_pause(n, || {});
+    }
+
+    fn draw_with_pause(&mut self, n: u64, before_last_byte: impl FnOnce()) {
         let mut offer = b"PT3O".to_vec();
         offer.extend(128u32.to_le_bytes());
         for v in [
@@ -185,17 +216,26 @@ impl PrivatePanel {
         for v in [WIDTH, HEIGHT, WIDTH * 4, 1, 0, 0, WIDTH, HEIGHT] {
             offer.extend(v.to_le_bytes());
         }
+        if n == 1 {
+            check_record("PT3O", &offer, self.grant, None);
+        }
         assert_eq!(
             self.peer.write(CONTROL, &offer),
             (119, 128u32.to_le_bytes().to_vec())
         );
         let request = self.transfer_event(b"PT3Q", n);
+        if n == 1 {
+            check_record("PT3Q", &request, self.grant, Some(self.sequence));
+        }
         assert_eq!(word(&request, 80), FRAME_BYTES);
         let mut bytes = vec![0; FRAME_BYTES as usize];
         paint(n, &mut bytes);
         self.stream.write_all(&n.to_le_bytes()).unwrap();
         self.stream.write_all(&FRAME_BYTES.to_le_bytes()).unwrap();
-        self.stream.write_all(&bytes).unwrap();
+        let (last, prefix) = bytes.split_last().unwrap();
+        self.stream.write_all(prefix).unwrap();
+        before_last_byte();
+        self.stream.write_all(std::slice::from_ref(last)).unwrap();
         let status = decode_shell_file_resource_status(&self.event()).unwrap();
         assert_eq!(status.transaction.raw(), n);
         let ShellContentRecord::ResourceStatus(status) = status.record else {
@@ -206,7 +246,11 @@ impl PrivatePanel {
             (status.status, status.reason, status.admitted_bytes),
             (2, 0, FRAME_BYTES)
         );
-        assert_eq!(word(&self.transfer_event(b"PT3R", n), 88), 0);
+        let release = self.transfer_event(b"PT3R", n);
+        if n == 1 {
+            check_record("PT3R", &release, self.grant, Some(self.sequence));
+        }
+        assert_eq!(word(&release, 88), 0);
         self.submit(
             n + 2,
             ShellContentRecord::ResourceRetire(ContentResourceRetire {
@@ -420,3 +464,6 @@ fn a_killed_private_panel_keeps_only_the_last_reader_charged() {
     session.finish(0, neighbour);
     session.close();
 }
+
+#[path = "private_panel_peers.rs"]
+mod peers;
