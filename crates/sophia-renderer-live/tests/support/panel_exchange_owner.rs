@@ -335,3 +335,44 @@ fn the_summary_separates_slow_cadence_from_three_consecutive_late_copies() {
         (11, 3, 3)
     );
 }
+
+const CLAIM: InitialClaim = InitialClaim {
+    dev: 13,
+    ino: 55,
+    discovery: [7; 128],
+};
+
+#[test]
+fn opening_waits_for_the_worker_and_can_only_confirm_once() {
+    let mut i = Initial::Sent(42);
+    assert_eq!(
+        i.confirm(CLAIM, false, |_| panic!("early comparison")),
+        Ok(false)
+    );
+    assert!(!i.confirmed());
+    assert_eq!(i.confirm(CLAIM, true, |sent| sent == 42), Ok(true));
+    assert!(i.confirmed());
+    assert!(i.confirm(CLAIM, true, |_| panic!("replay")).is_err());
+    assert!(!i.confirmed());
+}
+
+#[test]
+fn refused_or_changed_opening_cannot_recover_by_repeating() {
+    let mut unopened: Initial<()> = Initial::Opening;
+    assert!(unopened.confirm(CLAIM, true, |_| true).is_err());
+    let mut denied = Initial::Sent(());
+    assert!(denied.confirm(CLAIM, true, |_| false).is_err());
+    assert!(denied.confirm(CLAIM, true, |_| true).is_err());
+    for field in 0..3 {
+        let mut changed = CLAIM;
+        let mut i = Initial::Sent(());
+        assert_eq!(i.confirm(CLAIM, false, |_| true), Ok(false));
+        match field {
+            0 => changed.dev += 1,
+            1 => changed.ino += 1,
+            _ => changed.discovery[86] ^= 1,
+        }
+        assert!(i.confirm(changed, true, |_| true).is_err());
+        assert!(i.confirm(CLAIM, true, |_| true).is_err());
+    }
+}

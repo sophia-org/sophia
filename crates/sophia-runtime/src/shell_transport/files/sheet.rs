@@ -377,6 +377,18 @@ impl crate::ShellTransportConnection<'_> {
         self.state.take_panel_sheet(self.content_epochs)
     }
 
+    /// Match the immutable discovery actually served on this live role.
+    /// A query about the original drawing turn cannot match after an offer.
+    pub fn initial_sheet_matches(
+        &mut self,
+        binding: &PanelSheetBinding,
+        record: &[u8; 128],
+    ) -> Result<bool, PanelStop> {
+        self.check_panel_sheet(binding)?;
+        let wire = self.state.wire.as_ref().ok_or(PanelStop::PeerClosed)?;
+        Ok(wire.export().initial_sheet_matches(record))
+    }
+
     pub fn check_panel_sheet(&mut self, binding: &PanelSheetBinding) -> Result<(), PanelStop> {
         self.state.check_panel_sheet(self.content_epochs, binding)
     }

@@ -157,7 +157,7 @@ mod timing;
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]
-pub use owner::{Controller, Frame, PanelSources, Placement, Statistics};
+pub use owner::{Controller, Frame, InitialClaim, PanelSources, Placement, Statistics};
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_pointer_width = "64",

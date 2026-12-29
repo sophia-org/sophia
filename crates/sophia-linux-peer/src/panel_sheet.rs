@@ -7,6 +7,7 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub struct Listener {
     socket: OwnedFd,
@@ -80,14 +81,14 @@ impl Peer {
 /// same launch. Neither is learned from the two incoming connections.
 pub struct Supervision {
     process: OwnedFd,
-    live: Box<dyn Fn() -> bool + Send>,
+    live: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// A paired endpoint bound to one supervised process. The worker keeps the
 /// live check through its last use of the lending socket.
 pub struct Recipient {
     peer: Peer,
-    live: Box<dyn Fn() -> bool + Send>,
+    live: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 fn pidfs_identity(fd: &OwnedFd) -> io::Result<(u64, u64)> {
@@ -101,10 +102,10 @@ fn pidfs_identity(fd: &OwnedFd) -> io::Result<(u64, u64)> {
 }
 
 impl Supervision {
-    pub fn new(process: OwnedFd, live: impl Fn() -> bool + Send + 'static) -> Self {
+    pub fn new(process: OwnedFd, live: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self {
             process,
-            live: Box::new(live),
+            live: Arc::new(live),
         }
     }
 
@@ -128,6 +129,12 @@ impl Supervision {
 }
 
 impl Recipient {
+    /// Keep only the launch observation for the original issuer. Neither
+    /// the delivery socket nor the role stream is held open by the check.
+    pub fn launch_check(&self) -> Arc<dyn Fn() -> bool + Send + Sync> {
+        self.live.clone()
+    }
+
     pub fn checked_socket(&self) -> io::Result<BorrowedFd<'_>> {
         let socket = self.peer.checked_socket()?;
         if !(self.live)() {

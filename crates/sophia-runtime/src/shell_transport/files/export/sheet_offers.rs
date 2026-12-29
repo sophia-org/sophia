@@ -85,6 +85,14 @@ impl Channel {
 }
 
 impl ShellFiles {
+    pub(in crate::shell_transport) fn initial_sheet_matches(&self, record: &[u8; 128]) -> bool {
+        !self.revoked
+            && self.attached
+            && self.sheet.as_ref().is_some_and(|ch| {
+                ch.opened && ch.last == 0 && ch.pending.is_none() && ch.record == *record
+            })
+    }
+
     pub(super) fn open_sheet_writer(&mut self) -> Result<Handle, Errno> {
         let ch = self.sheet.as_mut().ok_or(Errno::ESTALE)?;
         if ch.opened {

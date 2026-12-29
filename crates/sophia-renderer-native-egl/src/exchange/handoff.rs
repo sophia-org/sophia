@@ -12,9 +12,25 @@ use std::mem::MaybeUninit;
 use std::os::fd::BorrowedFd;
 #[cfg(test)]
 use std::os::unix::net::UnixStream;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+/// A live comparison with the descriptor submitted by this worker.
+/// Nothing is recorded for a cancelled, short or failed send. This has
+/// no authority outside this loan and carries no descriptor of its own.
+pub struct Delivery {
+    sent: Arc<OnceLock<(u64, u64)>>,
+    live: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+
+impl Delivery {
+    pub fn matches(&self, device: u64, inode: u64) -> bool {
+        self.sent.get() == Some(&(device, inode)) && (self.live)()
+    }
+}
+
 pub struct Endpoint {
+    sent: Arc<OnceLock<(u64, u64)>>,
     socket: Socket,
     layout: Layout,
 }
@@ -27,10 +43,26 @@ enum Socket {
 }
 
 impl Endpoint {
+    pub fn delivery(&self) -> Delivery {
+        let live = match &self.socket {
+            #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+            Socket::Paired(peer) => peer.launch_check(),
+            #[cfg(test)]
+            Socket::Fixture(_) => Arc::new(|| true) as Arc<dyn Fn() -> bool + Send + Sync>,
+            #[cfg(not(any(test, all(target_pointer_width = "64", target_has_atomic = "64"))))]
+            _ => unreachable!(),
+        };
+        Delivery {
+            sent: self.sent.clone(),
+            live,
+        }
+    }
+
     #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
     pub fn supervised(peer: Recipient, layout: Layout) -> Self {
         Self {
             socket: Socket::Paired(peer),
+            sent: Arc::default(),
             layout,
         }
     }
@@ -83,6 +115,11 @@ impl Loan<'_> {
 
 impl Charged<'_> {
     fn send(self, stop: &AtomicBool, until: Instant) -> bool {
+        // Borrow the exact retained object across fstat and sendmsg.
+        // A successful debit alone never publishes a delivery.
+        let Ok(source) = rustix::fs::fstat(self.source) else {
+            return false;
+        };
         let rights = [self.source];
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut ancillary = SendAncillaryBuffer::new(&mut space);
@@ -103,7 +140,11 @@ impl Charged<'_> {
                 SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
             ),
             Ok(1)
-        )
+        ) && self
+            .endpoint
+            .sent
+            .set((source.st_dev, source.st_ino))
+            .is_ok()
     }
 }
 

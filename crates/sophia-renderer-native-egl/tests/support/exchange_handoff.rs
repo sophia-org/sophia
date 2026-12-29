@@ -44,6 +44,7 @@ fn pair(limit: u64) -> (Endpoint, Guard) {
     (
         Endpoint {
             socket: Socket::Fixture(socket),
+            sent: Arc::default(),
             layout: LAYOUT,
         },
         Guard {
@@ -116,11 +117,21 @@ fn check_received(socket: BorrowedFd<'_>, source: BorrowedFd<'_>) {
 
 #[test]
 fn one_charged_handle_first_debit_then_one_marker() {
-    let (source, _) = UnixStream::pair().unwrap();
+    let (source, other) = UnixStream::pair().unwrap();
     let (endpoint, mut guard) = pair(LAYOUT.bytes);
+    let delivery = endpoint.delivery();
+    let actual = rustix::fs::fstat(&source).unwrap();
+    let different = rustix::fs::fstat(&other).unwrap();
+    assert!(!delivery.matches(actual.st_dev, actual.st_ino));
     assert!(attempt(&mut guard, endpoint, source.as_fd()));
     assert_eq!(guard.held, LAYOUT.bytes);
     check_received(guard.observe.as_fd(), source.as_fd());
+    assert!(
+        delivery.matches(actual.st_dev, actual.st_ino),
+        "missing identity for delivered object"
+    );
+    assert!(!delivery.matches(actual.st_dev ^ 1, actual.st_ino));
+    assert!(!delivery.matches(different.st_dev, different.st_ino));
     assert_eq!(guard.observe.read(&mut [0]).unwrap(), 0);
 }
 
@@ -233,6 +244,7 @@ fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
         let supervisor = Supervision::new(pin, move || check.load(Ordering::Acquire));
         let paired = listener.join(role.as_fd()).unwrap();
         let endpoint = Endpoint::supervised(supervisor.bind(paired).unwrap(), LAYOUT);
+        let delivery = endpoint.delivery();
         if early {
             active.store(false, Ordering::Release);
         }
@@ -256,9 +268,20 @@ fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
             !interrupt && !revoke && !early,
             "launch or socket withdrawn at debit must prevent delivery"
         );
+        let actual = rustix::fs::fstat(&source).unwrap();
+        assert_eq!(
+            delivery.matches(actual.st_dev, actual.st_ino),
+            !interrupt && !revoke && !early,
+            "a debit is not a delivery"
+        );
         assert_eq!(debit.held, if early { 0 } else { LAYOUT.bytes });
         if !interrupt && !revoke && !early {
             check_received(socket.as_fd(), source.as_fd());
+            active.store(false, Ordering::Release);
+            assert!(
+                !delivery.matches(actual.st_dev, actual.st_ino),
+                "revoked delivery still matches"
+            );
             continue;
         }
         let mut token = [0; 2];

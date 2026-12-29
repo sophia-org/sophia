@@ -31,6 +31,45 @@ fn write(b: &mut Bound, handle: &mut Handle, bytes: &[u8]) -> Result<u32, Errno>
 }
 
 #[test]
+fn initial_sheet_covers_the_entire_discovery_and_only_the_first_turn() {
+    use sophia_9p::ReadOutcome;
+    let (mut b, _client, binding, mut h) = ready();
+    let files = b.wire().export_mut();
+    let mut read = files.open(&Node::Sheet, OpenFlags(0)).unwrap();
+    let ReadOutcome::Ready(data) = files.read(&Node::Sheet, &mut read, 0, 128).unwrap() else {
+        panic!("missing published sheet")
+    };
+    let record: [u8; 128] = data.to_vec().try_into().unwrap();
+    let matches = |b: &mut Bound, bytes: &[u8; 128]| {
+        b.state
+            .connection(&mut b.epochs)
+            .initial_sheet_matches(&binding, bytes)
+    };
+    assert!(matches(&mut b, &record).unwrap());
+    for i in 0..record.len() {
+        let mut changed = record;
+        changed[i] ^= 1;
+        assert!(
+            !matches(&mut b, &changed).unwrap(),
+            "changed discovery at byte {i}"
+        );
+    }
+    let (mut other, _other_client, _, _) = ready();
+    assert!(matches(&mut other, &record).is_err());
+    write(&mut b, &mut h, &offer(1, 0)).unwrap();
+    assert!(!matches(&mut b, &record).unwrap());
+    let token = b
+        .state
+        .poll_panel_sheet(&b.epochs, &binding)
+        .unwrap()
+        .unwrap();
+    b.state
+        .release_panel_sheet(&mut b.epochs, &binding, token, SheetOutcome::Withdrawn)
+        .unwrap();
+    assert!(!matches(&mut b, &record).unwrap());
+}
+
+#[test]
 fn wrong_or_busy_sheet_offer_never_changes_the_counter() {
     let (mut b, _client, binding, mut h) = ready();
     let first = offer(1, 0);

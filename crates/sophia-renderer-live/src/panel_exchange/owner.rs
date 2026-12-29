@@ -2,7 +2,7 @@
 //! supplies current device evidence and decides whether to allow a launch.
 //! Only the worker can deliver a handle. No frame or owner call waits for it.
 use super::{Endpoint, Lane, Launch, Opening, Refusal, SheetRequest, timing::Timing};
-use sophia_renderer_native_egl::exchange::handoff::Supervision;
+use sophia_renderer_native_egl::exchange::handoff::{Delivery, Supervision};
 use sophia_renderer_native_egl::exchange::{
     State,
     capture::{Job, PanelView, Picture, Receipt, Slot, Visibility},
@@ -92,6 +92,52 @@ struct Copies<T> {
 
 type Result<T> = std::result::Result<T, &'static str>;
 const UNKNOWN: &str = "copy_unknown";
+
+/// Comparison data from the verifier. Numbers alone do not authorize an import.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct InitialClaim {
+    pub dev: u64,
+    pub ino: u64,
+    pub discovery: [u8; 128],
+}
+
+/// The socket can become readable before the worker reports online. Keep
+/// exactly one request while waiting for the normal worker wake.
+enum Initial<T> {
+    Opening,
+    Sent(T),
+    Waiting(T, InitialClaim),
+    Confirmed,
+    Closed,
+}
+
+impl<T> Initial<T> {
+    fn confirm(
+        &mut self,
+        claim: InitialClaim,
+        online: bool,
+        check: impl FnOnce(T) -> bool,
+    ) -> Result<bool> {
+        let sent = match std::mem::replace(self, Self::Closed) {
+            Self::Sent(sent) => sent,
+            Self::Waiting(sent, prior) if prior == claim => sent,
+            _ => return Err("sheet_refused"),
+        };
+        if !online {
+            *self = Self::Waiting(sent, claim);
+            return Ok(false);
+        }
+        if !check(sent) {
+            return Err("sheet_refused");
+        }
+        *self = Self::Confirmed;
+        Ok(true)
+    }
+
+    fn confirmed(&self) -> bool {
+        matches!(self, Self::Confirmed)
+    }
+}
 
 impl<T> Copies<T> {
     fn new(lane: Lane, timing: Timing) -> Self {
@@ -315,6 +361,7 @@ pub struct Controller {
     opening: Opening,
     supervision: Option<Supervision>,
     binding: Option<PanelSheetBinding>,
+    initial: Initial<Delivery>,
     copies: Copies<SheetOffer>,
     stopped: Option<&'static str>,
 }
@@ -340,6 +387,7 @@ impl Controller {
             opening,
             supervision: Some(supervision),
             binding: None,
+            initial: Initial::Opening,
             copies: Copies::new(lane, clock),
             stopped: None,
         })
@@ -380,6 +428,7 @@ impl Controller {
         self.opening.stop();
         self.supervision = None;
         self.binding = None;
+        self.initial = Initial::Closed;
         self.copies.pending = None;
         self.slots = [None, None];
     }
@@ -391,6 +440,33 @@ impl Controller {
                 .each_ref()
                 .map(|s| s.as_ref().map(Arc::downgrade)),
         }
+    }
+
+    /// Called only on the launch verifier's channel for this exact controller.
+    /// The verifier is responsible for authenticating the caller independently.
+    /// Retry the same request after the worker wake only on Ok(false).
+    pub fn confirm_initial_sheet(
+        &mut self,
+        wire: &mut ShellTransportConnection<'_>,
+        claim: InitialClaim,
+    ) -> Result<bool> {
+        let result = if self.stopped.is_some() || self.copies.lane.unknown() {
+            Err("sheet_refused")
+        } else {
+            self.initial
+                .confirm(claim, self.copies.lane.online(), |sent| {
+                    self.binding.as_ref().is_some_and(|binding| {
+                        matches!(
+                            wire.initial_sheet_matches(binding, &claim.discovery),
+                            Ok(true)
+                        )
+                    }) && sent.matches(claim.dev, claim.ino)
+                })
+        };
+        if let Err(reason) = result {
+            self.stop(reason);
+        }
+        result
     }
 
     pub fn bound(&self) -> bool {
@@ -521,6 +597,9 @@ impl Controller {
             && copies.lane.online()
             && let Some(offer) = wire.poll_panel_sheet(binding).map_err(|e| e.label())?
         {
+            if !self.initial.confirmed() {
+                return Err("sheet_refused");
+            }
             let (number, received) = (offer.number(), offer.received());
             if let Some((offer, status)) = copies.submit(offer, number, received)? {
                 wire.release_panel_sheet(binding, offer, status)
@@ -574,7 +653,9 @@ impl Controller {
             return Err("sheet_refused");
         }
         let recipient = supervision.bind(peer).map_err(|_| "custody_ended")?;
-        if !request.reply(Endpoint::supervised(recipient, l)) {
+        let endpoint = Endpoint::supervised(recipient, l);
+        self.initial = Initial::Sent(endpoint.delivery());
+        if !request.reply(endpoint) {
             return Err("sheet_refused");
         }
         binding.notify_on_retirement(self.wake.clone());
