@@ -8,7 +8,7 @@ fn one_panel() -> (Bound, Pipeline) {
     let peer = UnixStream::connect(state.socket_path()).unwrap();
     let accepted = state.endpoint.poll_expected().unwrap().unwrap();
     let (f, client, _) = Fixture::attach_over(1024, (accepted, peer), 0x0400_0783);
-    let mut b = Bound::with_transport(f, state);
+    let mut b = Bound::with_transport(f, state, 2);
     let state = &mut b.state;
     state.capabilities = 0x0400_0783;
     state.store_grant = GRANT;

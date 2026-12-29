@@ -166,7 +166,7 @@ fn site(i: usize) -> Site {
         allocation: [11 + i as u64, 4],
         output: [21 + i as u64, 5],
         size: Size {
-            width: [1920, 2560][i],
+            width: [1920, 2560, 1920][i],
             height: 24,
         },
         target: SurfaceId::new(i as u32, 3),

@@ -64,6 +64,10 @@ fn tx(n: u64) -> TransactionId {
 
 impl Bound {
     fn new(f: Fixture) -> Self {
+        Self::with_count(f, 2)
+    }
+
+    fn with_count(f: Fixture, count: usize) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
             "panel-owner-{}-{}",
@@ -75,10 +79,10 @@ impl Bound {
             rustix::process::geteuid().as_raw(),
         )
         .unwrap();
-        Self::with_transport(f, state)
+        Self::with_transport(f, state, count)
     }
 
-    fn with_transport(f: Fixture, mut state: ShellComponentTransport) -> Self {
+    fn with_transport(f: Fixture, mut state: ShellComponentTransport, count: usize) -> Self {
         let limits = ContentLimits::prototype(GRANT);
         let mut epochs = ContentEpochRegistry::new(limits.max_session_retiring_bytes).unwrap();
         epochs.admit(limits.clone()).unwrap();
@@ -87,21 +91,21 @@ impl Bound {
         state.wire = Some(Box::new(f.wire));
         state.capabilities = CAPABILITIES;
         let store = epochs.allocations_mut(GRANT).unwrap();
-        let outputs = [0, 1].map(|i| {
+        let outputs = (0..count).map(|i| {
             let s = snapshot(i);
             ContentOutputFactsEntry {
                 output: s.output,
                 local_width: s.logical.width,
-                local_height: [1080, 720][i],
+                local_height: [1080, 720, 480][i],
                 scale_generation: s.scale_generation,
                 scale_numerator: s.scale_numerator,
                 scale_denominator: 1,
             }
         });
         store
-            .publish_outputs(tx(70), TOPOLOGY, outputs.to_vec())
+            .publish_outputs(tx(70), TOPOLOGY, outputs.collect())
             .unwrap();
-        for i in 0..2 {
+        for i in 0..count {
             let s = snapshot(i);
             let n = 1 + i as u64;
             store
@@ -143,6 +147,9 @@ impl Bound {
         self.state.wire.as_mut().unwrap()
     }
     fn config(&mut self, socket: UnixStream) -> PanelChannel {
+        self.config_for(socket, 2)
+    }
+    fn config_for(&mut self, socket: UnixStream, count: usize) -> PanelChannel {
         let (report, faults) = std::sync::mpsc::sync_channel(1);
         self.faults = Some(faults);
         PanelChannel {
@@ -150,13 +157,13 @@ impl Bound {
             grant: GRANT,
             topology: TOPOLOGY,
             channel: 17,
-            outputs: [0, 1]
+            outputs: (0..count)
                 .map(|i| PanelOutput {
                     output: snapshot(i).output,
                     allocation: snapshot(i).allocation,
                     target: site(i).target,
                 })
-                .into(),
+                .collect(),
             engine: EngineInstance::next().unwrap(),
             budget: self.budget.clone(),
             socket,
@@ -259,6 +266,39 @@ fn rehearsal_refuses_just_the_repeated_target_before_debit() {
     bound.start(valid).unwrap();
     assert!(bound.wire().export().disclose_transfer());
     assert!(bound.budget.used() > 0);
+}
+
+// Check the private panel owner with a matching channel and one real
+// allocation per output. A stale or mismatched topology also stops setup.
+#[test]
+fn private_panel_admits_one_or_two_live_targets_and_refuses_three_before_debit() {
+    let _resident_slot = resident_test_slot();
+    for count in 1..=3 {
+        let (fixture, _client, _root) = Fixture::attach(1024);
+        let mut bound = Bound::with_count(fixture, count);
+        let (rx, _tx) = UnixStream::pair().unwrap();
+        let config = bound.config_for(rx, count);
+        assert_eq!(config.outputs.len(), count);
+        let store = bound.epochs.allocations(GRANT).unwrap();
+        assert_eq!(store.facts_generation(), config.topology);
+        assert_eq!(store.outputs().len(), count);
+        assert_eq!(store.snapshots().len(), count);
+        for output in &config.outputs {
+            let panel = store.panel_allocation(output.allocation).unwrap();
+            assert_eq!(panel.output, output.output);
+        }
+        if count <= 2 {
+            bound.start(config).unwrap();
+            assert!(bound.wire().export().disclose_transfer());
+            assert!(bound.budget.used() > 0);
+        } else {
+            assert_eq!(bound.start(config), Err(PanelStop::OutputChange));
+            assert!(!bound.wire().export().disclose_transfer());
+            assert_eq!((bound.budget.used(), bound.watches()), (0, 0));
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            assert!(!bound.budget.disposal_started());
+        }
+    }
 }
 
 #[test]
