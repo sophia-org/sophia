@@ -110,6 +110,9 @@ def prepare(binary, profiles=None):
         files = desktop_files(binary, debugfs) if binary else sandbox_files()
         if profiles:
             files.extend(profiles.files())
+            # Keep long suites off the serial input line. Verify the script with the binaries.
+            Path("profile-tests").write_bytes(profiles.command() + b"\n")
+            files.append(("profile-tests", "profile-tests"))
         for src, dest in files:
             run(debugfs, "-w", "-R", f"write {src} /{dest}", "root.ext4", stdout=sys.stderr)
             run(debugfs, "-R", f"dump /{dest} verify-{dest}", "root.ext4")
@@ -177,6 +180,16 @@ def check_tablet(stream, pictures):
     command(stream, "send-key", keys=[dict(type="qcode", data="r")])
 
 
+def guest_status(log):
+    # A long echoed command can wrap immediately before the literal EXIT=$?.
+    for line in log.splitlines(keepends=True):
+        if line.startswith(b"EXIT=") and line.endswith((b"\r", b"\n")):
+            code = line[5:].rstrip(b"\r\n")
+            if code.isdigit():
+                return int(code)
+    return None
+
+
 def interact(vm):
     print("PureDarwin ready. Click to focus, Space steps, R resets, Return or Esc quits.", flush=True)
     with open("serial", "rb") as serial:
@@ -186,11 +199,11 @@ def interact(vm):
             tail = tail[-1024:] + serial.read(4096)
             if b"panic(cpu" in tail:
                 raise RuntimeError(f"desktop stopped: {tail!r}")
-            for line in tail.splitlines(keepends=True):
-                if line.startswith(b"EXIT=") and line.endswith((b"\r", b"\n")):
-                    if line.strip() == b"EXIT=0":
-                        return
-                    raise RuntimeError(f"desktop stopped: {tail!r}")
+            status = guest_status(tail)
+            if status == 0:
+                return
+            if status is not None:
+                raise RuntimeError(f"desktop stopped: {tail!r}")
             time.sleep(.25)
     if vm.returncode:
         raise RuntimeError(f"QEMU exited with {vm.returncode}: {tail!r}")
@@ -201,9 +214,10 @@ def exercise(vm, reference, sandbox, profiles=None):
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             log = Path("serial").read_bytes()
-            if vm.poll() is not None or b"panic(cpu" in log or any(line.startswith(b"EXIT=") and line != b"EXIT=0" for line in log.splitlines()):
+            status = guest_status(log)
+            if vm.poll() is not None or b"panic(cpu" in log or status not in (None, 0):
                 break
-            if marker in log:
+            if (status == 0 if marker == b"EXIT=0" else marker in log):
                 return
             time.sleep(.1)
         raise RuntimeError(f"guest did not reach {marker!r}: {log[-800:]!r}")
@@ -212,7 +226,7 @@ def exercise(vm, reference, sandbox, profiles=None):
     if sandbox:
         guest_command = b"uname -a; /sandbox-check"
         if profiles:
-            guest_command += b" && " + profiles.command()
+            guest_command += b" && . /profile-tests"
         vm.stdin.write(guest_command + b"; echo EXIT=$?\r")
         vm.stdin.flush()
         wait(b"EXIT=0")

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "${1:-}" in
-    pidinfo-check|sysctl-check|mach-check|ports-check|modes-check|info-check|signal-check)
+    pidinfo-check|sysctl-check|mach-check|ports-check|modes-check|info-check|signal-check|program-check)
         exec python3 -B "$(dirname "$0")/puredarwin.py" "$@"
         ;;
 esac
@@ -10,7 +10,7 @@ if [[ $# == 1 && $1 == sandbox-check ]]; then
     exec python3 -B tools/darwin/puredarwin.py sandbox-check
 fi
 if [[ $# != 1 || ( $1 != desktop && $1 != desktop-check ) ]]; then
-    echo 'usage: tools/darwin/run desktop | desktop-check | sandbox-check | (pidinfo-check | sysctl-check | mach-check | ports-check | modes-check | info-check | signal-check) PD_TREE [KERNEL]' >&2
+    echo 'usage: tools/darwin/run desktop | desktop-check | sandbox-check | (pidinfo-check | sysctl-check | mach-check | ports-check | modes-check | info-check | signal-check | program-check) PD_TREE [KERNEL]' >&2
     exit 2
 fi
 export CARGO_SLOTS=1

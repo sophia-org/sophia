@@ -607,3 +607,54 @@ handles confer no file access. A real Procage launch also still faces
 the case-sensitive volume check and the missing library in the
 pinned image. The Mini retained `signal/guest-kc-1798567406.serial`
 and the runner logs under `~/.local/state/sophia-mini/procage-freebsd/`.
+
+## Native program grants in PureDarwin
+
+On 29 December 2026, the Mini ran the
+[program grant test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-a-program-grant-in-puredarwin)
+against the local PureDarwin fork. Commit `f75862b` implements strict
+version 14. Commit `7b8e8df` adds the case and Unicode fixtures.
+Crunch built the ARM64 kernel collection with SHA-256
+`af8b97fabe7cbd1f8bfb7e51dc032096fd1c34a29b471985bcd1baff7f143e90`.
+The Procage channel input had the same digest as in the
+[version 13 trial](#strict-channel-profile-in-puredarwin).
+
+The guest's development `sandbox-exec -G` opened the absolute command
+before installing the profile. The kernel bound its descriptor to
+the `procage.exec.program` rule. The launcher required a written
+acknowledgement and a sandboxed credential before execution. The
+descriptor closed on exec. The profile stores no transferable grant.
+The kernel compares the live vnode, its generation and the path on
+a case-sensitive mount. It releases the grant storage with the last
+profile reference. The release check now uses the count after the
+decrement. XNU's `OSDecrementAtomic` returned the old count.
+
+| Guest trial | Result |
+| --- | --- |
+| Designated binary and a fork that inherited the grant | Read and execution succeeded. |
+| Different binary or the same policy installed without a grant | Execution failed. |
+| Separate grant retired in a second sandbox | The first sandbox could still launch its program. |
+| Identical bytes with a capitalized initial or a decomposed accent | Reads and execution failed for both names. |
+| Original file moved and a copy put at its old name | Both executions failed. Restoring the original file and name allowed execution. |
+| Explicit path denial after the grant rule | The launcher exited 126 and the kernel logged the denial. |
+| No program rule with `-G` | The launcher refused installation. |
+| Retirement by an inheriting process | Subsequent execution failed in both processes. A new open in the parent failed. A second retirement returned `ENOENT`. |
+
+The pinned kernel accepted the version 6 control, refused version 14
+and supplied no acknowledgement for the new call. Version 13 passed
+the signal checks before refusing the new channel profile. The longer
+suite exceeded the guest's serial input line on one boot. The runner
+now checks the script bytes on the temporary guest disk and sends a
+short command. It accepts only a complete numeric exit status.
+
+This exercised the native guest launcher under the policy emitted by
+Procage 0.17.1 before host path resolution. The Rust Procage launcher
+still uses macOS extension tokens and rejects this volume. The tests
+cover a regular file on the guest's ext4 root. They do not establish
+content immutability, separate executable mapping controls or revocation
+of already open descriptors. Retirement affects future matches and
+leaves running code alone. No protected Sophia Session ran.
+
+The Mini retained `guest-kc-1798568114.serial`, `verified.log`,
+`stock.log`, `signal.log` and `desktop.log` in
+`~/.local/state/sophia-mini/procage-freebsd/program/`.

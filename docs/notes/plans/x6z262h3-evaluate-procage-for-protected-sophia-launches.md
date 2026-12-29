@@ -66,11 +66,16 @@ rejects the volume. The [channel profile test](#test-the-channel-profile-in-pure
 installs the unmodified strict policy in the development guest and
 requires the kernel to deny execution without a grant.
 
-Next, establish a working `procage.exec.program` grant. The fork's
-compatibility handles confer no authority. Test one designated program,
-a different program, a different sandbox and retirement of the grant.
-Keep the existing negative control. Verify case-sensitive path handling
-and the launcher API before attempting a protected Session.
+The [program grant test](#test-a-program-grant-in-puredarwin)
+binds one executable when the guest launcher installs the profile.
+The fork's compatibility handles still confer no authority. Next,
+exercise the native interface from a small Rust child launcher in
+the disposable guest. Confirm that installation, acknowledgement
+and descriptor closure work before exposing it to Procage. Keep
+the macOS token path separate. Verify which case-sensitive paths
+the native backend can accept and keep rejecting unverified paths.
+Repeat the grant and private stream checks together before attempting
+a protected Session.
 [Compare the compilers](#compare-the-puredarwin-compilers)
 after each change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
@@ -320,5 +325,33 @@ prints the source digest and copies the resulting profile unchanged
 into the guest. Require strict compilation, a kernel denial for
 `/signal-guest` and launcher exit 126. Exit 71 means the launcher
 could not install the profile. A protected launch still needs the
-[positive grant test](#host-checks). See the
+[positive grant test](#test-a-program-grant-in-puredarwin). See the
 [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#strict-channel-profile-in-puredarwin).
+
+## Test a program grant in PureDarwin
+
+Use the local PureDarwin branch `sandbox/strict-program-grant` at
+`7b8e8df`. Follow the [ARM64 build steps](#test-process-information-in-puredarwin)
+and set `PD` and `KC` as above. Cache the
+[Procage profile example](#compare-the-puredarwin-compilers) on the
+Mini. From the Sophia root run both commands.
+
+```sh
+tools/darwin/run program-check "$PD"
+tools/darwin/run program-check "$PD" "$KC"
+```
+
+The first boot must accept version 6, refuse version 14 and decline
+to run the command when the kernel ignores a native grant request.
+The second boot repeats the earlier suites, compiles the unchanged
+channel policy and checks its default refusal. The guest launches
+a private copy of the test with `sandbox-exec -G`. Require the grant
+to follow the installed profile across a fork. Verify isolation from
+a second installation, case and normalization variants, a replacement
+at the same path, the moved file, an explicit path denial and
+retirement by an inheriting process.
+
+For the previous kernel control use the version 13 collection. The
+signal trials should finish before the kernel rejects the version 14
+channel profile. Keep the [native results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-program-grants-in-puredarwin)
+separate from Procage launcher admission.

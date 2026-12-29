@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 
 
+PROGRAM = 'file-read* process-exec* file-map-executable (extension "procage.exec.program")'
+
 # Each profile version adds its own compiler and guest tests to the earlier ones.
 PROFILES = {
     "pidinfo-check": (7, ("pidinfo",), "process-info-pidinfo", "yyy"),
@@ -19,6 +21,8 @@ PROFILES = {
                    "process-info* (require-not (target same-sandbox))", "control"),
     "signal-check": (13, ("pidinfo", "sysctl", "mach", "ports", "modes", "info", "signal"),
                      "signal (target others)", "yyy"),
+    "program-check": (14, ("pidinfo", "sysctl", "mach", "ports", "modes", "info", "signal", "program"),
+                      PROGRAM, "control"),
 }
 
 
@@ -51,7 +55,7 @@ class ProfileCheck:
         for test in self.tests:
             policy, guest = test + "-policy", test + "-guest"
             subprocess.run([*compiler, *warnings, tests / (test + "_policy.c"), "-o", policy], check=True)
-            subprocess.run([*cc, *warnings, tests / (test + "_guest.c"), "-o", guest], check=True)
+            subprocess.run([*cc, "-I", lib, *warnings, tests / (test + "_guest.c"), "-o", guest], check=True)
             files.extend([policy, guest])
         if "sysctl" in self.tests:
             subprocess.run([*compiler, *warnings, tests / "ioctl_command.c", "-o", "ioctl-command"], check=True)
@@ -74,13 +78,21 @@ class ProfileCheck:
         if "sysctl" in self.tests:
             commands.append("/ioctl-command")
         if self.kernel:
-            commands.extend(f"/{test}-guest /test-sandbox" for test in self.tests)
+            commands.extend(f"/{test}-guest /test-sandbox" for test in self.tests if test != "program")
             if "signal" in self.tests:
                 # The ordinary compiler may refuse the profile. Require strict success
                 # and a kernel denial for an executable without a grant.
                 commands.extend([
                     "{ /compare /probe.sb; test $? -le 1; }",
                     "{ /test-sandbox -f /probe.sb -- /signal-guest child yyy; test $? = 126; }",
+                ])
+            if "program" in self.tests:
+                base = "(version 1)(allow default)"
+                denied = f'{base}(allow {PROGRAM})(deny process-exec* (literal "/program-guest"))'
+                commands.extend([
+                    f"{{ /test-sandbox -G -p '{base}' /program-guest child control; test $? = 71; }}",
+                    f"{{ /test-sandbox -G -p '{denied}' /program-guest child control; test $? = 126; }}",
+                    "/program-guest /test-sandbox",
                 ])
             if "modes" in self.tests:
                 # Device order varies. Only the boot disk has a second partition.
@@ -95,7 +107,11 @@ class ProfileCheck:
             guest = "/" + self.tests[-1] + "-guest"
             base = "/test-sandbox -p '(version 1)(allow default)"
             commands.append(f"{base}' {guest} child {self.control}")
-            commands.append(f"{{ {base}(deny {self.operation})' {guest} child {self.control}; test $? = 71; }}")
+            action = "allow" if "program" in self.tests else "deny"
+            commands.append(f"{{ {base}({action} {self.operation})' {guest} child {self.control}; test $? = 71; }}")
+            if "program" in self.tests:
+                commands.append(f"{{ /test-sandbox -G -p '(version 1)(allow default)(allow {PROGRAM})' "
+                                f"{guest} child {self.control}; test $? = 71; }}")
         return " && ".join(commands).encode("ascii")
 
     def check(self, log):
@@ -116,6 +132,11 @@ class ProfileCheck:
                            line.endswith(b" deny process-exec /signal-guest") for line in lines):
                     raise RuntimeError("missing denial of ungranted executable")
                 print("PASS  Strict Procage profile installed and denied ungranted execution")
+            if "program" in self.tests:
+                if not any(line.startswith(b"Sandbox: test-sandbox(") and
+                           line.endswith(b" deny process-exec /program-guest") for line in lines):
+                    raise RuntimeError("missing explicit denial of the granted program")
+                print("PASS  Program grants stayed separate and retired across inherited processes")
             if "modes" in self.tests:
                 for marker in (b"MODES guest nosuid=0", b"MODES guest nosuid=1"):
                     if lines.count(marker) != 1:
@@ -127,4 +148,6 @@ class ProfileCheck:
         else:
             if b"the kernel refused the compiled profile" not in log:
                 raise RuntimeError(f"missing kernel refusal: {log[-1200:]!r}")
+            if "program" in self.tests and b"the kernel did not acknowledge the program grant" not in log:
+                raise RuntimeError("missing refusal of the unsupported program grant call")
             print(f"PASS  The pinned kernel accepted version 6 and refused version {self.version}")
