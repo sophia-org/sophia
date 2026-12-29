@@ -621,6 +621,13 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, private build.** [The Session checks](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md)
+cover 16 sources per component, 32 across Session and one 64 MiB
+receiver budget across replacements. Both private SDK producers ran
+beside revision 10. The frame tests use an internal owner. Revision 14
+remains frozen to a mapped ring. Public negotiation, the application
+gate, host evidence and end-to-end frame transactions remain open.
+
 **2026-12-29.** The [t466 decision](#t466) clears the comparison
 dependency for development. Keep the private snapshot. Decide and
 test the shell source limit in a disposable build. The [t444
