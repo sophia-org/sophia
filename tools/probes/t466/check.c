@@ -199,9 +199,13 @@ static void generation_control(int path) {
     free(map);
 }
 
-/* Local process controls. Pixel bytes never enter these pipes. */
+/* Control records only. The child always returns offers on a pipe. */
 enum { FILL = 10, END = 11 };
 struct message { int kind; struct t466_offer offer; };
+
+#ifdef T466_WAKE_CHECK
+#include "wake_check.h"
+#endif
 
 static void transfer(int fd, void *data, size_t n, int sending) {
     uint8_t *p = data;
@@ -216,16 +220,27 @@ static void transfer(int fd, void *data, size_t n, int sending) {
 
 static void send_notice(void *writer, int kind, const struct t466_offer *o) {
     struct message m = {kind, *o};
+#ifdef T466_WAKE_CHECK
+    post_notice(*(int *)writer, m);
+#else
     transfer(*(int *)writer, &m, sizeof m, 1);
+#endif
 }
 
 static void child(const struct t466_layout *l, void *map, int workload, int in, int out) {
     struct t466_producer *p = t466_producer_new(l, map, l->source_bytes, workload);
     CHECK(p);
     unsigned live = 0;
+#ifdef T466_WAKE_CHECK
+    unsigned end = 0;
+#endif
     for (;;) {
+#ifdef T466_WAKE_CHECK
+        struct message m = take_notice(in, &end);
+#else
         struct message m;
         transfer(in, &m, sizeof m, 0);
+#endif
         if (m.kind == END) break;
         if (m.kind == FILL) {
             CHECK(t466_can_produce(p));
@@ -258,7 +273,12 @@ static void trial(uint32_t width, uint32_t height, int path, int supersede,
                         MAP_SHARED | MAP_ANON, -1, 0);
     CHECK(map != MAP_FAILED);
     int requests[2], replies[2];
-    CHECK(pipe(requests) == 0 && pipe(replies) == 0);
+#ifdef T466_WAKE_CHECK
+    open_notices(requests);
+#else
+    CHECK(pipe(requests) == 0);
+#endif
+    CHECK(pipe(replies) == 0);
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (pid == 0) {
@@ -333,6 +353,9 @@ static void trial(uint32_t width, uint32_t height, int path, int supersede,
     close(replies[0]);
     int status;
     CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+#ifdef T466_WAKE_CHECK
+    check_notices(width, height, path, name, sent);
+#endif
     printf("%ux%u %s %s offers=%u read=%u superseded=%u copied=%llu peak=%llu\n",
            width, height, path == T466_DIRECT ? "direct" : "snapshot", name,
            sent, seen, replaced, (unsigned long long)end.bytes_copied,
@@ -342,7 +365,13 @@ static void trial(uint32_t width, uint32_t height, int path, int supersede,
     CHECK(munmap(map, l.source_bytes) == 0);
 }
 
+#ifdef T466_WAKE_CHECK
+int main(int argc, char **argv) {
+    CHECK(argc == 2);
+    select_policy(argv[1]);
+#else
 int main(void) {
+#endif
     const uint32_t sizes[][2] = {{1920,1080}, {2560,1440}, {3840,2160}};
     setbuf(stdout, NULL);
     for (int path = T466_SNAPSHOT; path <= T466_DIRECT; ++path) {

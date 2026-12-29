@@ -42,6 +42,28 @@ a wrong generation, cancellation and damage carried across skipped offers.
 There is no clock or display here. All 30 cases check correctness only.
 The plan allows 3840 × 2160 in software only.
 
+## Compare wake policies on Linux
+
+From this directory run the following command with the same reference fill.
+
+```sh
+sh check-wake.sh "$HOME/dev/niltempus/tools/external-bar/common" 2>wakes.log
+```
+
+The parent puts fill requests, outcomes, releases and the final stop
+in a 32-place queue. The child returns offers on the original pipe.
+One run writes to an eventfd for every queued record. The other skips
+a write while a wake is pending. Both use the same queue, process
+boundaries and software target. Only one process publishes to this
+queue. It finishes the write before posting another notice.
+
+The checks compare all 30 results, including the pixel checks and
+release counts. A final control withholds the first wake. The waiting
+child must detect a queued request with no signal. An outer timeout
+fails the check. The log counts records, eventfd writes and drains for
+each case. Scheduling can change how many writes a drain consumes.
+These counts do not establish presentation latency or CPU savings.
+
 ## Replay the same pictures through Session
 
 From the Sophia root on Linux run
