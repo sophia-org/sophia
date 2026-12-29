@@ -207,6 +207,20 @@ subsequent writer. The empty 9P root still leaves actual WM files,
 activation and layout to test. See `private.log`, `private-loop12.log`
 and `fd-test.log` in the Mini's trial directory.
 
+On Crunch, the same standalone one-stream and two-stream tests passed
+on Linux 6.18.71_1 with Rust 1.101.0 and Landlock ABI 7. The opt-in
+resource test still failed before launch. Procage could only approximate
+the literal file, named socket and trust-handoff rules. Passing a private
+stream removes the need for a socket grant. The other two limits remain.
+
+The Linux workspace check passed at `55f345dbd`, including all six
+promoted archives and the render-node pixel checks. It still emitted a
+deprecation warning in the pinned Rust portal client. At `9cc4278b9`,
+16 launch-channel tests and two login tests passed on Linux. These use
+Sophia's existing launcher. The Procage supervisor trial runs on macOS
+only. See `linux5.log`, `linux5-resources.log`, `gate101e-linux.log` and
+`private-linux-check.log` in the Mini's trial directory.
+
 ## Loading libsandbox in PureDarwin
 
 On 29 December 2026 we tested a copy of the
