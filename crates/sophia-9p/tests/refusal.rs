@@ -56,15 +56,23 @@ fn an_unlisted_number_is_still_a_refusal() {
     }
 }
 
-/// Only Linux's own numbering matches the wire's. `Other` stands for std's
-/// unnamed kind, which stable code cannot match, so no caller decided on it.
+/// Linux used the wire numbers before the portable mapping. Rust 1.96
+/// grouped EIO and EMFILE under Uncategorized. Newer host names must
+/// leave those same wire refusals mapped to Other on every platform.
 #[cfg(target_os = "linux")]
 #[test]
 fn kinds_match_what_linux_callers_saw_before() {
     for (number, name, kind) in VOCABULARY {
         let host = std::io::Error::from_raw_os_error(number as i32).kind();
         if kind == Kind::Other {
-            assert_eq!(format!("{host:?}"), "Uncategorized", "{name}");
+            let label = format!("{host:?}");
+            assert!(
+                matches!(
+                    (number, label.as_str()),
+                    (_, "Uncategorized") | (5, "InputOutputError") | (24, "TooManyOpenFiles")
+                ),
+                "{name}: {label}"
+            );
         } else {
             assert_eq!(kind, host, "{name}");
         }
