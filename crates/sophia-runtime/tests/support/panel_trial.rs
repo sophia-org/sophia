@@ -365,7 +365,7 @@ impl Fixture {
             },
         )
         .unwrap();
-        let (_, fid) = c.walk(root, &[b"pixel-trial"]).unwrap();
+        let (_, fid) = c.walk(root, &[b"pixel-transfer-v1"]).unwrap();
         assert!(matches!(self.reply(c),Reply::Walk(ref q) if q.len()==1));
         c.lopen(fid, 2).unwrap();
         assert!(matches!(self.reply(c), Reply::Lopen { .. }));
@@ -373,7 +373,7 @@ impl Fixture {
     }
 }
 fn first() -> Vec<u8> {
-    let mut b = b"PT3O".to_vec();
+    let mut b = b"ST1O".to_vec();
     b.extend(128u32.to_le_bytes());
     for n in [1u64, 2, 17, 1, 9, 1, 11, 4, 21, 5, TOPOLOGY] {
         b.extend(n.to_le_bytes());
@@ -390,7 +390,7 @@ fn login_alone_discloses_no_transfer_and_no_pixel_storage() {
     f.select();
     assert_eq!(f.grant(UnixStream::pair().unwrap().0), Err(Errno::EACCES));
     let (mut f, mut c, root) = Fixture::attach(512);
-    c.walk(root, &[b"pixel-trial"]).unwrap();
+    c.walk(root, &[b"pixel-transfer-v1"]).unwrap();
     assert!(matches!(
         f.reply(&mut c),
         Reply::Error(sophia_9p_client::records::Errno::ENOENT)
@@ -422,6 +422,13 @@ fn no_reservation_means_no_request_or_partial_journal() {
 fn target_and_generation_must_match_before_any_bytes_are_requested() {
     let _resident_slot = resident_test_slot();
     let (mut f, mut c, fid, _tx) = Fixture::active(280);
+    let mut legacy = first();
+    legacy[..4].copy_from_slice(b"PT3O");
+    c.write(fid, 0, &legacy).unwrap();
+    assert!(matches!(
+        f.reply(&mut c),
+        Reply::Error(sophia_9p_client::records::Errno::EINVAL)
+    ));
     for at in [8, 16, 24, 56, 64, 72, 80, 88] {
         let mut offer = first();
         offer[at] += 1;

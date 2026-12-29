@@ -182,7 +182,7 @@ impl ShellFiles {
         }
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
         if self.disclose_transfer() {
-            entries.push((b"pixel-trial", Node::Trial));
+            entries.push((b"pixel-transfer-v1", Node::Trial));
         }
         #[cfg(all(
             feature = "experimental-panel-loan",

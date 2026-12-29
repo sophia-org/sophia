@@ -93,7 +93,7 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
     let (mut s, mut epochs) = base();
     #[cfg(feature = "experimental-resident-transfer")]
     s.prepare_panel_listener().unwrap();
-    let path = s.socket_path().with_file_name("t533.sock");
+    let path = s.socket_path().with_file_name("pixel-v1.sock");
     let budget = ImageBudget::new(64 << 20);
     let account = test_budget(&budget);
     let (report, faults) = std::sync::mpsc::sync_channel(1);
@@ -123,7 +123,7 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
     loop {
         assert!(Instant::now() < until);
         if let Some(w) = s.poll_negotiation(&mut epochs, 65536).unwrap() {
-            assert_eq!((w.selected_revision, w.capabilities), (16, 0x0200_0783));
+            assert_eq!((w.selected_revision, w.capabilities), (18, 0x0800_0783));
             break;
         }
         sleep(&s, &marks, until, &[]);

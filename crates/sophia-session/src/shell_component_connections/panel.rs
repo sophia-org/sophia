@@ -115,6 +115,11 @@ impl Trial {
 
 impl ShellComponentConnections {
     pub(crate) fn check_trial_profile(&self, slot: usize) -> Result<(), &'static str> {
+        // No host qualifies yet. Even a build with all experimental
+        // features must refuse before creating a listener or launching a bar.
+        if !cfg!(test) {
+            return Err("unqualified_session_transfer");
+        }
         let c = self.connections.get(slot).ok_or("unknown_component")?;
         #[cfg(all(
             feature = "experimental-panel-loan",

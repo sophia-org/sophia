@@ -82,7 +82,7 @@ impl Panels {
     }
     fn request(&mut self, n: u64, index: usize) {
         let b = self.read(96);
-        assert_eq!(&b[..4], b"PT3Q");
+        assert_eq!(&b[..4], b"ST1Q");
         assert_eq!(b[40..48], n.to_le_bytes());
         assert_eq!(b[48..56], (9 + index as u64).to_le_bytes());
         let size = self.f.sites[index].size;
@@ -111,7 +111,7 @@ impl Panels {
         let bytes = (site.size.width * site.size.height * 4) as u64;
         assert_eq!(s.admitted_bytes, if status == 2 { bytes } else { 0 });
         let b = self.read(96);
-        assert_eq!(&b[..4], b"PT3R");
+        assert_eq!(&b[..4], b"ST1R");
         assert_eq!(b[32..40], (header.sequence + 1).to_le_bytes());
         assert_eq!(b[48..56], s.resource.id.to_le_bytes());
         assert_eq!(b[56..64], s.resource.generation.to_le_bytes());
@@ -275,7 +275,7 @@ fn picture_three_settles_while_release_of_one_waits_for_the_outbox() {
     let (rx, tx) = UnixStream::pair().unwrap();
     f.store = Some(crate::ContentResourceStore::new(ContentLimits::prototype(GRANT)).unwrap());
     f.grant(rx).unwrap();
-    let (_, file) = client.walk(root, &[b"pixel-trial"]).unwrap();
+    let (_, file) = client.walk(root, &[b"pixel-transfer-v1"]).unwrap();
     assert!(matches!(f.reply(&mut client),Reply::Walk(ref q) if q.len()==1));
     client.lopen(file, 2).unwrap();
     assert!(matches!(f.reply(&mut client), Reply::Lopen { .. }));

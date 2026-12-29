@@ -158,7 +158,7 @@ fn int(b: &[u8], at: usize) -> i32 {
 }
 fn result(p: &Pending, scope: Scope, seq: u64, event: Result<Request, ContentReason>) -> Vec<u8> {
     let mut b = numbered(
-        if event.is_err() { b"PT3R" } else { b"PT3Q" },
+        if event.is_err() { b"ST1R" } else { b"ST1Q" },
         EVENT,
         &[
             scope.connection,
@@ -253,7 +253,7 @@ impl ShellFiles {
         }
         let mut lanes = Vec::with_capacity(count);
         let mut discovery = numbered(
-            b"PT3D",
+            b"ST1D",
             40 + 48 * count,
             &[
                 self.epoch,
@@ -466,7 +466,7 @@ impl ShellFiles {
         if !t.opened {
             return Err(Errno::EACCES);
         }
-        if b.len() != META || &b[..4] != b"PT3O" || int(b, 4) != META as i32 {
+        if b.len() != META || &b[..4] != b"ST1O" || int(b, 4) != META as i32 {
             return Err(Errno::EINVAL);
         }
         if word(b, 8) != self.epoch

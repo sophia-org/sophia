@@ -68,9 +68,10 @@ fn ordinary_owner_never_selects_the_disposable_profile() {
     s.begin_file_negotiation(&epochs, 1, WAIT, POLICY).unwrap();
     for input in [
         offer(16, 16, 0x0200_0781),
-        offer(16, 16, 0x781),
-        offer(6, 6, 0x0200_0781),
-        offer(1, 16, 0x0200_0781),
+        offer(18, 18, 0x0800_0781),
+        offer(18, 18, 0x781),
+        offer(6, 6, 0x0800_0781),
+        offer(1, 18, 0x0800_0781),
     ] {
         assert!(s.select_negotiation(&mut epochs, 1, POLICY, input).is_err());
     }
@@ -93,13 +94,17 @@ fn one_exact_profile_then_a_fresh_ordinary_handshake() {
     reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
     s.begin_panel_file_negotiation(&epochs, 1, WAIT, POLICY)
         .unwrap();
+    // Neither the old private peer nor its bit under a new revision works.
+    for input in [offer(16, 16, 0x0200_0781), offer(18, 18, 0x0200_0781)] {
+        assert!(s.select_negotiation(&mut epochs, 1, POLICY, input).is_err());
+    }
     for i in 0..64 {
         assert!(
             s.select_negotiation(
                 &mut epochs,
                 1,
                 POLICY,
-                offer(16, 16, 0x0200_0781 ^ (1 << i))
+                offer(18, 18, 0x0800_0781 ^ (1 << i))
             )
             .is_err(),
             "bit {i}"
@@ -114,17 +119,20 @@ fn one_exact_profile_then_a_fresh_ordinary_handshake() {
         (15, 15),
         (15, 16),
         (16, 17),
+        (16, 16),
         (17, 17),
+        (17, 18),
+        (18, 19),
     ] {
         assert!(
-            s.select_negotiation(&mut epochs, 1, POLICY, offer(min, max, 0x0200_0781))
+            s.select_negotiation(&mut epochs, 1, POLICY, offer(min, max, 0x0800_0781))
                 .is_err()
         );
     }
     let (ok, limits) = s
-        .select_negotiation(&mut epochs, 1, POLICY, offer(16, 16, 0x0200_0781))
+        .select_negotiation(&mut epochs, 1, POLICY, offer(18, 18, 0x0800_0781))
         .unwrap();
-    assert_eq!((ok.selected_revision, ok.capabilities), (16, 0x0200_0783));
+    assert_eq!((ok.selected_revision, ok.capabilities), (18, 0x0800_0783));
     assert_eq!(limits.unwrap().grant.connection_epoch, 1);
     assert!(s.image_config.is_none());
     s.disconnect(&mut epochs).unwrap();
@@ -143,7 +151,7 @@ fn one_exact_profile_then_a_fresh_ordinary_handshake() {
     );
     s.begin_file_negotiation(&epochs, 2, WAIT, POLICY).unwrap();
     assert!(
-        s.select_negotiation(&mut epochs, 2, POLICY, offer(16, 16, 0x0200_0781))
+        s.select_negotiation(&mut epochs, 2, POLICY, offer(18, 18, 0x0800_0781))
             .is_err()
     );
     let (rollback, _) = s
@@ -236,7 +244,7 @@ fn sdk_negotiates_only_the_one_selected_panel_connection() {
         if ready {
             state.service_owner_turn(&mut epochs).unwrap();
         } else if let Some(w) = state.poll_negotiation(&mut epochs, 65536).unwrap() {
-            assert_eq!((w.selected_revision, w.capabilities), (16, 0x0200_0783));
+            assert_eq!((w.selected_revision, w.capabilities), (18, 0x0800_0783));
             assert_eq!(state.content_grant().unwrap().connection_epoch, 1);
             ready = true;
         }
@@ -314,10 +322,10 @@ fn sheet_profile_is_exact_and_never_a_byte_or_recovery_choice() {
         let (revision, mask) = if sheet {
             (17, 0x0400_0781)
         } else {
-            (16, 0x0200_0781)
+            (18, 0x0800_0781)
         };
         let opposite = if sheet {
-            offer(16, 16, 0x0200_0781)
+            offer(18, 18, 0x0800_0781)
         } else {
             offer(17, 17, 0x0400_0781)
         };

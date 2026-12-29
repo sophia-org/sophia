@@ -68,7 +68,7 @@ impl ShellComponentTransport {
         }
         let grant = self.content_grant().ok_or_else(refused)?;
         let expected = self.endpoint.active_peer().ok_or_else(refused)?;
-        let path = self.socket_path().with_file_name("t533.sock");
+        let path = self.socket_path().with_file_name("pixel-v1.sock");
         let wire = self.wire.as_mut().ok_or_else(refused)?;
         if wire.image.is_some() || wire.panel.is_some() || wire.listener.is_some() {
             return Err(refused());

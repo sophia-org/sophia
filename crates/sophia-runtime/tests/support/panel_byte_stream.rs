@@ -56,7 +56,7 @@ fn descriptor_policy_precedes_both_listeners_or_refuses_the_trial() {
     let path = s.socket_path().to_owned();
     let inode = path.metadata().unwrap().ino();
     let trial = path.with_file_name("t533.9p");
-    let sibling = path.with_file_name("t533.sock");
+    let sibling = path.with_file_name("pixel-v1.sock");
     if prepare_if_supported(&mut s) {
         assert_eq!(s.socket_path(), trial);
         assert!(s.prepare_panel_listener().is_err());

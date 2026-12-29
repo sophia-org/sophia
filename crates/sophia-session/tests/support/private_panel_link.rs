@@ -29,7 +29,7 @@ fn bar_selection_cannot_survive_its_grant_or_reach_another_role() {
     );
     assert!(owner.connections[neighbour].trial.is_none());
     assert!(owner.connections[bar].images.is_none());
-    assert!(!root.join("p/t533.sock").exists());
+    assert!(!root.join("p/pixel-v1.sock").exists());
     owner.close(k).unwrap();
     let next = owner.reserve_attempt(bar).unwrap();
     assert_ne!(k.grant, next.grant);

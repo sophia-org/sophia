@@ -91,7 +91,7 @@ fn sleeping_owner(queued: bool, omit_wake: bool) {
     tx_socket.set_write_timeout(Some(WAIT)).unwrap();
     let cfg = b.config(rx);
     b.start(cfg).unwrap();
-    let (_, file) = c.walk(root, &[b"pixel-trial"]).unwrap();
+    let (_, file) = c.walk(root, &[b"pixel-transfer-v1"]).unwrap();
     assert!(matches!(b.reply(&mut c), Reply::Walk(_)));
     c.lopen(file, 2).unwrap();
     assert!(matches!(b.reply(&mut c), Reply::Lopen { .. }));

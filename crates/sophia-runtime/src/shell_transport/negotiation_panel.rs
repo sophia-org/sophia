@@ -1,10 +1,12 @@
-//! Two private panel profiles. Neither number is a public allocation.
+//! A conformance-only Session transfer and the independent GPU sheet.
 //! A pending handshake owns the selection. Installing, refusing or
 //! dropping it leaves no selector on the next connection.
 use super::*;
 
-const REVISION: u16 = 16;
-const TRANSFER: u64 = 1 << 25;
+// Exact revision and mask from protocol/sophia-shell-transfer-v1.kdl.
+// These never extend the ordinary shell negotiation range.
+const REVISION: u16 = 18;
+const TRANSFER: u64 = 1 << 27;
 const BASE: u64 = SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
     | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
     | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT
@@ -64,6 +66,10 @@ impl ShellComponentTransport {
         timeout: Duration,
         policy: ShellContentAdmissionPolicy,
     ) -> Result<(), ShellTransportError> {
+        // A protected peer alone cannot establish the host storage guarantees.
+        if !cfg!(any(test, feature = "test-support")) {
+            return Err(ShellTransportError::UnsupportedRevision);
+        }
         self.begin_private_panel(epochs, connection_epoch, timeout, policy, Profile::Bytes)
     }
 

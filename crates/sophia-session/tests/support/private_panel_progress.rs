@@ -20,7 +20,7 @@ fn word(record: &[u8], at: usize) -> u64 {
 // Match each first-frame record against the SDK vectors. Only assigned
 // epochs and journal positions vary between Session runs.
 fn check_record(tag: &str, bytes: &[u8], grant: ContentGrant, sequence: Option<u64>) {
-    let hex = include_str!("private-panel-pt3.tsv")
+    let hex = include_str!("../../../../protocol/golden/sophia-shell-transfer-v1.tsv")
         .lines()
         .find_map(|line| line.split_once('\t').filter(|(name, _)| *name == tag))
         .unwrap()
@@ -63,9 +63,9 @@ impl PrivatePanel {
                 sequence: 0,
             },
             ShellV1ClientHello {
-                minimum_revision: 16,
-                maximum_revision: 16,
-                required_capabilities: 0x0200_0781,
+                minimum_revision: 18,
+                maximum_revision: 18,
+                required_capabilities: 0x0800_0781,
             },
         )
         .unwrap();
@@ -74,10 +74,10 @@ impl PrivatePanel {
         let welcome = decode_shell_file_negotiated(&negotiated).unwrap().welcome;
         assert_eq!(
             (welcome.selected_revision, welcome.capabilities),
-            (16, 0x0200_0783)
+            (18, 0x0800_0783)
         );
         peer.ack(&negotiated);
-        let stream = UnixStream::connect(path.with_file_name("t533.sock")).unwrap();
+        let stream = UnixStream::connect(path.with_file_name("pixel-v1.sock")).unwrap();
         stream.set_write_timeout(Some(WAIT)).unwrap();
         let mut panel = Self {
             peer,
@@ -89,9 +89,9 @@ impl PrivatePanel {
         panel.submit(2, allocation(grant));
         let result = decode_shell_file_allocation_result(&panel.event()).unwrap();
         assert_eq!(result.transaction.raw(), 1_000_002);
-        panel.peer.open(CONTROL, b"pixel-trial", 2);
+        panel.peer.open(CONTROL, b"pixel-transfer-v1", 2);
         let discovery = panel.peer.read(CONTROL, 0);
-        assert_eq!(&discovery[..4], b"PT3D");
+        assert_eq!(&discovery[..4], b"ST1D");
         assert_eq!(discovery.len(), 88);
         let fields: Vec<_> = (8..88).step_by(8).map(|at| word(&discovery, at)).collect();
         assert_eq!(
@@ -109,7 +109,7 @@ impl PrivatePanel {
                 HEIGHT as u64
             ]
         );
-        check_record("PT3D", &discovery, grant, None);
+        check_record("ST1D", &discovery, grant, None);
         panel
     }
 
@@ -137,12 +137,12 @@ impl PrivatePanel {
             let bytes = self
                 .peer
                 .try_event_with(|rest| {
-                    let at = if rest.starts_with(b"PT3") { 4 } else { 0 };
+                    let at = if rest.starts_with(b"ST1") { 4 } else { 0 };
                     u32::from_le_bytes(rest[at..at + 4].try_into().unwrap()) as usize
                 })
                 .unwrap();
             self.sequence += 1;
-            let kind = if bytes.starts_with(b"PT3") {
+            let kind = if bytes.starts_with(b"ST1") {
                 assert_eq!(bytes.len(), 96);
                 assert_eq!(word(&bytes, 8), self.grant.connection_epoch);
                 assert_eq!(word(&bytes, 16), self.grant.content_grant_epoch);
@@ -196,7 +196,7 @@ impl PrivatePanel {
     }
 
     fn draw_with_pause(&mut self, n: u64, before_last_byte: impl FnOnce()) {
-        let mut offer = b"PT3O".to_vec();
+        let mut offer = b"ST1O".to_vec();
         offer.extend(128u32.to_le_bytes());
         for v in [
             self.grant.connection_epoch,
@@ -217,15 +217,15 @@ impl PrivatePanel {
             offer.extend(v.to_le_bytes());
         }
         if n == 1 {
-            check_record("PT3O", &offer, self.grant, None);
+            check_record("ST1O", &offer, self.grant, None);
         }
         assert_eq!(
             self.peer.write(CONTROL, &offer),
             (119, 128u32.to_le_bytes().to_vec())
         );
-        let request = self.transfer_event(b"PT3Q", n);
+        let request = self.transfer_event(b"ST1Q", n);
         if n == 1 {
-            check_record("PT3Q", &request, self.grant, Some(self.sequence));
+            check_record("ST1Q", &request, self.grant, Some(self.sequence));
         }
         assert_eq!(word(&request, 80), FRAME_BYTES);
         let mut bytes = vec![0; FRAME_BYTES as usize];
@@ -246,9 +246,9 @@ impl PrivatePanel {
             (status.status, status.reason, status.admitted_bytes),
             (2, 0, FRAME_BYTES)
         );
-        let release = self.transfer_event(b"PT3R", n);
+        let release = self.transfer_event(b"ST1R", n);
         if n == 1 {
-            check_record("PT3R", &release, self.grant, Some(self.sequence));
+            check_record("ST1R", &release, self.grant, Some(self.sequence));
         }
         assert_eq!(word(&release, 88), 0);
         self.submit(
