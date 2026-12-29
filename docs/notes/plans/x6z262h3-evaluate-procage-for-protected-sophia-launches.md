@@ -39,8 +39,9 @@ with weaker protection.
 
 ## Other hosts
 
-**PureDarwin.** Ask whether the minimal ARM64 images should ship the
-existing shared library. The [guest trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#loading-libsandbox-in-puredarwin)
+**PureDarwin.** Track [issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
+for the minimal ARM64 image's shared library. Work on macOS admission
+can proceed independently. The [guest trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#loading-libsandbox-in-puredarwin)
 also found two independent limits on regular expressions and
 case-sensitive paths. Test a native implementation in the
 [development fork](https://github.com/greenm01/procage) only where it can
