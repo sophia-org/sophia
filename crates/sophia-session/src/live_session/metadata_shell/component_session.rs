@@ -510,11 +510,13 @@ impl ShellComponentSession {
         self.sheet_start.check_output(key, output)?;
         // The journal receipt can outlive the supervised launch. Retain
         // the exact activation through the worker's last send check.
-        let supervision = self.processes.take_sheet_authority(key).and_then(|authority| {
+        let render = (evidence.major, evidence.minor);
+        let (supervision, peer) = self.processes.take_sheet_authority(key).and_then(|authority| {
             let process = authority.operator_custody().0.try_clone_peer().ok()?;
-            Some(sophia_linux_peer::panel_sheet::Supervision::new(process, move || {
+            let stat = rustix::fs::fstat(&process).ok()?;
+            Some((sophia_linux_peer::panel_sheet::Supervision::new(process, move || {
                 authority.live().unwrap_or(false)
-            }))
+            }), (stat.st_dev, stat.st_ino)))
         }).ok_or_else(|| {
             crate::session_println!(
                 "sophia_panel_sheet schema=1 status=stop connection_epoch={} content_grant_epoch={} cause=custody_ended",
@@ -526,6 +528,7 @@ impl ShellComponentSession {
             .sheet_start
             .take_verifier(key, output)
             .ok_or("sheet verifier unavailable")?;
+        sheet_launch::identify(&verifier, key, peer, render)?;
         let clock = self.sheet_clocks[key.slot]
             .take()
             .filter(|(active, _)| *active == key)

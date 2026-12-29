@@ -384,3 +384,46 @@ fn launch_failure_cannot_be_rebound() {
     assert!(s.check_output(key(), out).is_err());
     closed(peer);
 }
+
+#[test]
+fn approval_is_an_exact_build_time_digest() {
+    let hex = "42".repeat(32);
+    assert_eq!(
+        reviewed_release("bar-sheet", &hex).unwrap().digest,
+        [0x42; 32]
+    );
+    for bad in [
+        "",
+        &hex[2..],
+        &format!("00{hex}"),
+        &"44+4".repeat(16),
+        &"é".repeat(32),
+    ] {
+        assert!(reviewed_release("bar-sheet", bad).is_none());
+    }
+}
+
+#[test]
+fn selected_owner_observes_the_peer_both_epochs_and_device_before_debit() {
+    use std::io::Read;
+    let (socket, mut owner) = UnixStream::pair().unwrap();
+    let key = ComponentConnectionKey {
+        slot: 0,
+        grant: ContentGrant {
+            connection_epoch: 3,
+            content_grant_epoch: 5,
+        },
+    };
+    identify(&socket, key, (2, 101), (226, 128)).unwrap();
+    let mut received = [0; 52];
+    owner.read_exact(&mut received).unwrap();
+    assert_eq!(&received[..4], b"SES1");
+    for (word, n) in received[4..]
+        .chunks_exact(8)
+        .zip([2u64, 101, 3, 5, 226, 128])
+    {
+        assert_eq!(word, n.to_le_bytes());
+    }
+    drop(owner);
+    assert!(identify(&socket, key, (2, 101), (226, 128)).is_err());
+}

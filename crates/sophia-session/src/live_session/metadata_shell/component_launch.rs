@@ -157,7 +157,10 @@ pub(super) fn base_launch_spec<'a>(
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        ComponentProgram::Sheet(path) => ProcessLaunchSpec::new(path),
+        ComponentProgram::Sheet(path) => {
+            domain = domain.path(ProtectionPath::read_only("/run/sophia-panel"))?;
+            ProcessLaunchSpec::new(path)
+        }
     }
     .env(wire.socket_env(), socket)
     .process_group()

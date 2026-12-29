@@ -9,7 +9,14 @@ fn shell_work_statistics_forward_only_the_exact_opt_in() {
         .protection_domain(
             ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap(),
         );
-    for value in [None, Some(""), Some("0"), Some("true"), Some("01"), Some("1 ")] {
+    for value in [
+        None,
+        Some(""),
+        Some("0"),
+        Some("true"),
+        Some("01"),
+        Some("1 "),
+    ] {
         assert_eq!(
             with_work_statistics(spec.clone(), value.map(OsStr::new)),
             spec,
@@ -65,5 +72,13 @@ fn only_sheet_selection_omits_serve() {
     assert!(sheet.args.is_empty(), "{:?}", sheet.args);
     let mut expected = ordinary;
     expected.args.clear();
+    expected.protection_domain = Some(
+        expected
+            .protection_domain
+            .take()
+            .unwrap()
+            .path(ProtectionPath::read_only("/run/sophia-panel"))
+            .unwrap(),
+    );
     assert_eq!(sheet, expected);
 }

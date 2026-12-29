@@ -6,14 +6,79 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Only a release with an independently verified launch and image handoff
-/// can be reviewed here. The previous transfer digest is unrelated. There
-/// is no approved build, issuer or restart policy in the private stack.
+/// Both values come from the desktop build. The environment of the
+/// running session cannot select an executable or a verifier.
 struct Release {
     file: &'static str,
     digest: [u8; 32],
 }
-const APPROVED: Option<Release> = None;
+fn reviewed_release(file: &'static str, hex: &str) -> Option<Release> {
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut digest = [0u8; 32];
+    for (dst, pair) in digest.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+        *dst = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(Release { file, digest })
+}
+
+fn installed() -> Option<Release> {
+    reviewed_release(
+        option_env!("SOPHIA_PANEL_PROGRAM_NAME")?,
+        option_env!("SOPHIA_PANEL_PROGRAM_SHA256")?,
+    )
+}
+
+fn connect_owner() -> std::io::Result<UnixStream> {
+    use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    use sophia_linux_peer::byte_stream;
+    use std::os::fd::AsFd;
+    let socket = net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )?;
+    byte_stream::restrict(socket.as_fd())?;
+    net::connect(
+        &socket,
+        &SocketAddrUnix::new("/run/sophia-panel/owner.sock")?,
+    )?;
+    byte_stream::verify(socket.as_fd())?;
+    if !net::sockopt::socket_peercred(&socket)?.uid.is_root() {
+        return Err(std::io::Error::other("panel owner must be root"));
+    }
+    Ok(UnixStream::from(socket))
+}
+
+// Bind the authenticated role and the supervisor's actual bwrap peer to
+// this connection before the renderer is allowed to register any bytes.
+pub(super) fn identify(
+    verifier: &UnixStream,
+    key: ComponentConnectionKey,
+    peer: (u64, u64),
+    render: (u32, u32),
+) -> Result<()> {
+    use rustix::net::{SendFlags, send};
+    let fields = [
+        peer.0,
+        peer.1,
+        key.grant.connection_epoch,
+        key.grant.content_grant_epoch,
+        u64::from(render.0),
+        u64::from(render.1),
+    ];
+    let mut header = [0u8; 52];
+    header[..4].copy_from_slice(b"SES1");
+    for (word, value) in header[4..].chunks_exact_mut(8).zip(fields) {
+        word.copy_from_slice(&value.to_le_bytes());
+    }
+    if send(verifier, &header, SendFlags::DONTWAIT | SendFlags::NOSIGNAL) != Ok(header.len()) {
+        return Err("panel owner registration failed".into());
+    }
+    Ok(())
+}
 
 // A failed reservation also spends this process's launch. The renderer has
 // a separate claim that must precede its own memory reservation.
@@ -47,11 +112,22 @@ impl Startup {
         roles: &[ShellComponentConfig],
         policy: ShellContentAdmissionPolicy,
     ) -> Self {
+        let release = installed();
+        let owner = release.as_ref().and_then(|_| {
+            connect_owner()
+                .map_err(|_| {
+                    if let Some(slot) = roles.iter().position(|r| r.role == ShellComponentRole::Bar)
+                    {
+                        record(slot, "owner");
+                    }
+                })
+                .ok()
+        });
         Self::select(
             roles,
             policy,
-            APPROVED,
-            None,
+            release,
+            owner,
             crate::namespace_launch::reviewed_programs::ReviewedPrograms::panel,
         )
     }
