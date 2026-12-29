@@ -310,10 +310,13 @@ def boot(binary, reference, profiles=None):
 
 
 if __name__ == "__main__":
-    from sandbox_profiles import PROFILES, ProfileCheck
+    from sandbox_profiles import PROFILES, ProfileCheck, RustCheck
 
     profiles = None
-    if len(sys.argv) in (3, 4) and sys.argv[1] in PROFILES:
+    if len(sys.argv) in (4, 5) and sys.argv[1] == "rust-check":
+        binary = None
+        profiles = RustCheck(*sys.argv[2:])
+    elif len(sys.argv) in (3, 4) and sys.argv[1] in PROFILES:
         binary = None
         profiles = ProfileCheck(*sys.argv[1:])
     elif sys.argv[1:] == ["sandbox-check"]:
@@ -322,7 +325,7 @@ if __name__ == "__main__":
         binary = Path(sys.argv[1]).resolve(strict=True)
     else:
         modes = " | ".join(PROFILES)
-        raise SystemExit(f"expected sandbox-check, ({modes}) PD_TREE [KERNEL], or a binary and desktop or desktop-check")
+        raise SystemExit(f"expected sandbox-check, rust-check PD_TREE PROCAGE_TREE [KERNEL], ({modes}) PD_TREE [KERNEL], or a binary and desktop or desktop-check")
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
         boot(binary, native_frames(binary) if binary and sys.argv[-1] == "desktop-check" else None, profiles)

@@ -68,14 +68,18 @@ requires the kernel to deny execution without a grant.
 
 The [program grant test](#test-a-program-grant-in-puredarwin)
 binds one executable when the guest launcher installs the profile.
-The fork's compatibility handles still confer no authority. Next,
-exercise the native interface from a small Rust child launcher in
-the disposable guest. Confirm that installation, acknowledgement
-and descriptor closure work before exposing it to Procage. Keep
-the macOS token path separate. Verify which case-sensitive paths
-the native backend can accept and keep rejecting unverified paths.
-Repeat the grant and private stream checks together before attempting
-a protected Session.
+The [Rust launcher](#test-the-rust-launcher-in-puredarwin) exercises
+a separate single-process grant with both private streams. The fork's
+compatibility handles still confer no authority.
+
+Next, grant the WM read access to its candidate file and write access
+to its checkpoint directory in the same guest launch. Check case and
+normalization variants, unrelated files and the public socket. Keep
+rejecting paths whose identity the native backend cannot verify.
+Connect the verified launch to Procage's child supervision and exercise
+the [Session checks](#test-the-supervisor) in the guest. Keep the macOS
+token path separate.
+
 [Compare the compilers](#compare-the-puredarwin-compilers)
 after each change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
@@ -355,3 +359,32 @@ For the previous kernel control use the version 13 collection. The
 signal trials should finish before the kernel rejects the version 14
 channel profile. Keep the [native results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-program-grants-in-puredarwin)
 separate from Procage launcher admission.
+
+## Test the Rust launcher in PureDarwin
+
+On the Mini, set `PD` to PureDarwin branch `sandbox/single-program`
+at `5fce239` and `PROCAGE` to Procage branch `darwin/native-program-probe`
+at `87fee2f`. Use the [ARM64 build steps](#test-process-information-in-puredarwin)
+to build the kernel collection and set `KC` to its path. From the Sophia
+root, cache the dependencies once and run all three checks.
+
+```sh
+export CARGO_SLOTS=1
+(cd tools/probes/procage && cargo-slot sophia-procage cargo build --locked --example profile)
+cargo-slot sophia-procage cargo build --release --locked --manifest-path "$PROCAGE/Cargo.toml" \
+    -p procage --lib --no-default-features --features puredarwin-probe
+tools/darwin/run rust-check "$PD" "$PROCAGE"
+tools/darwin/run rust-check "$PD" "$PROCAGE" "$KC"
+tools/darwin/run program-check "$PD" "$KC"
+```
+
+The runner builds offline, links the strict compiler from `PD` and
+compares the guest policy with the released Procage example byte for
+byte. The pinned kernel must refuse the launch and both streams must
+close. The development kernel must enforce two separate launches.
+Each child checks its descriptors and uses both streams. Require
+`fork` and `posix_spawn` to fail before and after grant retirement.
+The last boot checks the original inheritable grant independently.
+
+The [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#rust-launcher-in-puredarwin)
+cover a disposable child. Keep the feature off in ordinary builds.

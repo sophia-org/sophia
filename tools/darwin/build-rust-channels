@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Called inside the temporary image directory with the Procage build slot held.
+set -euo pipefail
+fork=$1
+source_file=$2
+export MACOSX_DEPLOYMENT_TARGET=15.0
+cargo build --offline --locked --manifest-path "$fork/Cargo.toml" -p procage --lib \
+    --release --no-default-features --features puredarwin-probe --message-format=json-render-diagnostics > artifacts.jsonl
+# Ask Cargo where it placed this build's dependencies.
+deps=()
+while IFS= read -r directory; do
+    deps+=(-L "dependency=$directory")
+done < <(python3 - <<'PYDIR'
+import json
+from pathlib import Path
+with open("artifacts.jsonl") as lines:
+    for directory in sorted({Path(name).parent for item in map(json.loads, lines)
+                             for name in item.get("filenames", []) if name.endswith((".rlib", ".dylib"))}):
+        print(directory)
+PYDIR
+)
+rustc --edition 2024 -O -Dwarnings "$source_file" -o rust-launch \
+    --extern "procage=$CARGO_TARGET_DIR/release/libprocage.rlib" \
+    "${deps[@]}" -C "link-arg=$PWD/sbpl.o"

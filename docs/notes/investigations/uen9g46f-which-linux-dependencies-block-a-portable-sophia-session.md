@@ -658,3 +658,33 @@ leaves running code alone. No protected Sophia Session ran.
 The Mini retained `guest-kc-1798568114.serial`, `verified.log`,
 `stock.log`, `signal.log` and `desktop.log` in
 `~/.local/state/sophia-mini/procage-freebsd/program/`.
+
+## Rust launcher in PureDarwin
+
+On December 29, 2026, the Mini ran the [Rust launcher checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin)
+in disposable ARM64 guests under QEMU. The Procage fork at `87fee2f`
+produced the same profile as the released 0.17.1 example. Its SHA256 was
+`8c2a5d01fba4638205fe2ba713ece057a2d90c843cfc38f04a176792860782be`.
+
+Sophia's supervisor expects one process. The first native grant
+allows inheritance, so PureDarwin `5fce239` adds a separate installation
+call. The restriction stays with the profile when the child retires
+the executable grant. The development kernel collection had SHA256
+`d7ce119b2aeacff9343980a99fde51184618819c8c5e964a4f22d1eadc01b676`.
+
+| Guest | Observation |
+| --- | --- |
+| Pinned kernel | The launcher reported an unsupported grant. Both parent streams reached EOF without a message. |
+| Earlier version 14 kernel | The kernel logged the unknown call and left the acknowledgement untouched. The launcher stopped before execution. |
+| Single-process kernel | Two children passed independently. The kernel denied both attempts to open `/private/var/empty` after installation. Each child saw only the two expected descriptors above standard I/O, set close-on-exec, exchanged messages on both and exited successfully. |
+| Grant retirement | Each child could open its program before retirement. Afterwards a new open failed with `EPERM`. Both `fork` and `posix_spawn` returned `EPERM` before and after retirement. |
+| Original installation call | The cumulative `program-check` suite passed, including inheritance and retirement by another process. |
+
+The opt-in launcher links the strict compiler directly and returns a
+standard Rust child. It exercises Sophia's descriptor fixture. WM file
+grants, Procage child supervision, Factotum admission and a protected
+headless Session remain unverified together in this guest.
+
+The Mini retained `runner-pinned.log`, `runner-dev.log`, `program.log`,
+`development-1798568641.serial` and `development-1798568646.serial` under
+`~/.local/state/sophia-mini/procage-freebsd/rust/`.

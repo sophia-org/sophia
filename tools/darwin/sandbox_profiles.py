@@ -26,6 +26,62 @@ PROFILES = {
 }
 
 
+HERE = Path(__file__).resolve().parent
+PROBE = HERE.parent / "probes/procage"
+
+
+def channel_profile():
+    """Build the released Procage policy independently of the fork under test."""
+    cargo = subprocess.check_output(["rustup", "which", "cargo"], cwd=PROBE, text=True).strip()
+    env = dict(os.environ, PATH=f"{Path(cargo).parent}:{os.environ['PATH']}", CARGO_SLOTS="1")
+    with open("probe.sb", "xb") as profile:
+        subprocess.run(["cargo-slot", "sophia-procage", "cargo", "run", "--locked", "--offline",
+                        "--example", "profile"], cwd=PROBE, env=env, stdout=profile, check=True)
+    digest = hashlib.sha256(Path("probe.sb").read_bytes()).hexdigest()
+    print(f"Procage channel profile SHA256 {digest}", flush=True)
+    return env
+
+
+class RustCheck:
+    def __init__(self, tree, fork, kernel=None):
+        self.lib = Path(tree).resolve(strict=True) / "src/Libraries/libsandbox"
+        self.fork = Path(fork).resolve(strict=True)
+        self.kernel = Path(kernel).resolve(strict=True) if kernel else None
+
+    def extra_drives(self):
+        return []
+
+    def files(self):
+        env = channel_profile()
+        cc = ["clang", "-arch", "arm64", "-mmacosx-version-min=15.0", "-O2", "-I", self.lib]
+        subprocess.run([*cc, "-c", self.lib / "sbpl.c", "-o", "sbpl.o"], check=True)
+        fixture = HERE.parents[1] / "crates/sophia-runtime/tests/support/launch_channel_probe.c"
+        subprocess.run([*cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-DSOPHIA_PROBE_NO_PROCFS", "-DSOPHIA_PROBE_SINGLE_PROCESS",
+                        fixture, HERE / "single_program.c", "-o", "channel-probe"], check=True)
+        subprocess.run(["cargo-slot", "sophia-procage", "bash", HERE / "build-rust-channels",
+                        self.fork, HERE / "rust_channels.rs"], env=env, check=True)
+        return [(name, name) for name in ("probe.sb", "channel-probe", "rust-launch")]
+
+    def command(self):
+        return b"/rust-launch development" if self.kernel else b"/rust-launch pinned"
+
+    def check(self, log):
+        lines = log.splitlines()
+        if not self.kernel:
+            if b"RUST program grant refused" not in lines:
+                raise RuntimeError("missing refusal on the pinned kernel")
+            print("PASS  Rust launcher refused the unsupported grant on the pinned kernel")
+            return
+        if b"RUST private streams passed twice" not in lines:
+            raise RuntimeError("missing private stream results")
+        checks = [line for line in lines if line.startswith(b"Sandbox: rust-launch(")
+                  and line.endswith(b" deny file-read-data /private/var/empty")]
+        if len(set(checks)) != 2:
+            raise RuntimeError("expected two distinct enforced child profiles")
+        print("PASS  Two Rust launches verified the grant, process restrictions and both streams")
+
+
 class ProfileCheck:
     def __init__(self, mode, tree, kernel=None):
         self.version, self.tests, self.operation, self.control = PROFILES[mode]
@@ -61,15 +117,8 @@ class ProfileCheck:
             subprocess.run([*compiler, *warnings, tests / "ioctl_command.c", "-o", "ioctl-command"], check=True)
             files.append("ioctl-command")
         if self.kernel and "signal" in self.tests:
-            probe = Path(__file__).resolve().parents[1] / "probes/procage"
-            cargo = subprocess.check_output(["rustup", "which", "cargo"], cwd=probe, text=True).strip()
-            env = dict(os.environ, PATH=f"{Path(cargo).parent}:{os.environ['PATH']}", CARGO_SLOTS="1")
-            with open("probe.sb", "xb") as profile:
-                subprocess.run(["cargo-slot", "sophia-procage", "cargo", "run", "--locked", "--offline",
-                                "--example", "profile"], cwd=probe, env=env, stdout=profile, check=True)
-            digest = hashlib.sha256(Path("probe.sb").read_bytes()).hexdigest()
-            print(f"Procage channel profile SHA256 {digest}", flush=True)
-            subprocess.run([*compiler, *warnings, probe / "compare_sbpl.c", "-o", "compare"], check=True)
+            channel_profile()
+            subprocess.run([*compiler, *warnings, PROBE / "compare_sbpl.c", "-o", "compare"], check=True)
             files.extend(["compare", "probe.sb"])
         return [(name, name) for name in files]
 
