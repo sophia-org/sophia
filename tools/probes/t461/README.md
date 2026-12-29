@@ -10,8 +10,8 @@ sh tools/probes/t461/check-portable.sh
 ```
 
 The runner builds the Runtime library with test support and links the
-nineteen receiver checks. It also compiles the budget and
-queue modules directly with their eight unit tests. Expect 27 passes.
+nineteen receiver checks and four fixed slot checks. It compiles the budget and
+queue modules directly with their eight unit tests. Expect 31 passes.
 This avoids the full workspace's platform-specific development
 dependencies. The receiver checks use supplied backing and a Unix
 stream or test input. The queue accounting itself needs no OS resource
@@ -30,7 +30,12 @@ sh tools/probes/t461/check-portable.sh --build-only "$bsd_test" x86_64-unknown-f
 ```
 
 Run the resulting file with `--test-threads=1` on the matching system.
-Require the 27 named passes and a successful exit.
+Require the 31 named passes and a successful exit.
+
+The fixed slot tests drive the real receiver with supplied host events.
+They cover the single-copy limit, stale completions, partial row reads,
+expiry, independent progress and retirement. The 64 KiB slot holds
+payload. Native transport costs and scheduling require separate evidence.
 
 The owner reserves one queue allowance before setup. It can give up a
 local reservation on rollback. Before a writer can escape, its host
@@ -188,8 +193,21 @@ two separate cgroups. Both processes hold a copy of the writer. Compare
 one-byte and 8,192-byte sends under the same socket settings. The owner
 checks the unread data after the first process exits, receives a marker
 from the second and observes EOF while that process is still alive.
-Replay the serial log with `python3 tools/probes/t461/linux/check.py LOG --writers`.
-The switch requires both controls. Earlier logs omit them.
+
+The next six controls use a pathname listener with backlog zero and
+descriptor reception disabled. Each ordinary writer creates its own
+socket after entering a fresh one-task group. The observer delays
+accept or accepts and verifies an empty socket before releasing the
+writer. In both cases it waits for writer exit and an empty group
+before checking every unread byte. Early bytes are a negative control.
+The Session owner rejects them at its first peek.
+
+Replay with `python3 tools/probes/t461/linux/check.py LOG --listener`.
+Use `--crunch` for the pinned 6.18.71_1 image and its predicted sender
+counter and payload for each write size. The older `--writers` option
+requires just the shared-writer controls in addition to the launch
+matrix. The [single-writer results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-writer-with-default-socket-settings)
+explain the accounting limits.
 
 Expect one four-task control, eight named Session cases, sixteen SDK
 launches and a successful check of the serial log. The control uses

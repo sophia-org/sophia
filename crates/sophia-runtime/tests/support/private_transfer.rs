@@ -761,3 +761,6 @@ fn display_custody_cannot_be_reacquired_from_another_lane() {
 
 #[path = "writer_copies.rs"]
 mod writer_copies;
+
+#[path = "copy_slot.rs"]
+mod copy_slot;

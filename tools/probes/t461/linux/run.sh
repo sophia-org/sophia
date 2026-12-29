@@ -49,4 +49,4 @@ timeout -k 3s 120s env -i PATH=/usr/bin:/bin LANG=C \
     -serial stdio -kernel /kernel -initrd /initrd \
     -append 'console=ttyS0 quiet loglevel=3 rdinit=/init sophia.t461=disposable panic=-1' </dev/null \
     | stdbuf -oL tr -d '\r' | tee "$root/console"
-python3 "$here/check.py" "$root/console" --writers
+python3 "$here/check.py" "$root/console" --listener

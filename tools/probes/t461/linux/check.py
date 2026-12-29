@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def verify(text, *, require_streams=False):
+def verify(text, *, require_streams=False, require_listener=False, crunch=False):
     def need(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -21,9 +21,10 @@ def verify(text, *, require_streams=False):
     for stage, tasks in (("full", "[1-4]"), ("end", "0")):
         need(len(re.findall(rf"(?m)^sample control-{stage} tasks={tasks}" + sample, head)) == 1,
              "incomplete task control")
+    require_listener |= crunch
     streams = [line for line in head.splitlines()
                if line.startswith(("stream ", "sample stream-"))]
-    if require_streams or streams:
+    if require_streams or require_listener or streams:
         need(len(streams) == 14, "incomplete writer controls")
         pids = set()
         options = set()
@@ -44,6 +45,41 @@ def verify(text, *, require_streams=False):
             need(min(receive, send, queued) > 0 and queued == drained, "wrong stream accounting")
             options.add((receive, send))
         need(len(pids) == 4 and len(options) == 1, "mismatched stream controls")
+    listeners = [line for line in text.splitlines()
+                 if line.startswith(("listener ", "sample listener-"))]
+    if require_listener or listeners:
+        need(streams and len(listeners) == 18 and all(line in head for line in listeners),
+             "incomplete listener controls")
+        observed = {}
+        for i, (phase, chunk) in enumerate(itertools.product(("pending", "accepted"),
+                                                            (1, 8192, 32768))):
+            full, end, receipt = listeners[3 * i:3 * i + 3]
+            need(re.fullmatch("sample listener-full tasks=1" + sample, full) and
+                 re.fullmatch("sample listener-end tasks=0" + sample, end),
+                 "wrong listener population")
+            match = re.fullmatch(
+                rf"listener phase={phase} chunk={chunk} pid=(\d+) rcvbuf=(\d+) sndbuf=(\d+) "
+                r"queued=(\d+) outq=(\d+) unread=(\d+) drained=(\d+) rights=0 peak_tasks=1 eof=1",
+                receipt)
+            need(match, "missing listener observation")
+            pid, receive, send, queued, outq, unread, drained = map(int, match.groups())
+            need(pid > 1 and pid not in pids, "repeated writer")
+            pids.add(pid)
+            need(min(receive, send, queued) > 0 and queued == unread == drained
+                 and outq >= max(queued, send), "wrong listener accounting")
+            values = (receive, send, queued, outq)
+            need(observed.setdefault(chunk, values) == values, "listener phase mismatch")
+        need(len({v[:2] for v in observed.values()}) == 1, "changed socket settings")
+        if crunch:
+            # Pinned x86-64 image. Check the independent sender-accounting
+            # prediction, even if two identically altered phases agree.
+            image = "23b880aa693264acd9d81c4858982803c36650eb3ad06471bc9d95c6e20aba2d"
+            need(head.startswith(image + "  "), "wrong Crunch guest kernel")
+            default = 212992
+            for size, cost in ((1, 768), (8192, 8960), (32768, 33536)):
+                writes = (default + cost - 1) // cost
+                need(observed[size] == (default, default, writes * size, writes * cost),
+                     "unexpected Crunch listener result")
     expected = itertools.product(("supplied", "resident"), ("c", "rust"), (0, 1))
     serial = 0
     seen = set()
@@ -89,9 +125,14 @@ def verify(text, *, require_streams=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] == "--writers"):
-        raise SystemExit("usage: check.py LOG [--writers]")
-    verify(Path(sys.argv[1]).read_text(), require_streams=len(sys.argv) == 3)
+    mode = sys.argv[2] if len(sys.argv) == 3 else None
+    if len(sys.argv) != 2 and mode not in ("--writers", "--listener", "--crunch"):
+        raise SystemExit("usage: check.py LOG [--writers|--listener|--crunch]")
+    listener = mode in ("--listener", "--crunch")
+    verify(Path(sys.argv[1]).read_text(), require_streams=len(sys.argv) == 3,
+           require_listener=listener, crunch=mode == "--crunch")
+    if listener:
+        print("verified six single-writer listener controls")
     if len(sys.argv) == 3:
         print("verified two stream controls with four writer processes")
     print("verified 8 cases, 16 SDK launches and the separate four-task control")

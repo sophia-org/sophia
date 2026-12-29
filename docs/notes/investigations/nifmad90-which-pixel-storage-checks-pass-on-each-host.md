@@ -7,6 +7,14 @@ tags: [investigation, rendering, portability]
 ---
 # Which pixel storage checks pass on each host?
 
+## Current resumption
+
+On 2026-12-29 the [single-writer result](#one-writer-with-default-socket-settings)
+ruled out the current Unix stream reservation on Crunch. Keep revision
+18 for conformance. The [copy slot](#fixed-copy-slot) models a replacement
+against the existing receiver. Step 6 next needs a native bounded copy
+and retirement proof under the protected launcher. No host qualifies.
+
 ## Question
 
 After the [ordinary window trial](btvms1il-when-a-native-window-stops-sending-pixels.md),
@@ -449,6 +457,101 @@ Verify `carrier461/proof.sha256` from `source461/`. The patch applies
 to Sophia `7b7bc55a3`. See `hosts.log`, `owner-controls.log`,
 `isolated.log`, `final.log`, `repeat.log` and `summary.log`. The
 rehearsal in `trial.log` used older Session executables and is excluded.
+
+### One writer with default socket settings
+
+**Reject the revision 18 stream for protected admission on this host.**
+The payload alone exceeded the private resident owner's allowance by
+16,384 bytes. A larger allowance based on the sender's counter still
+leaves costs outside the account.
+
+Two fresh [guest boots](../../../tools/probes/t461/README.md#linux-guest-launch-limits)
+used the same Crunch x86-64 kernel and configuration, Linux 6.18.71_1.
+One ordinary task in a fresh 32 MiB group created the writer after
+entering the group. The observer matched the resident listener's
+pathname form, backlog zero and disabled descriptor reception.
+Both buffer settings stayed at 212,992 bytes. No writer was copied.
+
+In one run per write size the observer waited to accept until after
+writer exit. In the other it accepted and checked for an empty stream
+before letting the writer start. Each writer stopped at `EAGAIN`.
+The observer waited for exit and an empty group before checking the
+peer identity, unread count, every payload byte and EOF. Both orders
+gave the same results on both boots.
+
+| Write bytes | Writes | Payload after exit | Sender TIOCOUTQ before exit |
+| ---: | ---: | ---: | ---: |
+| 1 | 278 | 278 | 213,504 |
+| 8,192 | 24 | 196,608 | 215,040 |
+| 32,768 | 7 | 229,376 | 234,752 |
+
+The observer drained early bytes to count them. Session refuses bytes
+already visible at accept. The controls tested the cost of the channel
+before applying any 9P policy. The separate eight Session cases and
+sixteen SDK launches passed on each boot with their fixture launcher.
+They supply no protected launch receipt.
+
+#### What the counter covers
+
+The installed image and configuration matched Void's kernel and header
+packages at `linux6.18:db92b087d03`. The [package recipe](https://github.com/void-linux/void-packages/blob/db92b087d03/srcpkgs/linux6.18/template)
+pins the 6.18 source and the 6.18.71 patch. The four packaging patches
+touch build tools. The type sizes came from the image's own BTF.
+
+For ordinary copied writes, `net/core/sock.c` checks the current sender
+counter before allocating the next buffer in `sock_alloc_send_pskb`.
+The three writes above cost 768, 8,960 and 33,536 counter bytes each.
+Six large writes reach 201,216, so the seventh fits the entry check.
+The pinned verifier predicts all three pairs of counts independently.
+
+For this kernel and copy path, a buffer contributes at most 37,120
+counter bytes. That includes 256 for the aligned packet header, at most
+4,096 for the linear allocation and 32,768 for fragments. Given a
+sender setting capped throughout at S and at most N simultaneous
+ordinary writers on one endpoint, the counter can reach at most
+`S - 1 + N * 37120`. This calculation excludes other send operations.
+It cannot set the grant's total transport charge.
+
+* In `net/unix/af_unix.c`, `unix_stream_connect` creates the prospective
+  peer and handshake buffer before checking the backlog. Concurrent
+  setup, retry and replacement may overlap. Count both endpoints,
+  listener, file tables, aliases, credentials, paths and allocator costs.
+* `skb_release_all` in `net/core/skbuff.c` invokes the destructor before
+  releasing the data. The sender can regain counter space first. A read
+  of zero proves neither final disposal nor the absence of other writers.
+* The supervisor's pre-exec gate records process identity before the
+  wrapper runs. The SDK controls use direct children. The Rust peer
+  also uses a watchdog thread. The launcher has no receipt covering
+  every task, outstanding call, escaped reference and deferred release.
+
+The source review established neither a bound on the overlap of those
+costs nor a safe point for recycling the complete debit. This decision
+applies to the reviewed profile. It makes no claim about all possible
+Unix stream implementations.
+
+### Fixed copy slot
+
+The [replacement model](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#replacement-design-for-step-6)
+passed the same 31 portable checks on Linux, macOS, FreeBSD 15.2 and
+PureDarwin. Four new checks use the Runtime receiver and a single
+64 KiB slot. They exercise a four-chunk frame, an unread tail across
+row vectors, an expired copy beside a progressing lane, and failed
+completion with no retirement receipt. An early version accepted a
+completion with the right length but the wrong identity. Both the
+ordinary and cancellation controls failed until the model matched
+scope, transfer and offset on completion.
+
+The model serializes host events in one process. It supplies backing,
+clock and retirement. The 64 KiB value covers only the staging bytes.
+It supplies no native protection, allocation ceiling or scheduling
+guarantee. The FreeBSD installer first refused archive attributes.
+Repacking the kit in USTAR format let the guest run the tests. The
+macOS and FreeBSD library builds retained 15 warnings each.
+
+See `source461/decision461/REPLAY.md` under [Evidence](#evidence) for
+the two boot receipts, kernel inputs, review notes, failed controls
+and host results. The pinned checker refused 15 altered versions of
+each serial log, including identical changes to both listener phases.
 
 ## Resident panel replacement on Crunch
 

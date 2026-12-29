@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/reboot.h>
@@ -123,6 +124,107 @@ static int number(int fd)
     int n;
     CHECK(read(fd, &n, sizeof n) == (ssize_t)sizeof n);
     return n;
+}
+
+/* Match the resident listener in this x86-64 guest. No buffer tuning,
+ * copied writers or auxiliary data. Only the test observer drains bytes
+ * sent before accept. Session would reject them at its initial peek. */
+#ifndef SO_PASSRIGHTS
+#define SO_PASSRIGHTS 83
+#endif
+static void no_rights(int fd)
+{
+    int enabled = -1;
+    socklen_t n = sizeof enabled;
+    CHECK(getsockopt(fd, SOL_SOCKET, SO_PASSRIGHTS, &enabled, &n) == 0);
+    int flags = fcntl(fd, F_GETFD);
+    CHECK(n == sizeof enabled && !enabled && flags >= 0 && (flags & FD_CLOEXEC));
+}
+
+static void listener_control(size_t chunk, int pending)
+{
+    const struct sockaddr_un path = { .sun_family = AF_UNIX, .sun_path = "/tmp/pixel-v1.sock" };
+    const int flags = SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC;
+    const int off = 0;
+    char leaf[64], data[32768];
+    CHECK(chunk <= sizeof data);
+    snprintf(leaf, sizeof leaf, "/cg/listener-%zu-%d", chunk, pending);
+    limits(leaf, "1", "33554432");
+    int report[2];
+    CHECK(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, report) == 0);
+    int listener = socket(AF_UNIX, flags, 0);
+    CHECK(listener >= 0);
+    CHECK(setsockopt(listener, SOL_SOCKET, SO_PASSRIGHTS, &off, sizeof off) == 0);
+    int receive = socket_bytes(listener, SO_RCVBUF);
+    CHECK(bind(listener, (const void *)&path, sizeof path) == 0);
+    CHECK(chown(path.sun_path, 1000, 1000) == 0 && chmod(path.sun_path, 0600) == 0);
+    CHECK(listen(listener, 0) == 0);
+    no_rights(listener);
+    pid_t child = fork();
+    CHECK(child >= 0);
+    if (!child) {
+        CHECK(close(listener) == 0 && close(report[0]) == 0);
+        put("cgroup.procs", "0");
+        ordinary();
+        int fd = socket(AF_UNIX, flags, 0);
+        CHECK(fd >= 0 && connect(fd, (const void *)&path, sizeof path) == 0);
+        send_number(report[1], getpid());
+        CHECK(number(report[1]) == 1);
+        int total = 0, outq = -1;
+        memset(data, 0x35, sizeof data);
+        for (;;) {
+            ssize_t n = write(fd, data, chunk);
+            if (n < 0 && errno == EAGAIN) break;
+            CHECK(n > 0 && total < 4 * 1024 * 1024);
+            total += (int)n;
+        }
+        CHECK(ioctl(fd, TIOCOUTQ, &outq) == 0);
+        send_number(report[1], socket_bytes(fd, SO_SNDBUF));
+        send_number(report[1], total);
+        send_number(report[1], outq);
+        CHECK(number(report[1]) == 2 && close(fd) == 0);
+        _exit(0);
+    }
+    CHECK(close(report[1]) == 0 && number(report[0]) == child);
+    CHECK(value("cgroup.procs", "") == child);
+    int peer = -1;
+    if (!pending) {
+        peer = accept4(listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+        CHECK(peer >= 0 && close(listener) == 0 && unlink(path.sun_path) == 0);
+        CHECK(recv(peer, data, 1, MSG_PEEK) == -1 && errno == EAGAIN);
+    }
+    send_number(report[0], 1);
+    int sendbuf = number(report[0]), queued = number(report[0]), outq = number(report[0]);
+    CHECK(queued > 0 && outq >= queued);
+    usage("listener-full");
+    send_number(report[0], 2);
+    while (!wait_for(child)) usleep(1000);
+    empty();
+    usage("listener-end");
+    CHECK(value("pids.peak", "") == 1 && close(report[0]) == 0);
+    if (pending) {
+        peer = accept4(listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+        CHECK(peer >= 0 && close(listener) == 0 && unlink(path.sun_path) == 0);
+    }
+    no_rights(peer);
+    struct ucred identity;
+    socklen_t n = sizeof identity;
+    CHECK(getsockopt(peer, SOL_SOCKET, SO_PEERCRED, &identity, &n) == 0);
+    CHECK(n == sizeof identity && identity.pid == child && identity.uid == 1000);
+    CHECK(socket_bytes(peer, SO_RCVBUF) == receive);
+    int unread = 0, drained = 0;
+    CHECK(ioctl(peer, FIONREAD, &unread) == 0 && unread == queued);
+    while (drained < queued) {
+        ssize_t got = read(peer, data, sizeof data);
+        CHECK(got > 0);
+        for (ssize_t i = 0; i < got; i++) CHECK(data[i] == 0x35);
+        drained += (int)got;
+    }
+    CHECK(drained == queued && read(peer, data, 1) == 0 && close(peer) == 0);
+    printf("listener phase=%s chunk=%zu pid=%d rcvbuf=%d sndbuf=%d queued=%d "
+           "outq=%d unread=%d drained=%d rights=0 peak_tasks=1 eof=1\n",
+           pending ? "pending" : "accepted", chunk, child, receive, sendbuf,
+           queued, outq, unread, drained);
 }
 
 static void stream_control(size_t chunk)
@@ -396,6 +498,11 @@ int main(int argc, char **argv)
     put("/cg/cgroup.subtree_control", "+memory +pids");
     stream_control(1);
     stream_control(8192);
+    for (int pending = 1; pending >= 0; pending--) {
+        listener_control(1, pending);
+        listener_control(8192, pending);
+        listener_control(32768, pending);
+    }
     limits(ROOT, "128", "536870912");
     put("cgroup.subtree_control", "+memory +pids");
     limits(SELF, "64", "402653184");

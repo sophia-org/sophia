@@ -621,6 +621,67 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, transport decision.** Reject the revision 18 Unix stream
+for protected admission on Crunch. The [single-writer checks](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-writer-with-default-socket-settings)
+exceeded the reservation before and after accept. A ceiling on the
+sender's counter leaves setup, destruction and final retirement
+unproved. Stop launch integration for this carrier. Keep revision 18,
+bit 27 and its explicit retained variant available for conformance only.
+The installed profile and existing wire meanings stay unchanged.
+
+#### Replacement design for step 6
+
+Try **one fixed copy slot per channel**. The [portable model](../../../crates/sophia-runtime/tests/support/copy_slot.rs)
+uses a 64 KiB slot and the existing receiver. It supplies host events
+in one process. No host has yet supplied the native operation below.
+
+1. **Reserve before exposure.** Session reserves the slot, host
+   overhead, maximum concurrent copy and teardown costs, and both
+   destinations under the applicable parent limits. Keep a single
+   channel charge across targets. Bind the endpoint to one protected
+   launch. An unsupported launch fails before the peer can use it.
+2. **Arm one request.** Use a fresh, explicitly negotiated capability
+   in both SDKs. Keep grants, offers, requests, status, source release
+   and retained-frame outcomes on authenticated 9P. Use a separate
+   local copy operation for bytes. The peer gets no slot mapping or
+   display address. No automatic fallback and no descriptor on 9P.
+3. **Copy once per claim.** The host matches connection, grant,
+   channel, target, transfer and next byte offset. Take the only slot
+   before reading producer bytes. Copy exactly the lesser of 64 KiB
+   and the outstanding length. Refuse extra calls without queuing
+   their payloads. The model counts the existing private prefix in
+   the first chunk. A host completion must identify the original claim.
+4. **Consume and revoke.** Session polls only complete chunks. A short
+   row vector keeps the unused tail in place. The next claim waits for
+   the final byte. Keep the original deadline, one bounded receive per
+   turn, fair service across channels and the final authority check.
+   A short copy ends the channel. Revocation immediately stops delivery.
+   Discard a late completion and keep the charge until the host accounts
+   for every writer, in-flight operation and local reference. Missing
+   confirmation leaves permanent debt. Each displayed image has its
+   own lifetime through the last reader.
+
+The first Linux candidate must copy in the submitting task or an
+independently bounded host worker. A stalled submitter must hold no
+lock needed by Session, another channel or the display. Require a
+preallocated destination, bounded entry and wake costs, an enforceable
+limit on simultaneous callers and a host-observable retirement event.
+A slot behind the rejected stream still incurs the stream's costs.
+Count each staging copy and its storage. Reject adapters that cannot
+account for the entire path, including calls refused before the copy.
+
+Before assigning wire values, exercise that native boundary in a
+disposable launch with the real protected supervisor. Include the
+wrapper and descendants in the limits. Require independent progress
+under a stalled copy, cancellation during setup and transfer, exact
+and short budgets, loss of the last receipt and replacement with a
+held reader. Then join the application dispatcher with live worker
+authority, grant and Configure generation. Require all four host
+guarantees and the same contract and controls in both SDKs before
+step 7. Other hosts qualify separately.
+
+#### Earlier trials
+
 **2026-12-29, writer copies.** The [private owner](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#known-writer-copies)
 keeps one queue debit until every recorded writer retires. A second
 process could still send after the original process group emptied.
@@ -711,8 +772,8 @@ path, then t481, then this with the shell's optimizations kept, then
 [t492](#t492).
 
 This is step 7 of the contract's
-[migration](../../sophia-shared-pixel-memory.md#11-migration): the shell moves
-from its revision 10 ring to Session storage under revision 18 and bit 27.
+[migration](../../sophia-shared-pixel-memory.md#11-migration). The shell moves
+from its revision 10 ring to Session storage over a qualified carrier.
 
 Exit: the number of sources that the shell may have is decided and its limit
 is tested; the gate of step 7 is met, with the shell workload of t448 passing
