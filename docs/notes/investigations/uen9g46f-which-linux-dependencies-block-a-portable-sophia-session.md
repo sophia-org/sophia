@@ -76,7 +76,8 @@ Read-only inspection of the pinned minimal image found
 `/usr/bin/sandbox-exec`, Sandbox.kext and `sandbox_init` in
 `/usr/lib/system/libsystem_sandbox.dylib`. The image lacked
 `/usr/lib/libsandbox.1.dylib`. The system sandbox library did not export
-`sandbox_compile_string` or `sandbox_extension_issue_file`. The
+`sandbox_compile_string`. A later [guest check](#loading-libsandbox-in-puredarwin)
+found the extension functions in `libsystem_c.dylib`. The
 [upstream build recipe](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/nix/pkgs/apple/libsandbox.nix)
 is distinct from what the image ships. The runtime results follow below.
 
@@ -183,3 +184,37 @@ change when another process writes to the same socket. Runtime still
 returns `Unsupported` for the original connector. The protected login
 test checks that refusal. The launch reservation identifies the supervised
 child and says nothing about who originally opened a separate socket.
+
+## Loading libsandbox in PureDarwin
+
+On 29 December 2026 we tested a copy of the
+[minimal ARM64 virt image](https://github.com/PureDarwin/PureDarwin/releases/tag/v2026.12.1)
+with the matching kernel fix in QEMU with HVF on the Mini. The guest
+reported Darwin 25.5.0. We built the release's
+[compiled_profile.c](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/src/Libraries/libsandbox/compiled_profile.c)
+and [sbpl.c](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/src/Libraries/libsandbox/sbpl.c)
+with Apple Clang for ARM64 and put the resulting library at
+`/usr/lib/libsandbox.1.dylib` in a temporary guest root. The test used
+the host SDK. We have yet to build an image with PureDarwin's Nix package.
+
+The guest already resolved `sandbox_extension_issue_file` and
+`sandbox_extension_consume` from `libsystem_c.dylib`. Loading the shared
+library supplied the five missing profile and parameter functions.
+A small test compiled and freed a deny-by-default profile. Symbol
+resolution and successful compilation alone say nothing about enforcement.
+
+Two separate refusals remain.
+
+- The Procage channel test reached profile compilation. The compiler
+  rejected a grouped regular expression. A smaller deny rule compiled
+  with `^/tmp/red$` and failed with `^/tmp/(red|blue)$`. The
+  [compiler](https://github.com/PureDarwin/PureDarwin/blob/v2026.12.1/src/Libraries/libsandbox/sbpl.c#L2134-L2141)
+  omits unsupported allow patterns and refuses unsupported deny patterns.
+- The protected WM test refused the policy path on the guest's
+  case-sensitive volume. Procage could not limit the grant to one spelling.
+  The test stopped before launch. We kept both restrictions in force.
+
+The Mini retained the guest transcripts `guest-symbols-1798560625.serial`,
+`guest-deny-1798560862.serial` and `guest-library-1798560575.serial` under
+`~/.local/state/sophia-mini/procage-freebsd/`. The library had SHA-256
+`645364740376bf4364c7ec449ea3c10d6e989a0c2b5e4161b3b09a6c3734b551`.
