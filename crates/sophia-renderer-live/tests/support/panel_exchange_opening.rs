@@ -12,7 +12,7 @@ const ACTUAL: Layout = Layout {
     bytes: BYTES,
 };
 
-fn paired() -> (Endpoint, OwnedFd, UnixStream, UnixStream) {
+pub(in crate::panel_exchange) fn paired() -> (Endpoint, OwnedFd, UnixStream, UnixStream) {
     let (role, panel) = UnixStream::pair().unwrap();
     byte_stream::restrict(role.as_fd()).unwrap();
     use std::sync::atomic::{AtomicUsize, Ordering};

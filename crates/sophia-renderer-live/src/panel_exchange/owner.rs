@@ -93,51 +93,9 @@ struct Copies<T> {
 type Result<T> = std::result::Result<T, &'static str>;
 const UNKNOWN: &str = "copy_unknown";
 
-/// Comparison data from the verifier. Numbers alone do not authorize an import.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct InitialClaim {
-    pub dev: u64,
-    pub ino: u64,
-    pub discovery: [u8; 128],
-}
-
-/// The socket can become readable before the worker reports online. Keep
-/// exactly one request while waiting for the normal worker wake.
-enum Initial<T> {
-    Opening,
-    Sent(T),
-    Waiting(T, InitialClaim),
-    Confirmed,
-    Closed,
-}
-
-impl<T> Initial<T> {
-    fn confirm(
-        &mut self,
-        claim: InitialClaim,
-        online: bool,
-        check: impl FnOnce(T) -> bool,
-    ) -> Result<bool> {
-        let sent = match std::mem::replace(self, Self::Closed) {
-            Self::Sent(sent) => sent,
-            Self::Waiting(sent, prior) if prior == claim => sent,
-            _ => return Err("sheet_refused"),
-        };
-        if !online {
-            *self = Self::Waiting(sent, claim);
-            return Ok(false);
-        }
-        if !check(sent) {
-            return Err("sheet_refused");
-        }
-        *self = Self::Confirmed;
-        Ok(true)
-    }
-
-    fn confirmed(&self) -> bool {
-        matches!(self, Self::Confirmed)
-    }
-}
+mod initial;
+pub use initial::InitialClaim;
+use initial::{Initial, Worker};
 
 impl<T> Copies<T> {
     fn new(lane: Lane, timing: Timing) -> Self {
@@ -361,7 +319,7 @@ pub struct Controller {
     opening: Opening,
     supervision: Option<Supervision>,
     binding: Option<PanelSheetBinding>,
-    initial: Initial<Delivery>,
+    initial: Initial,
     copies: Copies<SheetOffer>,
     stopped: Option<&'static str>,
 }
@@ -459,19 +417,16 @@ impl Controller {
         wire: &mut ShellTransportConnection<'_>,
         claim: InitialClaim,
     ) -> Result<bool> {
-        let result = if self.stopped.is_some() || self.copies.lane.unknown() {
-            Err("sheet_refused")
+        let worker = if self.stopped.is_some() || self.copies.lane.unknown() {
+            Worker::Lost
+        } else if self.copies.lane.online() {
+            Worker::Online
         } else {
-            self.initial
-                .confirm(claim, self.copies.lane.online(), |sent| {
-                    self.binding.as_ref().is_some_and(|binding| {
-                        matches!(
-                            wire.initial_sheet_matches(binding, &claim.discovery),
-                            Ok(true)
-                        )
-                    }) && sent.matches(claim.dev, claim.ino)
-                })
+            Worker::Pending
         };
+        let result = self
+            .initial
+            .confirm(wire, self.binding.as_ref(), worker, claim);
         if let Err(reason) = result {
             self.stop(reason);
         }

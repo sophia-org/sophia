@@ -9,7 +9,7 @@ fn limits() -> CopyBudget {
         total: TOTAL,
     }
 }
-fn request() -> SheetRequest {
+pub(super) fn request() -> SheetRequest {
     SheetRequest {
         render_device: 0,
         filesystem: 0,
@@ -217,4 +217,4 @@ fn refused_and_stalled_teardown_holds_the_whole_reservation() {
 
 #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
 #[path = "panel_exchange_opening.rs"]
-mod opening_tests;
+pub(super) mod opening_tests;

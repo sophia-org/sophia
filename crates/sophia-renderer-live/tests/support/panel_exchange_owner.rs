@@ -342,37 +342,105 @@ const CLAIM: InitialClaim = InitialClaim {
     discovery: [7; 128],
 };
 
+fn unbound() -> (
+    sophia_runtime::ShellComponentTransport,
+    sophia_runtime::ContentEpochRegistry,
+) {
+    use std::sync::atomic::AtomicUsize;
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "sheet-preflight-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    (
+        sophia_runtime::ShellComponentTransport::bind_for_supervised_uid(path, 1000).unwrap(),
+        sophia_runtime::ContentEpochRegistry::new(64 << 20).unwrap(),
+    )
+}
+
+#[test]
+fn controller_refuses_before_handoff_and_stops_the_lane() {
+    let Rig { c, wake, .. } = Rig::new();
+    let (opening, _worker) = super::super::opening::channel(wake.notifier());
+    let mut controller = Controller {
+        presented: Default::default(),
+        slots: [None, None],
+        wake: wake.notifier(),
+        retained: Arc::default(),
+        device: super::super::tests::request(),
+        opening,
+        supervision: None,
+        binding: None,
+        initial: Initial::Opening,
+        copies: Copies::new(c.lane, c.timing),
+        stopped: None,
+    };
+    let (mut transport, mut epochs) = unbound();
+    assert!(controller.worker_online());
+    for _ in 0..2 {
+        assert_eq!(
+            controller.confirm_initial_sheet(&mut transport.connection(&mut epochs), CLAIM),
+            Err("sheet_refused")
+        );
+        assert_eq!(controller.stopped, Some("sheet_refused"));
+        assert!(!controller.worker_online());
+        assert!(!controller.bound());
+    }
+}
+
 #[test]
 fn opening_waits_for_the_worker_and_can_only_confirm_once() {
-    let mut i = Initial::Sent(42);
+    let (mut transport, mut epochs) = unbound();
+    let mut wire = transport.connection(&mut epochs);
+    let (endpoint, _side, _role, _panel) = super::super::tests::opening_tests::paired();
+    let mut i = Initial::Sent(endpoint.delivery());
     assert_eq!(
-        i.confirm(CLAIM, false, |_| panic!("early comparison")),
+        i.confirm(&mut wire, None, Worker::Pending, CLAIM),
         Ok(false)
     );
     assert!(!i.confirmed());
-    assert_eq!(i.confirm(CLAIM, true, |sent| sent == 42), Ok(true));
-    assert!(i.confirmed());
-    assert!(i.confirm(CLAIM, true, |_| panic!("replay")).is_err());
+    assert!(i.confirm(&mut wire, None, Worker::Online, CLAIM).is_err());
+    assert!(i.confirm(&mut wire, None, Worker::Pending, CLAIM).is_err());
     assert!(!i.confirmed());
+    let mut confirmed = Initial::Confirmed;
+    assert!(confirmed.confirmed());
+    assert!(
+        confirmed
+            .confirm(&mut wire, None, Worker::Pending, CLAIM)
+            .is_err()
+    );
+    assert!(!confirmed.confirmed());
 }
 
 #[test]
 fn refused_or_changed_opening_cannot_recover_by_repeating() {
-    let mut unopened: Initial<()> = Initial::Opening;
-    assert!(unopened.confirm(CLAIM, true, |_| true).is_err());
-    let mut denied = Initial::Sent(());
-    assert!(denied.confirm(CLAIM, true, |_| false).is_err());
-    assert!(denied.confirm(CLAIM, true, |_| true).is_err());
-    for field in 0..3 {
+    let (mut transport, mut epochs) = unbound();
+    let mut wire = transport.connection(&mut epochs);
+    let (endpoint, _side, _role, _panel) = super::super::tests::opening_tests::paired();
+    for field in 0..4 {
         let mut changed = CLAIM;
-        let mut i = Initial::Sent(());
-        assert_eq!(i.confirm(CLAIM, false, |_| true), Ok(false));
-        match field {
-            0 => changed.dev += 1,
-            1 => changed.ino += 1,
-            _ => changed.discovery[86] ^= 1,
-        }
-        assert!(i.confirm(changed, true, |_| true).is_err());
-        assert!(i.confirm(CLAIM, true, |_| true).is_err());
+        let mut i = Initial::Sent(endpoint.delivery());
+        assert_eq!(
+            i.confirm(&mut wire, None, Worker::Pending, CLAIM),
+            Ok(false)
+        );
+        let worker = match field {
+            0 => {
+                changed.dev += 1;
+                Worker::Pending
+            }
+            1 => {
+                changed.ino += 1;
+                Worker::Pending
+            }
+            2 => {
+                changed.discovery[86] ^= 1;
+                Worker::Pending
+            }
+            _ => Worker::Lost,
+        };
+        assert!(i.confirm(&mut wire, None, worker, changed).is_err());
+        assert!(i.confirm(&mut wire, None, Worker::Pending, CLAIM).is_err());
     }
 }
