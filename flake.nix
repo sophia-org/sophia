@@ -125,6 +125,7 @@
       packages.${system} = {
         inherit sophia;
         default = sophia;
+        sophia-review = buildSophia " --features sophia-cli/experimental-native-frame-readback,sophia-session/experimental-panel-loan";
         sophia-readback = buildSophia " --features sophia-cli/experimental-native-frame-readback";
         # Sophia's scoped GPU stack, exported for inspection and host checks.
         sophia-gbm = sophiaGbm;
