@@ -106,6 +106,7 @@ them.
 | Protected macOS login to an empty 9P root | `crates/sophia-launch-authentication/tests/support/procage_wm.rs` | [Test the supervisor](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor) |
 | Procage launch channel and WM resource requirements | `tools/probes/procage` | [Run the trial](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial) |
 | Native PureDarwin file grants and two private streams | `tools/darwin/run sandbox-check` | [Run the trial](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial) |
+| PureDarwin process information rules | `tools/darwin/run pidinfo-check PD_TREE [KERNEL]` | [Test process information](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-process-information-in-puredarwin) |
 | The portable scene and virtual USB input on an Apple silicon Mac | `tools/darwin/run desktop-check` | [PureDarwin VM window](puredarwin-vm.md) |
 | X11 protocol behavior on the wire, with no session or GPU | `tools/probes/x11_conformance/check.py` and `cargo xtask check x11-profile` | [X11 conformance profiles and XTS5](validation.md#x11-conformance-profiles-and-xts5), `tools/probes/x11_conformance/README.md` |
 | One small X11 application from connect to close, with its pixels read back and no display | `tools/probes/x11_first_window.c`, driven by `cargo test -p sophia-x-authority --test first_window` | the header of each |

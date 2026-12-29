@@ -362,3 +362,58 @@ remains approximate and the trust handoff reflects the filesystem at
 spawn. Neither test accepted those limits. Checkpoint replacement
 therefore remains untested under Procage on Crunch. See
 `priority-probe.log` and `priority-linux.log` in the Mini's trial directory.
+
+## Process information in PureDarwin
+
+PureDarwin's XNU already calls `mac_proc_check_proc_info` for
+`PROC_INFO_CALL_PIDINFO`. At `b2385bf` the Sandbox extension has no
+handler for it. The strict compiler refuses the denial and the ordinary
+compiler treats process information as unenforced.
+
+Local commit `b188d64` on `sandbox/strict-pidinfo` in the
+[PureDarwin fork](https://github.com/greenm01/PureDarwin) adds the hook
+and a strict profile format for explicit PIDINFO rules. The hook compares
+the referenced target with the caller for `self` and compares the actual
+profile objects for `same-sandbox`. It leaves other calls alone. Strict
+profiles without this operation still use version 6.
+
+On 29 December 2026 all 13 policy cases passed on the Mini and in
+the pinned ARM64 guest. They exercise the compiler and the kernel's
+rule selection function in user space. In the
+[stock kernel control](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-process-information-in-puredarwin)
+the new launcher ran a version 6 child. The kernel refused version 7
+and the launcher exited with status 71 before starting that child.
+
+Crunch built the ARM64 Sandbox extension and the debug virt kernel
+collection from the fork's sandbox sources on top of `b2385bf`. The
+build checkout exposed the individual extension as an extra Nix
+target. The five compiler and kernel source files matched the local
+commit byte for byte. The kernel collection had SHA-256
+`b583f6974fa65b2a4029d4e68ecad17ab0e8a90f61f2397e9190a4e1d175941c`.
+
+The Mini booted the collection twice on fresh copies of the release
+disk under QEMU/HVF. Both runs reported Darwin 25.5.0 ARM64 virt
+debug and passed the file grants, private streams and PIDINFO checks.
+The tests call `proc_pidinfo` with `PROC_PIDT_SHORTBSDINFO`. Each denial
+required `EPERM`. The inherited child queried its sandboxed parent.
+The outside target was the unsandboxed launcher.
+
+| Profile | Self | Inherited child querying parent | Outside |
+| --- | --- | --- | --- |
+| Version 6 control | Allowed | Allowed | Allowed |
+| Deny PIDINFO | Denied | Denied | Denied |
+| Except self | Allowed | Denied | Denied |
+| Except same sandbox | Allowed | Allowed | Denied |
+
+Substituting the stock kernel for the development kernel failed the
+enforcement test as expected. The separate desktop regression on the
+stock kernel matched all ten frames, including the idle interval.
+
+The unchanged Procage input now stops at line 6 in strict mode, on
+the `sysctl-read` denial for `kern.bootargs`. Ordinary compilation still
+stops at line 19. These tests leave `process-info*`, the case-sensitive
+volume check and full protected Session admission unresolved. The
+Mini retained the collection as `pidinfo/kernel` and the logs as
+`pidinfo/stock-check.log`, `pidinfo/wrong-kernel.log`,
+`pidinfo/dev-check.log` and `pidinfo/guest-kc-1798564844.serial`
+under `~/.local/state/sophia-mini/procage-freebsd/`.

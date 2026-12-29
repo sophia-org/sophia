@@ -62,11 +62,11 @@ qualifies. A failed launch must never retry with weaker protection.
 for the minimal ARM64 image's shared library. The
 [native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
 covers case-sensitive fixtures and grouped expressions. Procage still
-rejects the volume. Its full channel policy also requires a denial of
-`process-info-pidinfo` that the strict compiler cannot enforce. Check
-the guest kernel's support for that operation and
-[compare the compilers](#compare-the-puredarwin-compilers) after each
-change. Preserve every denial. Build the three minimal ARM64
+rejects the volume. Test the fork's [PIDINFO support](#test-process-information-in-puredarwin)
+separately. The next strict compiler refusal is the denial of
+`sysctl-read` for `kern.bootargs`. Account for exact names, prefixes and
+the default action. [Compare the compilers](#compare-the-puredarwin-compilers)
+after each change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
 Test a native implementation in the
 [development fork](https://github.com/greenm01/procage) only where it can
@@ -183,3 +183,33 @@ Exit 1 means at least one compiler refused the grouped deny rule or
 the policy. Exit 2 means the input could not be read or was missing.
 Keep the first refusal for each mode. A successful compile still needs
 separate enforcement tests.
+
+## Test process information in PureDarwin
+
+Use the local `sandbox/strict-pidinfo` branch of the PureDarwin fork.
+The [investigation](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#process-information-in-puredarwin)
+records the revisions. On a Linux build host, from a full PureDarwin
+checkout with its submodule initialized, build the debug kernel
+collection for ARM64 virt.
+
+```sh
+nix build .#kc.arm64.virt.debug --out-link result-kc
+```
+
+Copy the uncompressed `result-kc/kernel` to the Mac. Set `PD` to a local
+checkout of the matching PureDarwin sources and `KC` to the copied file.
+Run both checks from the Sophia root on Apple silicon.
+
+```sh
+tools/darwin/run pidinfo-check "$PD"
+tools/darwin/run pidinfo-check "$PD" "$KC"
+```
+
+The [runner](../../../tools/darwin/pidinfo.py) builds a separate
+`sandbox-exec` and two tests from the fork. Both boots use a fresh
+copy of the pinned disk and repeat the Sophia file and stream checks.
+The first requires the pinned kernel to accept version 6 and refuse
+version 7 with exit 71. The second prints the local kernel's SHA-256,
+checks the copy on the guest disk and requires the guest to enforce
+the process rules. Record the two results separately. Neither test
+authorizes a protected Sophia launch.
