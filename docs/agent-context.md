@@ -114,7 +114,7 @@ them.
 | Shared queue accounting and receiver behavior across Unix hosts | `sh tools/probes/t461/check-portable.sh` | [Portable queue accounting and receiver](../tools/probes/t461/README.md#portable-queue-accounting-and-receiver) |
 | SDK task and memory limits in a disposable Linux guest | `tools/probes/t461/linux/run.sh` | [Linux guest launch limits](../tools/probes/t461/README.md#linux-guest-launch-limits) |
 | A full Linux message queue, writer lifetime and locked panel replacement | `sh tools/probes/t461/check.sh` and the isolated Rust tests | [Pixel queue and resident panel checks](../tools/probes/t461/README.md) |
-| Two confined Linux senders, queue charges and retirement in either order | `sh tools/probes/t461/check-confined.sh` | [One confined sender per queue](../tools/probes/t461/README.md#one-confined-sender-per-queue) |
+| Confined Linux senders, shared writer copies and retirement in either order | `sh tools/probes/t461/check-confined.sh` | [Confined queue writers](../tools/probes/t461/README.md#confined-queue-writers) |
 | Three shared slots with a cooperating producer, snapshot or direct read, software only | `tools/probes/t466/check.sh` with the reference fill | [Three shared slots](../tools/probes/t466/README.md) |
 | Compare eventfd writes on the same software frame queue | `tools/probes/t466/check-wake.sh` with the reference fill on Linux | [Wake policies](../tools/probes/t466/README.md#compare-wake-policies-on-linux) |
 | Recount the private two-process transfer, native EGL readback and wake checks | `python3 -B recount.py` in the extracted t466 archive | [Headless run](notes/investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#reproduce-the-headless-run) |

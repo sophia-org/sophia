@@ -14,6 +14,9 @@ mod funding;
 pub(crate) use funding::Funding;
 mod queue;
 pub(crate) use queue::QueueCharge;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use queue::Writer;
 mod receive;
 #[cfg(feature = "experimental-resident-transfer")]
 mod reservation;
@@ -303,6 +306,17 @@ impl<I: Input> Receiver<I> {
             repaint: false,
             opaque: false,
         })
+    }
+
+    /// Test host only. Take one obligation before the first writer
+    /// escapes. A shared stream can be armed through only one receiver.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn before_writer_handoff(&mut self, limit: usize) -> Option<Writer> {
+        if self.input.is_none() || self.last_transfer != 0 {
+            return None;
+        }
+        QueueCharge::before_handoff(&self._queue, limit)
     }
 
     /// Only the owner calls this, after the role-specific 9P checks.

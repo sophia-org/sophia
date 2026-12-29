@@ -4,30 +4,6 @@
 use super::*;
 use sophia_protocol::pixel_ring::RingRefusedReason::{LimitPermanent, LimitReached};
 
-impl QueueCharge {
-    // Only the private lab has an adapter for an external writer so far.
-    // Arm before the first operation that might expose it, even on error.
-    pub(crate) fn before_handoff(queue: &Arc<Self>) -> Option<Writer> {
-        queue
-            .state
-            .compare_exchange(LOCAL, EXPOSED, Ordering::Relaxed, Ordering::Relaxed)
-            .ok()?;
-        Some(Writer(queue.clone()))
-    }
-}
-
-/// One non-cloneable obligation bound to this allocation. The adapter
-/// keeps it while checks are pending. Loss leaves the debit in place.
-#[must_use]
-pub(crate) struct Writer(Arc<QueueCharge>);
-
-impl Writer {
-    pub(crate) fn retired(self) {
-        const RETIRED: u8 = 2;
-        self.0.state.store(RETIRED, Ordering::Relaxed);
-    }
-}
-
 const COST: u64 = 65_536;
 
 fn reserve(budget: &ImageBudget) -> Arc<QueueCharge> {
@@ -46,14 +22,14 @@ fn local_rollback_and_unrelated_receipts() {
     assert!(first.covers_queue(&a, COST));
     assert!(!first.covers_queue(&b, COST));
     assert!(!first.covers_queue(&a, COST - 1));
-    let pending = QueueCharge::before_handoff(&first).unwrap();
+    let pending = QueueCharge::before_handoff(&first, 1).unwrap();
     assert!(!first.covers_queue(&a, COST));
-    let other = QueueCharge::before_handoff(&second).unwrap();
-    assert!(QueueCharge::before_handoff(&first).is_none());
+    let other = QueueCharge::before_handoff(&second, 1).unwrap();
+    assert!(QueueCharge::before_handoff(&first, 1).is_none());
     drop(first);
     other.retired();
     assert!(!second.covers_queue(&b, COST));
-    assert!(QueueCharge::before_handoff(&second).is_none());
+    assert!(QueueCharge::before_handoff(&second, 1).is_none());
     assert_eq!(parent.used(), 2 * COST);
     drop(second);
     assert_eq!((parent.used(), a.used(), b.used()), (COST, COST, 0));
@@ -69,7 +45,7 @@ fn last_local_reference_and_writer_can_finish_in_either_order() {
         let parent = ImageBudget::new(COST);
         let queue = reserve(&parent);
         let extra = queue.clone();
-        let writer = QueueCharge::before_handoff(&queue).unwrap();
+        let writer = QueueCharge::before_handoff(&queue, 1).unwrap();
         drop(queue);
         if local_first {
             drop(extra);
@@ -92,7 +68,7 @@ fn losing_the_receipt_never_funds_a_replacement() {
         let entry = parent.within(COST);
         let grant = entry.within(COST);
         let queue = reserve(&grant);
-        let writer = QueueCharge::before_handoff(&queue).unwrap();
+        let writer = QueueCharge::before_handoff(&queue, 1).unwrap();
         if local_first {
             drop(queue);
             drop(writer);
@@ -117,11 +93,64 @@ fn abandoning_the_writer_does_not_keep_unrelated_storage() {
     let parent = ImageBudget::new(COST * 2);
     let mut batch = parent.reserve(COST * 2).unwrap();
     let queue = QueueCharge::local(batch.split(COST).unwrap());
-    drop(QueueCharge::before_handoff(&queue).unwrap());
+    drop(QueueCharge::before_handoff(&queue, 1).unwrap());
     drop(queue);
     assert_eq!(parent.used(), COST * 2);
     drop(batch);
     assert_eq!(parent.used(), COST);
     drop(parent.reserve(COST).unwrap());
     assert_eq!(parent.reserve(COST + 1).err(), Some(LimitPermanent));
+}
+
+#[test]
+fn one_abandoned_copy_keeps_its_place_and_the_whole_queue_charge() {
+    for lose_first in [false, true] {
+        let root = ImageBudget::new(COST);
+        let queue = reserve(&root);
+        assert!(QueueCharge::before_handoff(&queue, 0).is_none());
+        assert!(QueueCharge::before_handoff(&queue, usize::MAX).is_none());
+        let original = QueueCharge::before_handoff(&queue, 2).unwrap();
+        let copy = original.before_copy().unwrap();
+        let (lost, remaining) = if lose_first {
+            (original, copy)
+        } else {
+            (copy, original)
+        };
+        drop(lost);
+        assert!(remaining.before_copy().is_none());
+        drop(queue);
+        assert_eq!(root.reserve(1).err(), Some(LimitReached));
+        remaining.retired();
+        assert_eq!(root.reserve(1).err(), Some(LimitPermanent));
+    }
+}
+
+#[test]
+fn two_owners_cannot_claim_the_same_last_writer_place() {
+    let root = ImageBudget::new(COST);
+    let queue = reserve(&root);
+    let first = QueueCharge::before_handoff(&queue, 3).unwrap();
+    let second = first.before_copy().unwrap();
+    let start = std::sync::Barrier::new(2);
+    let take = |writer: &Writer| {
+        start.wait();
+        writer.before_copy()
+    };
+    let (a, b) = std::thread::scope(|threads| {
+        let other = threads.spawn(|| take(&second));
+        (take(&first), other.join().unwrap())
+    });
+    assert_ne!(a.is_some(), b.is_some());
+    let third = a.or(b).unwrap();
+    second.retired();
+    let replacement = third.before_copy().unwrap();
+    assert!(first.before_copy().is_none());
+    drop(queue);
+    std::thread::scope(|threads| {
+        threads.spawn(|| first.retired());
+        third.retired();
+    });
+    assert_eq!(root.reserve(1).err(), Some(LimitReached));
+    replacement.retired();
+    assert_eq!(root.used(), 0);
 }

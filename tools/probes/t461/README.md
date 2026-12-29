@@ -10,8 +10,8 @@ sh tools/probes/t461/check-portable.sh
 ```
 
 The runner builds the Runtime library with test support and links the
-existing sixteen receiver checks. It also compiles the budget and
-queue modules directly with their six unit tests. Expect 22 passes.
+nineteen receiver checks. It also compiles the budget and
+queue modules directly with their eight unit tests. Expect 27 passes.
 This avoids the full workspace's platform-specific development
 dependencies. The receiver checks use supplied backing and a Unix
 stream or test input. The queue accounting itself needs no OS resource
@@ -30,17 +30,19 @@ sh tools/probes/t461/check-portable.sh --build-only "$bsd_test" x86_64-unknown-f
 ```
 
 Run the resulting file with `--test-threads=1` on the matching system.
-Require the 22 named passes and a successful exit.
+Require the 27 named passes and a successful exit.
 
 The owner reserves one queue allowance before setup. It can give up a
 local reservation on rollback. Before a writer can escape, its host
-adapter takes one retirement obligation. All local readers share the
-original reservation. A confirmed retirement releases the writer's
-share. A missing confirmation converts the allowance into a lasting
-charge when the final share goes away. Image readers keep their own
+adapter declares a limit and takes one retirement obligation. For
+each copy the owner must first reserve another place. Only an
+independently confirmed retirement frees that place. Dropping the
+obligation leaves its place occupied. All readers and writers share
+the original debit. Any missing confirmation converts that debit into
+a lasting charge when the final share goes away. Image readers keep their own
 charges throughout. A port must supply its own writer and release
 evidence. Only the confined test currently exercises an external
-handoff. See the [portable checks](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#portable-queue-accounting).
+handoff. See the [known writer checks](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#known-writer-copies).
 
 ## Linux experiments
 
@@ -107,7 +109,7 @@ prlimit --memlock=8388608:8388608 -- \
     -- --ignored --test-threads=1 --nocapture
 ```
 
-## One confined sender per queue
+## Confined queue writers
 
 On the x86-64 Linux test host, run this separately from the other
 message queue checks.
@@ -128,8 +130,9 @@ creation debit on Crunch. The check requires two creations to succeed
 and a third to fail. Other activity on the same user account or a
 different kernel layout can invalidate that precondition.
 
-The test owner creates both queues in the private namespace. Each
-writer becomes descriptor 1 of one trusted bootstrap. Descriptor 0 is
+The test owner creates both queues in the private namespace. It
+starts two children on the panel queue and one on the window queue.
+Each child gets one writer as descriptor 1. Descriptor 0 is
 a read-only command pipe. The sender closes the other descriptors and
 installs a syscall filter before sending the ready marker. Only reads,
 synchronous message sends and exit remain available. No ordinary SDK
@@ -140,13 +143,16 @@ both a panel and a window. It checks a full queue, independent window
 progress, cancellation, the last reader, both orders of process exit
 and receiver teardown, and an abandoned retirement. Expect exactly one
 passing test. The printed counts refer to the fixture's byte accounts.
-The final charge for the abandoned attempt is intentional.
+Require `first_reaped` to equal `revoke`. Both queue creation slots stay
+occupied until the second panel child exits. The remaining panel charge
+then covers one retained image. The final charge for the abandoned
+window attempt is intentional.
 
 Each message goes through an 8,192-byte temporary buffer. Test commands
 replace a role's offer and grant, and the test supplies the expiry
 time for the short frame. This exercise gives no evidence of the full
 kernel allocation cost, an authenticated application launch or actual
-presentation. See the [recorded results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-confined-sender-per-queue).
+presentation. See the [recorded results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#known-writer-copies).
 
 ## Linux guest launch limits
 
@@ -177,8 +183,16 @@ It records the group's charge at exit independently of task count.
 Guest init prints each test's output after collecting its launch
 records so the two streams cannot split a line.
 
+The guest first tests a pair of processes sharing one Unix stream in
+two separate cgroups. Both processes hold a copy of the writer. Compare
+one-byte and 8,192-byte sends under the same socket settings. The owner
+checks the unread data after the first process exits, receives a marker
+from the second and observes EOF while that process is still alive.
+Replay the serial log with `python3 tools/probes/t461/linux/check.py LOG --writers`.
+The switch requires both controls. Earlier logs omit them.
+
 Expect one four-task control, eight named Session cases, sixteen SDK
 launches and a successful check of the serial log. The control uses
 a POSIX queue. The SDKs keep the revision 18 Unix stream. Do not
 combine their results into a claim about a single transport.
-See [the guest results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#linux-guest-launch-limits).
+See [the writer results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#a-surviving-writer-outside-the-first-cgroup) and [the earlier guest results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#linux-guest-launch-limits).

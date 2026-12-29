@@ -1,6 +1,5 @@
-//! Private Linux lab. The test binary and its two single-task children
+//! Private Linux lab. The test binary and its single-task children
 //! run alone in a disposable IPC namespace. See tools/probes/t461.
-use super::queue::retirement::Writer;
 use super::*;
 use sophia_linux_peer::{
     ResidentPixels,
@@ -48,8 +47,8 @@ fn until(mut done: impl FnMut() -> bool) {
     }
 }
 
-// The parent holds a share of the original charge through BOTH closes.
-// Only this test's confined executable has the single-writer property.
+// Every confined child has one writer and one command pipe. Its parent
+// tracks the exact child even when two writers share a single queue.
 struct Lane {
     receiver: Option<Receiver<Messages>>,
     writer: Child,
@@ -59,6 +58,15 @@ struct Lane {
 
 impl Lane {
     fn start(account: &ImageBudget, target: Target, channel: u64) -> Self {
+        Self::launch(account, target, channel, false).0
+    }
+
+    fn launch(
+        account: &ImageBudget,
+        target: Target,
+        channel: u64,
+        duplicate: bool,
+    ) -> (Self, Option<Self>) {
         let scope = Scope {
             connection: channel,
             grant: channel,
@@ -83,7 +91,21 @@ impl Lane {
             }),
         }
         .unwrap();
-        let debit = QueueCharge::before_handoff(&debit).unwrap();
+        let first = rx
+            .before_writer_handoff(if duplicate { 2 } else { 1 })
+            .unwrap();
+        let reader = &rx.input.as_ref().unwrap().0;
+        let other = duplicate.then(|| {
+            let copy = first.before_copy().unwrap();
+            Self::spawn(scope, reader, writer.try_clone().unwrap(), copy)
+        });
+        assert!(first.before_copy().is_none());
+        let mut lane = Self::spawn(scope, reader, writer, first);
+        lane.receiver = Some(rx);
+        (lane, other)
+    }
+
+    fn spawn(scope: Scope, reader: &Reader, writer: std::os::fd::OwnedFd, debit: Writer) -> Self {
         let writer = Command::new("/sender")
             .stdin(Stdio::piped())
             .stdout(Stdio::from(writer))
@@ -91,7 +113,7 @@ impl Lane {
             .spawn()
             .unwrap();
         let lane = Self {
-            receiver: Some(rx),
+            receiver: None,
             writer,
             scope,
             debit: Some(debit),
@@ -99,7 +121,7 @@ impl Lane {
         // The trusted bootstrap sends its single test marker only after
         // installing the filter and checking negative controls.
         let mut buf = [0; CHUNK];
-        until(|| match lane.reader().receive(&mut buf) {
+        until(|| match reader.receive(&mut buf) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
             Ok(1) if buf[0] == b'R' => true,
             result => panic!("sender startup: {result:?}"),
@@ -255,7 +277,9 @@ fn writer_lifetime_through_panel_revocation() {
     let entry = total.within(cost);
     let window = entry.within(cost);
     let component = Target::Component(SurfaceId::new(1, 1));
-    let mut a = Lane::start(&panel, component, 1);
+    let (mut a, duplicate) = Lane::launch(&panel, component, 1, true);
+    let mut duplicate = duplicate.unwrap();
+    assert_ne!(a.writer.id(), duplicate.writer.id());
     let mut b = Lane::start(&window, Target::Window(SurfaceId::new(2, 1)), 2);
     assert_eq!(
         (total.used(), panel.used(), window.used()),
@@ -288,6 +312,18 @@ fn writer_lifetime_through_panel_revocation() {
         a.writer.try_wait().unwrap().unwrap().signal(),
         Some(rustix::process::Signal::KILL.as_raw())
     );
+    // The original child is reaped and the receiver is gone. Its copy
+    // still occupies a kernel creation slot and the whole queue debit.
+    assert!(!duplicate.try_retire());
+    quota_full();
+    assert_eq!(panel.used(), QUEUE + image);
+    assert_eq!(
+        panel.reserve(image + 1).err(),
+        Some(RingRefusedReason::LimitReached)
+    );
+    duplicate.signal(0);
+    until(|| duplicate.try_retire());
+    assert!(duplicate.writer.try_wait().unwrap().unwrap().success());
     assert_eq!(panel.used(), image);
     drop(panel.reserve(image + 1).unwrap());
     assert_eq!(total.used(), cost + image);
@@ -348,8 +384,9 @@ fn writer_lifetime_through_panel_revocation() {
     let _second = queue_test::pair().unwrap();
     quota_full();
     eprintln!(
-        "panel+window={} revoke={} reaped={image} boundary={} replacement=ok window=9 short=expired unproved={QUEUE}",
+        "panel+window={} revoke={} first_reaped={} reaped={image} boundary={} replacement=ok window=9 short=expired unproved={QUEUE}",
         2 * cost,
+        QUEUE + image,
         QUEUE + image,
         image + 1
     );

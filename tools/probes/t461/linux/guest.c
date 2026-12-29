@@ -101,6 +101,116 @@ static void empty(void)
     CHECK(value("pids.current", "") == 0 && value("cgroup.events", "populated ") == 0);
 }
 
+/* The two children deliberately share one writer. A launcher that
+ * observes only the first leaf will miss both the queued payload and
+ * the surviving process. These controls run outside the SDK subtree. */
+static int socket_bytes(int fd, int option)
+{
+    int bytes;
+    socklen_t n = sizeof bytes;
+    CHECK(getsockopt(fd, SOL_SOCKET, option, &bytes, &n) == 0);
+    CHECK(n == sizeof bytes && bytes > 0);
+    return bytes;
+}
+
+static void send_number(int fd, int n)
+{
+    CHECK(write(fd, &n, sizeof n) == (ssize_t)sizeof n);
+}
+
+static int number(int fd)
+{
+    int n;
+    CHECK(read(fd, &n, sizeof n) == (ssize_t)sizeof n);
+    return n;
+}
+
+static void stream_control(size_t chunk)
+{
+    int stream[2], control[2][2];
+    pid_t child[2];
+    char leaf[2][64], data[8192];
+    memset(data, 0x35, sizeof data);
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, stream) == 0);
+    int receive = socket_bytes(stream[0], SO_RCVBUF);
+    for (int i = 0; i < 2; i++) {
+        CHECK(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, control[i]) == 0);
+        snprintf(leaf[i], sizeof leaf[i], "/cg/stream-%zu-%d", chunk, i);
+        limits(leaf[i], "1", "33554432");
+    }
+    for (int i = 0; i < 2; i++) {
+        child[i] = fork();
+        CHECK(child[i] >= 0);
+        if (child[i]) continue;
+        int fd = control[i][1];
+        CHECK(close(control[i][0]) == 0 && close(control[1-i][0]) == 0);
+        CHECK(close(control[1-i][1]) == 0 && close(stream[0]) == 0);
+        CHECK(chdir(leaf[i]) == 0);
+        put("cgroup.procs", "0");
+        ordinary();
+        send_number(fd, getpid());
+        CHECK(number(fd) == 1);
+        if (i == 0) {
+            int request = 262144;
+            CHECK(setsockopt(stream[1], SOL_SOCKET, SO_SNDBUF, &request, sizeof request) == 0);
+            send_number(fd, socket_bytes(stream[1], SO_SNDBUF));
+            int total = 0;
+            for (;;) {
+                ssize_t n = write(stream[1], data, chunk);
+                if (n < 0 && errno == EAGAIN) break;
+                CHECK(n > 0 && total < 4 * 1024 * 1024);
+                total += (int)n;
+            }
+            send_number(fd, total);
+        } else {
+            CHECK(write(stream[1], "Z", 1) == 1);
+            CHECK(shutdown(stream[1], SHUT_WR) == 0);
+            send_number(fd, getpid());
+        }
+        CHECK(number(fd) == 2 && close(stream[1]) == 0);
+        _exit(0);
+    }
+    CHECK(close(stream[1]) == 0);
+    int first = control[0][0], copy = control[1][0];
+    for (int i = 0; i < 2; i++) {
+        CHECK(close(control[i][1]) == 0 && number(control[i][0]) == child[i]);
+        CHECK(chdir(leaf[i]) == 0 && value("cgroup.procs", "") == child[i]);
+    }
+    printf("stream chunk=%zu first=%d copy=%d\n", chunk, child[0], child[1]);
+    CHECK(chdir(leaf[0]) == 0);
+    usage("stream-ready");
+    send_number(first, 1);
+    int sendbuf = number(first);
+    int queued = number(first);
+    CHECK(queued > 0 && socket_bytes(stream[0], SO_RCVBUF) == receive);
+    usage("stream-full");
+    send_number(first, 2);
+    while (!wait_for(child[0])) usleep(1000);
+    empty();
+    usage("stream-first-end");
+    int drained = 0;
+    while (drained < queued) {
+        ssize_t n = read(stream[0], data, sizeof data);
+        CHECK(n > 0);
+        for (ssize_t i = 0; i < n; i++) CHECK(data[i] == 0x35);
+        drained += (int)n;
+    }
+    CHECK(drained == queued && read(stream[0], data, 1) == -1 && errno == EAGAIN);
+    CHECK(chdir(leaf[1]) == 0 && value("cgroup.procs", "") == child[1]);
+    send_number(copy, 1);
+    CHECK(number(copy) == child[1]);
+    CHECK(read(stream[0], data, 1) == 1 && data[0] == 'Z');
+    CHECK(read(stream[0], data, 1) == 0 && wait_for(child[1]) == 0);
+    usage("stream-eof");
+    send_number(copy, 2);
+    while (!wait_for(child[1])) usleep(1000);
+    empty();
+    usage("stream-copy-end");
+    CHECK(close(first) == 0 && close(copy) == 0 && close(stream[0]) == 0);
+    printf("stream done rcvbuf=%d sndbuf=%d queued=%d drained=%d marker=1 eof_live=1\n",
+           receive, sendbuf, queued, drained);
+}
+
 /* Exercise task enforcement separately from the ordinary SDKs. All four
  * threads have a message to send. Only two fit until the owner drains. */
 static mqd_t writer;
@@ -284,6 +394,8 @@ int main(int argc, char **argv)
     CHECK(mount("none", "/cg", "cgroup2", 0, NULL) == 0);
     CHECK(chmod("/tmp", 01777) == 0);
     put("/cg/cgroup.subtree_control", "+memory +pids");
+    stream_control(1);
+    stream_control(8192);
     limits(ROOT, "128", "536870912");
     put("cgroup.subtree_control", "+memory +pids");
     limits(SELF, "64", "402653184");

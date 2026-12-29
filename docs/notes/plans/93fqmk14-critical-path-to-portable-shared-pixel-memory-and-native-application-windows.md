@@ -621,6 +621,13 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, writer copies.** The [private owner](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#known-writer-copies)
+keeps one queue debit until every recorded writer retires. A second
+process could still send after the original process group emptied.
+Step 6 needs the protected launcher to control every copy and bound
+all transport allocations before it can admit a client. The test
+inventory alone gives no host that authority. Keep step 7 open.
+
 **2026-12-29, portable accounting.** [Queue retirement](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#portable-queue-accounting)
 and the supplied receiver passed the same checks on Linux, macOS,
 FreeBSD and PureDarwin. Keep process and transport limits in host

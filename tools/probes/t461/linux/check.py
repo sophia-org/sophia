@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-def verify(text):
+def verify(text, *, require_streams=False):
     def need(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -21,6 +21,29 @@ def verify(text):
     for stage, tasks in (("full", "[1-4]"), ("end", "0")):
         need(len(re.findall(rf"(?m)^sample control-{stage} tasks={tasks}" + sample, head)) == 1,
              "incomplete task control")
+    streams = [line for line in head.splitlines()
+               if line.startswith(("stream ", "sample stream-"))]
+    if require_streams or streams:
+        need(len(streams) == 14, "incomplete writer controls")
+        pids = set()
+        options = set()
+        for index, chunk in enumerate((1, 8192)):
+            start, *rows, end = streams[7 * index:7 * (index + 1)]
+            pair = re.fullmatch(rf"stream chunk={chunk} first=(\d+) copy=(\d+)", start)
+            need(pair and min(map(int, pair.groups())) > 1, "wrong stream identity")
+            pids.update(map(int, pair.groups()))
+            stages = (("ready", 1), ("full", 1), ("first-end", 0), ("eof", 1), ("copy-end", 0))
+            for row, (stage, tasks) in zip(rows, stages):
+                need(re.fullmatch(rf"sample stream-{stage} tasks={tasks}" + sample, row),
+                     "wrong stream sample")
+            result = re.fullmatch(
+                r"stream done rcvbuf=(\d+) sndbuf=(\d+) queued=(\d+) drained=(\d+) marker=1 eof_live=1",
+                end)
+            need(result, "missing writer outcome")
+            receive, send, queued, drained = map(int, result.groups())
+            need(min(receive, send, queued) > 0 and queued == drained, "wrong stream accounting")
+            options.add((receive, send))
+        need(len(pids) == 4 and len(options) == 1, "mismatched stream controls")
     expected = itertools.product(("supplied", "resident"), ("c", "rust"), (0, 1))
     serial = 0
     seen = set()
@@ -66,5 +89,9 @@ def verify(text):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).read_text())
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] == "--writers"):
+        raise SystemExit("usage: check.py LOG [--writers]")
+    verify(Path(sys.argv[1]).read_text(), require_streams=len(sys.argv) == 3)
+    if len(sys.argv) == 3:
+        print("verified two stream controls with four writer processes")
     print("verified 8 cases, 16 SDK launches and the separate four-task control")

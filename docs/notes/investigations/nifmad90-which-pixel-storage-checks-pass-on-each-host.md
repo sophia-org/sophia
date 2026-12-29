@@ -204,7 +204,7 @@ and reaped the one permitted writer. The result depends on a trusted
 bootstrap that can do very little. The [rejection above](#two-message-queues-on-crunch)
 still applies to general clients.
 
-The [runner](../../../tools/probes/t461/README.md#one-confined-sender-per-queue)
+The [runner](../../../tools/probes/t461/README.md#confined-queue-writers)
 put the owner and its children in a fresh IPC namespace before queue
 creation. Each queue had two slots of 8,192 bytes. The owner opened a
 nonblocking reader and a separate blocking writer, removed the name and
@@ -369,6 +369,86 @@ The verifier refused 12 altered logs. Earlier packaging attempts
 missed a library path. Rehearsals included a cached build and
 interleaved serial output. Only the final two boots used the rebuilt
 executables and separate test output.
+
+## Known writer copies
+
+On 2026-12-29 the [portable runner](../../../tools/probes/t461/README.md#portable-queue-accounting-and-receiver)
+passed the same 27 tests on Linux and macOS and in the FreeBSD 15.2
+and PureDarwin guests. Eight cover accounting and nineteen cover the
+receiver. PureDarwin used the exact executable that ran on Mini.
+
+The private test owner declares a writer limit before its first
+handoff. It takes one obligation before exposing a writer and another
+before making each copy. Each confirmation frees one place. Losing a
+confirmation leaves its place occupied. The original queue allowance
+stays charged once, through the last local reference and all the
+obligations. An unconfirmed balance becomes a lasting debit. No host
+can infer the number of copies just by counting these obligations.
+Only the test owner uses this interface.
+
+Two owners raced for the last place. Exactly one got it. An abandoned
+copy kept the grant from funding a replacement. With a Unix stream, a
+second writer began a partial frame after the first writer closed.
+The frame expired and a held reader still saw the first picture.
+After receiver teardown the last writer and reader each kept their
+own charge. A separate case observed EOF after a write shutdown with
+both descriptors still open. The owner refused late registration and
+retained the debit when the last receipt went missing. Five deliberately
+changed builds each failed the relevant controls.
+
+### Confined Linux writers
+
+On Crunch the [confined test](../../../tools/probes/t461/README.md#confined-queue-writers)
+passed a copy of the panel writer to a second child. Both sent the
+ready marker through the same POSIX queue. The window still advanced
+while the panel queue was full. The owner revoked the panel and
+reaped the original child. A third queue still failed to open.
+The panel account held 253,952 bytes, including 65,536 for the queue.
+Only after the other child exited could a replacement use that
+allowance. The held image kept 188,416 bytes through its last read.
+The window's missing receipt left its own 65,536 bytes charged.
+
+Ten repetitions gave the same balances. The children ran the same
+restricted bootstrap as the
+[earlier test](#one-confined-sender-per-queue). The host controlled
+every initial descriptor and the children could not create copies
+under that filter. The allowance is a fixture value. This test does
+not establish a kernel memory ceiling for ordinary clients.
+
+### A surviving writer outside the first cgroup
+
+Two boots of the [private Linux guest](../../../tools/probes/t461/README.md#linux-guest-launch-limits)
+used one Unix stream pair per write size. Each writer process ran
+as an ordinary user in its own one-task, 32 MiB cgroup outside the
+SDK subtree. The owner deliberately gave each process a copy of the
+same endpoint. The first filled the nonblocking stream until
+`EAGAIN`. Neither group needed any additional task.
+
+| Write size | Receiver setting | Sender setting | Unread payload verified after first exit |
+| ---: | ---: | ---: | ---: |
+| 1 byte | 212,992 | 524,288 | 683 bytes |
+| 8,192 bytes | 212,992 | 524,288 | 483,328 bytes |
+
+The owner waited for the original process and its empty group before
+draining every byte. The second process then sent a fresh marker and
+shut down writing. The owner observed EOF while that process still
+lived. A launcher must account for all holders, including any outside
+the first group. Keep the transport gate closed. The larger payload
+alone exceeds the receiver setting by 270,336 bytes. The smaller
+payload gives no upper bound on the overhead of individual writes.
+The sampled memory counters cover the processes and their work.
+They cannot isolate all transport costs.
+
+Each boot also passed the separate four-task control, eight Session
+cases and sixteen SDK launches on the existing revision 18 stream.
+The SDKs did not run in the two-process control. The SDK launcher and
+display remain fixtures. The verifier refused 21 altered logs.
+
+See `source461/carrier461/` on both machines under [Evidence](#evidence).
+Verify `carrier461/proof.sha256` from `source461/`. The patch applies
+to Sophia `7b7bc55a3`. See `hosts.log`, `owner-controls.log`,
+`isolated.log`, `final.log`, `repeat.log` and `summary.log`. The
+rehearsal in `trial.log` used older Session executables and is excluded.
 
 ## Resident panel replacement on Crunch
 
