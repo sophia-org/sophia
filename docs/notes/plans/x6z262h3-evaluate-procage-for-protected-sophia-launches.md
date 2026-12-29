@@ -98,8 +98,14 @@ test binary as `/launch` and run this separate negative control.
 /launch procage_wm::missing_sandbox --ignored --nocapture --test-threads=1
 ```
 
-Next, connect the headless Session owner to the real WM files. Check
-the connecting process against supervised custody, then require a
+Next, settle how Session binds a role connection to one launch. Darwin's
+peer PID and audit token can change on handover. Test whether Session
+can supply a private, connected role stream at spawn alongside the
+separate Factotum relay. Keep the current launcher restricted to one
+inherited channel until that design has its own descriptor and lifetime
+tests. Review any change to the launch contract and both SDKs together.
+
+Then connect the headless Session owner to the real WM files. Require a
 successful attach, policy activation and one committed layout. The
 [supervisor results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-login-on-macos)
 cover only the test root.

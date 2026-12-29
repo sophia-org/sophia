@@ -173,6 +173,7 @@ fn protected_login_requires_fresh_custody_on_restart() {
     let mut s = Session::new();
     let mut supervisor = ProcessSupervisor::new(WM, f.spec.clone());
     let mut previous = None;
+    let mut retired: Option<Box<dyn FileAuthenticationFactory>> = None;
     for principal in [1, 2] {
         let registration = s
             .coordinator
@@ -198,6 +199,7 @@ fn protected_login_requires_fresh_custody_on_restart() {
         let proof = supervisor.protection_evidence().unwrap();
         assert_eq!(proof.backend, ProtectionBackendKind::ProcageWm);
         assert_eq!(proof.supervisor_pid, proof.peer_pid);
+        let child_pid = proof.peer_pid;
         let foreign = LaunchChannel::reserve(reservation.generation())
             .unwrap()
             .1
@@ -236,12 +238,26 @@ fn protected_login_requires_fresh_custody_on_restart() {
                 f.listener.accept().ok()
             })
             .0;
+        // Darwin's peer PID can change on handover. It cannot prove
+        // who connected, even if the expected process happens to match.
+        assert_eq!(
+            sophia_linux_peer::socket_peer_uid(stream.as_fd(), child_pid)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Unsupported
+        );
         let mut server = Server::new(
             AuthenticatedFiles::pending(Root::default()),
             Limits::default(),
         )
         .unwrap();
         let id = server.adopt(stream).unwrap_or_else(|_| panic!("adopt"));
+        if let Some(mut old) = retired.take() {
+            assert!(matches!(
+                old.create(id, Instant::now(), server.wake()),
+                Err(Errno::ESTALE)
+            ));
+        }
         let login = factory.create(id, Instant::now(), server.wake()).unwrap();
         server.export_mut().install(login).unwrap();
         let current = f.root.0.join("state/current");
@@ -296,6 +312,7 @@ fn protected_login_requires_fresh_custody_on_restart() {
         });
         assert!(s.coordinator.ready());
         previous = Some(reservation);
+        retired = Some(Box::new(factory));
     }
 }
 
@@ -307,6 +324,16 @@ fn the_client() {
     let root = candidate.parent().unwrap();
     let checkpoint = path(CHECKPOINT);
     let role = UnixStream::connect(path(SOCKET)).unwrap();
+    // Correct program, socket and names, but no authentication fid.
+    // After the refusal the login client negotiates a fresh Tversion.
+    {
+        use sophia_9p_client::client::{Client, ClientError, ClientLimits};
+        let mut bare = Client::over(role.try_clone().unwrap(), ClientLimits::default()).unwrap();
+        assert!(matches!(
+            bare.attach(NAME, NAME),
+            Err(ClientError::Remote(Errno::EACCES))
+        ));
+    }
     let relay = sophia_runtime::inherited_launch_channel().unwrap();
     let mut login = sophia_launch_client::Client::over(role, relay, NAME, NAME).unwrap();
     while !login.ready() {

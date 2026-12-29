@@ -151,8 +151,11 @@ on the 9P core. It read the policy, replaced a checkpoint by rename and
 could neither write the policy, read an unrelated file nor connect to
 an unrelated Unix socket.
 
+A bare attach from the right child with the right names returned
+`EACCES`. After a fresh Tversion the same client logged in with Factotum.
 A different reservation with the same generation failed the custody
-check. A termination request withdrew access immediately. The replacement
+check. The old authentication factory returned `ESTALE` on the
+replacement connection. A termination request withdrew access immediately. The replacement
 authenticated with a fresh reservation. Its normal exit ended access
 before reap. Both registrations retired on the same Factotum connection.
 An early version of the test dropped the authentication owner with
@@ -166,9 +169,17 @@ connection. On Crunch the standalone channel still passed and the three
 Linux policy gaps still prevented a WM resource launch. The existing
 Bubblewrap path remained the default.
 
-The Mini retained `auth.log`, `guest-auth-1798559033.serial`,
+The Mini retained `auth-bare.log`, `guest-auth-1798559662.serial`,
 `probe101.log` and `linux4.log` in the directory above. The guest test
 binary had SHA-256
-`9623f43bcb6e90cfb392ed584b520f634af04e08af13fe8d9eb1168616154d1e`.
+`f2b1cce6e567cf9dbfc82060177739164a84bb25b6b30142af3c20d2c38c1c55`.
 The empty root did not check the connecting PID, serve WM files,
 activate a policy or commit a layout. Session still needs those checks.
+
+The Mini passed 12 consecutive runs of the protected tests. The
+[handover test](../../../crates/sophia-linux-peer/tests/peer_handover.rs)
+also confirmed that Darwin's `LOCAL_PEERPID` and `LOCAL_PEERTOKEN` can
+change when another process writes to the same socket. Runtime still
+returns `Unsupported` for the original connector. The protected login
+test checks that refusal. The launch reservation identifies the supervised
+child and says nothing about who originally opened a separate socket.
