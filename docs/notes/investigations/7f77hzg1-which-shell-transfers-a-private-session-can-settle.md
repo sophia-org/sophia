@@ -42,10 +42,12 @@ In `abf3396b6` one 64 MiB private receiver account covers all attempts,
 including retiring destinations and one queue allowance per channel.
 It remains separate from the ordinary content store. Previously each
 attempt started with a fresh 64 MiB. The resident build now shares one
-release worker. It reports a disposal failure for the pool because the
-reader may belong to an earlier grant. Tests filled the last byte from
+release worker. A service pass or final account drop reports the first observed
+worker failure for the pool. A fault after the last observation may
+go unreported. Tests filled the last byte from
 a second slot and refused one more byte after replacement. Killing a
-producer left the reader's charge in the pool through final release.
+producer left one content lease. The separate pool retained at least
+one frame's worth of storage through final release.
 
 The [host review](nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
 records a separate problem. Linux accepted 507,904 bytes with a receiver
@@ -76,7 +78,9 @@ returns before exit. Neither release proves presentation.
 | Rust, supplied | 120 | 200 | 50 |
 | Rust, resident | 120 | 200 | 50 |
 
-Counts are accepted panel frames with pixels checked. The separate
+Counts are accepted panel frames with pixels checked. An isolated C
+producer changed byte 100,000 in frame 7. Both builds caught that
+frame and exact offset. The separate
 [window fixture](btvms1il-when-a-native-window-stops-sending-pixels.md)
 uses 9P Create and Configure, supplied offers and time, and the Engine
 queue. Its last accepted image stayed readable at expiry. In the
@@ -98,8 +102,14 @@ The last reader and the release receipt still govern reuse.
 
 Controls cover missing response space, a changed allocation, an unused
 upload, an invalid final alpha byte, both deadlines, authority loss,
-and a different resource store with the same IDs. Revocation returns
-the original debit. The SDK producers do not send these internal
+and a different store with the same IDs. Revocation returns the
+original debit. Three controls failed on the first implementation.
+A regressed clock stranded the upload, a revoked substitute could
+cancel it and a retry could publish Presented into the wrong store.
+The lane now binds both owners on the first accepted upload and checks
+the pair through publication. Clock regression closes admission and
+uses the last valid time to settle the failed copy. A blocked terminal
+can still drain exactly once. The SDK producers do not send these internal
 commits. The installed revision 13 transaction path remains separate.
 
 ## Comparison with the earlier workload
@@ -121,6 +131,15 @@ The totals establish neither matching CPU cost nor a latency threshold.
 The [t466 decision](../milestones/oqwiva5r-keep-private-snapshots-and-defer-pixel-performance-qualification.md)
 defers performance qualification.
 
+## Cutover
+
+On 2026-12-29 niltempus confirmed that Sophia has one user. Plan a
+coordinated change of Session, the shell and both SDKs. No independent
+client needs a compatibility period. The comparison build still needs
+the revision 10 workload. Distinguish the new storage permissions at
+negotiation and test the replacement for frame transactions before
+[removing the old carrier](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t492).
+
 ## Repeat on Linux
 
 In the C SDK run `make check-pt3`. In the Rust SDK run
@@ -139,5 +158,8 @@ done
 
 Crunch keeps the logs under
 `~/.local/state/sophia-mini-crunch/t444-t466-bc63bcfb5/source461/`.
+Use `ct-joined-*.log` for the four runs with the shared budget,
+`ct-incorrect-*.log` for the altered pixel and `ct-settle-red.log`
+and `ct-settle-green3.log` for the retry and clock controls.
 The Mini copy is under
 `~/.local/state/sophia-mini/t444-t466-bc63bcfb5/source461/`.

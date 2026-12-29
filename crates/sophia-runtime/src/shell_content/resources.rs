@@ -134,6 +134,11 @@ pub struct ContentResourceStore {
     /// Accepted resources carrying an intent record, held or not.
     #[cfg(feature = "experimental-native-frame-transaction")]
     intent_records: usize,
+    #[cfg(all(
+        feature = "experimental-panel-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub(super) panel_pair: Option<std::sync::Arc<()>>,
     last_now: u64,
     revoked: bool,
 }
@@ -206,6 +211,11 @@ impl ContentResourceStore {
             response_credits: 0,
             #[cfg(feature = "experimental-native-frame-transaction")]
             intent_records: 0,
+            #[cfg(all(
+                feature = "experimental-panel-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            panel_pair: None,
             last_now: 0,
             revoked: false,
         })

@@ -116,6 +116,11 @@ fn presented_publication_alone_promotes_the_bytes_and_retires_the_previous_reade
     );
     assert!(store.lease(grant(), resource_id(2)).is_err());
     assert_eq!(store.reserved_retiring(), 8);
+    let (_, mut other) = stores();
+    assert_eq!(
+        frames.transfer_frame_event_at(&mut other, 8, |_| panic!("wrong store published")),
+        Err(Error::Stale)
+    );
     assert_eq!(store.usage().retiring, 0);
     assert!(
         frames
@@ -256,4 +261,94 @@ fn exact_resource_owner_is_required_even_during_revocation() {
     drop(other_lane);
     other.collect();
     status(&mut other, 1, 3, ContentReason::Incomplete);
+}
+
+#[test]
+fn a_revoked_candidate_store_cannot_stop_another_stores_copy() {
+    let (mut frames, mut store) = stores();
+    open(&mut frames);
+    let mut pair = Pair::new();
+    let mut input = Some(frame(&pair, 1));
+    let mut lane = PanelFrameLane::new(pair.lane, key()).unwrap();
+    let (_, request) = lane
+        .admit(&mut frames, &mut store, &mut input, 6, pair.now, 1)
+        .unwrap();
+    send(&mut pair.tx, request.unwrap(), &[23; 8]);
+    let (mut other, _) = stores();
+    other.revoke();
+    assert_eq!(
+        lane.turn(&mut other, &mut store, pair.now, 2, || None),
+        Err(Error::Stale)
+    );
+    assert_eq!(store.usage().staging, 8);
+    assert!(store.take_event().is_none());
+    assert_eq!(
+        lane.turn(&mut frames, &mut store, pair.now, 2, || Some(key())),
+        Ok(Step::Complete)
+    );
+    status(&mut store, 1, 2, ContentReason::None);
+    let (_, wrong) = stores();
+    assert_eq!(
+        frames.finish_frame_commit(output(), 1, Some(context(&[allocation()])), &wrong, 3),
+        Err(Error::Stale)
+    );
+    assert_eq!(frames.ready_frame_commit(), Some((output(), 1)));
+    frames
+        .finish_frame_commit(output(), 1, Some(context(&[allocation()])), &store, 3)
+        .unwrap();
+}
+
+#[test]
+fn a_regressed_clock_closes_admission_and_settles_the_pending_copy_once() {
+    let (mut frames, mut store) = stores();
+    open(&mut frames);
+    let pair = Pair::new();
+    let mut input = Some(frame(&pair, 1));
+    let mut lane = PanelFrameLane::new(pair.lane, key()).unwrap();
+    assert_eq!(
+        lane.admit(&mut frames, &mut store, &mut input, 6, pair.now, 1)
+            .unwrap()
+            .0,
+        Admission::Accepted
+    );
+    assert_eq!(
+        lane.turn(&mut frames, &mut store, pair.now, 0, || panic!(
+            "clock poisoned"
+        )),
+        Err(Error::ClockRegression)
+    );
+    assert_eq!(store.usage().staging, 0);
+    status(&mut store, 1, 3, ContentReason::Malformed);
+    assert_eq!(
+        lane.turn(&mut frames, &mut store, pair.now, 2, || None),
+        Err(Error::Stale)
+    );
+    // The close precedes the reserved outcome in the shared FIFO.
+    assert!(matches!(
+        frames.take_frame_stream_event().unwrap().record,
+        ContentFrameStreamRecord::Closed(c) if c.key == key() && c.reason == ContentReason::Malformed
+    ));
+    assert_eq!(
+        frames.transfer_frame_event_at(&mut store, 2, |_| Err(Error::Budget)),
+        Err(Error::Budget)
+    );
+    assert!(
+        frames
+            .transfer_frame_event_at(&mut store, 2, |event| {
+                assert!(
+                    matches!(&event.record, ShellContentRecord::CandidateOutcome(r)
+            if r.kind == 3 && r.reason == ContentReason::Malformed as u16)
+                );
+                Ok(())
+            })
+            .unwrap()
+    );
+    assert!(
+        !frames
+            .transfer_frame_event_at(&mut store, 2, |_| Ok(()))
+            .unwrap()
+    );
+    assert!(frames.take_frame_stream_event().is_none());
+    assert!(frames.quiescent());
+    assert!(store.quiescent());
 }

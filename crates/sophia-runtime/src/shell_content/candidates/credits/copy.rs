@@ -159,6 +159,18 @@ impl ContentCandidateStore {
         Ok(copy.stopped)
     }
 
+    // The panel owner has just called expire. A bad clock must terminate
+    // the transfer without moving the clock back or extending the deadline.
+    #[cfg(feature = "experimental-panel-transfer")]
+    pub(crate) fn settle_panel_copy(
+        &mut self,
+        binding: &FrameCopyBinding,
+        job: u64,
+        failure: Option<ContentCandidateError>,
+    ) -> Result<(), ContentCandidateError> {
+        self.finish_frame_copy(binding, job, failure, self.last_now)
+    }
+
     /// Called only with the settlement retained by the paired copy-job owner.
     pub(crate) fn finish_frame_copy(
         &mut self,

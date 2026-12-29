@@ -121,6 +121,8 @@ impl ContentCandidateStore {
         resources: &ContentResourceStore,
         now: u64,
     ) -> Result<(), ContentCandidateError> {
+        #[cfg(feature = "experimental-panel-transfer")]
+        self.check_panel_pair(resources)?;
         let assembly = self
             .assemblies
             .get(&output)

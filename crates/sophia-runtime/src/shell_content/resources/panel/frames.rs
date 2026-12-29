@@ -11,11 +11,27 @@ use crate::{
     ContentFrameRequestAdmission as Admission,
 };
 
+impl ContentCandidateStore {
+    // After the first admission, the two stores settle together until
+    // teardown. A new store with the same wire IDs owns no part of this pair.
+    pub(in crate::shell_content) fn check_panel_pair(
+        &self,
+        resources: &ContentResourceStore,
+    ) -> Result<(), Error> {
+        match (&self.panel_pair, &resources.panel_pair) {
+            (None, None) => Ok(()),
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b) => Ok(()),
+            _ => Err(Error::Stale),
+        }
+    }
+}
+
 /// One receiver per stream. Service an admitted transfer through settlement
 /// or revoke both stores when the connection ends.
 pub struct PanelFrameLane<I> {
     receiver: PanelReceiver<I>,
     key: FrameStreamKey,
+    pair: Option<Arc<()>>,
     pending: Option<(FrameCopyBinding, u64)>,
 }
 
@@ -31,6 +47,7 @@ impl<I: Input> PanelFrameLane<I> {
         Ok(Self {
             receiver,
             key,
+            pair: None,
             pending: None,
         })
     }
@@ -49,7 +66,13 @@ impl<I: Input> PanelFrameLane<I> {
     ) -> Result<(Admission, Option<Request>), Error> {
         let (commit, upload) = input.as_ref().ok_or(Error::Stale)?;
         let key = self.key;
-        if resources.is_revoked()
+        candidates.check_panel_pair(resources)?;
+        if self.pair.as_ref().is_some_and(|pair| {
+            candidates
+                .panel_pair
+                .as_ref()
+                .is_none_or(|id| !Arc::ptr_eq(id, pair))
+        }) || resources.is_revoked()
             || resources.grant() != key.grant
             || candidates.frame_stream_key(key.output) != Some(key)
             || upload.description.grant != key.grant
@@ -129,6 +152,11 @@ impl<I: Input> PanelFrameLane<I> {
         if decision != Admission::Deferred {
             let (commit, _) = input.take().expect("peeked frame");
             if decision == Admission::Accepted {
+                if self.pair.is_none() {
+                    let id = candidates.panel_pair.get_or_insert_with(|| Arc::new(()));
+                    resources.panel_pair = Some(id.clone());
+                    self.pair = Some(id.clone());
+                }
                 candidates.install_frame_scene(commit.scene);
                 self.pending = Some((candidates.frame_copy_binding(key.output), job));
             }
@@ -151,9 +179,12 @@ impl<I: Input> PanelFrameLane<I> {
         if resources.grant() != binding.key.grant {
             return Err(Error::Stale);
         }
+        candidates.check_panel_pair(resources)?;
         let (resource, transfer) = self.receiver.reservation(resources).map_err(frame_error)?;
         let cancellation = transfer.stopped;
-        candidates.expire(now_msec)?;
+        // A regressed clock closes the stream. Its last valid timestamp
+        // still permits the already reserved failure and terminal to drain.
+        let clock_error = candidates.expire(now_msec).err();
         let stopped = candidates.frame_copy_stop(&binding, job)?;
         let scope = self.receiver.scope;
         let result = if let Some((reason, _)) = cancellation {
@@ -162,7 +193,7 @@ impl<I: Input> PanelFrameLane<I> {
             } else {
                 Error::Stale
             })
-        } else if let Some(error) = stopped {
+        } else if let Some(error) = stopped.or(clock_error) {
             Err(error)
         } else if active() != Some(binding.key) {
             Err(Error::AllocationLost)
@@ -180,10 +211,10 @@ impl<I: Input> PanelFrameLane<I> {
             && self.receiver.pending.take().is_some()
         {
             self.receiver.input.close();
-            let reason = if error == Error::Timeout {
-                ContentReason::Timeout
-            } else {
-                ContentReason::Revoked
+            let reason = match error {
+                Error::Timeout => ContentReason::Timeout,
+                Error::ClockRegression => ContentReason::Malformed,
+                _ => ContentReason::Revoked,
             };
             if let Some((cause, transaction)) = cancellation {
                 resources.abort_finished(resource, cause, Some(transaction));
@@ -191,7 +222,7 @@ impl<I: Input> PanelFrameLane<I> {
                 resources.abort_finished(resource, reason, None);
             }
         }
-        candidates.finish_frame_copy(&binding, job, result.err(), now_msec)?;
+        candidates.settle_panel_copy(&binding, job, result.err())?;
         self.pending = None;
         result
     }
