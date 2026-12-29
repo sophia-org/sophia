@@ -66,3 +66,29 @@ fn sheet_launch_records_do_not_invent_a_grant_before_reservation() {
         );
     }
 }
+
+#[test]
+fn sheet_cadence_keeps_unknown_samples_and_rejects_impossible_totals() {
+    let base =
+        "sophia_panel_sheet schema=1 status=cadence connection_epoch=4 content_grant_epoch=8";
+    for phase in ["setup", "ready", "copy", "retirement"] {
+        let line = format!(
+            "{base} phase={phase} measured=3 over_period=2 maximum_us=22148 unmeasured=1 partial=0"
+        );
+        assert_eq!(reduced_record(&line).as_deref(), Some(line.as_str()));
+        assert!(notable_record(&line));
+    }
+    let line = format!(
+        "{base} phase=retirement measured=0 over_period=0 maximum_us=0 unmeasured=1 partial=1"
+    );
+    assert_eq!(reduced_record(&line).as_deref(), Some(line.as_str()));
+    for invalid in [
+        line.replace("over_period=0", "over_period=1"),
+        line.replace("maximum_us=0", "maximum_us=2"),
+        line.replace("retirement", "unknown"),
+        line.replace("partial=1", "partial=2"),
+        format!("{line} extra=1"),
+    ] {
+        assert_eq!(reduced_record(&invalid), None);
+    }
+}

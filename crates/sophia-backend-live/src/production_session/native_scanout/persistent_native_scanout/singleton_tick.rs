@@ -59,6 +59,31 @@ impl LiveProductionNativeScanout {
                 })
                 .map(|c| self.native_frame_identity(index, output, c.frame()))
         };
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            feature = "libdrm-events",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(id) = panel_expected
+            && crate::sheet_cadence::active()
+        {
+            let head = &self.heads[index];
+            let period = head
+                .selection
+                .mode()
+                .and_then(|mode| {
+                    super::refresh::mode_field_interval(
+                        mode.clock(),
+                        mode.hsync().2,
+                        mode.vsync().2,
+                        mode.flags().contains(::drm::control::ModeFlags::INTERLACE),
+                    )
+                })
+                .unwrap_or_default();
+            crate::sheet_cadence::start(id, Self::monotonic_ust_usec(), period);
+        }
         self.arm_singleton_retirement(index, output, runtime);
         self.prepare_layout_probe_turn(index);
         let group = self.heads[index].group;

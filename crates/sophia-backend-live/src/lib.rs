@@ -108,3 +108,12 @@ use sophia_runtime::{ContentResourceStore, IsbPixelValidation, ValidatedIsbPixel
 #[cfg(all(test, feature = "libdrm-events", feature = "gbm-probe"))]
 #[path = "../../sophia-runtime/tests/support/content_isb.rs"]
 mod test_content_isb;
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    feature = "libdrm-events",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub mod sheet_cadence;

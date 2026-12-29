@@ -2,6 +2,7 @@
 //! geometry once. Keep the allocation pending until the worker is ready.
 use super::super::PanelComponentService;
 use super::*;
+use sophia_backend_live::sheet_cadence::{self, Phase};
 use sophia_backend_live::{LiveProductionVisualRuntime, LiveRenderDeviceIdentitySnapshot};
 use sophia_linux_peer::panel_sheet::Supervision;
 use sophia_protocol::{ContentAllocationRequest, ContentGrant, TransactionId};
@@ -20,7 +21,42 @@ struct Opening {
     output: HeadlessOutput,
 }
 
+// Selected exactly once after the parent reservation. Open the observation
+// before spawning the worker. Keep it through the final teardown report.
+struct Cadence(ContentGrant);
+impl Cadence {
+    fn finish(&self, partial: bool) {
+        let Some(frames) = sheet_cadence::finish() else {
+            return;
+        };
+        for (phase, sample) in ["setup", "ready", "copy", "retirement"]
+            .into_iter()
+            .zip(frames)
+        {
+            crate::session_println!(
+                "sophia_panel_sheet schema=1 status=cadence connection_epoch={} content_grant_epoch={} phase={phase} measured={} over_period={} maximum_us={} unmeasured={} partial={}",
+                self.0.connection_epoch,
+                self.0.content_grant_epoch,
+                sample.measured,
+                sample.over_period,
+                sample.maximum_us,
+                sample.unmeasured,
+                u8::from(partial)
+            );
+        }
+    }
+}
+
+impl Drop for Cadence {
+    fn drop(&mut self) {
+        // A still-held reader may outlast the owner. Never count a timeout
+        // or a lost teardown as observed retirement.
+        self.finish(true);
+    }
+}
+
 struct Running {
+    cadence: Cadence,
     controller: Controller,
     _record: Record,
     last: Option<(u64, u64)>,
@@ -33,6 +69,9 @@ impl Running {
             return;
         }
         let (held, retained) = self.controller.custody();
+        if held == 0 {
+            self.cadence.finish(false);
+        }
         if self.last.replace((held, retained)) != Some((held, retained)) {
             crate::session_println!(
                 "sophia_panel_sheet schema=1 status=custody connection_epoch={} content_grant_epoch={} held={held} retained={retained}",
@@ -304,6 +343,7 @@ impl Sheet {
                 stats.streak,
                 stats.longest_streak,
             );
+            sheet_cadence::phase(Phase::Retirement);
             owner.controller.stop(reason);
             owner.report(self.grant);
         }
@@ -378,6 +418,8 @@ impl Sheet {
             };
             let (launch, record) =
                 Launch::prepare(&self.budget, device, budget).map_err(|_| "sheet_refused")?;
+            sheet_cadence::begin();
+            let cadence = Cadence(self.grant);
             let controller = Controller::begin(
                 launch,
                 self.wake.clone(),
@@ -386,6 +428,7 @@ impl Sheet {
             )
             .map_err(|_| "sheet_refused")?;
             self.running = Some(Running {
+                cadence,
                 controller,
                 _record: record,
                 last: None,
@@ -399,6 +442,13 @@ impl Sheet {
             snapshot,
         });
         controller.turn(wire, &device, placement, locked)?;
+        if controller.worker_online() {
+            sheet_cadence::phase(if controller.copy_outstanding() {
+                Phase::Copy
+            } else {
+                Phase::Ready
+            });
+        }
         runtime.set_panel_sources(controller.sources());
         owner.report(self.grant);
         Ok(())

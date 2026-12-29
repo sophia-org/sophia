@@ -95,7 +95,16 @@ impl LiveProductionNativeScanout {
         frame: LiveProductionNativeFrameId,
         singleton_runtime: Option<&crate::LiveBackendRuntimeAssembly>,
     ) {
-        if !crate::NativePanelEvidence::enabled() {
+        let observe = crate::NativePanelEvidence::enabled();
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            feature = "libdrm-events",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let observe = observe || crate::sheet_cadence::active();
+        if !observe {
             return;
         }
         let indices = self.head_indices(output);
@@ -142,6 +151,22 @@ impl LiveProductionNativeScanout {
         let monotonic = indices.iter().all(|index| {
             self.present_clock_monotonic.get(&self.heads[*index].group) == Some(&true)
         });
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            feature = "libdrm-events",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if indices.len() == 1 && crate::sheet_cadence::active() {
+            crate::sheet_cadence::completed(
+                identity,
+                (all_kernel && !missing_kernel && monotonic).then_some(completed),
+            );
+        }
+        if !crate::NativePanelEvidence::enabled() {
+            return;
+        }
         let record = crate::NativePanelEvidence::Completion {
             output: output.raw(),
             native_owner: identity.owner(),

@@ -51,6 +51,24 @@ pub(super) fn reduce(mut words: SplitWhitespace<'_>) -> Option<String> {
             }
             format!("held={held} retained={retained}")
         }
+        "cadence" => {
+            let phase = words.next()?.strip_prefix("phase=")?;
+            let measured = number(&mut words, "measured=")?;
+            let over = number(&mut words, "over_period=")?;
+            let maximum = number(&mut words, "maximum_us=")?;
+            let missing = number(&mut words, "unmeasured=")?;
+            let partial = number(&mut words, "partial=")?;
+            if !matches!(phase, "setup" | "ready" | "copy" | "retirement")
+                || over > measured
+                || (measured == 0 && maximum != 0)
+                || partial > 1
+            {
+                return None;
+            }
+            format!(
+                "phase={phase} measured={measured} over_period={over} maximum_us={maximum} unmeasured={missing} partial={partial}"
+            )
+        }
         "summary" => {
             let copied = number(&mut words, "copied=")?;
             let late = number(&mut words, "late=")?;

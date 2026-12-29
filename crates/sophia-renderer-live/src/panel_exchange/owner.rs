@@ -411,6 +411,15 @@ impl Controller {
         }
     }
 
+    /// Owner observations for diagnostics. These are not completion proofs.
+    pub fn copy_outstanding(&self) -> bool {
+        self.copies.pending.is_some()
+    }
+
+    pub fn worker_online(&self) -> bool {
+        self.copies.lane.online()
+    }
+
     pub fn statistics(&self) -> Statistics {
         self.copies.stats
     }
