@@ -21,7 +21,8 @@ impl Panels {
         Self::with_sources(ImageBudget::new(2))
     }
     fn with_sources(sources: ImageBudget) -> Self {
-        let (f, client, file, tx) = Fixture::active_with(560, sources);
+        let (mut f, mut client, root) = Fixture::attach(560);
+        let (file, tx) = f.open_for(&mut client, root, sources);
         Self {
             f,
             client,
@@ -38,7 +39,7 @@ impl Panels {
         self.submit_version(index, n, n, one_pixel);
     }
     fn submit_version(&mut self, index: usize, n: u64, generation: u64, one_pixel: bool) {
-        let s = site(index);
+        let s = self.f.sites[index];
         let mut b = first();
         for (offset, v) in [
             (32, n),
@@ -51,8 +52,10 @@ impl Panels {
         }
         for (offset, v) in [
             (96, s.size.width),
+            (100, s.size.height),
             (104, s.size.width * 4),
             (120, s.size.width),
+            (124, s.size.height),
         ] {
             b[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
         }
@@ -61,7 +64,11 @@ impl Panels {
             b[124..128].copy_from_slice(&1u32.to_le_bytes());
         }
         self.client.write(self.file, 0, &b).unwrap();
-        assert!(matches!(self.f.reply(&mut self.client), Reply::Write(128)));
+        let reply = self.f.reply(&mut self.client);
+        assert!(
+            matches!(reply, Reply::Write(128)),
+            "offer {n} got {reply:?}"
+        );
     }
     fn read(&mut self, n: u32) -> Vec<u8> {
         let ReadOutcome::Ready(bytes) =
@@ -78,7 +85,7 @@ impl Panels {
         assert_eq!(&b[..4], b"PT3Q");
         assert_eq!(b[40..48], n.to_le_bytes());
         assert_eq!(b[48..56], (9 + index as u64).to_le_bytes());
-        let size = site(index).size;
+        let size = self.f.sites[index].size;
         assert_eq!(
             b[80..88],
             ((size.width * size.height * 4) as u64).to_le_bytes()
@@ -97,14 +104,19 @@ impl Panels {
         assert_eq!(b[88..96], (reason as u64).to_le_bytes());
     }
     fn deliver(&mut self, n: u64, index: usize, clock: Instant) -> usize {
-        let size = site(index).size;
-        let mut stream = self.tx.try_clone().unwrap();
+        let size = self.f.sites[index].size;
         let len = (size.width * size.height * 4) as usize;
+        self.deliver_bytes(n, vec![n as u8; len], clock);
+        len
+    }
+    fn deliver_bytes(&mut self, n: u64, bytes: Vec<u8>, clock: Instant) {
+        let mut stream = self.tx.try_clone().unwrap();
+        let len = bytes.len();
         let writer = std::thread::spawn(move || {
             stream.set_write_timeout(Some(WAIT)).unwrap();
             stream.write_all(&n.to_le_bytes()).unwrap();
             stream.write_all(&(len as u64).to_le_bytes()).unwrap();
-            stream.write_all(&vec![n as u8; len]).unwrap();
+            stream.write_all(&bytes).unwrap();
         });
         let end = Instant::now() + WAIT;
         loop {
@@ -117,7 +129,6 @@ impl Panels {
         }
         writer.join().unwrap();
         self.terminal(n, 2, ContentReason::None);
-        len
     }
     fn finish(&mut self, n: u64, index: usize, clock: Instant) -> crate::WindowImageRef {
         let len = self.deliver(n, index, clock);
@@ -388,4 +399,78 @@ fn a_reader_keeps_one_target_across_close_and_reuse_until_final_release() {
     assert_eq!(account.used(), 2);
     drop(restarted);
     assert_eq!(all.used(), 0);
+}
+
+#[path = "ring_workload/pixels.rs"]
+mod pixels;
+
+// The same drawing and independent byte check as revision 10. This
+// fixture supplies the owner and observes the private channel's journal.
+fn exact_frames(height: u32) {
+    let _slot = resident_test_slot();
+    let sources = ImageBudget::new(1);
+    use sophia_protocol::shell_files::{ShellFileAck, encode_shell_file_ack};
+    let (mut f, mut client, root) = Fixture::attach(560);
+    f.sites.truncate(1);
+    f.sites[0].size.height = height as i32;
+    f.budget = ImageBudget::new(10 << 20);
+    let (file, tx) = f.open_for(&mut client, root, sources.clone());
+    let (_, ack) = client.walk(root, &[b"ack"]).unwrap();
+    assert!(matches!(f.reply(&mut client), Reply::Walk(ref q) if q.len()==1));
+    client.lopen(ack, 1).unwrap();
+    assert!(matches!(f.reply(&mut client), Reply::Lopen { .. }));
+    let mut p = Panels {
+        f,
+        client,
+        file,
+        tx,
+        engine: EngineInstance::next().unwrap(),
+        offset: 0,
+    };
+    let bytes = p.f.budget.clone();
+    let funded = bytes.used();
+    assert!(funded > 0);
+    for frame in 1..=120 {
+        let mut data = vec![0; (pixels::WIDTH * height * 4) as usize];
+        pixels::paint(frame, &mut data);
+        p.offer(0, frame);
+        p.request(frame, 0);
+        p.deliver_bytes(frame, data, Instant::now());
+        let image = p.f.wire.export_mut().transfer_picture(0, p.engine).unwrap();
+        assert_eq!(image.layout().frame, frame);
+        pixels::check_pixels(frame, height, image.bytes()).unwrap();
+        p.used(0, &image);
+        assert_eq!(p.f.wire.export().journal().size(), p.offset);
+        // One request, one status and one release per accepted frame.
+        let record = encode_shell_file_ack(ShellFileAck {
+            connection_epoch: GRANT.connection_epoch,
+            sequence: 3 * frame,
+        })
+        .unwrap();
+        p.client.write(ack, 0, &record).unwrap();
+        assert!(
+            matches!(p.f.reply(&mut p.client), Reply::Write(16)),
+            "ack {frame}"
+        );
+        assert_eq!(p.f.wire.export().journal().records(), 0);
+        assert_eq!((sources.used(), bytes.used()), (1, funded));
+    }
+    assert_eq!(p.f.visit(TOPOLOGY, Instant::now()), Ok(None));
+    assert!(p.f.wire.export().transfer_interest().is_none());
+    drop(p);
+    #[cfg(feature = "experimental-resident-transfer")]
+    bytes.check_disposals();
+    assert_eq!((sources.used(), bytes.used()), (0, 0));
+}
+
+#[test]
+fn private_panel_matches_revision_ten_pixels() {
+    exact_frames(24);
+}
+
+// The two large destinations exceed the resident test host's lock budget.
+#[cfg(not(feature = "experimental-resident-transfer"))]
+#[test]
+fn supplied_large_panel_matches_revision_ten_pixels() {
+    exact_frames(512);
 }

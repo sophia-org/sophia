@@ -180,6 +180,7 @@ fn site(i: usize) -> Site {
     }
 }
 struct Fixture {
+    sites: Vec<Site>,
     wire: ShellFileWire,
     live: Arc<AtomicBool>,
     #[cfg(feature = "experimental-panel-transfer")]
@@ -216,6 +217,7 @@ impl Fixture {
         .unwrap();
         (
             Self {
+                sites: vec![site(0), site(1)],
                 wire,
                 live,
                 #[cfg(feature = "experimental-panel-transfer")]
@@ -248,7 +250,7 @@ impl Fixture {
             grant: GRANT,
             channel: 17,
             topology: TOPOLOGY,
-            sites: vec![site(0), site(1)],
+            sites: self.sites.clone(),
             budget,
             socket,
             wake: self.wire.server.wake(),
@@ -344,27 +346,30 @@ impl Fixture {
         }
     }
     fn active(reserve: usize) -> (Self, Pipeline, sophia_9p_client::records::Fid, UnixStream) {
-        Self::active_with(reserve, ImageBudget::new(2))
+        let (mut f, mut client, root) = Self::attach(reserve);
+        let (file, tx) = f.open_for(&mut client, root, ImageBudget::new(2));
+        (f, client, file, tx)
     }
-    fn active_with(
-        reserve: usize,
+    fn open_for(
+        &mut self,
+        c: &mut Pipeline,
+        root: sophia_9p_client::records::Fid,
         sources: ImageBudget,
-    ) -> (Self, Pipeline, sophia_9p_client::records::Fid, UnixStream) {
-        let (mut f, mut c, root) = Self::attach(reserve);
+    ) -> (sophia_9p_client::records::Fid, UnixStream) {
         let (rx, tx) = UnixStream::pair().unwrap();
-        f.grant_with(
+        self.grant_with(
             rx,
             PanelBudget {
-                bytes: f.budget.clone(),
+                bytes: self.budget.clone(),
                 sources,
             },
         )
         .unwrap();
         let (_, fid) = c.walk(root, &[b"pixel-trial"]).unwrap();
-        assert!(matches!(f.reply(&mut c),Reply::Walk(ref q) if q.len()==1));
+        assert!(matches!(self.reply(c),Reply::Walk(ref q) if q.len()==1));
         c.lopen(fid, 2).unwrap();
-        assert!(matches!(f.reply(&mut c), Reply::Lopen { .. }));
-        (f, c, fid, tx)
+        assert!(matches!(self.reply(c), Reply::Lopen { .. }));
+        (fid, tx)
     }
 }
 fn first() -> Vec<u8> {
