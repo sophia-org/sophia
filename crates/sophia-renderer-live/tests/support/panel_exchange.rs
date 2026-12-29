@@ -25,14 +25,14 @@ fn short_reservation_spends_the_only_process_attempt() {
     let short = ImageBudget::new(TOTAL - 1);
     assert!(!Record::spent());
     assert!(matches!(
-        Launch::prepare(&short, request(), limits()),
+        Launch::prepare(&short, request(), limits(), |_, _| false),
         Err(Refusal::Budget)
     ));
     assert!(short.reserve(TOTAL - 1).is_ok());
     let funded = ImageBudget::new(TOTAL);
     assert!(
         matches!(
-            Launch::prepare(&funded, request(), limits()),
+            Launch::prepare(&funded, request(), limits(), |_, _| false),
             Err(Refusal::Spent)
         ),
         "a refused reservation opened a second attempt"
@@ -218,3 +218,53 @@ fn refused_and_stalled_teardown_holds_the_whole_reservation() {
 #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
 #[path = "panel_exchange_opening.rs"]
 pub(super) mod opening_tests;
+
+#[test]
+fn exact_registration_after_local_retention_is_consumed_once() {
+    let source = Source {
+        dev: 2,
+        ino: 10,
+        bytes: BYTES,
+    };
+    for (paid, extent, expired, reply) in [
+        (false, BYTES, false, true),
+        (true, BYTES - 1, false, true),
+        (true, BYTES, true, true),
+        (true, BYTES, false, false),
+        (true, BYTES, false, true),
+    ] {
+        let account = ImageBudget::new(TOTAL);
+        let (mut debit, record) = reserve(&account, BYTES, &limits()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        debit.registration = Some(Box::new(move |identity, _| {
+            tx.send(identity).unwrap();
+            reply
+        }));
+        if paid {
+            assert!(debit.retain_source(BYTES));
+        }
+        let valid = paid && !expired && extent == BYTES;
+        let until = Instant::now() + if expired { Duration::ZERO } else { LIMIT };
+        assert_eq!(
+            debit.register_source(
+                Source {
+                    bytes: extent,
+                    ..source
+                },
+                until
+            ),
+            valid && reply
+        );
+        if !paid {
+            assert!(debit.retain_source(BYTES));
+        }
+        assert!(!debit.register_source(source, Instant::now() + LIMIT));
+        drop(debit);
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            if valid { vec![source] } else { vec![] }
+        );
+        assert_eq!(record.retained(), BYTES);
+        assert!(matches!(account.reserve(TOTAL), Err(LimitPermanent)));
+    }
+}

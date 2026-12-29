@@ -2,7 +2,7 @@
 //! to Session. This adapter neither approves a login nor exports an image.
 pub use sophia_renderer_native_egl::{
     CopyBudget, SheetRequest,
-    exchange::{Layout, handoff::Endpoint},
+    exchange::{Layout, Source, handoff::Endpoint},
 };
 use sophia_renderer_native_egl::{
     exchange::{Attempt, Reservation, capture::Lane},
@@ -43,7 +43,12 @@ impl Record {
     }
 }
 
+use std::time::Instant;
+
+type Register = Box<dyn FnOnce(Source, Instant) -> bool + Send>;
+
 struct Debit {
+    registration: Option<Register>,
     charge: ImageCharge,
     total: u64,
     source: u64,
@@ -53,6 +58,19 @@ struct Debit {
 impl Reservation for Debit {
     fn bytes(&self) -> u64 {
         self.total
+    }
+    fn register_source(&mut self, identity: Source, until: Instant) -> bool {
+        // Consume even a rejected registration. An interrupted exchange
+        // cannot be repeated or refund the already retained source.
+        let Some(register) = self.registration.take() else {
+            return false;
+        };
+        identity.ino != 0
+            && identity.bytes != 0
+            && identity.bytes == self.retained.load(Ordering::Acquire)
+            && Instant::now() < until
+            && register(identity, until)
+            && Instant::now() < until
     }
     fn retain_source(&mut self, bytes: u64) -> bool {
         if bytes == 0 || bytes > self.source || self.retained.load(Ordering::Relaxed) != 0 {
@@ -83,6 +101,7 @@ fn reserve(
     let retained = Arc::new(AtomicU64::new(0));
     Ok((
         Debit {
+            registration: None,
             charge,
             total: budget.total,
             source,
@@ -107,9 +126,11 @@ impl Launch {
         account: &ImageBudget,
         request: SheetRequest,
         budget: CopyBudget,
+        register: impl FnOnce(Source, Instant) -> bool + Send + 'static,
     ) -> Result<(Self, Record), Refusal> {
         let attempt = Attempt::take().ok_or(Refusal::Spent)?;
-        let (debit, record) = reserve(account, request.reserved_bytes, &budget)?;
+        let (mut debit, record) = reserve(account, request.reserved_bytes, &budget)?;
+        debit.registration = Some(Box::new(register));
         Ok((
             Self {
                 attempt,
