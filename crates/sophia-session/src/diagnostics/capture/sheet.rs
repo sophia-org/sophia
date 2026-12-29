@@ -18,7 +18,14 @@ pub(super) fn reduce(mut words: SplitWhitespace<'_>) -> Option<String> {
         if slot >= sophia_config::MAX_SHELL_COMPONENTS as u64
             || !matches!(
                 cause,
-                "selected" | "outputs" | "program" | "spent" | "launch" | "profile" | "recovery"
+                "selected"
+                    | "outputs"
+                    | "program"
+                    | "spent"
+                    | "launch"
+                    | "profile"
+                    | "recovery"
+                    | "owner"
             )
             || words.next().is_some()
         {

@@ -684,7 +684,7 @@ impl ShellComponentSession {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        self.sheet_start.cancel();
+        self.sheet_start.unavailable(self.stopping);
         self.portal_edge = None;
         let mut first = None;
         for slot in 0..self.plans.len() {

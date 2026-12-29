@@ -244,6 +244,22 @@ impl Startup {
             .take_if(|s| matches!(s.stage, Stage::Started(active, _) if active == key));
     }
 
+    // Native startup may take multiple turns to publish the first output.
+    // Nothing has been attempted or tied to an output during that interval.
+    // Once bound, any pause closes the channel, including during launch.
+    pub(super) fn unavailable(&mut self, stopping: bool) {
+        if !stopping
+            && self.output.is_none()
+            && matches!(
+                self.selected.as_ref().map(|s| &s.stage),
+                Some(Stage::Candidate(_))
+            )
+        {
+            return;
+        }
+        self.cancel();
+    }
+
     pub(super) fn cancel(&mut self) {
         self.selected = None;
     }

@@ -214,6 +214,15 @@ fn scheduler_spends_unauthenticated_sheet_before_reserving_and_retries_ordinary(
     let (verifier, peer) = UnixStream::pair().unwrap();
     owner.sheet_start = Startup::select(&roles, POLICY, release(), Some(verifier), |_, _| true);
     owner.enable_frame_transactions(false, true).unwrap();
+    // The native owner pauses repeatedly before its first WM topology is ready.
+    for _ in 0..2 {
+        owner.set_presentation_available(false).unwrap();
+        assert!(
+            owner.sheet_start.selected.is_some(),
+            "lost the unbound candidate at startup"
+        );
+        assert!(owner.processes.attempt(0).is_none());
+    }
     let outputs = [HeadlessOutput::deterministic()];
     owner.sheet_start_outputs(&outputs);
     owner.set_presentation_available(true).unwrap();
@@ -426,4 +435,25 @@ fn selected_owner_observes_the_peer_both_epochs_and_device_before_debit() {
     }
     drop(owner);
     assert!(identify(&socket, key, (2, 101), (226, 128)).is_err());
+}
+
+#[test]
+fn only_the_initial_wait_may_keep_the_unbound_owner() {
+    let (mut waiting, peer) = paired();
+    waiting.output = None;
+    waiting.unavailable(false);
+    assert!(waiting.selected.is_some());
+    waiting.unavailable(true);
+    closed(peer);
+
+    let (mut assigned, peer) = paired();
+    assigned.unavailable(false);
+    closed(peer);
+
+    let (mut started, peer) = paired();
+    let (_, output) = started.claim(0, &AtomicBool::new(false)).unwrap();
+    started.started(0, output, Some(key()));
+    started.unavailable(false);
+    closed(peer);
+    assert!(started.take_verifier(key(), output).is_none());
 }

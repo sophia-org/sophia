@@ -49,7 +49,7 @@ fn gpu_sheet_summary_preserves_cumulative_and_consecutive_lateness() {
 #[test]
 fn sheet_launch_records_do_not_invent_a_grant_before_reservation() {
     for cause in [
-        "selected", "outputs", "program", "spent", "launch", "profile", "recovery",
+        "selected", "outputs", "program", "spent", "launch", "profile", "recovery", "owner",
     ] {
         let line = format!("sophia_panel_sheet schema=1 status=launch slot=0 cause={cause}");
         assert_eq!(reduced_record(&line).as_deref(), Some(line.as_str()));
