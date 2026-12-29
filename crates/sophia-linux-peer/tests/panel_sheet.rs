@@ -146,6 +146,20 @@ fn first_foreign_connector_ends_the_only_join() {
     );
     let _our_side = connect(&path);
     let joined = listener.join(role.as_fd());
+
+    // Pair two connections from this test process, then compare them
+    // with the separately supervised, still running fixture child.
+    let other_path = self::path();
+    let other_listener = Listener::bind(&other_path).unwrap();
+    let _other_side = connect(&other_path);
+    let paired = other_listener.join(role.as_fd()).unwrap();
+    let supervisor = sophia_linux_peer::panel_sheet::Supervision::new(
+        sophia_linux_peer::child_exit_handle(child.id()).unwrap(),
+        || true,
+    );
+    assert!(
+        matches!(supervisor.bind(paired), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied)
+    );
     drop(child.stdin.take());
     assert!(child.wait().unwrap().success());
     assert!(joined.is_err(), "joined another live process");
@@ -169,4 +183,41 @@ fn no_request_or_payload_can_return_on_the_lending_socket() {
             assert!(peer.checked_socket().is_err());
         }
     }
+}
+
+#[test]
+fn supervision_tracks_the_launch_before_and_after_pairing() {
+    use sophia_linux_peer::{panel_sheet::Supervision, socket_peer_pidfd};
+    use std::sync::{Arc, atomic::AtomicBool};
+    for active in [false, true] {
+        let (role, _keeper) = control();
+        let pin = socket_peer_pidfd(role.as_fd()).unwrap();
+        let path = path();
+        let listener = Listener::bind(&path).unwrap();
+        let _side = connect(&path);
+        let peer = listener.join(role.as_fd()).unwrap();
+        let flag = Arc::new(AtomicBool::new(active));
+        let check = flag.clone();
+        let result = Supervision::new(pin, move || check.load(Ordering::Acquire)).bind(peer);
+        if !active {
+            assert!(result.is_err());
+            continue;
+        }
+        let recipient = result.unwrap();
+        recipient.checked_socket().unwrap();
+        flag.store(false, Ordering::Release);
+        assert!(recipient.checked_socket().is_err());
+    }
+}
+
+#[test]
+fn supervision_requires_a_pinned_process() {
+    use sophia_linux_peer::panel_sheet::Supervision;
+    let (role, _keeper) = control();
+    let path = path();
+    let listener = Listener::bind(&path).unwrap();
+    let _side = connect(&path);
+    let peer = listener.join(role.as_fd()).unwrap();
+    let file = std::fs::File::open("/dev/null").unwrap();
+    assert!(Supervision::new(file.into(), || true).bind(peer).is_err());
 }

@@ -75,3 +75,64 @@ impl Peer {
         Ok(self.socket.as_fd())
     }
 }
+
+/// Session supplies the pinned process and a zero-wait observation of that
+/// same launch. Neither is learned from the two incoming connections.
+pub struct Supervision {
+    process: OwnedFd,
+    live: Box<dyn Fn() -> bool + Send>,
+}
+
+/// A paired endpoint bound to one supervised process. The worker keeps the
+/// live check through its last use of the lending socket.
+pub struct Recipient {
+    peer: Peer,
+    live: Box<dyn Fn() -> bool + Send>,
+}
+
+fn pidfs_identity(fd: &OwnedFd) -> io::Result<(u64, u64)> {
+    // As in ring transport, anonymous pidfds cannot establish identity.
+    const PID_FS_MAGIC: u64 = 0x5049_4446;
+    if rustix::fs::fstatfs(fd)?.f_type as u64 != PID_FS_MAGIC {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let stat = rustix::fs::fstat(fd)?;
+    Ok((stat.st_dev, stat.st_ino))
+}
+
+impl Supervision {
+    pub fn new(process: OwnedFd, live: impl Fn() -> bool + Send + 'static) -> Self {
+        Self {
+            process,
+            live: Box::new(live),
+        }
+    }
+
+    pub fn live(&self) -> bool {
+        (self.live)()
+    }
+
+    /// Compare while both pidfds are held. Peer retains the pinned connector
+    /// and the callback retains Session's launch custody.
+    pub fn bind(self, peer: Peer) -> io::Result<Recipient> {
+        if pidfs_identity(&self.process)? != pidfs_identity(&peer.process)? {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let recipient = Recipient {
+            peer,
+            live: self.live,
+        };
+        recipient.checked_socket()?;
+        Ok(recipient)
+    }
+}
+
+impl Recipient {
+    pub fn checked_socket(&self) -> io::Result<BorrowedFd<'_>> {
+        let socket = self.peer.checked_socket()?;
+        if !(self.live)() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        Ok(socket)
+    }
+}
