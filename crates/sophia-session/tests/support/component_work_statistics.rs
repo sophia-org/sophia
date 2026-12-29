@@ -20,3 +20,50 @@ fn shell_work_statistics_forward_only_the_exact_opt_in() {
         spec.env(WORK_STATS_ENV, "1"),
     );
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn only_sheet_selection_omits_serve() {
+    let executable = Path::new("/opt/example/component");
+    let socket = Path::new("/private/shell.sock");
+    let plan = ShellComponentLaunch::new(
+        ShellComponentConfig {
+            id: "bar".into(),
+            role: ShellComponentRole::Bar,
+            executable: executable.to_owned(),
+            config: None,
+            gpu: sophia_config::ShellGpuMode::Denied,
+            reservation: None,
+            transport: sophia_config::ShellTransportSelection::NineP2000L,
+        },
+        Some(24),
+        None,
+        Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
+    )
+    .unwrap();
+    let key = ComponentConnectionKey {
+        slot: 0,
+        grant: sophia_protocol::ContentGrant {
+            connection_epoch: 11,
+            content_grant_epoch: 12,
+        },
+    };
+    let (ordinary, _) = plan.prepare(key, socket).unwrap();
+    assert_eq!(ordinary.args, [OsStr::new("--serve")]);
+    let (transfer, _) = plan
+        .prepare_program(key, socket, ComponentProgram::Serve(executable))
+        .unwrap();
+    assert_eq!(transfer, ordinary);
+    let (sheet, _) = plan
+        .prepare_program(key, socket, ComponentProgram::Sheet(executable))
+        .unwrap();
+    assert!(sheet.args.is_empty(), "{:?}", sheet.args);
+    let mut expected = ordinary;
+    expected.args.clear();
+    assert_eq!(sheet, expected);
+}

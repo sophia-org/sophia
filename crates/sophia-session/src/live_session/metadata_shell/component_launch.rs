@@ -25,6 +25,23 @@ pub struct ShellComponentLaunch {
     bubblewrap: PathBuf,
 }
 
+pub(super) enum ComponentProgram<'a> {
+    Serve(&'a Path),
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Sheet(&'a Path),
+}
+
+impl<'a> From<&'a Path> for ComponentProgram<'a> {
+    fn from(path: &'a Path) -> Self {
+        Self::Serve(path)
+    }
+}
+
 impl ShellComponentLaunch {
     pub fn new(
         mut selection: ShellComponentConfig,
@@ -85,20 +102,24 @@ impl ShellComponentLaunch {
         key: ComponentConnectionKey,
         socket: &Path,
     ) -> LaunchResult<(ProcessLaunchSpec, Option<ComponentGpuLaunchEvidence>)> {
-        self.prepare_program(key, socket, &self.selection.executable)
+        self.prepare_program(
+            key,
+            socket,
+            ComponentProgram::Serve(&self.selection.executable),
+        )
     }
 
     pub(super) fn prepare_program(
         &self,
         key: ComponentConnectionKey,
         socket: &Path,
-        executable: &Path,
+        program: ComponentProgram<'_>,
     ) -> LaunchResult<(ProcessLaunchSpec, Option<ComponentGpuLaunchEvidence>)> {
         if key.grant.connection_epoch == 0 || key.grant.content_grant_epoch == 0 {
             return Err("component launch requires a reserved nonzero grant".into());
         }
         let base = base_launch_spec(
-            executable,
+            program,
             socket,
             self.selection.transport,
             self.panel_thickness,
@@ -109,8 +130,8 @@ impl ShellComponentLaunch {
     }
 }
 
-pub(super) fn base_launch_spec(
-    executable: &Path,
+pub(super) fn base_launch_spec<'a>(
+    program: impl Into<ComponentProgram<'a>>,
     socket: &Path,
     wire: sophia_config::ShellTransportSelection,
     panel_thickness: Option<u16>,
@@ -128,11 +149,19 @@ pub(super) fn base_launch_spec(
     if let Some(path) = private_config.as_ref() {
         domain = domain.path(ProtectionPath::read_only(path))?;
     }
-    let mut spec = ProcessLaunchSpec::new(executable)
-        .arg("--serve")
-        .env(wire.socket_env(), socket)
-        .process_group()
-        .protection_domain(domain);
+    let mut spec = match program.into() {
+        ComponentProgram::Serve(path) => ProcessLaunchSpec::new(path).arg("--serve"),
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        ComponentProgram::Sheet(path) => ProcessLaunchSpec::new(path),
+    }
+    .env(wire.socket_env(), socket)
+    .process_group()
+    .protection_domain(domain);
     if let Some(thickness) = panel_thickness {
         spec = spec.env("SOPHIA_SHELL_BAR_THICKNESS", thickness.to_string());
     }

@@ -1,4 +1,5 @@
 //! Bounded launch selection, separate from bounded process/negotiation polling.
+use super::super::component_launch::ComponentProgram;
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -72,6 +73,7 @@ impl ShellComponentSession {
         }
         #[cfg(not(feature = "experimental-panel-transfer"))]
         let program = None::<std::path::PathBuf>;
+        let program = program.as_deref().map(ComponentProgram::Serve);
         #[cfg(all(
             feature = "experimental-panel-loan",
             target_os = "linux",
@@ -85,10 +87,10 @@ impl ShellComponentSession {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        let program = sibling.or(program);
+        let program = sibling.as_deref().map(ComponentProgram::Sheet).or(program);
         let prepare = |key: ComponentConnectionKey, socket: &Path| {
-            let prepared = match program.as_deref() {
-                Some(path) => plan.prepare_program(key, socket, path),
+            let prepared = match program {
+                Some(selected) => plan.prepare_program(key, socket, selected),
                 None => plan.prepare(key, socket),
             };
             let (spec, evidence) = prepared.map_err(|e| e.to_string())?;
