@@ -11,6 +11,8 @@ PROFILES = {
                    'mach-lookup (global-name-prefix "org.pd.test.")', "yyyyyyyyyyy"),
     "ports-check": (10, ("pidinfo", "sysctl", "mach", "ports"),
                     "mach-priv-task-port mach-task-name mach-task-inspect mach-task-read", "yyyy"),
+    "modes-check": (11, ("pidinfo", "sysctl", "mach", "ports", "modes"),
+                    "process-exec* (file-mode #o2000)", "y"),
 }
 
 
@@ -19,6 +21,16 @@ class ProfileCheck:
         self.version, self.tests, self.operation, self.control = PROFILES[mode]
         self.src = Path(tree).resolve(strict=True) / "src"
         self.kernel = Path(kernel).resolve(strict=True) if kernel else None
+
+    def extra_drives(self):
+        if not self.kernel or "modes" not in self.tests:
+            return []
+        # A second, disposable ext4 disk lets the guest exercise nosuid separately.
+        prefix = subprocess.check_output(["brew", "--prefix", "e2fsprogs"], text=True).strip()
+        subprocess.run([Path(prefix) / "sbin/mke2fs", "-q", "-t", "ext4", "-b", "4096",
+                        "-F", "modes.ext4", "32M"], check=True)
+        return ["-drive", "file=modes.ext4,format=raw,if=none,snapshot=on,id=modes",
+                "-device", "virtio-blk-pci,drive=modes"]
 
     def files(self):
         lib = self.src / "Libraries/libsandbox"
@@ -46,6 +58,14 @@ class ProfileCheck:
             commands.append("/ioctl-command")
         if self.kernel:
             commands.extend(f"/{test}-guest /test-sandbox" for test in self.tests)
+            if "modes" in self.tests:
+                # Device order varies. Only the boot disk has a second partition.
+                commands.extend([
+                    "if test -e /dev/disk0s2; then d=disk1; elif test -e /dev/disk1s2; "
+                    "then d=disk0; else false; fi",
+                    "mount -t ext4 -o nosuid /dev/$d /private/tmp",
+                    "/modes-guest /test-sandbox",
+                ])
         else:
             # A v6 child must run before the pinned kernel refuses the newer profile.
             guest = "/" + self.tests[-1] + "-guest"
@@ -65,6 +85,13 @@ class ProfileCheck:
             if marker.encode("ascii") not in lines:
                 raise RuntimeError(f"missing {marker!r}: {log[-1200:]!r}")
         if self.kernel:
+            if "modes" in self.tests:
+                for marker in (b"MODES guest nosuid=0", b"MODES guest nosuid=1"):
+                    if lines.count(marker) != 1:
+                        raise RuntimeError(f"expected one mount check for {marker!r}")
+                if lines.count(b"MODES guest checks passed") != 2:
+                    raise RuntimeError("incomplete exec mode checks")
+                print("PASS  Exec mode checks passed on the root and nosuid filesystems")
             print("PASS  Guest sandbox checks passed for " + ", ".join(self.tests))
         else:
             if b"the kernel refused the compiled profile" not in log:

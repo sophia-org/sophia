@@ -280,6 +280,8 @@ def boot(binary, reference, profiles=None):
             "-device", "virtio-blk-pci,drive=disk", "-nic", "none",
             "-display", "cocoa,show-cursor=on" if binary and reference is None else "none",
             "-serial", "stdio", "-no-reboot"]
+    if profiles:
+        args.extend(profiles.extra_drives())
     args.extend(["-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet"])
     if reference is not None:
         args.extend(["-qmp", "unix:qmp,server=on,wait=off"])

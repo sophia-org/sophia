@@ -62,12 +62,13 @@ qualifies. A failed launch must never retry with weaker protection.
 for the minimal ARM64 image's shared library. The
 [native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
 covers case-sensitive fixtures and grouped expressions. Procage still
-rejects the volume. The [Mach tests](#test-mach-rules-in-puredarwin)
-also run the PIDINFO and sysctl checks. The next strict compiler
-refusal is the `file-mode` filter on execution. Verify both set-ID bits
-individually, including on mounts that ignore those bits. Preserve
-the existing kernel restriction on set-ID execution. Keep refusing
-unrepresented policies. [Compare the compilers](#compare-the-puredarwin-compilers)
+rejects the volume. The [execution tests](#test-execution-rules-in-puredarwin)
+also run the earlier kernel checks. The next strict compiler refusal
+is `(deny process-info* (require-not (target same-sandbox)))`.
+Identify which process queries the wildcard covers. Check each with
+a target in the caller's sandbox and one outside it. Account for calls
+without a single target. Keep refusing the wildcard until the kernel
+can enforce the whole denial. [Compare the compilers](#compare-the-puredarwin-compilers)
 after each change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
 Test a native implementation in the
@@ -263,3 +264,27 @@ version 9 kernel to `ports-check`. Require rejection of the new profile
 at installation. An earlier failure in the test setup is inconclusive.
 Keep the [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#mach-service-prefixes-and-task-ports)
 separate from testing the full Procage policy.
+
+## Test execution rules in PureDarwin
+
+Use the local PureDarwin branch `sandbox/strict-exec-mode` at `0f3866f`.
+Follow the [ARM64 build steps](#test-process-information-in-puredarwin)
+and set `PD` and `KC` as above. Run both commands from the Sophia root.
+
+```sh
+tools/darwin/run modes-check "$PD"
+tools/darwin/run modes-check "$PD" "$KC"
+```
+
+The first run requires the pinned kernel to accept version 6 and
+reject version 11 before the child starts. The second runs the earlier
+checks, then tests four profiles against four script modes on each of
+two filesystems. The runner creates a 32 MiB ext4 disk in its temporary
+directory. QEMU attaches it in snapshot mode. The guest mounts it
+with `nosuid` over its own `/private/tmp` for the second set of trials.
+
+Require both sets to pass. On the root filesystem the kernel's existing
+guard denies every set-ID script. On the second filesystem each rule
+must deny only its own bit. For the previous kernel control, pass a
+version 10 collection and verify that installation fails after the
+task port trials. See the [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#set-id-execution-in-puredarwin).

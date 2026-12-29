@@ -513,3 +513,40 @@ The Mini retained `mach/guest-kc-1798566070.serial` and
 `~/.local/state/sophia-mini/procage-freebsd/`. Each directory contains
 the kernel collection and the `stock.log`, `dev.log` and `previous.log`
 results for that revision.
+
+## Set-ID execution in PureDarwin
+
+The Mini booted an ARM64 debug kernel collection built on Crunch from
+the local PureDarwin fork at `0f3866f`. Its SHA-256 was
+`4ac6768a47a2d27a0bff307def6417303a9622901ee386f9612eaabeb346b933`.
+The [execution tests](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-execution-rules-in-puredarwin)
+checked profile version 11 in a disposable QEMU guest.
+
+The strict compiler accepts separate `process-exec*` denials for
+`#o2000` and `#o4000`. It rejects unsupported mode masks, grants and
+negated mode filters. The guest checked the owner, group and mode
+of a private script before each group of trials. The interpreter
+only recorded success through its exit status. Each denial had to
+return `EPERM`.
+
+| Profile | Executions allowed on the root filesystem | Executions allowed on the `nosuid` disk |
+| --- | --- | --- |
+| Version 6 control | Plain | All four |
+| Deny set-group-ID | Plain | Plain and set-user-ID only |
+| Deny set-user-ID | Plain | Plain and set-group-ID only |
+| Deny both | Plain | Plain |
+
+All 32 decisions matched. The fourth script mode had both bits set.
+The pinned kernel ran the version 6 control and refused version 11.
+The version 10 kernel passed the task port trials and then refused
+the first version 11 profile. The new kernel also passed the PIDINFO,
+sysctl, hexadecimal ioctl, Mach, file grant and private stream checks.
+
+The unchanged Procage input now stops on line 34 at `process-info*`.
+The fork's `sb_proc_check_proc_info` handles only
+`PROC_INFO_CALL_PIDINFO`. The ordinary compiler still stops on the
+grouped expression on line 19. The full profile never installed and
+Procage still rejects the case-sensitive volume.
+
+The Mini retained `guest-kc-1798566863.serial`, `stock.log`, `dev.log`
+and `previous.log` in `~/.local/state/sophia-mini/procage-freebsd/modes/`.
