@@ -61,7 +61,7 @@ pub(super) fn compose_solid_rect_clipped(
         else {
             return false;
         };
-        for target in row.chunks_exact_mut(4) {
+        for target in row.as_chunks_mut::<4>().0 {
             target.copy_from_slice(&pixel);
         }
     }

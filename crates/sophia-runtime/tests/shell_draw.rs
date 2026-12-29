@@ -471,7 +471,7 @@ pub fn paced_draw_panel(preview: Option<&std::path::Path>) {
                     .copy_from_slice(&value_pixels[y * 96 * 4..(y + 1) * 96 * 4]);
             }
             let mut ppm = b"P6\n1920 24\n255\n".to_vec();
-            for p in combined.chunks_exact(4) {
+            for p in combined.as_chunks::<4>().0 {
                 ppm.extend([p[2], p[1], p[0]]);
             }
             std::fs::write(path, ppm).unwrap();

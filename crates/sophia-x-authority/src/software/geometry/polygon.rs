@@ -205,11 +205,11 @@ pub fn general(points: &[XPoint], winding: bool) -> Vec<Rect> {
                 .filter(|edge| edge.winding)
                 .map(|edge| edge.bres.minor)
                 .collect();
-            for pair in marked.chunks_exact(2) {
+            for pair in marked.as_chunks::<2>().0 {
                 spans.extend(span(pair[0], y, pair[1] - pair[0]));
             }
         } else {
-            for pair in aet.chunks_exact(2) {
+            for pair in aet.as_chunks::<2>().0 {
                 spans.extend(span(
                     pair[0].bres.minor,
                     y,

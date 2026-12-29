@@ -131,8 +131,10 @@ fn query_depth(client: &mut Client, depth: u8) -> (Vec<u64>, Vec<u64>) {
     let mut bytes = vec![0; count * 4];
     client.socket.read_exact(&mut bytes).unwrap();
     let modifiers: Vec<_> = bytes
-        .chunks_exact(8)
-        .map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|chunk| u64::from_le_bytes(*chunk))
         .collect();
     (modifiers[..windows].to_vec(), modifiers[windows..].to_vec())
 }

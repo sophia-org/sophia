@@ -69,7 +69,11 @@ pub fn decode_policy_indicator_steps_records(
         {
             return Err(invalid());
         }
-        for b in c.bytes.chunks_exact(PROJECTION_INDICATOR_STEP_RECORD_LEN) {
+        for b in c
+            .bytes
+            .as_chunks::<PROJECTION_INDICATOR_STEP_RECORD_LEN>()
+            .0
+        {
             let read = |i| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
             let action = |i| (read(i) != 0).then(|| WmActionId::from_raw(read(i)));
             records.push(PolicyProjectionIndicatorStep {

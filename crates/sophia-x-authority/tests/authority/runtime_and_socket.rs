@@ -335,8 +335,8 @@ fn cross_namespace_grant_installs_bounded_utf8_and_reports_stale_owner() {
     assert_eq!(record.format, 32);
     let advertised = record
         .bytes
-        .chunks_exact(4)
-        .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap()))
+        .as_chunks::<4>().0.iter()
+        .map(|bytes| u32::from_le_bytes(*bytes))
         .collect::<Vec<_>>();
     assert_eq!(advertised[0], targets);
     assert_eq!(advertised[1], utf8);

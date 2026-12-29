@@ -428,10 +428,12 @@ fn selected_owner_observes_the_peer_both_epochs_and_device_before_debit() {
     owner.read_exact(&mut received).unwrap();
     assert_eq!(&received[..4], b"SES1");
     for (word, n) in received[4..]
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .zip([2u64, 101, 3, 5, 226, 128])
     {
-        assert_eq!(word, n.to_le_bytes());
+        assert_eq!(*word, n.to_le_bytes());
     }
     drop(owner);
     assert!(identify(&socket, key, (2, 101), (226, 128)).is_err());

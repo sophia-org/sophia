@@ -234,8 +234,10 @@ fn query_socket(stream: &mut UnixStream, depth: u8) -> Vec<u64> {
     );
     let mut body = vec![0; count * 8];
     stream.read_exact(&mut body).unwrap();
-    body.chunks_exact(8)
-        .map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap()))
+    body.as_chunks::<8>()
+        .0
+        .iter()
+        .map(|bytes| u64::from_le_bytes(*bytes))
         .collect()
 }
 

@@ -170,7 +170,9 @@ impl CursorAsset {
             });
         }
         if let Some((index, _)) = pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .enumerate()
             .find(|(_, pixel)| pixel[..3].iter().any(|channel| *channel > pixel[3]))
         {

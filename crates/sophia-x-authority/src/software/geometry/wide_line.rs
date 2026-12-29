@@ -361,8 +361,7 @@ impl<'a> Lines<'a> {
             }
         }
 
-        let edgecount;
-        if join_style == X_JOIN_MITER {
+        let edgecount = if join_style == X_JOIN_MITER {
             let sign = if swapslopes { -1 } else { 1 };
             slopes[2] = Slope {
                 dx: p_left.dx * sign,
@@ -375,7 +374,7 @@ impl<'a> Lines<'a> {
                 dy: p_right.dy * sign,
                 k: p_right.k * f64::from(sign),
             };
-            edgecount = 4;
+            4
         } else {
             let dx = p_right.xa - p_left.xa;
             let dy = p_right.ya - p_left.ya;
@@ -385,8 +384,8 @@ impl<'a> Lines<'a> {
             slopes[2].k = ((p_left.xa + p_right.xa) * f64::from(slopes[2].dy)
                 - (p_left.ya + p_right.ya) * f64::from(slopes[2].dx))
                 / 2.0;
-            edgecount = 3;
-        }
+            3
+        };
 
         let poly = build_poly(
             &vertices[..edgecount],

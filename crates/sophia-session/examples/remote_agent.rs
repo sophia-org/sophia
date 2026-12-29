@@ -98,7 +98,12 @@ fn observe(stream: UnixStream) -> io::Result<()> {
             .iter()
             .position(|color| {
                 let pixel = (color | 0xff000000).to_le_bytes();
-                row.chunks_exact(4).filter(|p| *p == pixel).count() > 100
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| **p == pixel)
+                    .count()
+                    > 100
             })
             .ok_or(io::ErrorKind::InvalidData)?;
         rustix::thread::set_name(

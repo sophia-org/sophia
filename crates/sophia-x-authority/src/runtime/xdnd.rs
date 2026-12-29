@@ -144,7 +144,7 @@ impl XAuthorityRuntime {
             properties.get(inbound.namespace, window, names.type_list)
                 .filter(|record| record.format == 32 && record.property_type == X_ATOM_ATOM)
                 // One excess item proves overflow without copying an entire property.
-                .map(|record| record.bytes.chunks_exact(4).take(crate::xdnd::MAX_LISTED_TYPES + 1)
+                .map(|record| record.bytes.as_chunks::<4>().0.iter().take(crate::xdnd::MAX_LISTED_TYPES + 1)
                     .map(|word| inbound.byte_order.u32(word)).collect())
                 .unwrap_or_default()
         } else {

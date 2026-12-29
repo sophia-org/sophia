@@ -51,7 +51,7 @@ pub fn decode_wm_launch_context_records(
         return Err(invalid());
     }
     let mut records = Vec::with_capacity(count as usize);
-    for b in bytes.chunks_exact(LAUNCH_CONTEXT_RECORD_LEN) {
+    for b in bytes.as_chunks::<LAUNCH_CONTEXT_RECORD_LEN>().0 {
         records.push(PolicyLaunchContext {
             surface: SurfaceId::new(
                 u32::from_le_bytes(b[0..4].try_into().unwrap()),

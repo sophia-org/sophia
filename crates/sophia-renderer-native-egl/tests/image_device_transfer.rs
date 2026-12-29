@@ -617,7 +617,7 @@ fn a_local_image_still_imports_directly_and_source_refresh_preserves_retained_pi
     );
     let alpha_id = NativeRendererImageId::from_raw(903);
     let mut alpha_pixels = expected(3);
-    for pixel in alpha_pixels.chunks_exact_mut(4) {
+    for pixel in alpha_pixels.as_chunks_mut::<4>().0 {
         pixel[0] /= 2;
         pixel[1] /= 2;
         pixel[2] /= 2;
@@ -628,7 +628,7 @@ fn a_local_image_still_imports_directly_and_source_refresh_preserves_retained_pi
         .capture_renderer_image(alpha_id, source.frame())
         .unwrap();
     let mut over_white = alpha_pixels.clone();
-    for pixel in over_white.chunks_exact_mut(4) {
+    for pixel in over_white.as_chunks_mut::<4>().0 {
         pixel[0] += 127;
         pixel[1] += 127;
         pixel[2] += 127;

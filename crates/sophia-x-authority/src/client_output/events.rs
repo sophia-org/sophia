@@ -558,7 +558,7 @@ pub fn encode_x_client_event(byte_order: XByteOrder, event: XClientEvent) -> Vec
             put_u16(byte_order, &mut out[2..4], sequence);
             put_u32(byte_order, &mut out[4..8], window);
             put_u32(byte_order, &mut out[8..12], message_type);
-            for (slot, value) in out[12..32].chunks_exact_mut(4).zip(data) {
+            for (slot, value) in out[12..32].as_chunks_mut::<4>().0.iter_mut().zip(data) {
                 put_u32(byte_order, slot, value);
             }
         }

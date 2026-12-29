@@ -591,13 +591,13 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     for _ in 0..24 {
         private.deliver_one(None, &mut |_, _| Ok(())).expect("a step");
     }
-    for index in 0..2 {
+    for (index, release) in private.terminal.settling.iter().enumerate() {
         assert_eq!(
-            private.terminal.settling[index].dispatch(),
+            release.dispatch(),
             PrivateDispatchPhase::Enqueued,
             "release {index} reached its recipient's queue"
         );
-        assert!(private.terminal.settling[index].attempt().is_some());
+        assert!(release.attempt().is_some());
     }
 
     // The writer answers: one flushed, one failed.

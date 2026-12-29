@@ -381,7 +381,7 @@ fn a_refused_replayed_or_wrong_stage_answer_spends_the_review() {
     let mut display = TrialDisplay::new();
     let who = Signer::new(42);
     let mut old: Option<[u8; 16]> = None;
-    for action in [b'D', b'V', b'A', b'S', b'E'] {
+    for action in *b"DVASE" {
         who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
         let challenge = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
         owner.write_all(&[action]).unwrap();
@@ -414,7 +414,7 @@ fn stop_withdraws_standing_consent_and_a_fresh_approval_cannot_confirm_visibilit
         Ok(Some(OwnerEvent::Enrolled))
     ));
     seat.stop(who.principal());
-    for action in [b'S', b'A'] {
+    for action in *b"SA" {
         who.prove(&mut seat, who.request(), &lock, &c);
         let receipt = request(&mut seat, &mut display, &owner, &lock, &c, "admit");
         owner.write_all(&[action]).unwrap();

@@ -16,7 +16,9 @@ fn authoritative_owned_ring_corpus_matches_codec_and_capacity_admission() {
         assert_eq!(fields.len(), 6, "{line}");
         let bytes: Vec<_> = fields[4]
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
             .collect();
         assert_eq!(bytes.len() * 2, fields[4].len());

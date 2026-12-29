@@ -1905,7 +1905,6 @@ dependencies = [
  "sophia-9p-client",
  "sophia-linux-peer",
  "ssh-key",
- "tracing",
  "zeroize",
 ]
 

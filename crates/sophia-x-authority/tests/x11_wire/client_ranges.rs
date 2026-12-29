@@ -96,7 +96,7 @@ mod client_ranges {
         let record = reply(client, &request(ORDER, X_XC_MISC_MAJOR_OPCODE, 2, &[count])).unwrap();
         let mut ids = vec![0u8; read_u32(ORDER, &record[8..12]) as usize * 4];
         fill_from_socket(client, &mut ids);
-        ids.chunks_exact(4).map(|id| read_u32(ORDER, id)).collect()
+        ids.as_chunks::<4>().0.iter().map(|id| read_u32(ORDER, id)).collect()
     }
 
     fn window(client: &mut UnixStream, id: u32) -> Result<(), u8> {

@@ -24,7 +24,7 @@ pub fn decode_x_window_type_facts(
         return Some(Err(XWindowTypeDecodeError::InvalidLength));
     }
 
-    let facts = record.bytes.chunks_exact(4).find_map(|bytes| {
+    let facts = record.bytes.as_chunks::<4>().0.iter().find_map(|bytes| {
         let atom = byte_order.u32(bytes);
         match atoms.name(atom) {
             Some("_NET_WM_WINDOW_TYPE_NORMAL") => Some(XWindowTypeFacts::default()),
@@ -317,7 +317,7 @@ fn decode_cardinals(
     }
     Ok(record
         .bytes
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .map(|bytes| byte_order.u32(bytes))
         .collect())
 }

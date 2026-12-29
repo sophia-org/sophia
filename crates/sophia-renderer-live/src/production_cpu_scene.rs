@@ -860,7 +860,7 @@ impl LiveProductionCpuScene {
             buffer
                 .bytes
                 .get(start..end)
-                .is_some_and(|bytes| bytes.chunks_exact(4).any(|pixel| pixel != first))
+                .is_some_and(|bytes| bytes.as_chunks::<4>().0.iter().any(|pixel| pixel != first))
         })
     }
 

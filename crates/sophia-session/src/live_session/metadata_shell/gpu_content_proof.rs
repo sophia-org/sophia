@@ -755,7 +755,10 @@ fn check_full_surface_raster(
     let expected = surface
         .bytes()
         .ok_or("full-surface raster: surface byte size overflows")?;
-    let mut pixels = bytes.chunks_exact(SHELL_GPU_PROOF_BYTES_PER_PIXEL as usize);
+    let mut pixels = bytes
+        .as_chunks::<{ SHELL_GPU_PROOF_BYTES_PER_PIXEL as usize }>()
+        .0
+        .iter();
     let Some(first) = pixels.next() else {
         return Err("full-surface raster: resource holds no complete pixel".into());
     };

@@ -143,7 +143,7 @@ impl Incoming {
             };
             let unit = &mut pixels[start..start + len];
             if self.offer.layout.format == 2 {
-                for pixel in unit.chunks_exact_mut(4) {
+                for pixel in unit.as_chunks_mut::<4>().0 {
                     pixel[3] = 255;
                 }
             } else {

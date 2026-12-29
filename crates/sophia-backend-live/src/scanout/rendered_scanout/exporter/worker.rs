@@ -8,9 +8,9 @@ use crate::api::*;
 use sophia_renderer_live::{
     LiveMixedCompositionError, LiveNativePersistentRenderStats, LiveRendererImageId,
     LiveRendererImageSnapshot, LiveRendererScanoutBufferDescriptor,
-    LiveRendererScanoutBufferExportDetail, LiveRendererScanoutBufferExportStatus,
-    NativeFrameTargetSetId, NativeGbmOwnedScanoutBuffer, NativeGbmOwnedScanoutBufferExportReport,
-    NativeGbmRenderedScanoutContext, NativeGbmRenderedScanoutContextStatus, NativeGlIdentityState,
+    LiveRendererScanoutBufferExportDetail, NativeFrameTargetSetId, NativeGbmOwnedScanoutBuffer,
+    NativeGbmOwnedScanoutBufferExportReport, NativeGbmRenderedScanoutContext,
+    NativeGbmRenderedScanoutContextStatus, NativeGlIdentityState,
 };
 use std::io;
 use std::os::fd::AsFd;

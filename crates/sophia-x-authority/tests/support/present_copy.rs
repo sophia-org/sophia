@@ -846,10 +846,10 @@ fn a_shaped_window_shows_what_is_inside_its_shape_and_nothing_else() {
             world.execute(id, None);
         }
         let shown = world.runtime.software_buffers.presentation_snapshot(window).unwrap();
-        for (at, pixel) in shown.bytes.chunks_exact(4).enumerate() {
+        for (at, pixel) in shown.bytes.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (at as i32 % 60, at as i32 / 60);
             let wanted = if inside(x, y) { [5, 5, 5, 0xff] } else { [0; 4] };
-            assert_eq!(pixel, wanted, "case {case} at {x},{y}");
+            assert_eq!(*pixel, wanted, "case {case} at {x},{y}");
         }
     }
 }
@@ -968,7 +968,7 @@ fn a_shaped_window_above_hides_no_more_than_its_shape() {
     let before = world.seen.clone();
     let id = world.ready(None);
     world.execute(id, None);
-    for (at, (now, before)) in world.seen.chunks_exact(4).zip(before.chunks_exact(4)).enumerate() {
+    for (at, (now, before)) in world.seen.as_chunks::<4>().0.iter().zip(before.as_chunks::<4>().0).enumerate() {
         let (x, y) = (at as i32 % 1920, at as i32 / 1920);
         let hidden = (50..350).contains(&x) && (120..150).contains(&y);
         assert_eq!(now[0], if hidden { before[0] } else { 5 }, "{x},{y}");

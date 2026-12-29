@@ -90,7 +90,7 @@ fn sharp_reconstruction_preserves_mixed_case_bitmap_strokes_at_three_quarters_sc
     let width = 24usize;
     let height = 13usize;
     let mut source = vec![0.0f32; width * height];
-    for (glyph, byte) in [b'A', b'a', b'Z', b'z'].into_iter().enumerate() {
+    for (glyph, byte) in b"AaZz".iter().copied().enumerate() {
         for (row, bits) in x_fixed_glyph_rows(byte).into_iter().enumerate() {
             for column in 0..6 {
                 if bits & (1 << (5 - column)) != 0 {
@@ -345,7 +345,7 @@ fn premultiplied_argb_clamps_reconstruction_ringing_to_alpha() {
 /// The four mixed-case glyphs the reconstruction fixtures are built from.
 fn glyph_bitmap(width: usize, height: usize) -> Vec<f32> {
     let mut source = vec![0.0f32; width * height];
-    for (glyph, byte) in [b'A', b'a', b'Z', b'z'].into_iter().enumerate() {
+    for (glyph, byte) in b"AaZz".iter().copied().enumerate() {
         for (row, bits) in x_fixed_glyph_rows(byte).into_iter().enumerate() {
             for column in 0..6 {
                 if bits & (1 << (5 - column)) != 0 {

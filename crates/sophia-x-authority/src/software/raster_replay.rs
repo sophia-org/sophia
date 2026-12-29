@@ -115,7 +115,7 @@ pub(super) fn apply_command(
             let gc = projected_gc(gc, density);
             let mut painted: Option<Rect> = None;
             let half_width = i32::from(gc.line_width.max(1)).saturating_add(1);
-            for pair in points.chunks_exact(2) {
+            for pair in points.as_chunks::<2>().0 {
                 for point in pair {
                     let x = floor_edge(point.x, density);
                     let y = floor_edge(point.y, density);

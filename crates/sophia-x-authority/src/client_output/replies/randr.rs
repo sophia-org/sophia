@@ -27,7 +27,7 @@ fn encode_randr_reply(
             let mut out = vec![0; 32 + atoms.len() * 4];
             write_reply_header(byte_order, &mut out, sequence, atoms.len() as u32);
             put_u16(byte_order, &mut out[8..10], atoms.len() as u16);
-            for (chunk, atom) in out[32..].chunks_exact_mut(4).zip(atoms) {
+            for (chunk, atom) in out[32..].as_chunks_mut::<4>().0.iter_mut().zip(atoms) {
                 put_u32(byte_order, chunk, atom);
             }
             out
@@ -40,7 +40,7 @@ fn encode_randr_reply(
             out[8] = u8::from(pending);
             out[9] = u8::from(range);
             out[10] = u8::from(immutable);
-            for (chunk, value) in out[32..].chunks_exact_mut(4).zip(valid_values) {
+            for (chunk, value) in out[32..].as_chunks_mut::<4>().0.iter_mut().zip(valid_values) {
                 put_u32(byte_order, chunk, value as u32);
             }
             out

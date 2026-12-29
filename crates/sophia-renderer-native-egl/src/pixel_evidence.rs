@@ -127,10 +127,8 @@ pub fn native_composition_pixel_metrics(rgba: &[u8]) -> NativeCompositionPixelMe
         checksum: 0xcbf2_9ce4_8422_2325,
         ..NativeCompositionPixelMetrics::default()
     };
-    for pixel in rgba.chunks_exact(4) {
-        let [red, green, blue, _alpha] = pixel else {
-            unreachable!("chunks_exact(4) always yields four bytes");
-        };
+    for pixel in rgba.as_chunks::<4>().0 {
+        let [red, green, blue, _alpha] = pixel;
         if *red != 0 || *green != 0 || *blue != 0 {
             metrics.nonzero_rgb_pixels = metrics.nonzero_rgb_pixels.saturating_add(1);
         }

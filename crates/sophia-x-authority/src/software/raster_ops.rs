@@ -307,7 +307,7 @@ pub(super) fn fill_rect(
 /// and no plane mask. The window is simply that colour.
 pub(super) fn fill_solid(buffer: &mut AuthorityCpuBufferSnapshot, pixel: u32) {
     let value = pixel.to_le_bytes();
-    for chunk in bytes_mut(buffer).chunks_exact_mut(4) {
+    for chunk in bytes_mut(buffer).as_chunks_mut::<4>().0 {
         chunk.copy_from_slice(&value);
     }
 }

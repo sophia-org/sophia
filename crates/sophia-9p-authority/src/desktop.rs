@@ -396,7 +396,7 @@ impl Service {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let mut views = [0; VIEW_BYTES];
-        let mut slots = views.chunks_exact_mut(24);
+        let mut slots = views.as_chunks_mut::<24>().0.iter_mut();
         for (scene, output) in heads {
             let Some(slot) = slots.next() else {
                 return Err(io::ErrorKind::InvalidInput.into());

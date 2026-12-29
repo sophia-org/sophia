@@ -89,7 +89,8 @@ pub fn decode_policy_configuration_records(
         if section.kind == CONFIGURATION_ACTION_LIFECYCLE_RECORD_KIND {
             for row in section
                 .bytes
-                .chunks_exact(CONFIGURATION_ACTION_LIFECYCLE_RECORD_LEN)
+                .as_chunks::<CONFIGURATION_ACTION_LIFECYCLE_RECORD_LEN>()
+                .0
             {
                 let mut c = Cursor::new(row);
                 let action = WmActionId::from_raw(c.u64()?);

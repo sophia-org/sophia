@@ -408,13 +408,7 @@ fn linear_framebuffer_uses_only_the_reported_card_capability() {
                 .is_none()
             );
             assert_eq!(
-                device
-                    .framebuffer_calls
-                    .borrow_mut()
-                    .as_mut()
-                    .unwrap()
-                    .drain(..)
-                    .collect::<Vec<_>>(),
+                std::mem::take(device.framebuffer_calls.borrow_mut().as_mut().unwrap()),
                 calls
             );
             // A real ioctl refusal still invalidates discovery and the capability.

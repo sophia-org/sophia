@@ -155,8 +155,10 @@ fn paired(external: Option<&str>, case: &str) {
             let bytes = fs::read(display.join("target")).unwrap();
             assert_eq!(bytes.len(), 24);
             let mut words = bytes
-                .chunks_exact(8)
-                .map(|n| u64::from_le_bytes(n.try_into().unwrap()));
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|n| u64::from_le_bytes(*n));
             let target = (
                 words.next().unwrap(),
                 words.next().unwrap(),

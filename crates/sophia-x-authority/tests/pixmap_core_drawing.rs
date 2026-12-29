@@ -99,8 +99,10 @@ impl Client {
             [XClientOutput::Reply(XClientReply::GetImage { depth, data, .. })] => {
                 assert_eq!(*depth, self.depth);
                 assert_eq!(data.len(), 36);
-                data.chunks_exact(4)
-                    .map(|pixel| u32::from_le_bytes(pixel.try_into().unwrap()))
+                data.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|pixel| u32::from_le_bytes(*pixel))
                     .collect()
             }
             other => panic!("unexpected GetImage result: {other:?}"),

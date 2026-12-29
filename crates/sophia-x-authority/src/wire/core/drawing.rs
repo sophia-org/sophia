@@ -112,7 +112,7 @@ fn decode_poly_text_items(
             payload.iter().map(|byte| u16::from(*byte)).collect()
         } else {
             payload
-                .chunks_exact(2)
+                .as_chunks::<2>().0.iter()
                 .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
                 .collect()
         };
@@ -229,7 +229,7 @@ fn decode_poly_segment(
         });
     }
     let mut segments = Vec::with_capacity(segment_bytes.len() / 8);
-    for segment in segment_bytes.chunks_exact(8) {
+    for segment in segment_bytes.as_chunks::<8>().0 {
         segments.push((
             XPoint {
                 x: context.byte_order.i16(&segment[0..2]),
@@ -265,7 +265,7 @@ fn decode_poly_line(
 
     let mut points = Vec::with_capacity(point_bytes.len() / 4);
     let mut previous = XPoint { x: 0, y: 0 };
-    for point in point_bytes.chunks_exact(4) {
+    for point in point_bytes.as_chunks::<4>().0 {
         let mut decoded = XPoint {
             x: context.byte_order.i16(&point[0..2]),
             y: context.byte_order.i16(&point[2..4]),
@@ -325,7 +325,7 @@ fn validate_coordinate_mode(mode: u8) -> Result<(), XWireParseError> {
 /// Read a list of sixteen-bit coordinate pairs.
 fn decode_points(context: XWireClientContext, point_bytes: &[u8]) -> Vec<XPoint> {
     point_bytes
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .map(|point| XPoint {
             x: context.byte_order.i16(&point[0..2]),
             y: context.byte_order.i16(&point[2..4]),
@@ -376,7 +376,7 @@ fn decode_poly_fill_rectangle(
         });
     }
     let mut rectangles = Vec::with_capacity(rectangle_bytes.len() / 8);
-    for rectangle in rectangle_bytes.chunks_exact(8) {
+    for rectangle in rectangle_bytes.as_chunks::<8>().0 {
         rectangles.push(Rect {
             x: i32::from(context.byte_order.i16(&rectangle[0..2])),
             y: i32::from(context.byte_order.i16(&rectangle[2..4])),
@@ -405,7 +405,7 @@ fn decode_poly_rectangle(
         });
     }
     let mut rectangles = Vec::with_capacity(rectangle_bytes.len() / 8);
-    for rectangle in rectangle_bytes.chunks_exact(8) {
+    for rectangle in rectangle_bytes.as_chunks::<8>().0 {
         rectangles.push(Rect {
             x: i32::from(context.byte_order.i16(&rectangle[0..2])),
             y: i32::from(context.byte_order.i16(&rectangle[2..4])),
@@ -482,7 +482,7 @@ fn decode_arcs(
         });
     }
     Ok(arc_bytes
-        .chunks_exact(12)
+        .as_chunks::<12>().0.iter()
         .map(|arc| crate::XArc {
             x: context.byte_order.i16(&arc[0..2]),
             y: context.byte_order.i16(&arc[2..4]),
@@ -518,7 +518,7 @@ fn decode_image_text16(
         });
     }
     let chars = bytes[X_IMAGE_TEXT16_REQ_LEN..X_IMAGE_TEXT16_REQ_LEN + text_len]
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
         .collect();
 
@@ -573,7 +573,7 @@ fn decode_query_text_extents(
     }
     let chars = bytes
         [X_QUERY_TEXT_EXTENTS_REQ_LEN..X_QUERY_TEXT_EXTENTS_REQ_LEN + char_count * 2]
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
         .collect();
     Ok(XWireRequest::Core(crate::XCoreRequest::QueryTextExtents {

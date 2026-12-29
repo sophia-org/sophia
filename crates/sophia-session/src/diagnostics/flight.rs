@@ -177,7 +177,7 @@ fn decode(bytes: &[u8], render: bool) -> io::Result<String> {
         return Err(bad());
     }
     let mut text = String::new();
-    for (index, row) in data[HEADER..].chunks_exact(SLOT).enumerate() {
+    for (index, row) in data[HEADER..].as_chunks::<SLOT>().0.iter().enumerate() {
         let seq = last - count + index as u64 + 1;
         if word(row, 0) != seq || word(row, 15) != !seq {
             return Err(bad());

@@ -133,8 +133,10 @@ fn shared_zpixmap_upload_decodes_packed_depths_padding_crop_and_byte_order() {
                 .unwrap();
             assert_eq!(
                 pixels
-                    .chunks_exact(4)
-                    .map(|p| u32::from_le_bytes(p.try_into().unwrap()))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|p| u32::from_le_bytes(*p))
                     .collect::<Vec<_>>(),
                 vec![0, value, value, 0]
             );

@@ -25,7 +25,7 @@ fn pidfd_is_cloexec_and_rejected_rights_do_not_leak_on_peek_or_truncation() {
     let count = support::open_descriptors;
     let baseline = count();
     for rights in [1, 128] {
-        let mut bytes = [b'x'];
+        let mut bytes = *b"x";
         let mut iov = libc::iovec {
             iov_base: bytes.as_mut_ptr().cast(),
             iov_len: 1,

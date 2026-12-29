@@ -17,9 +17,11 @@ fn valid(bytes: &[u8], rights: usize, stage: usize) -> bool {
     bytes[..4] == 72u32.to_le_bytes()
         && &bytes[4..8] == magic
         && bytes[8..40]
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .zip(IDENTITY)
-            .all(|(word, id)| u64::from_le_bytes(word.try_into().unwrap()) == id)
+            .all(|(word, id)| u64::from_le_bytes(*word) == id)
         && bytes[40..].iter().copied().eq(33..=64)
 }
 

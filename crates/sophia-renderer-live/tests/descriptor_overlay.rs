@@ -223,7 +223,14 @@ fn bundled_text_raster_is_deterministic_bounded_and_safe_to_evict() {
         first.bytes.as_slice(),
         retained.bytes.as_slice()
     ));
-    assert!(first.bytes.chunks_exact(4).any(|pixel| pixel[3] != 0));
+    assert!(
+        first
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] != 0)
+    );
 
     let mut second_cache = CompositorTextRasterCache::default();
     let second = second_cache.raster_for(&request).unwrap();
@@ -238,7 +245,14 @@ fn bundled_text_raster_is_deterministic_bounded_and_safe_to_evict() {
     assert_eq!(stats.entries, COMPOSITOR_TEXT_CACHE_MAX_ENTRIES);
     assert!(stats.evictions >= 2);
     assert!(stats.bytes <= sophia_renderer_live::COMPOSITOR_TEXT_CACHE_MAX_BYTES);
-    assert!(first.bytes.chunks_exact(4).any(|pixel| pixel[3] != 0));
+    assert!(
+        first
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] != 0)
+    );
 
     assert!(
         projection(1)
