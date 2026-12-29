@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use crate::exchange::Event;
 use sophia_wake::Wake;

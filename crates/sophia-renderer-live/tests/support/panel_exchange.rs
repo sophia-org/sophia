@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use sophia_protocol::pixel_ring::RingRefusedReason::{LimitPermanent, LimitReached};
 

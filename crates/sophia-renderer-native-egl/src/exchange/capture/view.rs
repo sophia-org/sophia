@@ -146,6 +146,5 @@ impl PanelView {
     }
 }
 
-#[cfg(test)]
 #[path = "../../../tests/support/panel_view.rs"]
 mod tests;

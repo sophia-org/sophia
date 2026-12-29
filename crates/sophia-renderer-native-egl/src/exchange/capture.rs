@@ -419,10 +419,8 @@ impl Drop for Lane {
     }
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/exchange_open.rs"]
 mod tests;
 
-#[cfg(test)]
 #[path = "../../tests/support/exchange_readers.rs"]
 mod read_tests;

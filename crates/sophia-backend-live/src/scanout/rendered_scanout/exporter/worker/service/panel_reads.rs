@@ -42,6 +42,5 @@ pub(super) fn next(
     }
 }
 
-#[cfg(test)]
 #[path = "../../../../../../tests/support/renderer_worker_panel_reads.rs"]
 mod tests;

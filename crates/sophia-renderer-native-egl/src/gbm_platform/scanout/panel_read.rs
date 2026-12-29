@@ -195,6 +195,5 @@ impl<K: Copy + Eq, S: Copy> Reads<K, S> {
     }
 }
 
-#[cfg(test)]
 #[path = "../../../tests/support/panel_read.rs"]
 mod tests;

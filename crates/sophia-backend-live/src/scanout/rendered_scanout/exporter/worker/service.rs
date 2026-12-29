@@ -12,9 +12,13 @@ use std::io;
 use std::os::fd::AsFd;
 use std::sync::mpsc::Receiver;
 
+#[cfg(feature = "experimental-combined-frame-job")]
+mod combined_frames;
 mod lease;
 #[cfg(all(target_os = "linux", feature = "experimental-panel-loan"))]
 mod panel_reads;
+#[cfg(feature = "experimental-combined-frame-job")]
+use combined_frames::serve_combined;
 use lease::lease_export;
 #[cfg(all(
     any(test, feature = "test-support"),
@@ -652,129 +656,6 @@ where
             context.composition_nonzero_rgb_pixels(output.target_set())
         }),
         outcome,
-    }
-}
-
-/// Serves every output's parked or newly forwarded frame, before the next
-/// command, so a slot freed by the last command goes to the parked frame
-/// first. `None` when no output has a combined route: then only the command
-/// channel can need the worker. Otherwise the earliest parked deadline, which
-/// bounds the wait.
-#[cfg(feature = "experimental-combined-frame-job")]
-fn serve_combined<D>(
-    outputs: &mut BTreeMap<LiveRendererWorkerOutputKey, WorkerOutputState>,
-    context: &mut Option<NativeGbmRenderedScanoutContext<D>>,
-    next_lease_id: &mut u64,
-    context_status: NativeGbmRenderedScanoutContextStatus,
-    observation_order: u64,
-    #[cfg(all(
-        any(test, feature = "test-support"),
-        feature = "experimental-combined-frame-job"
-    ))]
-    hooks: &mut seam::Hooks,
-) -> Option<Option<Instant>>
-where
-    D: AsFd,
-{
-    let now = Instant::now();
-    let mut routed = false;
-    let mut earliest: Option<Instant> = None;
-    for (&output, state) in outputs.iter_mut() {
-        let Some(mut route) = state.combined.take() else {
-            continue;
-        };
-        routed = true;
-        #[cfg(all(
-            any(test, feature = "test-support"),
-            feature = "experimental-combined-frame-job"
-        ))]
-        let Some(now) = seam::gate::hold(&mut hooks.gate, output, &mut route, now) else {
-            state.combined = Some(route);
-            continue;
-        };
-        route.serve(now, |plan, pixels, description| {
-            let correlation = plan.correlation();
-            super::combined::attempt(
-                &mut *state,
-                plan,
-                pixels,
-                description,
-                |state, input, request| {
-                    let outcome = match (input, context.as_mut()) {
-                        (super::combined::RenderInput::Failed(detail), _) => {
-                            WorkerOutcome::Failed(detail)
-                        }
-                        #[cfg(all(
-                            any(test, feature = "test-support"),
-                            feature = "experimental-combined-frame-job"
-                        ))]
-                        (super::combined::RenderInput::Bound(frame, slot_token), _)
-                            if hooks.seam.is_some() =>
-                        {
-                            seam::render_deterministic(
-                                &mut hooks.seam,
-                                state,
-                                next_lease_id,
-                                frame.into_frame(),
-                                request.target,
-                                request.output_format,
-                                slot_token,
-                            )
-                        }
-                        (super::combined::RenderInput::Bound(frame, slot_token), Some(context)) => {
-                            render_frame_in_slot(
-                                context,
-                                output,
-                                request.target,
-                                frame.into_frame(),
-                                sophia_renderer_live::LiveCompositionOutputRequest {
-                                    preferred_modifiers: &request.preferred_modifiers,
-                                    format: request.output_format,
-                                },
-                                next_lease_id,
-                                slot_token,
-                                state,
-                                None,
-                            )
-                        }
-                        (super::combined::RenderInput::Bound(..), None) => WorkerOutcome::Failed(
-                            LiveRendererScanoutBufferExportDetail::BackendDeviceUnavailable,
-                        ),
-                    };
-                    worker_result(
-                        context.as_ref(),
-                        output,
-                        super::combined::COMBINED_REQUEST,
-                        correlation,
-                        context_status,
-                        observation_order,
-                        outcome,
-                    )
-                },
-            )
-        });
-        if let Some(deadline) = route.deadline() {
-            earliest = Some(earliest.map_or(deadline, |current| current.min(deadline)));
-        }
-        state.combined = Some(route);
-    }
-    routed.then_some(earliest)
-}
-
-#[cfg(feature = "experimental-combined-frame-job")]
-impl super::combined::CombinedSlots for WorkerOutputState {
-    fn try_acquire(&mut self) -> LiveRendererFrameSlotAcquire {
-        self.frame_slots.try_acquire()
-    }
-
-    fn release_unused(&mut self, token: LiveRendererFrameSlotToken) {
-        let _ = self.frame_slots.release(token);
-    }
-
-    fn release_failed(&mut self, token: LiveRendererFrameSlotToken) {
-        // As render_frame: a failed render may have written part of its damage.
-        self.slot_damage.invalidate(token.slot_id());
-        let _ = self.frame_slots.release(token);
     }
 }
 

@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
 use std::cell::RefCell;

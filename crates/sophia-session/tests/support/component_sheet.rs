@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Real protected role socket with a supplied afid verdict.
 use super::*;
 use crate::live_session::tests::shell_file_peer as raw;

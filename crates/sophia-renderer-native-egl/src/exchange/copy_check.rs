@@ -36,6 +36,5 @@ pub(crate) fn ceiling(bytes: u64, reserved: u64, total: u64) -> Option<u64> {
     (bound > bytes).then_some(bound)
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/exchange_copy_check.rs"]
 mod tests;

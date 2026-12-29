@@ -46,7 +46,6 @@ pub(crate) unsafe fn whole(
     result.map(|()| layout.bytes)
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/exchange_initialize.rs"]
 mod tests;
 

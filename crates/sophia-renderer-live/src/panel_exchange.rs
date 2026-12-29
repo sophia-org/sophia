@@ -157,7 +157,6 @@ impl Launch {
     }
 }
 
-#[cfg(test)]
 #[path = "../tests/support/panel_exchange.rs"]
 mod tests;
 

@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use sophia_renderer_native_egl::exchange::{
     self, Clear, Layout, Observation, Uncertain,

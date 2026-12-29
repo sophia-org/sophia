@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use crate::exchange::Observation::{Complete, Failed, Pending};
 use NativeGbmScanoutBufferExportDetail::{InvalidRendererImageId, PanelReadPending};

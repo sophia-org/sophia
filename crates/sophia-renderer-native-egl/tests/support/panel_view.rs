@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Descriptor identity and generation custody only. The two sockets stand in
 //! for prechecked worker targets. No import or GPU is involved.
 use super::super::{

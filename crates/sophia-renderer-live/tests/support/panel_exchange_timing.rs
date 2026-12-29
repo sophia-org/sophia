@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::Timing;
 use std::time::{Duration, Instant};
 

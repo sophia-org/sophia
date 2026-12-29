@@ -656,6 +656,5 @@ impl Drop for Controller {
     }
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/panel_exchange_owner.rs"]
 mod tests;

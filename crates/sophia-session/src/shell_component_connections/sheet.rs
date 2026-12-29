@@ -81,6 +81,5 @@ impl ShellComponentConnections {
     }
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/component_sheet.rs"]
 mod tests;

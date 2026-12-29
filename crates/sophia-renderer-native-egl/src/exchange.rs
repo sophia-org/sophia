@@ -299,7 +299,6 @@ pub fn launch<D: Clear + 'static>(
     })
 }
 
-#[cfg(test)]
 #[path = "../tests/support/exchange_start.rs"]
 mod tests;
 

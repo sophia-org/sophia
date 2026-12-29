@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, recvmsg};
 use std::io::{IoSliceMut, Read};

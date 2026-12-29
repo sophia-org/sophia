@@ -140,6 +140,5 @@ impl Book {
     }
 }
 
-#[cfg(test)]
 #[path = "../tests/support/sheet_cadence.rs"]
 mod tests;

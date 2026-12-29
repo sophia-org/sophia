@@ -10,6 +10,7 @@ use sophia_protocol::*;
 #[test]
 #[ignore = "requires SOPHIA_RENDER_PEER, the offline Lom scene peer"]
 fn rendered_panel_enters_the_cpu_store_before_its_9p_status() {
+    let _resident_slot = resident_test_slot();
     use std::os::fd::OwnedFd;
     use std::process::{Command, Stdio};
     let program = std::env::var_os("SOPHIA_RENDER_PEER").unwrap();

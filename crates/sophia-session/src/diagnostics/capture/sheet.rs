@@ -102,6 +102,5 @@ pub(super) fn reduce(mut words: SplitWhitespace<'_>) -> Option<String> {
     ))
 }
 
-#[cfg(test)]
 #[path = "../../../tests/support/panel_sheet_records.rs"]
 mod tests;

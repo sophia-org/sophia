@@ -198,6 +198,7 @@ impl Bound {
 
 #[test]
 fn mere_attachment_neither_selects_the_trial_nor_authenticates_a_different_binding() {
+    let _resident_slot = resident_test_slot();
     let (f, _client, _root) = Fixture::attach(1024);
     let mut bound = Bound::new(f);
     assert_eq!(bound.visit(), Ok(None));
@@ -235,6 +236,7 @@ fn mere_attachment_neither_selects_the_trial_nor_authenticates_a_different_bindi
 
 #[test]
 fn rehearsal_refuses_just_the_repeated_target_before_debit() {
+    let _resident_slot = resident_test_slot();
     let (fixture, _client, _root) = Fixture::attach(1024);
     let mut bound = Bound::new(fixture);
     let (rx, _tx) = UnixStream::pair().unwrap();
@@ -261,6 +263,7 @@ fn rehearsal_refuses_just_the_repeated_target_before_debit() {
 
 #[test]
 fn rehearsal_checks_the_output_count_even_with_the_current_generation() {
+    let _resident_slot = resident_test_slot();
     for count in [1, 3] {
         let (fixture, _client, _root) = Fixture::attach(1024);
         let mut bound = Bound::new(fixture);
@@ -300,6 +303,7 @@ fn rehearsal_checks_the_output_count_even_with_the_current_generation() {
 
 #[test]
 fn losing_a_live_allocation_or_admission_during_receive_exposes_no_pixels() {
+    let _resident_slot = resident_test_slot();
     for cause in [
         "allocation",
         "connection",
@@ -405,6 +409,7 @@ fn losing_a_live_allocation_or_admission_during_receive_exposes_no_pixels() {
 #[test]
 #[ignore = "needs SOPHIA_RENDER_PEER in an offline Linux guest"]
 fn owner_renders_both_output_scales_through_the_epoch_registry() {
+    let _resident_slot = resident_test_slot();
     let program = std::env::var_os("SOPHIA_RENDER_PEER").unwrap();
     let reference = Command::new(&program)
         .env_clear()

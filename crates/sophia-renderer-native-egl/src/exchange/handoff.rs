@@ -162,6 +162,5 @@ impl Charged<'_> {
     }
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/exchange_handoff.rs"]
 mod tests;

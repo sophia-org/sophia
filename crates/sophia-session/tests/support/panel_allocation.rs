@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 #[path = "panel_cover_release.rs"]
 mod cover_release;

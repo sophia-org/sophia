@@ -163,3 +163,6 @@ inline-tests crates/sophia-9p-authority/src/windows.rs
 
 # External coordinator fixture that holds the private publication lock.
 inline-tests crates/sophia-launch-authentication/src/service.rs
+
+# Private sheet debit and interrupted-send fixture. No test bodies in src.
+inline-tests crates/sophia-renderer-native-egl/src/exchange/handoff.rs

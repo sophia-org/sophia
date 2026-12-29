@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Supplied file decision and output, no launch authority or GPU.
 use super::*;
 use sophia_protocol::ContentGrant;

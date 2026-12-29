@@ -230,6 +230,5 @@ impl<T: AsFd> NativeGbmRenderedScanoutContext<T> {
     }
 }
 
-#[cfg(test)]
 #[path = "../../../tests/support/panel_sample.rs"]
 mod tests;

@@ -95,6 +95,5 @@ impl Timing {
     }
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/panel_exchange_timing.rs"]
 mod tests;

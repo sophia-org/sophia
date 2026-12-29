@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 
 fn id(number: u64) -> LiveNativeFrameIdentity {

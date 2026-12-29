@@ -209,6 +209,5 @@ impl ShellComponentSession {
     }
 }
 
-#[cfg(test)]
 #[path = "../../../../tests/support/panel_sheet_launch.rs"]
 mod tests;

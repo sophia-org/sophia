@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 use crate::exchange::{self, Clear, Layout};
 use sophia_wake::Wake;

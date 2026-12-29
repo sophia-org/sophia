@@ -136,6 +136,15 @@ fn closed_control_ends_the_binding_before_the_next_service_turn() {
     let (mut b, client) = one_panel();
     let binding = b.state.bind_panel_sheet(&b.epochs).unwrap();
     drop(client);
+    // A concurrent child spawn may briefly hold the last file reference.
+    // Establish the kernel hangup without running another service turn.
+    let wire = b.wire();
+    let socket = wire.server.barrier_socket(wire.connection).unwrap();
+    let end = Instant::now() + WAIT;
+    while !sophia_linux_peer::peer_gone(std::os::fd::AsFd::as_fd(&socket)).unwrap() {
+        assert!(Instant::now() < end);
+        std::thread::yield_now();
+    }
     assert!(!b.state.peer_closed);
     assert_eq!(
         b.state.check_panel_sheet(&b.epochs, &binding),

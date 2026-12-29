@@ -158,6 +158,19 @@ const GRANT: ContentGrant = ContentGrant {
     content_grant_epoch: 2,
 };
 const WAIT: Duration = Duration::from_secs(10);
+
+// The resident two-output fixture locks 860160 bytes. RLIMIT_MEMLOCK is
+// per process, so two tests cannot both own these four images on the
+// 1 MiB host. Acquire before starting any test clock or peer. Keep the
+// guard outside the fixture so the last local reader drops before it.
+fn resident_test_slot() -> Option<std::sync::MutexGuard<'static, ()>> {
+    static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    cfg!(feature = "experimental-resident-transfer").then(|| {
+        SLOT.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    })
+}
+
 fn site(i: usize) -> Site {
     Site {
         scale: [1, 1],
@@ -355,6 +368,7 @@ fn first() -> Vec<u8> {
 }
 #[test]
 fn login_alone_discloses_no_transfer_and_no_pixel_storage() {
+    let _resident_slot = resident_test_slot();
     let (mut f, _) = Fixture::new(512);
     f.select();
     assert_eq!(f.grant(UnixStream::pair().unwrap().0), Err(Errno::EACCES));
@@ -373,6 +387,7 @@ fn login_alone_discloses_no_transfer_and_no_pixel_storage() {
 }
 #[test]
 fn no_reservation_means_no_request_or_partial_journal() {
+    let _resident_slot = resident_test_slot();
     for reserve in [95, 183, 279] {
         let (mut f, mut c, fid, _tx) = Fixture::active(reserve);
         for _ in 0..2 {
@@ -388,6 +403,7 @@ fn no_reservation_means_no_request_or_partial_journal() {
 }
 #[test]
 fn target_and_generation_must_match_before_any_bytes_are_requested() {
+    let _resident_slot = resident_test_slot();
     let (mut f, mut c, fid, _tx) = Fixture::active(280);
     for at in [8, 16, 24, 56, 64, 72, 80, 88] {
         let mut offer = first();
@@ -413,6 +429,7 @@ fn target_and_generation_must_match_before_any_bytes_are_requested() {
 }
 #[test]
 fn only_the_attached_root_reset_releases_the_issued_transfer() {
+    let _resident_slot = resident_test_slot();
     use crate::authenticated_files::ProtectedFiles;
     use std::io::Read;
 
@@ -442,6 +459,7 @@ fn only_the_attached_root_reset_releases_the_issued_transfer() {
 
 #[test]
 fn interrupted_offer_never_publishes_a_partial_picture() {
+    let _resident_slot = resident_test_slot();
     use std::io::Write;
     for cause in ["topology", "custody", "clunk", "timeout", "prefix", "eof"] {
         let (mut f, mut c, fid, mut tx) = Fixture::active(280);
@@ -469,7 +487,10 @@ fn interrupted_offer_never_publishes_a_partial_picture() {
                         prefix[9] ^= 1;
                         tx.write_all(&prefix[4..]).unwrap();
                     }
-                    "eof" => drop(tx),
+                    "eof" => {
+                        tx.shutdown(std::net::Shutdown::Write).unwrap();
+                        drop(tx);
+                    }
                     _ => {}
                 }
                 assert_eq!(
@@ -534,6 +555,7 @@ fn verify(p: &crate::WindowImageRef, index: usize, frame: u64) {
 #[test]
 #[ignore = "needs SOPHIA_PANEL_PEER, a separate supplied trial client"]
 fn two_outputs_share_one_shell_journal_and_keep_independent_pixels() {
+    let _resident_slot = resident_test_slot();
     use std::os::fd::OwnedFd;
     use std::process::{Command, Stdio};
     let (mut f, peer) = Fixture::new(560);
@@ -637,6 +659,7 @@ fn two_outputs_share_one_shell_journal_and_keep_independent_pixels() {
 }
 #[test]
 fn final_byte_does_not_survive_revocation_before_publication() {
+    let _resident_slot = resident_test_slot();
     use std::io::Write;
     let (mut f, mut c, fid, mut tx) = Fixture::active(280);
     c.write(fid, 0, &first()).unwrap();
@@ -668,6 +691,7 @@ fn final_byte_does_not_survive_revocation_before_publication() {
 /// No third picture or second queued request may be allocated.
 #[test]
 fn a_waiting_offer_resumes_on_reader_drop_or_can_be_cancelled_locally() {
+    let _resident_slot = resident_test_slot();
     use rustix::event::{Timespec, poll};
     use std::io::Write;
     for cancel in [false, true] {

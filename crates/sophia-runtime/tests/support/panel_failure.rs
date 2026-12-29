@@ -22,6 +22,7 @@ fn fault(index: usize, number: u64, cause: Failure) -> TransferFault {
 
 #[test]
 fn revocation_does_not_report_a_transfer_fault() {
+    let _resident_slot = resident_test_slot();
     let (mut f, mut c, fid, _tx) = Fixture::active(280);
     c.write(fid, 0, &first()).unwrap();
     assert!(matches!(f.reply(&mut c), Reply::Write(128)));
@@ -33,10 +34,13 @@ fn revocation_does_not_report_a_transfer_fault() {
 
 #[test]
 fn a_lost_owner_does_not_hold_custody_or_stop_settlement() {
+    let _resident_slot = resident_test_slot();
     let (mut f, mut c, fid, tx) = Fixture::active(280);
     drop(f.faults.take().unwrap());
     c.write(fid, 0, &first()).unwrap();
     assert!(matches!(f.reply(&mut c), Reply::Write(128)));
+    // Establish EOF even if a concurrent child spawn still holds a copy.
+    tx.shutdown(std::net::Shutdown::Write).unwrap();
     drop(tx);
     assert_eq!(f.visit(TOPOLOGY, Instant::now()), Ok(None));
     assert_eq!(f.wire.export().journal().size(), 280);
@@ -69,6 +73,7 @@ fn check_status(f: &Fixture, offset: u64, n: u64, status: u16, reason: ContentRe
 #[test]
 #[ignore = "needs SOPHIA_PANEL_PEER with the --write-first test case"]
 fn an_unread_failure_survives_the_producer_and_its_export() {
+    let _resident_slot = resident_test_slot();
     use std::os::fd::OwnedFd;
     use std::process::{Command, Stdio};
     let (mut f, peer) = Fixture::new(560);

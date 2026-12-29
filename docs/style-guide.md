@@ -190,6 +190,15 @@ Rules:
 This keeps production modules readable and forces tests to exercise the same
 crate boundary that downstream Sophia components use.
 
+The private panel fixtures live under `tests/support/` and own their
+test-only compilation guards there. The EGL sheet handoff has one additional
+private test seam in `exchange/handoff.rs`. Its test-only socket variant
+lets the fixture interrupt the debit and observe a failed send independently
+of supervisor teardown. Only a supervised recipient can construct a production
+endpoint. Keep the paired-recipient check alongside these controlled failures.
+Remove this layout exception when the supervisor can schedule those transitions
+deterministically through its normal interface.
+
 The head-selection allocation fixture imports the private, passive iterator
 helper by path. It supplies enabled/output facts to verify ordering, topology
 changes and allocation behavior without constructing a native device owner.

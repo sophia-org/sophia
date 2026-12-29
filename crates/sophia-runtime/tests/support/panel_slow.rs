@@ -148,6 +148,7 @@ impl Panels {
 
 #[test]
 fn the_other_panel_draws_while_the_display_still_uses_the_first_image() {
+    let _resident_slot = resident_test_slot();
     let mut p = Panels::new();
     let next = p.hold_first();
     let before = p.f.budget.used();
@@ -172,6 +173,7 @@ fn the_other_panel_draws_while_the_display_still_uses_the_first_image() {
 
 #[test]
 fn giving_up_one_unsent_offer_leaves_the_other_request_in_step() {
+    let _resident_slot = resident_test_slot();
     let mut p = Panels::new();
     let next = p.hold_first();
     p.offer(1, 4);
@@ -215,6 +217,7 @@ fn giving_up_one_unsent_offer_leaves_the_other_request_in_step() {
 
 #[test]
 fn a_broken_issued_transfer_settles_the_waiting_output_once() {
+    let _resident_slot = resident_test_slot();
     let mut p = Panels::new();
     let _next = p.hold_first();
     p.offer(1, 4);
@@ -233,6 +236,7 @@ fn a_broken_issued_transfer_settles_the_waiting_output_once() {
 /// coincide with the new offer's private sequence number.
 #[test]
 fn picture_three_settles_while_release_of_one_waits_for_the_outbox() {
+    let _resident_slot = resident_test_slot();
     use sophia_protocol::{ContentResourceId, ContentResourceRetire, TransactionId};
     let (mut f, mut client, root) = Fixture::attach(2048);
     let (rx, tx) = UnixStream::pair().unwrap();

@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::{Admission, InitialClaim, UnixStream, verification};
 use sophia_renderer_live::panel_exchange::Source;
 use std::{

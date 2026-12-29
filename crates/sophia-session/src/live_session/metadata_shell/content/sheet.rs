@@ -540,10 +540,8 @@ impl Sheet {
     }
 }
 
-#[cfg(test)]
 #[path = "../../../../tests/support/panel_allocation.rs"]
 mod tests;
 
-#[cfg(test)]
 #[path = "../../../../tests/support/panel_verification.rs"]
 mod verification_tests;

@@ -204,11 +204,13 @@ fn sleeping_owner(queued: bool, omit_wake: bool) {
 
 #[test]
 fn sleeping_owner_flush_cannot_consume_the_next_outputs_wake() {
+    let _resident_slot = resident_test_slot();
     sleeping_owner(true, false);
 }
 
 #[test]
 fn sleeping_owner_last_reader_frees_a_spare_then_peer_exits() {
+    let _resident_slot = resident_test_slot();
     sleeping_owner(
         false,
         std::env::var_os("SOPHIA_T533_TEST_DROP_WAKE").is_some(),
