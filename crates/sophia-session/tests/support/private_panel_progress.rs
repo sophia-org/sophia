@@ -412,7 +412,9 @@ fn a_killed_private_panel_keeps_only_the_last_reader_charged() {
     while session.accepted(1) < 20 {
         session.turn();
     }
-    let sources = session.owner.connections[1].panel_sources.clone();
+    let sources = session.owner.connections[1].panel_budget.sources.clone();
+    let bytes = session.owner.panel_accounts.bytes.clone();
+    assert!(bytes.used() >= 2 * FRAME_BYTES + 128 * 1024);
     assert_eq!(sources.used(), 1);
     child.kill().unwrap();
     assert_eq!(
@@ -441,22 +443,27 @@ fn a_killed_private_panel_keeps_only_the_last_reader_charged() {
     }
     assert_eq!(session.owner.accounting().retired_epochs, 1);
     assert_eq!(sources.used(), 1);
+    #[cfg(feature = "experimental-resident-transfer")]
+    bytes.check_disposals();
+    let charged = bytes.used();
+    assert!(charged >= FRAME_BYTES);
+    let sibling = &session.owner.connections[0].panel_budget.bytes;
+    assert!(sibling.reserve(64 * 1024 * 1024 - charged + 1).is_err());
+    let rest = sibling.reserve(64 * 1024 * 1024 - charged).unwrap();
     let mut held = session.held.pop().unwrap();
     assert_eq!((held.key, held.leases.len()), (key, 1));
     held.release(0);
     let after = session.owner.collect();
     assert_eq!((after.reserved_bytes, after.retired_epochs), (alone, 0));
     #[cfg(feature = "experimental-resident-transfer")]
-    {
-        let bytes = &session.owner.connections[1]
-            .release_monitor
-            .as_ref()
-            .unwrap()
-            .budget;
-        bytes.check_disposals();
-        assert_eq!(bytes.used(), 0);
-    }
-    assert_eq!((sources.used(), session.owner.panel_sources.used()), (0, 0));
+    bytes.check_disposals();
+    assert_eq!(bytes.used(), 64 * 1024 * 1024 - charged);
+    drop(rest);
+    assert_eq!(bytes.used(), 0);
+    assert_eq!(
+        (sources.used(), session.owner.panel_accounts.sources.used()),
+        (0, 0)
+    );
     while session.accepted(0) < at_death + FRAMES {
         session.turn();
     }

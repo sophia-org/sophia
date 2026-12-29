@@ -2,7 +2,9 @@
 //! No command from a shell selects this path. The ordinary replacement gets
 //! a new grant and returns through the unmodified image negotiation.
 use super::*;
-use sophia_runtime::{PanelFault, image_budget::ImageBudget, private_transfer::Step};
+use sophia_runtime::{PanelFault, private_transfer::Step};
+#[cfg(target_os = "linux")]
+use sophia_runtime::{image_budget::ImageBudget, private_transfer::PanelBudget};
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
@@ -14,26 +16,45 @@ pub(super) const COMPONENT_SOURCES: u64 = 16;
 #[cfg(target_os = "linux")]
 pub(super) const ALL_SOURCES: u64 = 32;
 
-// A display lease can outlive its trial. Keep the observer on the
-// component through rollback, with the original epoch for attribution.
-#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-pub(super) struct ReleaseMonitor {
-    epoch: u64,
-    budget: ImageBudget,
+// The private receiver counts both destinations and one queue allowance.
+// This bounds our reservations, not kernel memory. The ordinary resource
+// store still enforces its own resident and retiring limits.
+#[cfg(target_os = "linux")]
+pub(super) struct Accounts {
+    pub(super) bytes: ImageBudget,
+    pub(super) sources: ImageBudget,
 }
-#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-impl ReleaseMonitor {
+
+#[cfg(target_os = "linux")]
+impl Accounts {
+    pub(super) fn new() -> Self {
+        Self {
+            bytes: ImageBudget::new(64 * MIB),
+            sources: ImageBudget::new(ALL_SOURCES),
+        }
+    }
+
+    pub(super) fn for_slot(&self) -> PanelBudget {
+        PanelBudget {
+            bytes: self.bytes.clone(),
+            sources: self.sources.within(COMPONENT_SOURCES),
+        }
+    }
+
+    // The worker and its failure belong to the entire pool. A reader
+    // from an earlier grant can be the last one to release its bytes.
+    #[cfg(feature = "experimental-resident-transfer")]
     pub(super) fn report(&self) {
-        if let Some(reason) = self.budget.take_disposal_fault() {
+        if let Some(reason) = self.bytes.take_disposal_fault() {
             crate::session_eprintln!(
-                "sophia_panel_disposal schema=1 status=disabled epoch={} cause={reason}",
-                self.epoch
+                "sophia_panel_disposal schema=1 status=disabled cause={reason}"
             );
         }
     }
 }
+
 #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-impl Drop for ReleaseMonitor {
+impl Drop for Accounts {
     fn drop(&mut self) {
         self.report();
     }
@@ -242,18 +263,11 @@ impl Connection {
         #[cfg(target_os = "linux")]
         {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
-            let budget = sophia_runtime::private_transfer::PanelBudget {
-                bytes: ImageBudget::new(64 * MIB),
-                sources: self.panel_sources.clone(),
-            };
+            let budget = self.panel_budget.clone();
             #[cfg(not(feature = "experimental-resident-transfer"))]
             let armed = self.transport.arm_panel_stream(budget, tx);
             #[cfg(feature = "experimental-resident-transfer")]
             let armed = {
-                self.release_monitor = Some(ReleaseMonitor {
-                    epoch: key.grant.connection_epoch,
-                    budget: budget.bytes.clone(),
-                });
                 let limit = rustix::process::getrlimit(rustix::process::Resource::Memlock);
                 #[cfg(feature = "experimental-panel-default")]
                 let short = false;

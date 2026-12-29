@@ -12,6 +12,7 @@ fn panel_record_keeps_the_reason_without_console_output() {
         "sophia_panel_trial schema=1 status=shown slot=0 stage=Rollback connection_epoch=3 content_grant_epoch=4 output=1 output_generation=2 candidate=1 presentation_epoch=1",
         "sophia_panel_trial schema=1 status=refused cause=program",
         "sophia_panel_disposal schema=1 status=disabled epoch=1 cause=unmap",
+        "sophia_panel_disposal schema=1 status=disabled cause=unmap",
     ] {
         let reduced = reduced_record(record).unwrap();
         assert_eq!(reduced, record);

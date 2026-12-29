@@ -199,18 +199,31 @@ fn shell_source_limits_survive_attempts_and_share_one_session_total() {
             .unwrap();
     }
     let old = owner.reserve_attempt(0).unwrap();
-    let bar = owner.connections[0].panel_sources.reserve(16).unwrap();
-    assert!(owner.connections[0].panel_sources.reserve(1).is_err());
+    let prior = owner.connections[0].panel_budget.clone();
+    let bytes = prior.bytes.reserve(64 * MIB - 1).unwrap();
+    let bar = prior.sources.reserve(16).unwrap();
+    assert!(prior.sources.reserve(1).is_err());
     owner.close(old).unwrap();
     let new = owner.reserve_attempt(0).unwrap();
     assert_ne!(old.grant, new.grant);
-    assert!(owner.connections[0].panel_sources.reserve(1).is_err());
-    let launcher = owner.connections[1].panel_sources.reserve(16).unwrap();
-    assert!(owner.connections[2].panel_sources.reserve(1).is_err());
+
+    let next = &owner.connections[0].panel_budget;
+    let second = &owner.connections[1].panel_budget;
+    let third = &owner.connections[2].panel_budget;
+    let last = second.bytes.reserve(1).unwrap();
+    assert!(next.bytes.reserve(1).is_err());
+    drop(bytes);
+    assert!(next.bytes.reserve(64 * MIB).is_err());
+    drop(last);
+    assert!(next.bytes.reserve(64 * MIB).is_ok());
+
+    assert!(next.sources.reserve(1).is_err());
+    let launcher = second.sources.reserve(16).unwrap();
+    assert!(third.sources.reserve(1).is_err());
     drop(bar);
-    let dock = owner.connections[2].panel_sources.reserve(1).unwrap();
-    let replacement = owner.connections[0].panel_sources.reserve(15).unwrap();
-    assert!(owner.connections[0].panel_sources.reserve(1).is_err());
+    let dock = third.sources.reserve(1).unwrap();
+    let replacement = next.sources.reserve(15).unwrap();
+    assert!(next.sources.reserve(1).is_err());
     drop((replacement, dock, launcher));
     owner.close(new).unwrap();
     drop(owner);
