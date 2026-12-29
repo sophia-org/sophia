@@ -80,11 +80,11 @@ def sandbox_files():
     return [(name, name) for name in ("sandbox-check", "wm-check", "wm-check.sb")]
 
 
-def prepare(binary, pidinfo=None):
+def prepare(binary, profiles=None):
     image = fetch(f"{ASSETS}/{IMAGE}", "2004c5a2c70ed3487934f074a4a5595b45a491f86c86ab92e66df589a125adcc")
     run("zstd", "-qd", image, "-o", "guest.img")
-    if pidinfo and pidinfo.kernel:
-        shutil.copyfile(pidinfo.kernel, "kernel")
+    if profiles and profiles.kernel:
+        shutil.copyfile(profiles.kernel, "kernel")
         with open("kernel", "rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
         print(f"Development kernel SHA256 {digest}", flush=True)
@@ -94,7 +94,7 @@ def prepare(binary, pidinfo=None):
             run("xz", "-dc", kernel, stdout=out)
     # These offsets belong to the pinned disk. Only the temporary copy is edited.
     run("mcopy", "-o", "-i", "guest.img@@1048576", "kernel", "::/EFI/BOOT/kernel")
-    if pidinfo and pidinfo.kernel:
+    if profiles and profiles.kernel:
         run("mcopy", "-i", "guest.img@@1048576", "::/EFI/BOOT/kernel", "readback")
         verify("readback", digest)
     root_offset = 769 * 1024**2
@@ -108,8 +108,8 @@ def prepare(binary, pidinfo=None):
             raise ValueError("missing guest root")
         debugfs = Path(subprocess.check_output(["brew", "--prefix", "e2fsprogs"], text=True).strip()) / "sbin/debugfs"
         files = desktop_files(binary, debugfs) if binary else sandbox_files()
-        if pidinfo:
-            files.extend(pidinfo.files())
+        if profiles:
+            files.extend(profiles.files())
         for src, dest in files:
             run(debugfs, "-w", "-R", f"write {src} /{dest}", "root.ext4", stdout=sys.stderr)
             run(debugfs, "-R", f"dump /{dest} verify-{dest}", "root.ext4")
@@ -196,7 +196,7 @@ def interact(vm):
         raise RuntimeError(f"QEMU exited with {vm.returncode}: {tail!r}")
 
 
-def exercise(vm, reference, sandbox, pidinfo=None):
+def exercise(vm, reference, sandbox, profiles=None):
     def wait(marker):
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -211,16 +211,16 @@ def exercise(vm, reference, sandbox, pidinfo=None):
     wait(b"2004h")
     if sandbox:
         guest_command = b"uname -a; /sandbox-check"
-        if pidinfo:
-            guest_command += b" && " + pidinfo.command()
+        if profiles:
+            guest_command += b" && " + profiles.command()
         vm.stdin.write(guest_command + b"; echo EXIT=$?\r")
         vm.stdin.flush()
         wait(b"EXIT=0")
         log = Path("serial").read_bytes()
         if b"DEBUG_ARM64_VIRT" not in log or b"SOPHIA_SANDBOX_OK" not in log.splitlines():
             raise RuntimeError(f"sandbox check failed: {log[-1200:]!r}")
-        if pidinfo:
-            pidinfo.check(log)
+        if profiles:
+            profiles.check(log)
         print("PASS  PureDarwin enforced the file grants and the child used both streams")
         return
     vm.stdin.write(b"uname -a; /virt-frame --desktop; echo EXIT=$?\r")
@@ -270,8 +270,8 @@ def native_frames(binary):
     return reference
 
 
-def boot(binary, reference, pidinfo=None):
-    prepare(binary, pidinfo)
+def boot(binary, reference, profiles=None):
+    prepare(binary, profiles)
     firmware = Path(subprocess.check_output(["brew", "--prefix", "qemu"], text=True).strip()) / "share/qemu/edk2-aarch64-code.fd"
     args = ["qemu-system-aarch64", "-machine", "virt,highmem=off,gic-version=3",
             "-cpu", "host", "-accel", "hvf", "-smp", "2", "-m", "2048", "-bios", firmware,
@@ -287,24 +287,24 @@ def boot(binary, reference, pidinfo=None):
         args.extend(["-name", "Sophia | PureDarwin ARM64"])
     with open("serial", "wb") as log, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log) as vm:
         try:
-            exercise(vm, reference, binary is None, pidinfo)
+            exercise(vm, reference, binary is None, profiles)
         finally:
             if vm.poll() is None:
                 vm.kill()
 
 
 if __name__ == "__main__":
-    pidinfo = None
-    if len(sys.argv) in (3, 4) and sys.argv[1] == "pidinfo-check":
-        from pidinfo import PidInfo
+    profiles = None
+    if len(sys.argv) in (3, 4) and sys.argv[1] in ("pidinfo-check", "sysctl-check"):
+        from sandbox_profiles import ProfileCheck
         binary = None
-        pidinfo = PidInfo(*sys.argv[2:])
+        profiles = ProfileCheck(*sys.argv[1:])
     elif sys.argv[1:] == ["sandbox-check"]:
         binary = None
     elif len(sys.argv) == 3 and sys.argv[2] in ("desktop", "desktop-check"):
         binary = Path(sys.argv[1]).resolve(strict=True)
     else:
-        raise SystemExit("expected sandbox-check, pidinfo-check PD_TREE [KERNEL], or a binary and desktop or desktop-check")
+        raise SystemExit("expected sandbox-check, (pidinfo-check | sysctl-check) PD_TREE [KERNEL], or a binary and desktop or desktop-check")
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        boot(binary, native_frames(binary) if binary and sys.argv[-1] == "desktop-check" else None, pidinfo)
+        boot(binary, native_frames(binary) if binary and sys.argv[-1] == "desktop-check" else None, profiles)

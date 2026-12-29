@@ -62,10 +62,11 @@ qualifies. A failed launch must never retry with weaker protection.
 for the minimal ARM64 image's shared library. The
 [native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
 covers case-sensitive fixtures and grouped expressions. Procage still
-rejects the volume. Test the fork's [PIDINFO support](#test-process-information-in-puredarwin)
-separately. The next strict compiler refusal is the denial of
-`sysctl-read` for `kern.bootargs`. Account for exact names, prefixes and
-the default action. [Compare the compilers](#compare-the-puredarwin-compilers)
+rejects the volume. Repeat the [PIDINFO](#test-process-information-in-puredarwin)
+and [sysctl](#test-sysctl-reads-in-puredarwin) checks on the fork. The
+next strict compiler refusal is `global-name-prefix` on a Mach service
+lookup. Check matching and nonmatching global names, and keep local
+and XPC names distinct. [Compare the compilers](#compare-the-puredarwin-compilers)
 after each change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
 Test a native implementation in the
@@ -205,7 +206,7 @@ tools/darwin/run pidinfo-check "$PD"
 tools/darwin/run pidinfo-check "$PD" "$KC"
 ```
 
-The [runner](../../../tools/darwin/pidinfo.py) builds a separate
+The [runner](../../../tools/darwin/sandbox_profiles.py) builds a separate
 `sandbox-exec` and two tests from the fork. Both boots use a fresh
 copy of the pinned disk and repeat the Sophia file and stream checks.
 The first requires the pinned kernel to accept version 6 and refuse
@@ -213,3 +214,23 @@ version 7 with exit 71. The second prints the local kernel's SHA-256,
 checks the copy on the guest disk and requires the guest to enforce
 the process rules. Record the two results separately. Neither test
 authorizes a protected Sophia launch.
+
+## Test sysctl reads in PureDarwin
+
+Use the local `sandbox/strict-sysctl` branch of PureDarwin at `4e46c1d`.
+Follow the [same build steps](#test-process-information-in-puredarwin)
+for the ARM64 debug kernel collection. Set `PD` and `KC` as above.
+
+```sh
+tools/darwin/run sysctl-check "$PD"
+tools/darwin/run sysctl-check "$PD" "$KC"
+```
+
+The first boot requires version 6 to run and version 8 to fail at
+installation with exit 71. The second requires the kernel to enforce
+both PIDINFO and sysctl rules. Both boots exercise the compiler's
+hexadecimal ioctl handling, the file grants and the two streams.
+Keep the [observations](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#sysctl-reads-in-puredarwin)
+separate from the full Procage trial. The test launcher compiles
+profiles in strict mode. The ordinary shared library still uses its
+existing compiler settings.

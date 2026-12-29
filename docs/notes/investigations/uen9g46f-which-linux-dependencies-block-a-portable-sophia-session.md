@@ -417,3 +417,49 @@ Mini retained the collection as `pidinfo/kernel` and the logs as
 `pidinfo/stock-check.log`, `pidinfo/wrong-kernel.log`,
 `pidinfo/dev-check.log` and `pidinfo/guest-kc-1798564844.serial`
 under `~/.local/state/sophia-mini/procage-freebsd/`.
+
+## Sysctl reads in PureDarwin
+
+On 29 December 2026 the local PureDarwin branch `sandbox/strict-sysctl`
+added the XNU `mpo_system_check_sysctlbyname` hook in `b7ad4d4`. A strict
+profile that explicitly names `sysctl-read` requires version 8. XNU
+supplies a textual name for numeric and named requests. The matcher
+uses exact strings or literal prefixes, applies the default and respects
+the compiler's rule order. Size queries go through the same check as
+value reads. Denials of `sysctl-write` still fail strict compilation.
+
+Crunch built Sandbox.kext and the ARM64 virt debug kernel collection.
+The collection had SHA-256
+`e466f015b11abf76f28aadf7b3b1b32d60f6d7e5c11efa38984329ada506442c`.
+On the Mini the [guest test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-sysctl-reads-in-puredarwin)
+ran these profiles against three keys on fresh copies of the pinned disk.
+
+| Profile | kern.ostype | kern.osrelease | kern.version |
+| --- | --- | --- | --- |
+| Version 6 control | Allowed | Allowed | Allowed |
+| Deny exact kern.ostype | Denied | Allowed | Allowed |
+| Deny prefix kern.os | Denied | Denied | Allowed |
+| Deny reads, allow the group, then deny exact kern.ostype | Denied | Allowed | Allowed |
+| Deny PIDINFO and prefix kern.os | Denied | Denied | Allowed |
+
+All 60 calls matched. Each cell covers named and numeric requests
+for both size and value. A denial had to return `EPERM`. The group
+combined a `kern.os` prefix with the exact `kern.version` name. Another
+15 tests in user space covered compilation, defaults, precedence and
+refusals. They included the `kern.bootargs` rule without reading that
+value from the host. The pinned and version 7 kernels both refused
+version 8. The version 7 PIDINFO regression passed, as did PIDINFO,
+the file grants and both streams on version 8.
+
+The unchanged Procage profile first stopped on line 18 at the
+hexadecimal ioctl command. Commit `4e46c1d` compiled `#x80017472`
+to the same bytes as decimal `2147578994`. The test checked the
+operation, deny action and command, and rejected malformed and
+oversized numbers. The strict compiler now stops on line 28 at
+`global-name-prefix` in a Mach lookup denial. Ordinary compilation
+still stops at the grouped expression on line 19. No Procage policy
+was installed.
+
+The Mini retained the kernel, `stock.log`, `older.log`, `dev.log`,
+`version7.log` and `guest-kc-1798565239.serial` under
+`~/.local/state/sophia-mini/procage-freebsd/sysctl/`.
