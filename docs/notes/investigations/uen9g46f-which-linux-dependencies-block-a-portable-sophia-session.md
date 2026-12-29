@@ -134,7 +134,7 @@ The original tests used ordinary fixture bytes. They do not run Session, issue a
 grant, authenticate a client or exercise checkpoint replacement.
 
 The Mini retained logs in
-`~/.local/state/sophia-mini/procage-freebsd/` under `host-final.log`,
+`~/.local/state/sophia-mini/puredarwin/history/` under `host-final.log`,
 `linux3.log` and `guest-final.serial`. The same macOS test executable
 ran in the guest, SHA-256
 `4e9010ee88792f6f222d0a765be120287de0d2ede089f62508ac4c65e8e21495`.
@@ -287,7 +287,7 @@ Two separate refusals remain.
 
 The Mini retained the guest transcripts `guest-symbols-1798560625.serial`,
 `guest-deny-1798560862.serial` and `guest-library-1798560575.serial` under
-`~/.local/state/sophia-mini/procage-freebsd/`. The library had SHA-256
+`~/.local/state/sophia-mini/puredarwin/history/`. The library had SHA-256
 `645364740376bf4364c7ec449ea3c10d6e989a0c2b5e4161b3b09a6c3734b551`.
 
 ## PureDarwin packaging and strict compilation
@@ -416,7 +416,7 @@ volume check and full protected Session admission unresolved. The
 Mini retained the collection as `pidinfo/kernel` and the logs as
 `pidinfo/stock-check.log`, `pidinfo/wrong-kernel.log`,
 `pidinfo/dev-check.log` and `pidinfo/guest-kc-1798564844.serial`
-under `~/.local/state/sophia-mini/procage-freebsd/`.
+under `~/.local/state/sophia-mini/puredarwin/history/`.
 
 ## Sysctl reads in PureDarwin
 
@@ -462,7 +462,7 @@ was installed.
 
 The Mini retained the kernel, `stock.log`, `older.log`, `dev.log`,
 `version7.log` and `guest-kc-1798565239.serial` under
-`~/.local/state/sophia-mini/procage-freebsd/sysctl/`.
+`~/.local/state/sophia-mini/puredarwin/history/sysctl/`.
 
 ## Mach service prefixes and task ports
 
@@ -510,7 +510,7 @@ compilation still stops on line 19. The full profile was never installed.
 
 The Mini retained `mach/guest-kc-1798566070.serial` and
 `ports/guest-kc-1798566290.serial` under
-`~/.local/state/sophia-mini/procage-freebsd/`. Each directory contains
+`~/.local/state/sophia-mini/puredarwin/history/`. Each directory contains
 the kernel collection and the `stock.log`, `dev.log` and `previous.log`
 results for that revision.
 
@@ -549,7 +549,7 @@ grouped expression on line 19. The full profile never installed and
 Procage still rejects the case-sensitive volume.
 
 The Mini retained `guest-kc-1798566863.serial`, `stock.log`, `dev.log`
-and `previous.log` in `~/.local/state/sophia-mini/procage-freebsd/modes/`.
+and `previous.log` in `~/.local/state/sophia-mini/puredarwin/history/modes/`.
 
 ## Strict channel profile in PureDarwin
 
@@ -606,7 +606,7 @@ extension filters as matching nothing. The kernel's compatibility
 handles confer no file access. A real Procage launch also still faces
 the case-sensitive volume check and the missing library in the
 pinned image. The Mini retained `signal/guest-kc-1798567406.serial`
-and the runner logs under `~/.local/state/sophia-mini/procage-freebsd/`.
+and the runner logs under `~/.local/state/sophia-mini/puredarwin/history/`.
 
 ## Native program grants in PureDarwin
 
@@ -657,7 +657,7 @@ leaves running code alone. No protected Sophia Session ran.
 
 The Mini retained `guest-kc-1798568114.serial`, `verified.log`,
 `stock.log`, `signal.log` and `desktop.log` in
-`~/.local/state/sophia-mini/procage-freebsd/program/`.
+`~/.local/state/sophia-mini/puredarwin/history/program/`.
 
 ## Rust launcher in PureDarwin
 
@@ -687,7 +687,7 @@ headless Session remain unverified together in this guest.
 
 The Mini retained `runner-pinned.log`, `runner-dev.log`, `program.log`,
 `development-1798568641.serial` and `development-1798568646.serial` under
-`~/.local/state/sophia-mini/procage-freebsd/rust/`.
+`~/.local/state/sophia-mini/puredarwin/rust/`.
 
 ## Protected WM on the PureDarwin virtual display
 
@@ -726,7 +726,7 @@ guest uses the private probe and Sophia's supervisor. General Procage
 lifetime handling, unexpected exits, public socket admission, a login
 session and physical devices remain separate work. The Mini retained
 `verified.log`, `cocoa.log` and the two display captures under
-`~/.local/state/sophia-mini/procage-freebsd/session/`.
+`~/.local/state/sophia-mini/puredarwin/session/`.
 
 ## Preparing the full ARM64 guest
 
