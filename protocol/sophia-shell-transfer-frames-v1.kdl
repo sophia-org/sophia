@@ -1,0 +1,13 @@
+// Exact additional profile. Base layouts are unchanged.
+profile "sophia-shell-transfer-frames-v1" revision=18 required=0x08040781 welcome=0x08040783 {
+    transfer "sophia-shell-transfer-v1"
+    layouts "sophia-frame-transactions-v1" {
+        candidate "FrameStreamOpen" kind=279
+        candidate "FrameStreamClose" kind=280
+        candidate "FrameCommit" kind=281 allowed-flags=0x0002 image=#false
+        event "FrameStreamOpened" kind=55
+        event "FrameStreamClosed" kind=56
+        event "FrameRefused" kind=57
+        event "FrameOutcome" kind=58
+    }
+}
