@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
+experimental-private-wm-test = ["experimental-procage-wm", "sophia-runtime/experimental-private-wm-test"]
 experimental-procage-wm = ["sophia-runtime/experimental-procage-wm"]
 observer-transport = ["sophia-runtime/observer-transport"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport"]

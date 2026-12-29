@@ -113,6 +113,7 @@ fn refuses_unrepresented_launches_before_admission() {
         (SupervisedProcessKind::Shell, f.spec.clone()),
         (WM, f.spec.clone().env("SOPHIA_LAUNCH_AUTH_FD", "7")),
         (WM, f.spec.clone().env("HOME", "/")),
+        (WM, f.spec.clone().env("PROBE_ROLE_FD", "7")),
         (WM, f.spec.clone().env(CHECKPOINT, "/tmp/current")),
         (WM, f.spec.clone().protection_domain(extra)),
         (WM, f.spec.clone().current_dir("/")),
@@ -167,7 +168,62 @@ fn missing_sandbox_refuses_before_spawn() {
 
 #[test]
 fn protected_login_requires_fresh_custody_on_restart() {
-    let f = Fixture::new("login");
+    exercise_login(Fixture::new("login"), |supervisor, channel| {
+        supervisor.start_with_launch_channel(channel).unwrap();
+        None
+    });
+}
+
+#[cfg(feature = "experimental-private-wm-test")]
+#[test]
+fn private_stream_replaces_the_socket_grant_until_restart() {
+    let mut f = Fixture::new("private");
+    // A private stream and a path must never coexist, even for the same WM.
+    let refused = |spec| {
+        let mut supervisor = ProcessSupervisor::new(WM, spec);
+        let (mut owner, channel) = LaunchChannel::reserve(1).unwrap();
+        owner
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        assert!(supervisor.start_with_private_wm_probe(channel).is_err());
+        assert!(supervisor.protection_evidence().is_none());
+        assert_eq!(owner.read(&mut [0]).unwrap(), 0);
+        assert!(matches!(
+            supervisor.start_with_private_wm_probe(LaunchChannel::reserve(1).unwrap().1),
+            Err(ProcessSupervisorError::StaleLaunchGeneration)
+        ));
+    };
+    refused(f.spec.clone());
+    f.spec.environment.retain(|(key, _)| key != SOCKET);
+    f.spec.protection_domain = Some(
+        ProtectionDomainSpec::procage_wm()
+            .path(ProtectionPath::read_only(f.root.0.join("policy")))
+            .unwrap()
+            .path(ProtectionPath::read_write(f.root.0.join("state")))
+            .unwrap(),
+    );
+    refused(f.spec.clone().env("PROBE_ROLE_FD", "7"));
+    refused(
+        f.spec
+            .clone()
+            .protection_domain(ProtectionDomainSpec::bubblewrap([ROLE]).unwrap()),
+    );
+    let mut missing = ProcessSupervisor::new(WM, f.spec.clone());
+    assert!(
+        missing
+            .start_with_launch_channel(LaunchChannel::reserve(1).unwrap().1)
+            .is_err()
+    );
+    assert!(missing.protection_evidence().is_none());
+    exercise_login(f, |supervisor, channel| {
+        Some(supervisor.start_with_private_wm_probe(channel).unwrap())
+    });
+}
+
+fn exercise_login(
+    f: Fixture,
+    launch: impl Fn(&mut ProcessSupervisor, LaunchChannel) -> Option<UnixStream>,
+) {
     let unrelated = UnixListener::bind(f.root.0.join("unrelated")).unwrap();
     unrelated.set_nonblocking(true).unwrap();
     let mut s = Session::new();
@@ -195,7 +251,7 @@ fn protected_login_requires_fresh_custody_on_restart() {
             .take_channel(registration, Instant::now())
             .unwrap();
         let reservation = channel.reservation();
-        supervisor.start_with_launch_channel(channel).unwrap();
+        let private = launch(&mut supervisor, channel);
         let proof = supervisor.protection_evidence().unwrap();
         assert_eq!(proof.backend, ProtectionBackendKind::ProcageWm);
         assert_eq!(proof.supervisor_pid, proof.peer_pid);
@@ -232,12 +288,13 @@ fn protected_login_requires_fresh_custody_on_restart() {
             .endpoint()
             .bind(worker, NAME.to_vec(), NAME.to_vec())
             .unwrap();
-        let stream = s
-            .until("connection", |_| {
+        let stream = private.unwrap_or_else(|| {
+            s.until("connection", |_| {
                 assert!(custody.is_live().unwrap(), "child exited before connecting");
                 f.listener.accept().ok()
             })
-            .0;
+            .0
+        });
         // Darwin's peer PID can change on handover. It cannot prove
         // who connected, even if the expected process happens to match.
         assert_eq!(
@@ -276,6 +333,10 @@ fn protected_login_requires_fresh_custody_on_restart() {
         );
         assert_eq!(
             unrelated.accept().unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            f.listener.accept().unwrap_err().kind(),
             ErrorKind::WouldBlock
         );
         if principal == 1 {
@@ -323,7 +384,22 @@ fn the_client() {
     let candidate = path(CANDIDATE);
     let root = candidate.parent().unwrap();
     let checkpoint = path(CHECKPOINT);
-    let role = UnixStream::connect(path(SOCKET)).unwrap();
+    let role = match std::env::var("PROBE_ROLE_FD") {
+        Ok(value) => {
+            assert!(std::env::var_os(SOCKET).is_none());
+            assert_eq!(
+                UnixStream::connect(root.join("endpoint/wm"))
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::PermissionDenied
+            );
+            let fd = value.parse::<i32>().unwrap();
+            assert!(fd >= 3);
+            assert_ne!(value, std::env::var("SOPHIA_LAUNCH_AUTH_FD").unwrap());
+            UnixStream::from(sophia_linux_peer::duplicate_inherited_fd(fd).unwrap())
+        }
+        Err(_) => UnixStream::connect(path(SOCKET)).unwrap(),
+    };
     // Correct program, socket and names, but no authentication fid.
     // After the refusal the login client negotiates a fresh Tversion.
     {

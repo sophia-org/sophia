@@ -75,8 +75,9 @@ cd tools/probes/procage
 cargo test --locked -- --include-ignored --nocapture --test-threads=1
 ```
 
-The default test checks only the launch channel. Include the opt-in
-WM test to evaluate all three resources. A rejected policy fails that
+The default tests cover one launch channel and a second run with a
+separate, connected role stream. Include the opt-in WM test to check the
+policy file, checkpoint and named socket. A rejected policy fails that
 test. Record the backend, host release, toolchain and exact refusal.
 The binary includes the C fixture so the ARM64 build can also run in
 a disposable guest without a compiler.
@@ -101,12 +102,19 @@ test binary as `/launch` and run this separate negative control.
 /launch procage_wm::missing_sandbox --ignored --nocapture --test-threads=1
 ```
 
-Next, settle how Session binds a role connection to one launch. Darwin's
-peer PID and audit token can change on handover. Test whether Session
-can supply a private, connected role stream at spawn alongside the
-separate Factotum relay. Keep the current launcher restricted to one
-inherited channel until that design has its own descriptor and lifetime
-tests. Review any change to the launch contract and both SDKs together.
+To test a private role stream alongside the Factotum relay, run both
+transports on macOS.
+
+```sh
+cargo test --locked -p sophia-launch-authentication --lib \
+  --features experimental-private-wm-test login_run -- --test-threads=1
+```
+
+The supervisor makes a fresh pair for each launch. The child receives
+one end without a named socket grant. The test checks that the child
+cannot connect to the original socket. A descriptor can change hands.
+Keep the Factotum check and revoke access when the supervised child
+exits. Review any public launch change with both SDKs.
 
 Then connect the headless Session owner to the real WM files. Require a
 successful attach, policy activation and one committed layout. The

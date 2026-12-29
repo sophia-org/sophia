@@ -208,8 +208,8 @@ impl ProtectionDomainSpec {
         Ok(Self::new(ProtectionBackendKind::Bubblewrap, roles))
     }
 
-    /// Experimental single-process WM. Its launch requires the candidate,
-    /// socket directory and checkpoint directory as explicit path grants.
+    /// Experimental single-process WM. Grant the candidate and checkpoint
+    /// directory explicitly. Named connections also need the socket directory.
     #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
     pub fn procage_wm() -> Self {
         Self::new(
@@ -495,6 +495,12 @@ pub(crate) fn spawn_protected_with_io(
             ));
         }
         return super::procage_wm::spawn(launch, domain, channel);
+    }
+    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+    if channel.as_ref().is_some_and(|c| c.probe_stream.is_some()) {
+        return Err(ProtectionDomainLaunchError::Spawn(
+            "private WM probe requires Procage".into(),
+        ));
     }
     let reservation = channel.as_ref().map(LaunchChannel::reservation);
     if launch

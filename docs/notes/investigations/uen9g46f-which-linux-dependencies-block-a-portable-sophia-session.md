@@ -185,6 +185,28 @@ returns `Unsupported` for the original connector. The protected login
 test checks that refusal. The launch reservation identifies the supervised
 child and says nothing about who originally opened a separate socket.
 
+## A private role stream
+
+On the Mini, Rust 1.101.0 passed all three standalone tests. The new
+test passes one connected stream for the launch relay and another for
+role traffic. It checks separate replies, close-on-exec flags, exclusion
+of an unrelated descriptor and EOF on both streams after normal exit
+and forced termination.
+
+The supervisor repeated the named and private login tests 12 times.
+The private client authenticated with Factotum and replaced its
+checkpoint. The named socket stayed open as a control. The client got
+`PermissionDenied` trying to connect to it. The supervisor refused
+both transports together, neither transport, a caller-supplied
+`PROBE_ROLE_FD` and a private launch through Bubblewrap. The extra
+descriptor exists only in the macOS experiment. Both SDKs and the
+installed launch path are unchanged.
+
+The test binds a fresh pair to a launch. It does not identify every
+subsequent writer. The empty 9P root still leaves actual WM files,
+activation and layout to test. See `private.log`, `private-loop12.log`
+and `fd-test.log` in the Mini's trial directory.
+
 ## Loading libsandbox in PureDarwin
 
 On 29 December 2026 we tested a copy of the

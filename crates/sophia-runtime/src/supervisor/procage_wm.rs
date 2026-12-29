@@ -1,4 +1,4 @@
-//! A directly supervised macOS WM. Accept only the three local bindings
+//! A directly supervised macOS WM. Accept only the local bindings
 //! needed for a headless launch. No host fallback and no permission fitting.
 use super::process::ProcessHandle;
 use super::protection::ProtectedProcess;
@@ -35,7 +35,11 @@ fn private_dir(path: &Path) -> Result<&Path, Error> {
     Ok(dir)
 }
 
-fn wm_policy(spec: &ProcessLaunchSpec, domain: &ProtectionDomainSpec) -> Result<Policy, Error> {
+fn wm_policy(
+    spec: &ProcessLaunchSpec,
+    domain: &ProtectionDomainSpec,
+    private: bool,
+) -> Result<Policy, Error> {
     let mut socket = None;
     let mut candidate = None;
     let mut checkpoint = None;
@@ -58,10 +62,12 @@ fn wm_policy(spec: &ProcessLaunchSpec, domain: &ProtectionDomainSpec) -> Result<
             return Err(failed("duplicate WM path"));
         }
     }
-    let (Some(socket), Some(candidate), Some(checkpoint)) = (socket, candidate, checkpoint) else {
+    if socket.is_some() == private {
+        return Err(failed("expected exactly one WM transport"));
+    }
+    let (Some(candidate), Some(checkpoint)) = (candidate, checkpoint) else {
         return Err(failed("missing WM paths"));
     };
-    let endpoint = private_dir(socket)?;
     let state = private_dir(checkpoint)?;
     let safe_checkpoint = match checkpoint.symlink_metadata() {
         Ok(meta) => {
@@ -71,26 +77,31 @@ fn wm_policy(spec: &ProcessLaunchSpec, domain: &ProtectionDomainSpec) -> Result<
     };
     if !safe_checkpoint
         || Path::new(&spec.program).starts_with(state)
-        || !socket
-            .symlink_metadata()
-            .map_err(failed)?
-            .file_type()
-            .is_socket()
         || !candidate.is_file()
         || candidate.canonicalize().map_err(failed)? != candidate
         || checkpoint.file_name().is_none()
     {
         return Err(failed("invalid WM paths"));
     }
-    let expected = [
+    let mut expected = vec![
         ProtectionPath::read_only(candidate),
-        ProtectionPath::read_only(endpoint),
         ProtectionPath::read_write(state),
     ];
+    if let Some(path) = socket {
+        if !path
+            .symlink_metadata()
+            .map_err(failed)?
+            .file_type()
+            .is_socket()
+        {
+            return Err(Error::InvalidBinding(path.into()));
+        }
+        expected.push(ProtectionPath::read_only(private_dir(path)?));
+    }
     if domain.paths().len() != expected.len()
         || !expected.iter().all(|p| domain.paths().contains(p))
     {
-        return Err(failed("WM paths must match the three explicit grants"));
+        return Err(failed("WM paths must match the explicit grants"));
     }
     let mut policy = Policy::default();
     policy.base = Base::Runtime;
@@ -103,11 +114,13 @@ fn wm_policy(spec: &ProcessLaunchSpec, domain: &ProtectionDomainSpec) -> Result<
         Access::Write,
         AbsPath::try_from(state).map_err(failed)?,
     ));
-    // The directory grant bounds the endpoint. Only this socket is needed.
-    policy
-        .ipc
-        .unix_sockets
-        .push(AbsPath::try_from(socket).map_err(failed)?);
+    if let Some(path) = socket {
+        // A private stream needs no socket path or directory grant.
+        policy
+            .ipc
+            .unix_sockets
+            .push(AbsPath::try_from(path).map_err(failed)?);
+    }
     Ok(policy)
 }
 
@@ -127,7 +140,11 @@ pub(super) fn spawn(
     if !program.is_file() || program.canonicalize().map_err(failed)? != program {
         return Err(Error::InvalidExecutable(program.into()));
     }
-    let policy = wm_policy(spec, domain)?;
+    #[cfg(feature = "experimental-private-wm-test")]
+    let private = channel.probe_stream.is_some();
+    #[cfg(not(feature = "experimental-private-wm-test"))]
+    let private = false;
+    let policy = wm_policy(spec, domain, private)?;
     let cage = Cage::new(&policy).map_err(failed)?;
     if !cage.plan().degradations.is_empty()
         || !cage.plan().waivers.is_empty()
@@ -145,9 +162,15 @@ pub(super) fn spawn(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child = cage
-        .spawn_with(&mut command, &SpawnArgs::new().fd(channel.child.as_fd()))
-        .map_err(failed)?;
+    let args = SpawnArgs::new().fd(channel.child.as_fd());
+    #[cfg(feature = "experimental-private-wm-test")]
+    let args = if let Some(stream) = &channel.probe_stream {
+        command.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());
+        args.fd(stream.as_fd())
+    } else {
+        args
+    };
+    let mut child = cage.spawn_with(&mut command, &args).map_err(failed)?;
     let pid = child.id();
     if child.program_id() != Some(pid) {
         return Err(failed("expected a live direct child"));

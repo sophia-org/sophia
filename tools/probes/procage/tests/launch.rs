@@ -14,16 +14,28 @@ use std::time::Duration;
 
 #[test]
 fn launch_channel() {
-    exercise(false);
+    exercise(Trial::Channel);
 }
 
 #[test]
 #[ignore = "qualify WM filesystem and socket requirements on a particular host"]
 fn wm_resources() {
-    exercise(true);
+    exercise(Trial::Resources);
 }
 
-fn exercise(wm: bool) {
+#[test]
+fn private_role_stream() {
+    exercise(Trial::PrivateStream);
+}
+
+enum Trial {
+    Channel,
+    Resources,
+    PrivateStream,
+}
+
+fn exercise(trial: Trial) {
+    let wm = matches!(trial, Trial::Resources);
     let dir = tempfile::tempdir().unwrap();
     let binary = dir.path().canonicalize().unwrap().join("launch-probe");
     let fixture = include_bytes!(concat!(env!("OUT_DIR"), "/launch-probe"));
@@ -91,13 +103,33 @@ fn exercise(wm: bool) {
                 .env("SOPHIA_WM_POLICY_CHECKPOINT", checkpoint.join("current"))
                 .env("SOPHIA_WM_9P_SOCKET", &socket);
         }
+        // One fresh, connected pair for this spawn. No named endpoint,
+        // filesystem rule or Unix socket grant is added to the policy.
+        let role = matches!(trial, Trial::PrivateStream).then(|| UnixStream::pair().unwrap());
+        let mut args = SpawnArgs::new().fd(channel.as_fd());
+        if let Some((_, client)) = &role {
+            command.env("PROBE_ROLE_FD", client.as_raw_fd().to_string());
+            args = args.fd(client.as_fd());
+        }
         let mut child = cage
-            .spawn_with(&mut command, &SpawnArgs::new().fd(channel.as_fd()))
+            .spawn_with(&mut command, &args)
             .unwrap_or_else(|e| panic!("{e:#}"));
         drop(channel);
+        let mut server = role.map(|(server, _)| server);
+        if let Some(server) = &mut server {
+            server
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            server.write_all(b"R").unwrap();
+        }
         let mut reply = [0; 6];
         owner.read_exact(&mut reply).unwrap();
         assert_eq!(&reply, b"READY\n");
+        if let Some(stream) = &mut server {
+            let mut response = [0; 4];
+            stream.read_exact(&mut response).unwrap();
+            assert_eq!(&response, b"ROLE");
+        }
         if let Some((listener, excluded)) = &listener {
             assert_eq!(
                 excluded.accept().unwrap_err().kind(),
@@ -131,5 +163,8 @@ fn exercise(wm: bool) {
         assert!(receipt.enforced_as_written);
         drop(child);
         assert_eq!(owner.read(&mut reply).unwrap(), 0);
+        if let Some(stream) = &mut server {
+            assert_eq!(stream.read(&mut reply).unwrap(), 0);
+        }
     }
 }

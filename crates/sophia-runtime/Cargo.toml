@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
+experimental-private-wm-test = ["experimental-procage-wm", "test-support"]
 experimental-procage-wm = ["dep:procage"]
 observer-transport = ["sophia-file-authentication/observer-transport", "sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 panel-control-ring = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
