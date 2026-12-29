@@ -111,6 +111,7 @@ them.
 | The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
 | Shell pixel ring frames: exact pixels and settlement, in one process with no display | `cargo test -p sophia-runtime --test shell_ring_workload` | the header of `crates/sophia-runtime/tests/support/ring_workload.rs` |
 | Three shared slots with a cooperating producer, snapshot or direct read, software only | `tools/probes/t466/check.sh` with the reference fill | [Three shared slots](../tools/probes/t466/README.md) |
+| The same five workloads through the private Session receiver | `ordered_window_transfers_match_the_reference_pixels` on Linux | [Transfer replay](../tools/probes/t466/README.md#replay-the-same-pictures-through-session) |
 | CPU per frame of the shell pixel ring's receiver, in burst and at 60 Hz | `crates/sophia-runtime/tests/shell_ring_cpu.rs`, ignored by default | its header |
 | Input on a guest seat with virtual devices | the native guest seat | [Disposable input on a native guest seat](validation.md#disposable-input-on-a-native-guest-seat) |
 | Login, lock and unlock in a guest | the QEMU flows | [Private remote login in QEMU](validation.md#private-remote-login-in-qemu), [Session lock in QEMU](validation.md#session-lock-in-qemu) |

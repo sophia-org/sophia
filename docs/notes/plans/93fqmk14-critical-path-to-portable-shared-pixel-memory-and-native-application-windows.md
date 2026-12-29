@@ -144,6 +144,11 @@ items are each decided, and both SDK owners agree it can be implemented.
 
 ### t444
 
+**2026-12-29.** The [host results](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
+cover both pinned SDKs on Linux and macOS and all four cooperating
+reader and writer pairings on Linux. A Linux release sign, fresh FreeBSD
+results and native proof of the four guarantees remain open.
+
 **2026-12-27, with t533:** the frozen records and limits stay. The exit now also needs the storage boundary of t533
 stated, conformance rows for C and Rust, and evidence for all four guarantees on each host, with failures and blocked
 hosts recorded. A writable mapping handed to a client gets no new evidence, and t463 is not needed for this.
@@ -478,6 +483,11 @@ Exit, beside the one there: the carrier is decided, keeps whole records and
 attaches exactly one handle, before such a host is admitted.
 
 ### t466
+
+**2026-12-29.** The [transfer replay](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md)
+matched both reference paths in all 15 software cases. Once both
+destinations held a baseline, the next 64 × 64 change requested 16 KiB.
+The revised snapshot copied the same amount. Timing remains open.
 
 **2026-12-27, with t533:** the comparison also covers the transfer into storage that Session owns, beside the present
 paths. It counts sender, receiver, kernel work, bytes, repair, image age and latency. The old baseline, the limits and

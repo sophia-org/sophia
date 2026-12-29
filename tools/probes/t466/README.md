@@ -42,6 +42,28 @@ a wrong generation, cancellation and damage carried across skipped offers.
 There is no clock or display here. All 30 cases check correctness only.
 The plan allows 3840 × 2160 in software only.
 
+## Replay the same pictures through Session
+
+From the Sophia root on Linux run
+
+```sh
+cargo test --locked -p sophia-session --features native-session --lib \
+    images::tests::transfer:: -- --include-ignored --nocapture --test-threads=1
+```
+
+The small 129 × 93 case runs by default in the native Session suite.
+The command adds all three reference sizes and a separate lost-frame
+control. Compare `offers`, `read` and `superseded` for each size and
+workload with the output of `check.sh`. The Rust fixture selects unread
+replacements before requesting pixels. It uses three private source slots,
+a nonblocking stream, the Session receiver and the Engine image queue.
+The fixture supplies the clock and the decision to show an image.
+
+`requested` counts pixel bytes, `framing` counts the 16-byte prefixes
+and `turns` counts receiver calls. Keep these separate from the C
+fixture's `copied` count. The [software results](../../../docs/notes/investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md)
+describe the two baselines and the repair after a skipped frame.
+
 ## Connect a runner
 
 Link `t466.c` and the reference `fill.c`. The interface is in
