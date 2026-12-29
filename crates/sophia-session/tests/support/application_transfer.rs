@@ -3,6 +3,9 @@
 use super::*;
 use sophia_runtime::private_transfer::{Failure, Offer, Request, Step};
 
+#[path = "application_receiver.rs"]
+mod receiver;
+
 const EXTENT: (u32, u32) = (9, 5);
 const BYTES: usize = 9 * 5 * 4;
 
@@ -11,6 +14,8 @@ struct Owner {
     stream: UnixStream,
     files: WindowExport,
     images: ApplicationImages,
+    // One grant on ID. A closed lane stays in the table without a receiver.
+    receivers: BTreeMap<WindowName, Option<receiver::Transfer>>,
     queue: WindowImageQueue,
 }
 
@@ -51,6 +56,7 @@ impl Owner {
             stream,
             files,
             images,
+            receivers: BTreeMap::new(),
             queue: WindowImageQueue::new(engine),
         };
         let app = owner.exchange(Some(endpoint), move || {
@@ -132,9 +138,7 @@ impl Owner {
         let capacity = width as usize * height as usize * 4;
         let (input, sender) = UnixStream::pair().unwrap();
         sender.set_nonblocking(true).unwrap();
-        self.images
-            .transfer_bind(&self.files, ID, window, serial, input, capacity)
-            .unwrap();
+        self.transfer_bind(window, serial, input, capacity).unwrap();
         Lane {
             window,
             surface: self.images.windows[&window].surface,
@@ -171,14 +175,7 @@ fn picture(mark: u8) -> Vec<u8> {
 
 impl Lane {
     fn begin(&self, owner: &mut Owner, frame: u64, now: Instant) -> Result<Request, Failure> {
-        owner.images.transfer_begin(
-            &owner.files,
-            ID,
-            self.window,
-            self.serial,
-            offer(frame, now),
-            now,
-        )
+        owner.transfer_begin(self.window, self.serial, offer(frame, now), now)
     }
 
     fn send(&mut self, request: Request, pixels: &[u8]) {
@@ -190,9 +187,7 @@ impl Lane {
     }
 
     fn turn(&self, owner: &mut Owner, now: Instant) -> Result<Step, Failure> {
-        owner
-            .images
-            .transfer_turn(&owner.files, ID, self.window, now)
+        owner.transfer_turn(self.window, now)
     }
 
     fn complete(&mut self, owner: &mut Owner, frame: u64, now: Instant, pixels: &[u8]) {
@@ -203,9 +198,7 @@ impl Lane {
     }
 
     fn publish(&self, owner: &mut Owner) -> Result<ImageEvent, Failure> {
-        owner
-            .images
-            .transfer_publish(&mut owner.files, ID, self.window)
+        owner.transfer_publish(self.window)
     }
 
     fn show(&mut self, owner: &mut Owner, frame: u64, now: Instant, pixels: &[u8]) {
@@ -262,8 +255,7 @@ fn check_repair(name: &str, width: u32, height: u32) {
         update.layout.stride = width * 4;
         update.damage = if frame == 1 { whole } else { patch };
         let request = owner
-            .images
-            .transfer_begin(&owner.files, ID, app.window, lane.serial, update, now)
+            .transfer_begin(app.window, lane.serial, update, now)
             .unwrap();
         assert_eq!(request.area, if frame == 3 { patch } else { whole });
         let mut changed = Vec::new();
@@ -403,9 +395,7 @@ fn a_new_configure_needs_a_whole_answer_even_when_the_size_is_unchanged() {
     let mut partial = offer(2, now);
     partial.damage.width -= 1;
     assert_eq!(
-        owner
-            .images
-            .transfer_begin(&owner.files, ID, app.window, lane.serial, partial, now),
+        owner.transfer_begin(app.window, lane.serial, partial, now),
         Err(Failure::Invalid)
     );
     lane.complete(&mut owner, 2, now, &picture(2));

@@ -27,9 +27,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
-mod transfer;
-
 /// Private images of one ring: one in use and one accepted next.
 const RING_IMAGES: usize = 2;
 /// What an image may take beyond its pixels, to start on a page.
@@ -76,8 +73,6 @@ struct Ring {
 }
 
 struct Window {
-    #[cfg(test)]
-    transfer: transfer::Lane,
     surface: SurfaceId,
     images: WindowImages,
     changes: WindowImageChanges,
@@ -94,8 +89,6 @@ pub struct ApplicationImages {
     surface: Box<dyn FnMut() -> SurfaceId + Send>,
     /// Wakes the serving thread, from whatever thread drops an image.
     released: Arc<dyn Fn() + Send + Sync>,
-    #[cfg(test)]
-    connection: Option<ConnectionId>,
     channel: Option<OwnedFd>,
     windows: BTreeMap<WindowName, Window>,
     /// Memory that the application gave back, by the ring that it was.
@@ -118,8 +111,6 @@ impl ApplicationImages {
             engine,
             surface,
             released,
-            #[cfg(test)]
-            connection: None,
             channel: None,
             windows: BTreeMap::new(),
             returned: BTreeMap::new(),
@@ -140,10 +131,6 @@ impl ApplicationImages {
     /// The channel whose Hello was accepted, joined to this connection.
     pub fn opened(&mut self, files: &mut WindowExport, id: ConnectionId, channel: OwnedFd) {
         if files.channel_opened(id) {
-            #[cfg(test)]
-            {
-                self.connection = Some(id);
-            }
             self.channel = Some(channel);
         }
     }
@@ -176,8 +163,6 @@ impl ApplicationImages {
                     let surface = (self.surface)();
                     let released = self.released.clone();
                     let window = Window {
-                        #[cfg(test)]
-                        transfer: transfer::Lane::Unbound,
                         surface,
                         images: WindowImages::new(surface, move || released()),
                         changes: WindowImageChanges::default(),
@@ -230,10 +215,6 @@ impl ApplicationImages {
         id: ConnectionId,
         reason: ChannelClosedReason,
     ) {
-        #[cfg(test)]
-        for window in self.windows.values_mut() {
-            window.transfer = transfer::Lane::Closed;
-        }
         self.channel = None;
         self.worked = true;
         files.end_images(id, reason);
@@ -251,10 +232,6 @@ impl ApplicationImages {
         let Some(window) = self.windows.get_mut(&name) else {
             return;
         };
-        #[cfg(test)]
-        if matches!(result, PresentedResult::NeverShown(_)) {
-            window.transfer.invalidate();
-        }
         match result {
             PresentedResult::Shown { .. } if full_damage => window.changes.shown_full(frame),
             PresentedResult::Shown { .. } => {}

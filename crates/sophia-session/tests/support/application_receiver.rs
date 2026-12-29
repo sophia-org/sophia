@@ -15,12 +15,6 @@ impl Input for Stream {
     }
 }
 
-pub(super) enum Lane {
-    Unbound,
-    Active(Box<Transfer>),
-    Closed,
-}
-
 pub(super) struct Transfer {
     receiver: Receiver<Stream>,
     scope: Scope,
@@ -28,46 +22,25 @@ pub(super) struct Transfer {
     pending: Option<u64>,
 }
 
-impl Lane {
-    pub(super) fn invalidate(&mut self) {
-        if let Self::Active(active) = self {
-            active.receiver.invalidate_baseline();
-        }
-    }
-
-    fn active(&mut self) -> Result<&mut Transfer, Failure> {
-        match self {
-            Self::Active(active) => Ok(active),
-            Self::Unbound => Err(Failure::Stale),
-            Self::Closed => Err(Failure::Closed),
-        }
-    }
-}
-
-impl ApplicationImages {
-    fn lane(&mut self, id: ConnectionId, name: WindowName) -> Result<&mut Lane, Failure> {
-        if !self.is_open() || self.connection != Some(id) {
-            return Err(Failure::Stale);
-        }
-        Ok(&mut self.windows.get_mut(&name).ok_or(Failure::Stale)?.transfer)
-    }
-
+impl Owner {
     pub(super) fn transfer_bind(
         &mut self,
-        files: &WindowExport,
-        id: ConnectionId,
         name: WindowName,
         serial: u64,
         input: UnixStream,
         capacity: usize,
     ) -> Result<(), Failure> {
-        if !matches!(self.lane(id, name)?, Lane::Unbound) {
+        if !self.images.is_open() {
+            return Err(Failure::Stale);
+        }
+        if self.receivers.contains_key(&name) {
             return Err(Failure::Busy);
         }
-        let (width, height) = files
-            .transfer_configure(id, name, self.grant, serial)
+        let (width, height) = self
+            .files
+            .transfer_configure(ID, name, self.images.grant, serial)
             .ok_or(Failure::Stale)?;
-        let limits = self.grant.channel();
+        let limits = self.images.grant.channel();
         if capacity as u64 > limits.max_slot_bytes
             || width > limits.max_width
             || height > limits.max_height
@@ -75,7 +48,7 @@ impl ApplicationImages {
         {
             return Err(Failure::Invalid);
         }
-        let window = self.windows.get_mut(&name).ok_or(Failure::Stale)?;
+        let window = self.images.windows.get(&name).ok_or(Failure::Stale)?;
         let epochs = limits.epochs;
         let scope = Scope {
             connection: epochs.connection_epoch,
@@ -92,37 +65,62 @@ impl ApplicationImages {
             queue_bytes: MAX_TURN as u64,
         };
         input.set_nonblocking(true).map_err(|_| Failure::Link)?;
-        let released = self.released.clone();
+        let released = self.images.released.clone();
         let receiver = Receiver::supplied(
             Stream(input),
             grant,
-            &self.budget,
+            &self.images.budget,
             |bytes| bytes.len(),
             move || released(),
         )?;
-        window.transfer = Lane::Active(Box::new(Transfer {
-            receiver,
-            scope,
-            answered: None,
-            pending: None,
-        }));
+        self.receivers.insert(
+            name,
+            Some(Transfer {
+                receiver,
+                scope,
+                answered: None,
+                pending: None,
+            }),
+        );
         Ok(())
+    }
+
+    // A closed lane must not take bytes for another window or generation.
+    fn active(&mut self, name: WindowName) -> Result<&mut Transfer, Failure> {
+        let lane = self.receivers.get_mut(&name).ok_or(Failure::Stale)?;
+        let active = lane.as_ref().ok_or(Failure::Closed)?;
+        let current = self
+            .images
+            .windows
+            .get(&name)
+            .map(|w| Target::Window(w.surface));
+        if !self.images.is_open()
+            || current != Some(active.scope.target)
+            || active.pending.is_some_and(|serial| {
+                self.files
+                    .transfer_configure(ID, name, self.images.grant, serial)
+                    .is_none()
+            })
+        {
+            *lane = None;
+            return Err(Failure::Stale);
+        }
+        lane.as_mut().ok_or(Failure::Closed)
     }
 
     pub(super) fn transfer_begin(
         &mut self,
-        files: &WindowExport,
-        id: ConnectionId,
         name: WindowName,
         serial: u64,
         mut offer: Offer,
         now: Instant,
     ) -> Result<Request, Failure> {
-        let grant = self.grant;
-        let active = self.lane(id, name)?.active()?;
-        let size = files
-            .transfer_configure(id, name, grant, serial)
+        let grant = self.images.grant;
+        let size = self
+            .files
+            .transfer_configure(ID, name, grant, serial)
             .ok_or(Failure::Stale)?;
+        let active = self.active(name)?;
         let Size { width, height } = offer.layout.size;
         if (width as u32, height as u32) != size
             || (active.answered != Some(serial)
@@ -143,62 +141,34 @@ impl ApplicationImages {
         Ok(request)
     }
 
-    fn pending_transfer(
-        &mut self,
-        files: &WindowExport,
-        id: ConnectionId,
-        name: WindowName,
-    ) -> Result<(&mut Transfer, u64), Failure> {
-        let grant = self.grant;
-        let lane = self.lane(id, name)?;
-        let serial = lane.active()?.pending.ok_or(Failure::Incomplete)?;
-        if files.transfer_configure(id, name, grant, serial).is_none() {
-            *lane = Lane::Closed;
-            return Err(Failure::Stale);
-        }
-        Ok((lane.active()?, serial))
-    }
-
     pub(super) fn transfer_turn(
         &mut self,
-        files: &WindowExport,
-        id: ConnectionId,
         name: WindowName,
         now: Instant,
     ) -> Result<Step, Failure> {
-        let (active, _) = self.pending_transfer(files, id, name)?;
+        let active = self.active(name)?;
         let step = active.receiver.turn(active.scope, now);
         if step.is_err() {
-            self.transfer_cancel(name);
+            self.receivers.insert(name, None);
         }
         step
     }
 
-    pub(super) fn transfer_publish(
-        &mut self,
-        files: &mut WindowExport,
-        id: ConnectionId,
-        name: WindowName,
-    ) -> Result<ImageEvent, Failure> {
-        let (grant, engine) = (self.grant, self.engine);
-        let (active, serial) = self.pending_transfer(files, id, name)?;
+    pub(super) fn transfer_publish(&mut self, name: WindowName) -> Result<ImageEvent, Failure> {
+        let (grant, engine) = (self.images.grant, self.images.engine);
+        let active = self.active(name)?;
+        let serial = active.pending.ok_or(Failure::Incomplete)?;
         active.receiver.publish(active.scope)?;
         let image = active
             .receiver
             .reference(active.scope, engine)
             .ok_or(Failure::Closed)?;
-        if !files.accept_transfer(id, name, grant, serial) {
-            self.transfer_cancel(name);
-            return Err(Failure::Stale);
-        }
         active.pending = None;
         active.answered = Some(serial);
-        Ok(ImageEvent::Accepted(name, image))
-    }
-
-    pub(super) fn transfer_cancel(&mut self, name: WindowName) {
-        if let Some(window) = self.windows.get_mut(&name) {
-            window.transfer = Lane::Closed;
+        if !self.files.accept_transfer(ID, name, grant, serial) {
+            self.receivers.insert(name, None);
+            return Err(Failure::Stale);
         }
+        Ok(ImageEvent::Accepted(name, image))
     }
 }

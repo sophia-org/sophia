@@ -21,8 +21,10 @@ the first lane still waited. At the deadline it closed. The second
 window presented again at that same clock value, after Session handled
 the expiry. The first window kept its previous image ID and every byte.
 
-The CPU panel's `PanelReceiver` and the test window's `ApplicationImages`
-both use `sophia_runtime::private_transfer::Receiver`.
+The CPU panel's `PanelReceiver` and the window fixture both use
+`sophia_runtime::private_transfer::Receiver`. The fixture in
+`crates/sophia-session/tests/support/application_receiver.rs` takes
+the surface, grant, Engine instance and budget from `ApplicationImages`.
 Each window has two charged destinations and one nonblocking stream.
 A turn reads at most 64 KiB. The application supplies no display storage.
 
@@ -41,7 +43,7 @@ changed. There was no hardware presentation.
 ## Reproduction
 
 Base `81b54b9980e766e0a4658c9d3040a63e16656f3e`, Git tree for `crates/`
-`f321eadcebd00ed835a9569e0c68861c840be011` on both machines.
+`c8044406623f7c0923776bd143770157f63c54da` on both machines.
 From the Sophia checkout on Linux run
 
 ```sh
@@ -63,7 +65,7 @@ passed all 30 software cases with the reference fill pinned in
 `tools/probes/t466/README.md`.
 
 Crunch logs are under `~/.local/state/sophia-mini-crunch/t533-window-81b54b998/`
-in `transfers-final.log`, `cargo-test-final.log`, `check-final.log` and
+in `transfers-moved.log`, `cargo-test-moved.log`, `check-final.log` and
 `t466-software.log`. The mini keeps its logs and standalone manifest in
 `~/.local/state/sophia-mini/t533/window-81b54b998/mac/`.
 On macOS, `cargo test --locked -p sophia-9p-authority` passed 161 tests
