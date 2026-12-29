@@ -105,21 +105,35 @@ impl Loan<'_> {
         if !self.reservation.retain_source(self.layout.bytes) || cancelled() {
             return false;
         }
+        let Ok(stat) = rustix::fs::fstat(self.source) else {
+            return false;
+        };
+        let identity = super::Source {
+            dev: stat.st_dev,
+            ino: stat.st_ino,
+            bytes: self.layout.bytes,
+        };
+        if !self.reservation.register_source(identity, until) || cancelled() {
+            return false;
+        }
         Charged {
             source: self.source,
             endpoint,
         }
-        .send(stop, until)
+        .send(identity, stop, until)
     }
 }
 
 impl Charged<'_> {
-    fn send(self, stop: &AtomicBool, until: Instant) -> bool {
+    fn send(self, registered: super::Source, stop: &AtomicBool, until: Instant) -> bool {
         // Borrow the exact retained object across fstat and sendmsg.
         // A successful debit alone never publishes a delivery.
         let Ok(source) = rustix::fs::fstat(self.source) else {
             return false;
         };
+        if (source.st_dev, source.st_ino) != (registered.dev, registered.ino) {
+            return false;
+        }
         let rights = [self.source];
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut ancillary = SendAncillaryBuffer::new(&mut space);

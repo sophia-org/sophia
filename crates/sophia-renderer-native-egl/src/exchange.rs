@@ -63,12 +63,26 @@ impl Attempt {
     }
 }
 
+/// Metadata of the retained source, read on the worker before handoff.
+/// It identifies a comparison, never a capability to read or import.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub dev: u64,
+    pub ino: u64,
+    pub bytes: u64,
+}
+
 /// The guard is the caller's actual debit and lives on the worker.
 pub trait Reservation: Send + 'static {
     fn bytes(&self) -> u64;
     /// Commit the actual extent permanently before any possible send.
     /// A second commitment must fail, even if the first send failed.
     fn retain_source(&mut self, bytes: u64) -> bool;
+    /// The login owner must acknowledge this exact retained object before
+    /// its first possible export. Only the worker may wait, under setup's limit.
+    fn register_source(&mut self, _source: Source, _until: Instant) -> bool {
+        false
+    }
 }
 
 /// Worker-local allocation and debit. Initialization is synchronous here.

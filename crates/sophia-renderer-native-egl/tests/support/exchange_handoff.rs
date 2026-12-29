@@ -18,6 +18,11 @@ struct Guard {
     cancel: Option<std::sync::Arc<AtomicBool>>,
 }
 impl Reservation for Guard {
+    fn register_source(&mut self, source: crate::exchange::Source, until: Instant) -> bool {
+        assert_eq!(source.bytes, self.held);
+        assert!(Instant::now() < until);
+        true
+    }
     fn bytes(&self) -> u64 {
         12288
     }
@@ -204,6 +209,9 @@ fn paired_socket_rechecked_after_debit_only_one_handle_leaves() {
         interrupt: Option<std::os::fd::OwnedFd>,
     }
     impl Reservation for Debit {
+        fn register_source(&mut self, source: crate::exchange::Source, _: Instant) -> bool {
+            self.held == source.bytes && self.held != 0
+        }
         fn bytes(&self) -> u64 {
             LAYOUT.bytes
         }
@@ -361,4 +369,100 @@ fn two_process_sheet_marker_delivered_once() {
     assert!(child.wait().unwrap().success());
     std::fs::remove_file(role).unwrap();
     std::fs::remove_dir(directory).unwrap();
+}
+
+#[test]
+fn the_process_debit_alone_cannot_lend_a_sheet() {
+    struct Unregistered(u64);
+    impl Reservation for Unregistered {
+        fn bytes(&self) -> u64 {
+            3 * LAYOUT.bytes
+        }
+        fn retain_source(&mut self, bytes: u64) -> bool {
+            self.0 = bytes;
+            true
+        }
+    }
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let (endpoint, mut monitor) = pair(LAYOUT.bytes);
+    let delivery = endpoint.delivery();
+    let mut debit = Unregistered(0);
+    let loan = Loan {
+        source: file.as_fd(),
+        layout: LAYOUT,
+        reservation: &mut debit,
+    };
+    assert!(
+        !loan.deliver(
+            endpoint,
+            &AtomicBool::new(false),
+            Instant::now() + Duration::from_secs(2)
+        ),
+        "a process-only charge cannot outlive Session"
+    );
+    assert_eq!(debit.0, LAYOUT.bytes);
+    let id = rustix::fs::fstat(&file).unwrap();
+    assert!(!delivery.matches(id.st_dev, id.st_ino));
+    assert_eq!(monitor.observe.read(&mut [0]).unwrap(), 0);
+}
+
+#[test]
+fn registration_between_charge_and_last_check_may_refuse_or_lose_the_attempt() {
+    use crate::exchange::Source;
+    use std::sync::Arc;
+    struct Registration {
+        stop: Arc<AtomicBool>,
+        refuse: bool,
+        expected: Source,
+        held: u64,
+        seen: usize,
+    }
+    impl Reservation for Registration {
+        fn bytes(&self) -> u64 {
+            3 * LAYOUT.bytes
+        }
+        fn retain_source(&mut self, bytes: u64) -> bool {
+            assert_eq!(self.held, 0);
+            self.held = bytes;
+            true
+        }
+        fn register_source(&mut self, source: Source, until: Instant) -> bool {
+            assert_eq!(source, self.expected);
+            assert_eq!(source.bytes, self.held);
+            assert!(Instant::now() < until);
+            self.seen += 1;
+            if !self.refuse {
+                self.stop.store(true, Ordering::Release);
+            }
+            !self.refuse
+        }
+    }
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let meta = rustix::fs::fstat(&file).unwrap();
+    let expected = Source {
+        dev: meta.st_dev,
+        ino: meta.st_ino,
+        bytes: LAYOUT.bytes,
+    };
+    for refuse in [true, false] {
+        let (endpoint, mut monitor) = pair(LAYOUT.bytes);
+        let delivery = endpoint.delivery();
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut guard = Registration {
+            stop: stop.clone(),
+            refuse,
+            expected,
+            held: 0,
+            seen: 0,
+        };
+        let loan = Loan {
+            source: file.as_fd(),
+            layout: LAYOUT,
+            reservation: &mut guard,
+        };
+        assert!(!loan.deliver(endpoint, &stop, Instant::now() + Duration::from_secs(2)));
+        assert_eq!((guard.seen, guard.held), (1, LAYOUT.bytes));
+        assert!(!delivery.matches(expected.dev, expected.ino));
+        assert_eq!(monitor.observe.read(&mut [0]).unwrap(), 0);
+    }
 }
