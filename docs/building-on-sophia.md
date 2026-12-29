@@ -816,6 +816,12 @@ appear and how they are run.
 
 ## Verification Culture
 
+On an Apple silicon Mac, `tools/darwin/run desktop` opens the portable
+Sophia scene in a disposable PureDarwin VM. Use `tools/darwin/run desktop-check`
+to compare guest pixels with the native renderer after virtual clicks and
+keystrokes. The [VM instructions](puredarwin-vm.md)
+cover dependencies, controls and the limits of this experiment.
+
 Anything that claims conformance can prove it, and nobody has to trust
 anybody:
 
