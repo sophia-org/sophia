@@ -492,14 +492,18 @@ attaches exactly one handle, before such a host is admitted.
 
 ### t466
 
-**Open on 2026-12-29.** The [transfer replay](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md)
-matched both reference paths in all 15 software cases. After two
-baselines a 64 × 64 change requested 16 KiB, equal to the revised
-snapshot copy. Both wake policies carried the same 624 queue records.
-The private runner and reference client passed the offline controls.
-We still need the native transfer path, two windows on a verified
-output, and matched samples of work and latency over the same flips
-on Crunch and the x13. No trial has a score.
+**Open on 2026-12-29.** The [transfer trial](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#two-processes-and-a-rendered-image-2026-12-29)
+now runs a separate producer, the private receiver, Engine and the
+native EGL renderer. On Crunch, all 114 headless compositions matched
+at 1080p and 1440p. The two altered images failed at the expected pixel
+row. The final build used 298 wake writes instead of 422 on 20 fixed
+workloads. That count gives no verdict on CPU cost.
+
+The paired controls and sampler worked with a supplied clock. The
+reference compositor cannot report the required tiled coordinates.
+Review the separate floating control and the paired pacing differences.
+Physical output, visibility, matched work and the balanced trials on
+Crunch and the x13 remain open. Keep the snapshot and all host gates.
 
 **2026-12-27, with t533:** the comparison also covers the transfer into storage that Session owns, beside the present
 paths. It counts sender, receiver, kernel work, bytes, repair, image age and latency. The old baseline, the limits and
