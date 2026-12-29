@@ -1927,6 +1927,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-headless-wm-test"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
+ "sophia-9p",
+ "sophia-engine",
+ "sophia-protocol",
+ "sophia-runtime",
+ "sophia-wake",
+]
+
+[[package]]
 name = "sophia-image-producer"
 version = "0.4.0"
 dependencies = [
@@ -1960,6 +1972,7 @@ dependencies = [
  "sophia-9p-authority",
  "sophia-9p-client",
  "sophia-factotum",
+ "sophia-headless-wm-test",
  "sophia-launch-client",
  "sophia-linux-peer",
  "sophia-portal",

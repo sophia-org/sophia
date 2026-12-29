@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-experimental-private-wm-test = ["experimental-procage-wm", "sophia-runtime/experimental-private-wm-test"]
+experimental-private-wm-test = ["experimental-procage-wm", "sophia-runtime/experimental-private-wm-test", "sophia-headless-wm-test/private-wm"]
 experimental-procage-wm = ["sophia-runtime/experimental-procage-wm"]
 observer-transport = ["sophia-runtime/observer-transport"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport"]
@@ -27,6 +27,9 @@ sophia-runtime = { path = "../sophia-runtime" }
 sophia-9p-authority = { path = "../sophia-9p-authority" }
 sophia-9p-client = { workspace = true }
 sophia-launch-client = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+sophia-headless-wm-test = { path = "../sophia-session/tests/headless-wm" }
 
 [lints]
 workspace = true

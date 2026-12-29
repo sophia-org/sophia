@@ -45,10 +45,10 @@ mod output_file_transport;
 pub mod owned_ring_protocol;
 #[cfg(target_os = "linux")]
 pub mod passphrase;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod policy_capabilities;
 mod policy_profile_handoff;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod policy_profile_io;
 #[cfg(target_os = "linux")]
 mod policy_socket;
@@ -113,10 +113,10 @@ pub use output_file_journal::*;
 pub use output_file_service::*;
 #[cfg(target_os = "linux")]
 pub use output_file_transport::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use policy_capabilities::*;
 pub use policy_profile_handoff::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use policy_profile_io::*;
 #[cfg(target_os = "linux")]
 pub use policy_socket::*;

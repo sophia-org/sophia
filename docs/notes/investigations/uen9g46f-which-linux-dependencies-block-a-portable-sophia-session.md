@@ -221,6 +221,41 @@ Sophia's existing launcher. The Procage supervisor trial runs on macOS
 only. See `linux5.log`, `linux5-resources.log`, `gate101e-linux.log` and
 `private-linux-check.log` in the Mini's trial directory.
 
+## Headless WM layout on macOS
+
+On 29 December 2026 the [protected test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor)
+ran Session's WM file worker and Engine's projection reducer on the Mini.
+The [client](../../../crates/sophia-launch-authentication/tests/support/private_wm_client.rs)
+ran under Procage. A bare attach failed. The client logged in through
+Factotum, read `api` and `limits` on the authenticated root and negotiated
+configuration, chrome and profile activation.
+
+The test policy contains one width divisor. The client verified the
+candidate digest and epoch on prepare and applied the matching profile
+on activation. It read the published snapshot, proposed a focused window
+and received the commit outcome. Engine committed exactly once and
+rejected a repeated proposal as stale. The first launch changed the
+window width from 800 to 400 pixels. After forced termination the
+replacement received a fresh stream and changed it from 400 to 200.
+Both launches used the same reducer and qid allocator. The second client
+exited normally. Each exit revoked the worker's authority.
+
+The harness supplies the synthetic scene and accepts the test
+configuration. It drives the launch coordinator and Factotum itself.
+We have yet to exercise installed Session startup, an independent WM
+or frame presentation. The public 9P contract and SDKs are unchanged.
+
+The three macOS Procage tests passed 20 consecutive runs. On Crunch,
+98 Session worker and wake tests and two login tests passed. The macOS
+workspace tests and `cargo xtask check` still stop in `sophia-isb` on
+Linux memory-file seals and `LinuxDontFork`. See `private-files.log`,
+`wm-repeat20.log` and `wm-linux-test.log` in the Mini's trial directory.
+
+We also booted the pinned guest with temporary copies of libxkbcommon
+and the release sandbox library. Procage refused the case-sensitive
+policy path before spawning the private WM client. The guest never
+reached file admission. See `guest-wm-files-1798562963.serial`.
+
 ## Loading libsandbox in PureDarwin
 
 On 29 December 2026 we tested a copy of the

@@ -1,5 +1,8 @@
-//! A protected spatial policy client logs in to an empty test root. No
-//! Session WM files, policy activation or layout are simulated here.
+//! The named-socket control uses an empty root. The private-stream test
+//! drives Session's WM files and Engine with a synthetic one-window scene.
+#[cfg(feature = "experimental-private-wm-test")]
+#[path = "private_wm_client.rs"]
+mod private_wm_client;
 use super::*;
 use sophia_9p::{
     Access, AttachContext, Attachment, ConnectionId, Entry, Epoch, Errno, Export, NodeKind,
@@ -15,6 +18,7 @@ use std::{fs, path::Path};
 const WM: SupervisedProcessKind = SupervisedProcessKind::WindowManager;
 const ROLE: ProtectionDomainRole = ProtectionDomainRole::SpatialPolicy;
 const NAME: &[u8] = b"wm";
+const TREE: &[u8] = b"spatial-policy";
 const SOCKET: &str = "SOPHIA_WM_9P_SOCKET";
 const CANDIDATE: &str = "SOPHIA_WM_POLICY_CANDIDATE";
 const CHECKPOINT: &str = "SOPHIA_WM_POLICY_CHECKPOINT";
@@ -176,8 +180,9 @@ fn protected_login_requires_fresh_custody_on_restart() {
 
 #[cfg(feature = "experimental-private-wm-test")]
 #[test]
-fn private_stream_replaces_the_socket_grant_until_restart() {
+fn private_stream_activates_a_profile_and_commits_a_layout_across_restart() {
     let mut f = Fixture::new("private");
+    fs::write(f.root.0.join("policy"), "2").unwrap();
     // A private stream and a path must never coexist, even for the same WM.
     let refused = |spec| {
         let mut supervisor = ProcessSupervisor::new(WM, spec);
@@ -230,6 +235,8 @@ fn exercise_login(
     let mut supervisor = ProcessSupervisor::new(WM, f.spec.clone());
     let mut previous = None;
     let mut retired: Option<Box<dyn FileAuthenticationFactory>> = None;
+    #[cfg(feature = "experimental-private-wm-test")]
+    let mut desktop = sophia_headless_wm_test::Desktop::new(private_wm_client::scene());
     for principal in [1, 2] {
         let registration = s
             .coordinator
@@ -286,8 +293,9 @@ fn exercise_login(
         let mut factory = s
             .coordinator
             .endpoint()
-            .bind(worker, NAME.to_vec(), NAME.to_vec())
+            .bind(worker.clone(), NAME.to_vec(), TREE.to_vec())
             .unwrap();
+        let use_files = private.is_some();
         let stream = private.unwrap_or_else(|| {
             s.until("connection", |_| {
                 assert!(custody.is_live().unwrap(), "child exited before connecting");
@@ -303,59 +311,91 @@ fn exercise_login(
                 .kind(),
             ErrorKind::Unsupported
         );
-        let mut server = Server::new(
-            AuthenticatedFiles::pending(Root::default()),
-            Limits::default(),
-        )
-        .unwrap();
-        let id = server.adopt(stream).unwrap_or_else(|_| panic!("adopt"));
-        if let Some(mut old) = retired.take() {
-            assert!(matches!(
-                old.create(id, Instant::now(), server.wake()),
-                Err(Errno::ESTALE)
-            ));
-        }
-        let login = factory.create(id, Instant::now(), server.wake()).unwrap();
-        server.export_mut().install(login).unwrap();
         let current = f.root.0.join("state/current");
         fs::write(&current, "waiting").unwrap();
-        s.until("protected attach", |_| {
-            assert!(custody.is_live().unwrap(), "child exited during login");
-            server.export_mut().poll(Instant::now()).unwrap();
-            assert!(server.turn(Some(Duration::ZERO)).unwrap());
-            (fs::read(&current).unwrap() == b"attached").then_some(())
-        });
-        assert!(
-            server
-                .export_mut()
-                .check_side_channel(id, Instant::now())
-                .is_ok()
-        );
-        assert_eq!(
-            unrelated.accept().unwrap_err().kind(),
-            ErrorKind::WouldBlock
-        );
-        assert_eq!(
-            f.listener.accept().unwrap_err().kind(),
-            ErrorKind::WouldBlock
-        );
-        if principal == 1 {
-            supervisor.request_termination().unwrap();
-            assert!(!custody.is_live().unwrap());
+        let finish = |s: &mut Session, supervisor: &mut ProcessSupervisor| {
+            assert!(worker.live().unwrap());
+            assert_eq!(
+                unrelated.accept().unwrap_err().kind(),
+                ErrorKind::WouldBlock
+            );
+            assert_eq!(
+                f.listener.accept().unwrap_err().kind(),
+                ErrorKind::WouldBlock
+            );
+            if principal == 1 {
+                supervisor.request_termination().unwrap();
+                assert!(!custody.is_live().unwrap());
+            } else {
+                fs::write(&current, "exit").unwrap();
+                s.until("kernel exit notification", |_| {
+                    (!custody.is_live().unwrap()).then_some(())
+                });
+            }
+            assert!(!worker.live().unwrap());
+        };
+        if use_files {
+            #[cfg(not(feature = "experimental-private-wm-test"))]
+            unreachable!("private launch needs the test feature");
+            #[cfg(feature = "experimental-private-wm-test")]
+            {
+                let policy = fs::read(f.root.0.join("policy")).unwrap();
+                let mut run = desktop.start(
+                    stream,
+                    registration.launch_generation(),
+                    &policy,
+                    Box::new(factory),
+                );
+                s.until("WM projection and acknowledgement", |_| {
+                    assert!(
+                        custody.is_live().unwrap(),
+                        "WM child exited before settlement: {:?}",
+                        fs::read_to_string(current.with_extension("failure"))
+                    );
+                    assert!(worker.live().unwrap());
+                    (run.poll() && fs::read(&current).unwrap() == b"attached").then_some(())
+                });
+                finish(&mut s, &mut supervisor);
+                drop(run);
+            }
         } else {
-            fs::write(&current, "exit").unwrap();
-            s.until("kernel exit notification", |_| {
-                (!custody.is_live().unwrap()).then_some(())
+            let mut server = Server::new(
+                AuthenticatedFiles::pending(Root::default()),
+                Limits::default(),
+            )
+            .unwrap();
+            let id = server.adopt(stream).unwrap_or_else(|_| panic!("adopt"));
+            if let Some(mut old) = retired.take() {
+                assert!(matches!(
+                    old.create(id, Instant::now(), server.wake()),
+                    Err(Errno::ESTALE)
+                ));
+            }
+            let login = factory.create(id, Instant::now(), server.wake()).unwrap();
+            server.export_mut().install(login).unwrap();
+            s.until("protected attach", |_| {
+                assert!(custody.is_live().unwrap(), "child exited during login");
+                server.export_mut().poll(Instant::now()).unwrap();
+                assert!(server.turn(Some(Duration::ZERO)).unwrap());
+                (fs::read(&current).unwrap() == b"attached").then_some(())
             });
+            assert!(
+                server
+                    .export_mut()
+                    .check_side_channel(id, Instant::now())
+                    .is_ok()
+            );
+            finish(&mut s, &mut supervisor);
+            assert!(
+                server
+                    .export_mut()
+                    .check_side_channel(id, Instant::now())
+                    .is_err()
+            );
+            let retiring = server.export_mut().retire(Instant::now()).unwrap();
+            assert!(factory.retire(retiring).is_ok());
+            retired = Some(Box::new(factory));
         }
-        assert!(
-            server
-                .export_mut()
-                .check_side_channel(id, Instant::now())
-                .is_err()
-        );
-        let retiring = server.export_mut().retire(Instant::now()).unwrap();
-        assert!(factory.retire(retiring).is_ok());
         s.until("reap", |_| {
             (supervisor.poll().unwrap() == Some(SupervisorEvent::ProcessExited)).then_some(())
         });
@@ -373,7 +413,6 @@ fn exercise_login(
         });
         assert!(s.coordinator.ready());
         previous = Some(reservation);
-        retired = Some(Box::new(factory));
     }
 }
 
@@ -384,6 +423,10 @@ fn the_client() {
     let candidate = path(CANDIDATE);
     let root = candidate.parent().unwrap();
     let checkpoint = path(CHECKPOINT);
+    let failure = checkpoint.with_extension("failure");
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = fs::write(&failure, info.to_string());
+    }));
     let role = match std::env::var("PROBE_ROLE_FD") {
         Ok(value) => {
             assert!(std::env::var_os(SOCKET).is_none());
@@ -406,18 +449,27 @@ fn the_client() {
         use sophia_9p_client::client::{Client, ClientError, ClientLimits};
         let mut bare = Client::over(role.try_clone().unwrap(), ClientLimits::default()).unwrap();
         assert!(matches!(
-            bare.attach(NAME, NAME),
+            bare.attach(NAME, TREE),
             Err(ClientError::Remote(Errno::EACCES))
         ));
     }
     let relay = sophia_runtime::inherited_launch_channel().unwrap();
-    let mut login = sophia_launch_client::Client::over(role, relay, NAME, NAME).unwrap();
+    let mut login = sophia_launch_client::Client::over(role, relay, NAME, TREE).unwrap();
     while !login.ready() {
         login.poll().unwrap();
         login.wait_for_io(Duration::from_millis(10)).unwrap();
     }
-    let _connection = login.into_authenticated().unwrap();
-    assert_eq!(fs::read(&candidate).unwrap(), b"policy");
+    let connection = login.into_authenticated().unwrap();
+    #[cfg(feature = "experimental-private-wm-test")]
+    let mut connection = connection;
+    #[cfg(feature = "experimental-private-wm-test")]
+    if std::env::var_os("PROBE_ROLE_FD").is_some() {
+        private_wm_client::layout(&mut connection, &fs::read(&candidate).unwrap());
+    }
+    assert!(connection.role.owns_fid(connection.root));
+    if std::env::var_os(SOCKET).is_some() {
+        assert_eq!(fs::read(&candidate).unwrap(), b"policy");
+    }
     assert_eq!(
         fs::File::options()
             .write(true)

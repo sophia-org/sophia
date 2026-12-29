@@ -105,11 +105,13 @@ test binary as `/launch` and run this separate negative control.
 /launch procage_wm::missing_sandbox --ignored --nocapture --test-threads=1
 ```
 
-To test a private role stream alongside the Factotum relay, run both
-transports on macOS.
+To include the [headless WM test](../../../crates/sophia-session/tests/headless-wm/lib.rs),
+use the private stream feature. Engine links libxkbcommon. On a Mac
+with Homebrew and libxkbcommon installed, run this from the Sophia root.
 
 ```sh
-cargo test --locked -p sophia-launch-authentication --lib \
+LIBRARY_PATH="$(brew --prefix libxkbcommon)/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" \
+  cargo test --locked -p sophia-launch-authentication --lib \
   --features experimental-private-wm-test login_run -- --test-threads=1
 ```
 
@@ -119,10 +121,15 @@ cannot connect to the original socket. A descriptor can change hands.
 Keep the Factotum check and revoke access when the supervised child
 exits. Review any public launch change with both SDKs.
 
-Then connect the headless Session owner to the real WM files. Require a
-successful attach, policy activation and one committed layout. The
-[supervisor results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-login-on-macos)
-cover only the test root.
+The [private test](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#headless-wm-layout-on-macos)
+serves Session's WM files and commits a synthetic window layout with
+Engine. The named socket still serves an empty control root.
+
+Next, have the Session owner drive startup, configuration admission
+and retirement. Test rejection of a mismatched profile before the first
+cycle. Then run a separately built policy client and present one frame.
+Keep the test descriptor out of the installed launcher until the public
+handoff and both SDKs have been reviewed.
 
 ## Compare the PureDarwin compilers
 

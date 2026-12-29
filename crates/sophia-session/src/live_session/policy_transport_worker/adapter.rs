@@ -12,6 +12,18 @@ pub(super) struct PolicyProfileAdmission {
     pub activate_transaction: TransactionId,
 }
 
+impl From<sophia_protocol::PolicyProfileIdentity> for PolicyProfileAdmission {
+    fn from(identity: sophia_protocol::PolicyProfileIdentity) -> Self {
+        Self {
+            connection_epoch: identity.connection_epoch,
+            generation: identity.profile_generation,
+            digest: identity.profile_digest,
+            prepare_transaction: TransactionId::from_raw(1),
+            activate_transaction: TransactionId::from_raw(2),
+        }
+    }
+}
+
 pub(super) enum PolicyAdapterEvent {
     Negotiation(sophia_protocol::wm_files::WmFileNegotiationOffer),
     ProfileCompletion {
