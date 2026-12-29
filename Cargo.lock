@@ -1452,6 +1452,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "procage"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "261b8b2d0d12b167c770244666a32fd7dede1b2e1528088483bf89572f3a0417"
+dependencies = [
+ "libc",
+ "procage-policy",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "procage-policy"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68ed45c057dbd60e87e06b7f21a53f5e9931f715a021a40f89776b6298c7668d"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2079,6 +2101,7 @@ dependencies = [
 name = "sophia-runtime"
 version = "0.1.0"
 dependencies = [
+ "procage",
  "rustix",
  "serde",
  "serde_json",

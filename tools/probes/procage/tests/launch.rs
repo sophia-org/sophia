@@ -43,7 +43,12 @@ fn exercise(wm: bool) {
     let candidate = root.join("policy");
     let checkpoint = root.join("state");
     let socket = root.join("wm.sock");
+    let other = root.join("other");
+    let unrelated = root.join("other.sock");
     let listener = wm.then(|| {
+        std::fs::write(&other, b"unrelated").unwrap();
+        let excluded = UnixListener::bind(&unrelated).unwrap();
+        excluded.set_nonblocking(true).unwrap();
         std::fs::write(&candidate, b"candidate").unwrap();
         std::fs::create_dir(&checkpoint).unwrap();
         policy.fs.push(FsRule::file(
@@ -60,7 +65,7 @@ fn exercise(wm: bool) {
             .push(AbsPath::try_from(socket.as_path()).unwrap());
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
-        listener
+        (listener, excluded)
     });
     let cage = Cage::new(&policy).unwrap_or_else(|e| panic!("{e:#}"));
 
@@ -78,7 +83,10 @@ fn exercise(wm: bool) {
             .env("SOPHIA_LAUNCH_AUTH_FD", channel.as_raw_fd().to_string())
             .stdin(Stdio::null());
         if wm {
+            std::fs::write(checkpoint.join("current"), b"old").unwrap();
             command
+                .env("PROBE_UNRELATED_FILE", &other)
+                .env("PROBE_UNRELATED_SOCKET", &unrelated)
                 .env("SOPHIA_WM_POLICY_CANDIDATE", &candidate)
                 .env("SOPHIA_WM_POLICY_CHECKPOINT", checkpoint.join("current"))
                 .env("SOPHIA_WM_9P_SOCKET", &socket);
@@ -90,7 +98,13 @@ fn exercise(wm: bool) {
         let mut reply = [0; 6];
         owner.read_exact(&mut reply).unwrap();
         assert_eq!(&reply, b"READY\n");
-        if let Some(listener) = &listener {
+        if let Some((listener, excluded)) = &listener {
+            assert_eq!(
+                excluded.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            assert_eq!(std::fs::read(&candidate).unwrap(), b"candidate");
+            assert!(!checkpoint.join("current.tmp").exists());
             let (mut stream, _) = listener.accept().unwrap();
             stream.set_nonblocking(true).unwrap();
             let mut record = [0; 9];

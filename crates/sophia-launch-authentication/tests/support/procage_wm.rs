@@ -1,0 +1,402 @@
+//! A protected spatial policy client logs in to an empty test root. No
+//! Session WM files, policy activation or layout are simulated here.
+use super::*;
+use sophia_9p::{
+    Access, AttachContext, Attachment, ConnectionId, Entry, Epoch, Errno, Export, NodeKind,
+    OpenFlags, ReadOutcome, WalkName,
+};
+use sophia_runtime::{
+    LaunchChannel, ProcessSupervisorError, ProtectionBackendKind, ProtectionPath,
+    SupervisorCommand,
+    authenticated_files::{AuthenticatedFiles, PreparedFileRoot, ProtectedFiles},
+};
+use std::{fs, path::Path};
+
+const WM: SupervisedProcessKind = SupervisedProcessKind::WindowManager;
+const ROLE: ProtectionDomainRole = ProtectionDomainRole::SpatialPolicy;
+const NAME: &[u8] = b"wm";
+const SOCKET: &str = "SOPHIA_WM_9P_SOCKET";
+const CANDIDATE: &str = "SOPHIA_WM_POLICY_CANDIDATE";
+const CHECKPOINT: &str = "SOPHIA_WM_POLICY_CHECKPOINT";
+
+struct Fixture {
+    root: Directory,
+    listener: UnixListener,
+    spec: ProcessLaunchSpec,
+}
+
+impl Fixture {
+    fn new(label: &str) -> Self {
+        let path = Path::new("/tmp")
+            .canonicalize()
+            .unwrap()
+            .join(format!("wm-{}-{label}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        let root = Directory(path);
+        let endpoint = root.0.join("endpoint");
+        let state = root.0.join("state");
+        for dir in [&endpoint, &state] {
+            fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+        }
+        let socket = endpoint.join("wm");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let candidate = root.0.join("policy");
+        fs::write(&candidate, "policy").unwrap();
+        fs::write(root.0.join("other"), "private").unwrap();
+        let domain = ProtectionDomainSpec::procage_wm()
+            .path(ProtectionPath::read_only(&candidate))
+            .unwrap()
+            .path(ProtectionPath::read_only(&endpoint))
+            .unwrap()
+            .path(ProtectionPath::read_write(&state))
+            .unwrap();
+        let spec = ProcessLaunchSpec::new(std::env::current_exe().unwrap().canonicalize().unwrap())
+            .arg("--ignored")
+            .arg("--exact")
+            .arg(concat!(module_path!(), "::the_client").replacen(
+                "sophia_launch_authentication::",
+                "",
+                1,
+            ))
+            .env(SOCKET, socket)
+            .env(CANDIDATE, candidate)
+            .env(CHECKPOINT, state.join("current"))
+            .env("SOPHIA_WM_POLICY_PROFILE_ACTIVATION", "required")
+            .process_group()
+            .protection_domain(domain);
+        Self {
+            root,
+            listener,
+            spec,
+        }
+    }
+}
+
+#[test]
+fn refuses_unrepresented_launches_before_admission() {
+    let f = Fixture::new("reject");
+    let mut supervisor = ProcessSupervisor::new(WM, f.spec.clone());
+    assert!(
+        supervisor
+            .apply(SupervisorCommand::StartProcess {
+                process: WM,
+                delay: Duration::ZERO
+            })
+            .is_err()
+    );
+    let extra = f
+        .spec
+        .protection_domain
+        .clone()
+        .unwrap()
+        .path(ProtectionPath::read_only(f.root.0.join("other")))
+        .unwrap();
+    let mut remapped = f.spec.clone();
+    remapped
+        .environment
+        .iter_mut()
+        .find(|(k, _)| k == CANDIDATE)
+        .unwrap()
+        .1 = f.root.0.join("other").into();
+    let (read, write) = UnixStream::pair().unwrap();
+    let mut piped =
+        ProcessSupervisor::new(WM, f.spec.clone()).with_pipes([read.into(), write.into()]);
+    assert!(
+        piped
+            .start_with_launch_channel(LaunchChannel::reserve(1).unwrap().1)
+            .is_err()
+    );
+    assert!(piped.protection_evidence().is_none());
+    for (kind, spec) in [
+        (WM, remapped),
+        (SupervisedProcessKind::Shell, f.spec.clone()),
+        (WM, f.spec.clone().env("SOPHIA_LAUNCH_AUTH_FD", "7")),
+        (WM, f.spec.clone().env("HOME", "/")),
+        (WM, f.spec.clone().env(CHECKPOINT, "/tmp/current")),
+        (WM, f.spec.clone().protection_domain(extra)),
+        (WM, f.spec.clone().current_dir("/")),
+    ] {
+        let mut supervisor = ProcessSupervisor::new(kind, spec);
+        let (mut owner, channel) = LaunchChannel::reserve(1).unwrap();
+        owner
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        assert!(supervisor.start_with_launch_channel(channel).is_err());
+        assert!(supervisor.protection_evidence().is_none());
+        assert_eq!(owner.read(&mut [0]).unwrap(), 0);
+        assert_eq!(
+            supervisor.start_with_launch_channel(LaunchChannel::reserve(1).unwrap().1),
+            Err(ProcessSupervisorError::StaleLaunchGeneration)
+        );
+    }
+    std::os::unix::fs::symlink(f.root.0.join("other"), f.root.0.join("state/current")).unwrap();
+    assert!(
+        supervisor
+            .start_with_launch_channel(LaunchChannel::reserve(1).unwrap().1)
+            .is_err()
+    );
+    assert!(supervisor.protection_evidence().is_none());
+    assert_eq!(
+        f.listener.accept().unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+#[ignore = "negative control for the pinned PureDarwin 25.5.0 guest only"]
+fn missing_sandbox_refuses_before_spawn() {
+    let f = Fixture::new("guest");
+    let mut supervisor = ProcessSupervisor::new(WM, f.spec.clone());
+    let (mut owner, channel) = LaunchChannel::reserve(1).unwrap();
+    owner
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    let error = supervisor.start_with_launch_channel(channel).unwrap_err();
+    eprintln!("{error}");
+    assert!(
+        matches!(error, ProcessSupervisorError::ProtectionDomainFailed { ref message, .. } if message.contains("sandbox_compile_string"))
+    );
+    assert!(supervisor.protection_evidence().is_none());
+    assert_eq!(owner.read(&mut [0]).unwrap(), 0);
+    assert_eq!(
+        f.listener.accept().unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn protected_login_requires_fresh_custody_on_restart() {
+    let f = Fixture::new("login");
+    let unrelated = UnixListener::bind(f.root.0.join("unrelated")).unwrap();
+    unrelated.set_nonblocking(true).unwrap();
+    let mut s = Session::new();
+    let mut supervisor = ProcessSupervisor::new(WM, f.spec.clone());
+    let mut previous = None;
+    for principal in [1, 2] {
+        let registration = s
+            .coordinator
+            .reserve(
+                LaunchPolicy {
+                    principal,
+                    namespace: 1,
+                    audience: AUDIENCE,
+                    role: ROLE,
+                },
+                Instant::now(),
+            )
+            .unwrap();
+        s.until("registration", |s| {
+            (s.coordinator.phase(registration) == Some(Phase::Ready)).then_some(())
+        });
+        let channel = s
+            .coordinator
+            .take_channel(registration, Instant::now())
+            .unwrap();
+        let reservation = channel.reservation();
+        supervisor.start_with_launch_channel(channel).unwrap();
+        let proof = supervisor.protection_evidence().unwrap();
+        assert_eq!(proof.backend, ProtectionBackendKind::ProcageWm);
+        assert_eq!(proof.supervisor_pid, proof.peer_pid);
+        let foreign = LaunchChannel::reserve(reservation.generation())
+            .unwrap()
+            .1
+            .reservation();
+        assert!(!supervisor.has_live_launch(&foreign, ROLE).unwrap());
+        assert!(
+            !supervisor
+                .has_live_launch(&reservation, ProtectionDomainRole::MetadataShell)
+                .unwrap()
+        );
+        if let Some(old) = &previous {
+            assert!(!supervisor.has_live_launch(old, ROLE).unwrap());
+        }
+        let custody = supervisor
+            .launch_custody(&reservation, ROLE)
+            .unwrap()
+            .unwrap();
+        s.until("activation", |s| {
+            s.coordinator
+                .activate(registration, &mut supervisor, Instant::now())
+                .unwrap()
+                .then_some(())
+        });
+        let worker = s
+            .coordinator
+            .worker_authority(registration, &mut supervisor, Instant::now())
+            .unwrap();
+        let mut factory = s
+            .coordinator
+            .endpoint()
+            .bind(worker, NAME.to_vec(), NAME.to_vec())
+            .unwrap();
+        let stream = s
+            .until("connection", |_| {
+                assert!(custody.is_live().unwrap(), "child exited before connecting");
+                f.listener.accept().ok()
+            })
+            .0;
+        let mut server = Server::new(
+            AuthenticatedFiles::pending(Root::default()),
+            Limits::default(),
+        )
+        .unwrap();
+        let id = server.adopt(stream).unwrap_or_else(|_| panic!("adopt"));
+        let login = factory.create(id, Instant::now(), server.wake()).unwrap();
+        server.export_mut().install(login).unwrap();
+        let current = f.root.0.join("state/current");
+        fs::write(&current, "waiting").unwrap();
+        s.until("protected attach", |_| {
+            assert!(custody.is_live().unwrap(), "child exited during login");
+            server.export_mut().poll(Instant::now()).unwrap();
+            assert!(server.turn(Some(Duration::ZERO)).unwrap());
+            (fs::read(&current).unwrap() == b"attached").then_some(())
+        });
+        assert!(
+            server
+                .export_mut()
+                .check_side_channel(id, Instant::now())
+                .is_ok()
+        );
+        assert_eq!(
+            unrelated.accept().unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+        if principal == 1 {
+            supervisor.request_termination().unwrap();
+            assert!(!custody.is_live().unwrap());
+        } else {
+            fs::write(&current, "exit").unwrap();
+            s.until("kernel exit notification", |_| {
+                (!custody.is_live().unwrap()).then_some(())
+            });
+        }
+        assert!(
+            server
+                .export_mut()
+                .check_side_channel(id, Instant::now())
+                .is_err()
+        );
+        let retiring = server.export_mut().retire(Instant::now()).unwrap();
+        assert!(factory.retire(retiring).is_ok());
+        s.until("reap", |_| {
+            (supervisor.poll().unwrap() == Some(SupervisorEvent::ProcessExited)).then_some(())
+        });
+        assert_eq!(
+            supervisor.take_exit_status().unwrap().success(),
+            principal == 2
+        );
+        assert!(
+            s.coordinator
+                .worker_authority(registration, &mut supervisor, Instant::now())
+                .is_err()
+        );
+        s.until("retirement", |s| {
+            s.coordinator.phase(registration).is_none().then_some(())
+        });
+        assert!(s.coordinator.ready());
+        previous = Some(reservation);
+    }
+}
+
+#[test]
+#[ignore = "launched with the protected WM policy by the parent test"]
+fn the_client() {
+    let path = |key| PathBuf::from(std::env::var_os(key).unwrap());
+    let candidate = path(CANDIDATE);
+    let root = candidate.parent().unwrap();
+    let checkpoint = path(CHECKPOINT);
+    let role = UnixStream::connect(path(SOCKET)).unwrap();
+    let relay = sophia_runtime::inherited_launch_channel().unwrap();
+    let mut login = sophia_launch_client::Client::over(role, relay, NAME, NAME).unwrap();
+    while !login.ready() {
+        login.poll().unwrap();
+        login.wait_for_io(Duration::from_millis(10)).unwrap();
+    }
+    let _connection = login.into_authenticated().unwrap();
+    assert_eq!(fs::read(&candidate).unwrap(), b"policy");
+    assert_eq!(
+        fs::File::options()
+            .write(true)
+            .open(&candidate)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        fs::read(root.join("other")).unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        UnixStream::connect(root.join("unrelated"))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::PermissionDenied
+    );
+    let tmp = checkpoint.with_extension("new");
+    fs::write(&tmp, "attached").unwrap();
+    fs::rename(tmp, &checkpoint).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fs::read(&checkpoint).unwrap() != b"exit" {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[derive(Default)]
+struct Root(u64);
+
+impl PreparedFileRoot for Root {
+    type Node = ();
+    fn publish(self) -> Attachment<()> {
+        Attachment {
+            root: (),
+            epoch: Epoch(1),
+        }
+    }
+}
+
+impl ProtectedFiles for Root {
+    type Prepared<'a> = Self;
+    fn prepare_authenticated_root(&mut self, _: &AttachContext<'_>) -> Result<Self, Errno> {
+        Ok(Self::default())
+    }
+    fn allocate_auth_qid(&mut self) -> Result<u64, Errno> {
+        self.0 += 1;
+        Ok(self.0)
+    }
+    fn reset_authenticated_root(&mut self, _: ConnectionId) {}
+}
+
+impl Export for Root {
+    type Node = ();
+    type Handle = ();
+    fn attach(&mut self, _: &AttachContext<'_>) -> Result<Attachment<()>, Errno> {
+        Err(Errno::EACCES)
+    }
+    fn check(&mut self, _: &Access<'_, ()>) -> Result<(), Errno> {
+        Ok(())
+    }
+    fn lookup(&mut self, _: &(), _: WalkName<'_>) -> Result<(), Errno> {
+        Err(Errno::ENOENT)
+    }
+    fn describe(&self, _: &(), _: Option<&()>) -> Entry {
+        Entry {
+            kind: NodeKind::Directory,
+            qid_path: 0,
+            qid_version: 0,
+            permissions: 0o500,
+            size: 0,
+        }
+    }
+    fn open(&mut self, _: &(), _: OpenFlags) -> Result<(), Errno> {
+        Err(Errno::EACCES)
+    }
+    fn read(&mut self, _: &(), _: &mut (), _: u64, _: u32) -> Result<ReadOutcome, Errno> {
+        Err(Errno::EACCES)
+    }
+    fn write(&mut self, _: &(), _: &mut (), _: u64, _: &[u8]) -> Result<u32, Errno> {
+        Err(Errno::EACCES)
+    }
+    fn release(&mut self, _: (), _: Option<()>) {}
+}

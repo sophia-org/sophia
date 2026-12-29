@@ -167,8 +167,42 @@ pub struct ProcessSupervisor {
 }
 
 #[derive(Debug)]
+pub(super) enum ProcessHandle {
+    Native(Child),
+    #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+    Procage(Box<procage::Child>),
+}
+
+impl ProcessHandle {
+    fn id(&self) -> u32 {
+        match self {
+            Self::Native(child) => child.id(),
+            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            Self::Procage(child) => child.id(),
+        }
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        match self {
+            Self::Native(child) => child.try_wait(),
+            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            Self::Procage(child) => child.try_wait(),
+        }
+    }
+
+    fn kill(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Native(child) => child.kill(),
+            // Signal only the unreaped program. Procage's kill() also waits.
+            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            Self::Procage(child) => child.signal_program(rustix::process::Signal::KILL.as_raw()),
+        }
+    }
+}
+
+#[derive(Debug)]
 struct ManagedChild {
-    child: Child,
+    child: ProcessHandle,
     peer_pid: u32,
     protection: Option<ProtectionDomainEvidence>,
     /// What a protection domain runs. The child has not ended before it has.
@@ -335,11 +369,19 @@ impl ProcessSupervisor {
         Ok(Some(pidfd))
     }
 
-    /// The program is our own unreaped child. No other host has a launcher whose
-    /// child could be checked, so a protected launch has no peer here.
+    /// Only a direct unreaped child has a verifiable lifetime here. A
+    /// wrapper's exit handle would say nothing about its inner process.
     #[cfg(not(target_os = "linux"))]
     pub(crate) fn peer_pidfd(&self) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
         match &self.child {
+            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            Some(managed)
+                if matches!(managed.child, ProcessHandle::Procage(_))
+                    && managed.peer_pid == managed.child.id()
+                    && !managed.reaped =>
+            {
+                sophia_linux_peer::child_exit_handle(managed.peer_pid).map(Some)
+            }
             Some(managed) if managed.protection.is_none() => {
                 sophia_linux_peer::child_exit_handle(managed.child.id()).map(Some)
             }
@@ -516,7 +558,7 @@ impl ProcessSupervisor {
             exit: None,
             exit_armed: false,
             exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
-            child,
+            child: ProcessHandle::Native(child),
             protection: None,
             inside: None,
             reaped: false,
@@ -721,7 +763,12 @@ impl ProcessSupervisor {
                     message: error.to_string(),
                 })?;
         let exited = status.is_some();
-        if self.spec.process_group && (exited || Instant::now() >= deadline) {
+        // The single-process Procage domain cannot fork. Its handle owns
+        // cleanup, and a reaped pid must never select a process group.
+        if matches!(managed.child, ProcessHandle::Native(_))
+            && self.spec.process_group
+            && (exited || Instant::now() >= deadline)
+        {
             let pid =
                 rustix::process::Pid::from_raw(managed.child.id() as i32).ok_or_else(|| {
                     ProcessSupervisorError::WaitFailed {
@@ -821,7 +868,7 @@ impl ProcessSupervisor {
         }
 
         let managed = if let Some(domain) = &self.spec.protection_domain {
-            let result = super::protection::spawn_bubblewrap_with_io(
+            let result = super::protection::spawn_protected_with_io(
                 self.process,
                 &self.spec,
                 domain,
@@ -884,7 +931,7 @@ impl ProcessSupervisor {
                 exit: None,
                 exit_armed: false,
                 exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
-                child,
+                child: ProcessHandle::Native(child),
                 protection: None,
                 inside: None,
                 reaped: false,

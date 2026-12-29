@@ -129,7 +129,7 @@ runtime base. A static fixture ran and a dynamically linked fixture got
 EACCES. The final test uses `Exec::Never` on Linux for the initial
 program and its ELF interpreter, and `Exec::Program` on macOS, which
 allows re-executing the same program. Neither requests fork permission.
-The tests use ordinary fixture bytes. They do not run Session, issue a
+The original tests used ordinary fixture bytes. They do not run Session, issue a
 grant, authenticate a client or exercise checkpoint replacement.
 
 The Mini retained logs in
@@ -139,3 +139,36 @@ ran in the guest, SHA-256
 `4e9010ee88792f6f222d0a765be120287de0d2ede089f62508ac4c65e8e21495`.
 The [fork](https://github.com/greenm01/procage) started at upstream
 `e41ed2e`. No fork changes were needed for these observations.
+
+## Protected login on macOS
+
+On 29 December 2026 the Mini ran the [supervisor test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor)
+with Rust 1.101.0 and Procage 0.17.1. Runtime selected the experimental
+macOS backend for one spatial policy client. The program and supervised
+child had the same PID. The client used the inherited channel, the SDK
+login client, the shared Factotum owner and an empty authenticated root
+on the 9P core. It read the policy, replaced a checkpoint by rename and
+could neither write the policy, read an unrelated file nor connect to
+an unrelated Unix socket.
+
+A different reservation with the same generation failed the custody
+check. A termination request withdrew access immediately. The replacement
+authenticated with a fresh reservation. Its normal exit ended access
+before reap. Both registrations retired on the same Factotum connection.
+An early version of the test dropped the authentication owner with
+cleanup pending, which invalidated that connection. The test now sends
+the owner through Session's retirement queue.
+
+The same executable in the pinned PureDarwin guest failed at cage creation
+because `sandbox_compile_string` was missing. The supervisor returned
+no protection evidence, closed the launch channel and made no endpoint
+connection. On Crunch the standalone channel still passed and the three
+Linux policy gaps still prevented a WM resource launch. The existing
+Bubblewrap path remained the default.
+
+The Mini retained `auth.log`, `guest-auth-1798559033.serial`,
+`probe101.log` and `linux4.log` in the directory above. The guest test
+binary had SHA-256
+`9623f43bcb6e90cfb392ed584b520f634af04e08af13fe8d9eb1168616154d1e`.
+The empty root did not check the connecting PID, serve WM files,
+activate a policy or commit a layout. Session still needs those checks.

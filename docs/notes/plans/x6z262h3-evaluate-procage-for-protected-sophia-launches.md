@@ -26,8 +26,8 @@ with weaker protection.
    until teardown. Distinguish the supervisor from the program it runs.
    Refuse unrepresented path remapping, device grants, extra descriptors,
    policy approximations and missing lifetime evidence. Procage 0.17.1
-   requires Rust 1.98 or newer. Resolve the workspace's 1.96 minimum before
-   adding a production dependency.
+   requires Rust 1.98 or newer. Sophia pins Rust 1.101.0. Keep the
+   dependency optional for builds that use the 1.96 workspace minimum.
 3. **Prove a real Session launch.** Separate the headless owner from
    physical login, the X server and seat dependencies. Implement the
    missing Darwin role admission and exit checks. Verify the exact child
@@ -65,11 +65,11 @@ platform tests and security maintenance.
 
 The [standalone test](../../../tools/probes/procage/tests/launch.rs)
 uses its own Cargo workspace and lockfile. Use a native C compiler and
-a recent Rust toolchain, such as 1.99.1. Run from the Sophia root.
+the pinned Rust toolchain. Run from the Sophia root.
 
 ```sh
 cd tools/probes/procage
-rustup run 1.99.1 cargo test --locked -- --include-ignored --nocapture --test-threads=1
+cargo test --locked -- --include-ignored --nocapture --test-threads=1
 ```
 
 The default test checks only the launch channel. Include the opt-in
@@ -77,3 +77,29 @@ WM test to evaluate all three resources. A rejected policy fails that
 test. Record the backend, host release, toolchain and exact refusal.
 The binary includes the C fixture so the ARM64 build can also run in
 a disposable guest without a compiler.
+
+## Test the supervisor
+
+On macOS, run the [protected login test](../../../crates/sophia-launch-authentication/tests/support/procage_wm.rs)
+from the Sophia root. Procage requires both the feature and an explicit
+`ProtectionDomainSpec::procage_wm()` selection.
+
+```sh
+cargo test --locked -p sophia-launch-authentication --lib \
+  --features experimental-procage-wm login_run -- --test-threads=1
+```
+
+The empty test root exercises Factotum and 9P attach, forced termination,
+normal exit and restart. The child replaces its checkpoint and checks
+three access refusals. For the pinned PureDarwin guest, copy the same
+test binary as `/launch` and run this separate negative control.
+
+```sh
+/launch procage_wm::missing_sandbox --ignored --nocapture --test-threads=1
+```
+
+Next, connect the headless Session owner to the real WM files. Check
+the connecting process against supervised custody, then require a
+successful attach, policy activation and one committed layout. The
+[supervisor results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-login-on-macos)
+cover only the test root.
