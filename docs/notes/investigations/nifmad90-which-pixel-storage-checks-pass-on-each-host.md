@@ -2,7 +2,7 @@
 id: nifmad90
 date: 2026-12-29
 kind: investigation
-status: investigating
+status: investigated
 tags: [investigation, rendering, portability]
 ---
 # Which pixel storage checks pass on each host?
@@ -22,24 +22,59 @@ Sophia `bc63bcfb5e098defb6fa3c885e4f9c13bee0c60a` pins C
 `b80b26580dea8d3f7dc2ab6dc34bb2b48a214176`. Both pins match Sophia's
 four version 1 tables and the application version 2 table byte for byte.
 
-| Check | Crunch, Linux 6.18.71_1 x86-64 | Mini, macOS 27.3.1 arm64 |
-| --- | --- | --- |
-| C `check-shared-memory` | Passed, including the Linux writer and positioned reads | Passed, including refusal of the writer and revision 10 import |
-| Rust `sophia-shell-protocol` and `sophia-shared-memory` | 301 passed | 300 passed |
-| Client and reader in separate processes, mapped source | All four language pairings passed at both sizes | Unavailable for this Linux mechanism |
-| Private transfer to a Rust owner, C and Rust clients | Six tests per client passed | Six tests per client passed |
+The same sources ran at `17f29a658`. Sophia's eight
+`shared_pixel_memory_contract` checks passed, including the altered-code
+and missing-row controls. On Linux and macOS the SDK's `SourceLayout`
+and the wire codec's `RingGeometry` agreed on all 35 layouts, every slot
+offset and the first invalid slot. They admitted 17 and refused 18.
+Adding one byte to the expected `hd-two` extent total failed the comparison.
+
+| Host | Rust SDK tests passed | C checks | Private transfers to the Rust owner |
+| --- | ---: | --- | --- |
+| Linux 6.18.71_1 x86-64, Crunch | 301 | Codec, storage, writer and positioned reads | 8 with each client, also 8 each in the smaller locked trial |
+| macOS 27.3.1 arm64, Mini | 300 | Codec, storage and expected Linux import and writer refusals | 8 with each client |
+| FreeBSD 15.2 amd64, QEMU | 291 on each of two boots | Codec, layout, capability and import and writer refusals | 8 with each client on both boots |
+| PureDarwin 25.5.0 arm64, QEMU | 300 | Codec, storage and expected Linux import and writer refusals | 8 with each client |
+
+The Rust counts cover `sophia-shared-memory` and `sophia-shell-protocol`.
+FreeBSD omits nine custody tests compiled only for Linux and macOS.
+The C storage check returns after layout and capabilities when rings are
+unavailable. A refusal confirms a closed gate. The guest binaries executed
+on the named kernels. Neither guest supplied physical acceptance.
 
 The C codec accepted 254 and rejected 1,501 shared records. It checked
 35 layouts, 86 admission cases and 245 application version 2 rows.
-On each host both SDKs accepted the original tables. Adding one byte
-to the expected total for `hd-two` or the image size for `full-hd`
-in separate copies made both report the changed row. Each change
-also tripped Rust's check on the number of refusals.
+On all four systems both SDKs accepted the original tables. Adding one
+byte to the expected total for `hd-two` or the image size for `full-hd`
+in separate copies made both report the changed row. Each change also
+tripped Rust's check on the number of refusals. The fault table matched
+byte for byte. We did not inject every listed host fault.
 
-The private transfer trial used the pinned 9P clients with a test file
-and a separate byte stream. It included 1920 × 1080 and 3840 × 2160
-windows, two panel sizes, denied admission, interrupted input and a
-reader wake. The fixture supplied the grant, backing and queue allowance.
+### Session-owned transfer
+
+The [storage boundary](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md)
+is the destination. Session reserves two images, chooses the slice for
+each receive and keeps the displayed one private through its final reader.
+The client gets a request for bytes and no handle to either destination.
+The earlier six-test trial covered 1080p and 4K. The expanded trial on
+each host exercised the same two independent clients, 16 receiver tests
+and two sender tests. It used the pinned 9P clients, a private file,
+a separate byte stream and supplied admission and queue allowances.
+
+| Private case | Expected result for both C and Rust |
+| --- | --- |
+| Valid offer | The owner checks the 32-byte offer and returns a 32-byte request naming the frame, rectangle and payload length. |
+| Complete frame | A 16-byte prefix precedes the requested rows. Only a complete, checked image gets a receipt. Compare every pixel and the previous reader. |
+| Partial update | Fill both destinations first. Check the union of damage, an empty update and repair after a lost baseline. |
+| Denied or interrupted | Refuse the unauthorized attach. Seven prefix bytes followed by EOF fail the transfer and preserve the previous image. |
+| Held reader | Refuse reuse through the last clone. Its release wakes the owner without another offer. |
+
+The last row exercises the owner in both suites. The peers use a private
+test encoding. The review found no existing public capability for this
+exchange. A ring-mapped reply would falsely assert a handle transfer.
+Keep the test prefix, receipt and fixture errors private. A future public
+change needs a distinct capability, error mapping and shared vectors in
+both SDKs before negotiation. No published word or revision changed.
 
 ### Linux storage interoperability
 
@@ -75,51 +110,83 @@ between units or the last check at acceptance made the corresponding
 test fail in both languages. This proves where the fixture stops.
 Host scheduling, concurrent mutation and public admission remain open.
 
-### Lifetime and the four guarantees
+## Four guarantees at the Session destination
 
-The 33 Linux accounting, panel and window controls passed. One byte of
-sent source kept its 2 MiB charge. Reusing or discarding a sent ring
-kept 6 MiB charged in the one-source case and 16 MiB in the two-source
-case. A retained private reader prevented destination reuse and preserved
-the bytes beyond owner shutdown. Dropping the final reader returned the
-private charge.
+The [minimum controls](../plans/xzv9dytc-keep-display-pixels-in-session-owned-storage.md#evidence-before-enabling-a-host)
+ran on each system. A short budget failed before allocation, an incomplete
+backing receipt prevented publication, a reader blocked reuse and a second
+stream published eight frames while the first withheld a suffix. The
+stalled frame expired. These are fixture results.
 
-| Property of a Session destination | What the private controls established | Evidence still needed |
-| --- | --- | --- |
-| SIZE_FIXED | A short reservation or extent prevented acceptance | Real allocation limits and an inventory of every issued capability |
-| PAGES_FIXED | An incomplete backing receipt prevented publication | Native residency and backing through final use |
-| READ_CANNOT_FAULT | A live reader retained its bytes and prevented reuse | Native alias and fault checks through teardown |
-| PEER_CANNOT_BLOCK | A second window progressed while a partial pixel expired | Native queue bounds, scheduling, cancellation and time limits |
+| Host | SIZE_FIXED | PAGES_FIXED | READ_CANNOT_FAULT | PEER_CANNOT_BLOCK |
+| --- | --- | --- | --- | --- |
+| Linux | Two native extents checked. Full capability inventory open. | Small locked pairs passed. A larger pair was refused. | Last reader retained the bytes. Native fault and alias coverage incomplete. | Independent progress passed. The proposed queue bound failed. |
+| FreeBSD guest | Supplied extent checked. Resident adapter refused. | No native adapter | Supplied reader lifetime only | Progress control passed. Native queue and scheduling bounds unproved. |
+| macOS | Supplied extent checked. Resident adapter refused. | No native adapter | Supplied reader lifetime only | Progress control passed. Native queue and scheduling bounds unproved. |
+| PureDarwin guest | Supplied extent checked. Resident adapter refused. | No native adapter | Supplied reader lifetime only | Progress control passed. Native queue and scheduling bounds unproved. |
 
-The [old source rules](../../sophia-shared-pixel-memory.md#old-sources)
-still apply. The retained Linux deletion probe observed the end of the
-object. Its logs contain no kernel pin trials. The contract records why
-deletion failed as a release sign. No new release sign was established.
-Keep sent sources charged through Session end.
+Crunch kept its original 1 MiB lock limit. With either client, a
+384 × 256 window locked 786,432 bytes for two destinations. After owner
+shutdown the reader kept 393,216 locked bytes and one image debit. Its
+last drop and the disposal worker returned both counters to baseline.
+A pair needing two 768 KiB locks failed without a residual charge.
+The queue allowance in this trial was supplied separately.
 
-The previous macOS and PureDarwin Mach trials concern a mapped source.
-A checksum-verified recount of three 39-observation runs per host
+The Linux panel plan charges the greater of 128 KiB and the receiver's
+`SO_RCVBUF`. On three isolated Unix streams that was 212,992 bytes.
+Before the first read, the default sender queued 212,992 bytes, a smaller
+sender queued 65,536 and a larger sender queued 507,904. The receiver
+drained and verified every byte after sender close. Changing only the
+sender option exceeded the proposed allowance by **294,912 payload bytes**.
+This disproves a bound based on the local option. It gives no upper bound
+on kernel memory or scheduling delays. No production grant was used.
+
+## Linux source release
+
+[Item 5](../../sophia-shared-pixel-memory.md#old-sources) has a negative
+result. Across 20 archived `storage_release` blocks, a page remained
+readable after object deletion in 80 pipe cases, 80 registered-buffer
+cases and 60 DMA-BUF cases. The 20 post-seal DMA-BUF creation refusals
+do not count. The eighth enclosing run failed a separate replacement
+test. Its release block completed. These are retained findings from
+`0059eca05`, without a signed binary binding or a new kernel trial.
+
+No deletion notification can justify a refund on that evidence. Keep a
+sent source charged through Session end. A private destination returning
+to its owner says nothing about the pages of a source sent to a client.
+The original 33 Linux controls and a later overlapping set of 31 passed.
+A one-byte source kept its 2 MiB charge. Reuse and discard kept 6 MiB
+for one source and 16 MiB for two. In a separate three-test budget check,
+an early-refund mutation failed both retention tests. Ordinary rollback
+still passed.
+
+Older macOS and PureDarwin Mach trials concerned mapped sources. A
+checksum-verified recount of three 39-observation runs per system
 reproduced the adverse backing and release results. The other three
-required properties remained incomplete. On FreeBSD 15.2, the earlier
-guest passed codec and geometry tests on C `95266c7f0` and Rust
-`49c8c1a63`. Its imports refused the unavailable path. All four version 1
-tables still match the ones in that trial. The newer application writer
-refusal and version 2 cases need a run on FreeBSD at the current pins.
-No host qualified.
+properties remained incomplete. No host qualified.
 
 ## Which implementations still overlap?
 
-The Rust wire codec has one owner. `sophia-protocol` re-exports
-`pixel_ring` from the SDK's `sophia-shell-protocol`. The C SDK implements
-the same records independently and shares the vectors.
+The shared Rust implementation on master is the pinned
+`sophia-shared-memory` crate. Both the SDK's application writer and
+the runtime's shell receiver use its `SourceLayout`. The runtime imports
+the shell source with its `SourceReader`. The byte codec lives in
+`sophia-shell-protocol` and `sophia-protocol` re-exports it. The receiver's
+`owned_ring_protocol.rs` adapts the SDK's records to Session types.
+Authority and deadlines stay with Session.
 
-| Work | Owners and reason to keep or revisit them |
+The inventory in `~/.local/state/t331/t379/host-code-inventory.md` on
+Crunch also lists these remaining implementations.
+
+| Work | Disposition |
 | --- | --- |
-| Slot layout | Rust's `pixel_ring/layout.rs`, `shell_files/owned_ring.rs` and `sophia-shared-memory/src/ring.rs` still compute the padded extent. The C SDK has `shared_memory/pixel.c` and `ring.c`. The role limits differ. The arithmetic remains a candidate for sharing within each language. |
-| Shell revision 10 | The runtime uses the SDK's `SourceLayout` and `SourceReader::read_at`. Session keeps custody, generations and deadlines. Checking seals on arrival lets the image channel refuse before an import reaches the journal. |
-| Application images | The Linux `PixelSource` receives its last seals after the writer maps it. `PixelView` loads the shared bytes atomically. The runtime's `window_image_copy.rs` checks the generation and deadline around the copy. The shell uses positioned reads. |
-| Other mappings | `sophia-isb::MappedRing` serves the older producer. `SealedMapping` serves immutable inputs. `ProducerRing` also backs recorder counters. The SDK's experimental `sophia-ring-transport` carries messages. Each has different access and lifetime rules. |
-| Darwin | The Rust SDK's `darwin.rs` contains the Mach storage adapter. The retained Mach experiments test host behaviour independently. They provide no second production receiver. |
+| Slot extent | Keep the wire checks in `pixel_ring/layout.rs` and `shell_files/owned_ring.rs` and the host calculation in `sophia-shared-memory/src/ring.rs`. Wire fields are 64-bit and revision 10 permits one slot. Host storage must fit local address space. The 35-row comparison checks the shared v1 arithmetic. |
+| C SDK | Keep the independent implementation against the same vectors. `shared_memory/pixel.c` checks v1, `ring.c` serves the older storage API and `image_channel/owned_ring.c` checks revision 10. The older client creates its ring in `image_producer/ring.c`. |
+| Copy and generation | Shell revision 10 uses bounded positioned reads through `SourceReader::read_at`. The application maps a Session-created source before its final seals. `PixelView` uses atomic loads under `window_image_copy.rs`. Keep the two readers because their access rules differ. Both must check the generation around the read. |
+| Seals and immutable images | Keep arrival checks to refuse on the image channel before the journal. The Rust and C image producers check outbound seals. `SealedMapping` checks immutable imports with role-specific length and seal errors. These are separate custody transitions. |
+| Other rings | `sophia-isb::MappedRing` supports the earlier producer API. `ProducerRing` also supports flight recorder counters. The experimental Rust `sophia-ring-transport` and C `nine_p/ring.c` carry 9P messages with their own geometry. |
+| Handle and peer checks | `sophia-linux-peer` and the Rust SDK's `sophia-ring-transport` both receive descriptor rights and check the peer on Linux. The former also handles FreeBSD packet rules. The latter is a Linux-only client transport. Keep transport-specific checks outside the pixel crate. |
+| Mach entries | Rust `darwin.rs` and C `shared_memory/storage.c` are independent SDK adapters. The earlier Mac frame experiment remains outside master. |
 
 ## Evidence
 
@@ -137,15 +204,51 @@ the SDK checks to reproduce the two changed tables in `controls/`.
 See `control-final.log` for the expected failures. The separate
 `matrix-deadline/` trial needs the original `matrix/` sources and
 `t444-release/` at `bc63bcfb5`. Its logs and checksums are beside it.
-The older FreeBSD report lives on Crunch
-at `~/.local/state/t331/t444/RESULT-freebsd-receiver.md`.
 
-## Current resumption
+### Follow-up records
 
-Keep [t444](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t444)
-open. Repeat the pinned tests on FreeBSD, complete the
-[host evidence](../plans/xzv9dytc-keep-display-pixels-in-session-owned-storage.md#evidence-before-enabling-a-host)
-with native backing and failing controls, and check any proposed transfer
-capability independently in both SDKs. Keep public negotiation and the
+Both machines keep `next/evidence.tar.gz` with SHA-256
+`f8463d5949c4938dc6c8ece0a3bd88232c24a80eaf54380a721476a5ccc81ede`.
+Extract it in an empty directory and run `python3 verify.py` there.
+The recount checks the guest and Mac receipts, both negative rows,
+the Linux retention and queue logs and the offline frame controls.
+It reproduced `verified.log` on both machines. See `REPLAY.md` for
+the build inputs and the limits of that check.
+
+On Crunch, `release444/report.md` identifies the retained Linux release
+blocks and budget controls. `queue444/report.md` gives the socket options
+and payload counts. `audit444/review.md` contains the independent recount
+before the expanded PureDarwin run. See `next/locked-rust.log` and
+`next/locked-c.log` for the Linux resident trials. The earlier FreeBSD
+guest result at `~/.local/state/t331/t444/RESULT-freebsd-receiver.md`
+used different pins.
+
+On Mini, `next/bsd/` contains the FreeBSD cross-build and serial logs.
+The installer image and compressed archive matched their published
+SHA-256 values. The test disk was disposable with no guest network.
+The first boot passed the joined controls but 45 KDL tests lacked their
+input file. The rebuild supplied the original spec tree, ran tests from
+the crate directory and set the build-time path to that tree inside the
+guest. `second.serial` and `complete.serial` cover the ordinary and
+optimized wider SDK tests. The extra 29 binaries contributed 277 passes
+per run. Count the 14 SDK checks in the joined group once. The other 35
+checks cover resident refusal, transfers and senders.
+
+`next/pure-full.serial` adds the complete SDK run to `next/pure1.serial`.
+`next/mac-final.log` gives the Mac peer checks. A first Mac packaging
+attempt reused a clean test executable for a changed table. Separate
+Cargo target directories for the two changed fixtures restored the
+expected failures. The four successful comparisons all require the
+specific row and the Rust refusal-count check to fail.
+
+## What the result allows
+
+The [t444 exit](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t444)
+calls for the shared implementation, tested controls, the inventory
+and a recorded Linux result. Those checks establish conformance and
+the limits above. They grant no host permission to advertise images.
+Keep the release and host gates closed. Before enabling a transfer,
+prove the queue and memory lifetime on that host and review its public
+contract and both SDKs together. The
 [performance comparison](zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md)
-separate from these results.
+has its own exit.

@@ -144,10 +144,18 @@ items are each decided, and both SDK owners agree it can be implemented.
 
 ### t444
 
-**2026-12-29.** The [host results](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
-cover both pinned SDKs on Linux and macOS and all four cooperating
-reader and writer pairings on Linux. A Linux release sign, fresh FreeBSD
-results and native proof of the four guarantees remain open.
+**Done on 2026-12-29.** The [host results](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
+cover both SDKs pinned by Sophia `bc63bcfb5`. The shared Rust crate
+serves both ends on master. Linux, macOS and the FreeBSD and PureDarwin
+guests passed the conformance checks. Both SDKs caught both changed
+rows on each system. The inventory explains why the remaining readers
+and checks differ.
+
+Item 5 has a negative result. Linux pages remained readable after
+object deletion. Keep sent sources charged until Session ends. A
+separate Linux stream exceeded the proposed queue allowance. The
+four guarantees remain unproved as a set on every host. Keep all
+host gates closed. The byte contract and SDK pins stay fixed.
 
 **2026-12-27, with t533:** the frozen records and limits stay. The exit now also needs the storage boundary of t533
 stated, conformance rows for C and Rust, and evidence for all four guarantees on each host, with failures and blocked
@@ -484,10 +492,14 @@ attaches exactly one handle, before such a host is admitted.
 
 ### t466
 
-**2026-12-29.** The [transfer replay](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md)
-matched both reference paths in all 15 software cases. Once both
-destinations held a baseline, the next 64 × 64 change requested 16 KiB.
-The revised snapshot copied the same amount. Timing remains open.
+**Open on 2026-12-29.** The [transfer replay](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md)
+matched both reference paths in all 15 software cases. After two
+baselines a 64 × 64 change requested 16 KiB, equal to the revised
+snapshot copy. Both wake policies carried the same 624 queue records.
+The private runner and reference client passed the offline controls.
+We still need the native transfer path, two windows on a verified
+output, and matched samples of work and latency over the same flips
+on Crunch and the x13. No trial has a score.
 
 **2026-12-27, with t533:** the comparison also covers the transfer into storage that Session owns, beside the present
 paths. It counts sender, receiver, kernel work, bytes, repair, image age and latency. The old baseline, the limits and
