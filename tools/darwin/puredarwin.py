@@ -294,9 +294,10 @@ def boot(binary, reference, profiles=None):
 
 
 if __name__ == "__main__":
+    from sandbox_profiles import PROFILES, ProfileCheck
+
     profiles = None
-    if len(sys.argv) in (3, 4) and sys.argv[1] in ("pidinfo-check", "sysctl-check"):
-        from sandbox_profiles import ProfileCheck
+    if len(sys.argv) in (3, 4) and sys.argv[1] in PROFILES:
         binary = None
         profiles = ProfileCheck(*sys.argv[1:])
     elif sys.argv[1:] == ["sandbox-check"]:
@@ -304,7 +305,8 @@ if __name__ == "__main__":
     elif len(sys.argv) == 3 and sys.argv[2] in ("desktop", "desktop-check"):
         binary = Path(sys.argv[1]).resolve(strict=True)
     else:
-        raise SystemExit("expected sandbox-check, (pidinfo-check | sysctl-check) PD_TREE [KERNEL], or a binary and desktop or desktop-check")
+        modes = " | ".join(PROFILES)
+        raise SystemExit(f"expected sandbox-check, ({modes}) PD_TREE [KERNEL], or a binary and desktop or desktop-check")
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
         boot(binary, native_frames(binary) if binary and sys.argv[-1] == "desktop-check" else None, profiles)

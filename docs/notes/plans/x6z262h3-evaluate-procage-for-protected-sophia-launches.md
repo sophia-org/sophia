@@ -62,11 +62,12 @@ qualifies. A failed launch must never retry with weaker protection.
 for the minimal ARM64 image's shared library. The
 [native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
 covers case-sensitive fixtures and grouped expressions. Procage still
-rejects the volume. Repeat the [PIDINFO](#test-process-information-in-puredarwin)
-and [sysctl](#test-sysctl-reads-in-puredarwin) checks on the fork. The
-next strict compiler refusal is `global-name-prefix` on a Mach service
-lookup. Check matching and nonmatching global names, and keep local
-and XPC names distinct. [Compare the compilers](#compare-the-puredarwin-compilers)
+rejects the volume. The [Mach tests](#test-mach-rules-in-puredarwin)
+also run the PIDINFO and sysctl checks. The next strict compiler
+refusal is the `file-mode` filter on execution. Verify both set-ID bits
+individually, including on mounts that ignore those bits. Preserve
+the existing kernel restriction on set-ID execution. Keep refusing
+unrepresented policies. [Compare the compilers](#compare-the-puredarwin-compilers)
 after each change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
 Test a native implementation in the
@@ -234,3 +235,31 @@ Keep the [observations](../investigations/uen9g46f-which-linux-dependencies-bloc
 separate from the full Procage trial. The test launcher compiles
 profiles in strict mode. The ordinary shared library still uses its
 existing compiler settings.
+
+## Test Mach rules in PureDarwin
+
+Use the local `sandbox/strict-task-ports` branch at `0463f82`. Follow
+the [ARM64 build steps](#test-process-information-in-puredarwin) above.
+Set `PD` to that checkout and `KC` to the uncompressed debug kernel
+collection. Run the following on the Mini from the Sophia root.
+
+```sh
+tools/darwin/run mach-check "$PD"
+tools/darwin/run mach-check "$PD" "$KC"
+tools/darwin/run ports-check "$PD"
+tools/darwin/run ports-check "$PD" "$KC"
+```
+
+Without a kernel argument, the pinned guest must run the version 6
+control and reject the new profile before starting the child. With
+the kernel argument, `mach-check` requires version 9 support for global
+service prefixes. The guest queries its own sandbox using fictional
+service names. The `ports-check` run adds version 10 denials of task
+port acquisition by PID. Each child lives only for the test. The
+runner also checks earlier versions on the same boot.
+
+For a negative control, supply a version 8 kernel to `mach-check` or a
+version 9 kernel to `ports-check`. Require rejection of the new profile
+at installation. An earlier failure in the test setup is inconclusive.
+Keep the [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#mach-service-prefixes-and-task-ports)
+separate from testing the full Procage policy.

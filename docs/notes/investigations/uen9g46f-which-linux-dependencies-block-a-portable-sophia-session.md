@@ -463,3 +463,53 @@ was installed.
 The Mini retained the kernel, `stock.log`, `older.log`, `dev.log`,
 `version7.log` and `guest-kc-1798565239.serial` under
 `~/.local/state/sophia-mini/procage-freebsd/sysctl/`.
+
+## Mach service prefixes and task ports
+
+On 29 December 2026 Crunch built two ARM64 virt debug kernel collections
+from the local PureDarwin fork. The Mini booted each under QEMU/HVF
+with a fresh copy of the pinned disk. Both used Darwin 25.5.0.
+The [guest checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-mach-rules-in-puredarwin)
+used a separate launcher compiled with each revision's strict compiler.
+
+| Profile | Commit | Kernel collection SHA-256 |
+| --- | --- | --- |
+| 9 | `639ba66` | `049a8e8ac56ea98e3511da721eb7a37e816afb7aa0a5fe3073df8c6b8ef28fe1` |
+| 10 | `0463f82` | `e2df7b26ea7f852fc37faf0504d294aa8dca6191bb22b91bcb39a57c07605a1b` |
+
+Version 9 passed ten compiler cases and 66 kernel decisions across
+six profiles. Global prefixes matched literal bytes, including dots
+and case. The tests covered the prefix itself, longer names, shorter
+names, a later exact exception, registration and local and XPC names.
+They queried the calling process's own kernel sandbox. They did not
+contact launchd or register a service.
+
+Version 10 passed eleven compiler cases and 24 task port requests.
+The existing kernel checks allowed a target sharing the caller's
+profile. The new rule denies the named types even within that profile.
+The strict compiler accepts unconditional denials and rejects explicit
+grants and filtered task port rules. The guest requested control, name,
+inspect and read rights for a disposable child. It checked the control,
+the combined denial and each denial separately. It released returned
+rights immediately. The minimal guest lacked the inspect wrapper in
+libSystem, so the test used the BSD system calls for inspect and read.
+This exercised requests by PID. Token conversion and task exposure
+remain untested.
+
+The pinned kernel refused both new formats. Version 8 refused version 9
+and version 9 refused version 10. The version 10 guest also passed the
+earlier PIDINFO, sysctl, hexadecimal ioctl, file and stream checks.
+
+The same Procage input stopped at line 30 on `mach-priv-task-port`
+after the prefix change. It now stops at line 32 on a `file-mode`
+filter. The next two execution rules name modes `#o2000` and `#o4000`.
+PureDarwin already refuses set-ID execution on mounts that honor the
+bits. Its current `sb_vnode_setid` skips that check on `MNT_NOSUID`
+mounts. This does not establish the requested mode filters. Ordinary
+compilation still stops on line 19. The full profile was never installed.
+
+The Mini retained `mach/guest-kc-1798566070.serial` and
+`ports/guest-kc-1798566290.serial` under
+`~/.local/state/sophia-mini/procage-freebsd/`. Each directory contains
+the kernel collection and the `stock.log`, `dev.log` and `previous.log`
+results for that revision.
