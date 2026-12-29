@@ -210,7 +210,7 @@ impl NativeGbmRendererWorkerCore {
             ));
         }
         let image_store = NEXT_IMAGE_STORE
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
             })
             .map_err(|_| io::Error::other("renderer store identity exhausted"))?;

@@ -51,7 +51,7 @@ impl Wake {
         if self
             .inner
             .interrupts
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
         {
             return Err(rustix::io::Errno::INTR);
@@ -161,7 +161,7 @@ pub struct Server<E: Export> {
 impl<E: Export> Server<E> {
     pub fn new(export: E, limits: Limits) -> io::Result<Self> {
         let identity = NEXT_SERVER
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| io::Error::other("server identity exhausted"))?;
         let (reader, writer) = sophia_linux_peer::wake_pair()?;
         Ok(Self {

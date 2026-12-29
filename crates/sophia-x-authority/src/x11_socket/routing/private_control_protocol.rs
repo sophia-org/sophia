@@ -66,7 +66,7 @@ impl Drop for ProtocolSlot {
 impl X11ProtocolSender {
     fn reserve(&self) -> Option<ProtocolSlot> {
         self.free
-            .fetch_update(Ordering::Acquire, Ordering::Relaxed, |n| n.checked_sub(1))
+            .try_update(Ordering::Acquire, Ordering::Relaxed, |n| n.checked_sub(1))
             .ok()?;
         Some(ProtocolSlot(self.free.clone()))
     }

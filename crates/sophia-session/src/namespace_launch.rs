@@ -191,7 +191,7 @@ impl NamespaceLaunchService {
             .1
             .audience;
         self.slots
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < MAX_CLIENTS).then_some(n + 1)
             })
             .map_err(|_| "namespace client capacity exhausted")?;

@@ -24,7 +24,7 @@ impl<P, O> CaptureInbox<P, O> {
             return Err((SubmitFailure::Capacity, request));
         };
         let Ok(id) =
-            NEXT_JOB.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            NEXT_JOB.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         else {
             return Err((SubmitFailure::IdExhausted, request));
         };

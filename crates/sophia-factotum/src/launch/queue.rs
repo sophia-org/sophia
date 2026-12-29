@@ -192,7 +192,7 @@ impl Ingress {
         }
         self.shared
             .reserved
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < CAPACITY).then_some(n + 1)
             })
             .map_err(|_| Error::Capacity)?;

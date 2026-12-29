@@ -68,7 +68,7 @@ static NEXT_CSEQ: AtomicU64 = AtomicU64::new(1);
 /// Checked allocation: `None` once the counter is exhausted, never a reuse.
 fn next(counter: &AtomicU64) -> Option<u64> {
     counter
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_add(1))
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_add(1))
         .ok()
 }
 

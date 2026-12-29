@@ -16,7 +16,7 @@ impl ContentTargetContinuity {
     /// continuity rather than wrapping an identity held by an old press.
     pub fn mint() -> Option<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+        NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .ok()
             .and_then(NonZeroU64::new)
             .map(Self)

@@ -121,7 +121,7 @@ impl XServerFrontendRouteRegistry {
             if now >= deadline {
                 return Err(XServerFrontendRouteError::ClientQueueFull { client });
             }
-            let _ = self.pending_presentations.capacity_waits.fetch_update(
+            let _ = self.pending_presentations.capacity_waits.try_update(
                 Ordering::Relaxed, Ordering::Relaxed, |count| Some(count.saturating_add(1)));
             let (next, wait) = self
                 .pending_presentations
@@ -250,7 +250,7 @@ impl XServerFrontendRouteRegistry {
                     layout_comparison: None,
                 });
             }
-            let _ = self.pending_presentations.completed.fetch_update(
+            let _ = self.pending_presentations.completed.try_update(
                 Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
             let advise = presentation.suboptimal
                 && layout_comparison == Some(crate::AuthorityLayoutComparisonResult::Matched)

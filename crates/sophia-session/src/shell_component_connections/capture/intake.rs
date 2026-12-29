@@ -33,7 +33,7 @@ fn next_image_id() -> Option<sophia_renderer_live::LiveRendererImageId> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let n = NEXT
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
             (n < SHELL_IMAGE_IDS - 1).then_some(n + 1)
         })
         .ok()?;

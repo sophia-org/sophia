@@ -123,7 +123,7 @@ impl X11CoreSocketServerState {
     fn allocate_transaction(&self) -> Result<TransactionId, X11SetupSocketError> {
         let raw = self
             .next_transaction_id
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
             })
             .map_err(|_| X11SetupSocketError::new("X11 transaction identity space exhausted"))?;

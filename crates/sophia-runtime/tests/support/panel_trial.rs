@@ -99,7 +99,7 @@ impl crate::authenticated_files::FileAuthentication for Owner {
             && self.live.load(Ordering::SeqCst)
             && self
                 .checks_left
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()

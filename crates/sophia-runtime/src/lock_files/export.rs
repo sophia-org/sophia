@@ -32,7 +32,7 @@ impl Default for LockFileQids {
 impl LockFileQids {
     fn allocate(&self, count: u64) -> Result<u64, Errno> {
         self.0
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
                 next.checked_add(count)
             })
             .map_err(|_| Errno::ENOSPC)

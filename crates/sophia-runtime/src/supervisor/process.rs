@@ -598,7 +598,7 @@ impl ProcessSupervisor {
         // The ordinary visit always reaps; an unused quiet result is spent.
         let _ = child
             .exit_watch
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
                 (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
             });
 
@@ -639,12 +639,11 @@ impl ProcessSupervisor {
                         rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
                     });
             }
-            let quiet =
-                child
-                    .exit_watch
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
-                        (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
-                    });
+            let quiet = child
+                .exit_watch
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+                    (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
+                });
             if quiet.is_ok() {
                 return Ok(None);
             }
@@ -664,7 +663,7 @@ impl ProcessSupervisor {
         let exit = child.exit.as_ref()?;
         let registered = child
             .exit_watch
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
                 (watch & EXIT_STATE != EXIT_SIGNALLED)
                     .then_some((watch >> 2).wrapping_add(1) << 2 | EXIT_UNOBSERVED)
             })

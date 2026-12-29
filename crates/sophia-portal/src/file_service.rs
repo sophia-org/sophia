@@ -115,7 +115,7 @@ impl SessionPortalFileService {
         S: FnOnce() + Send + 'static,
     {
         let registration = NEXT_REGISTRATION
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |id| id.checked_add(1))
             .ok()
             .and_then(std::num::NonZeroU64::new)
             .ok_or_else(|| std::io::Error::other("portal authority registrations exhausted"))?;

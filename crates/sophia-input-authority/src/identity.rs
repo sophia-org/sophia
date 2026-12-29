@@ -26,7 +26,7 @@ impl AuthorityUid {
     /// validating against the new. Exhaustion stops construction instead.
     pub(crate) fn allocate() -> Option<Self> {
         NEXT_AUTHORITY
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
             })
             .ok()

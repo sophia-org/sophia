@@ -872,7 +872,7 @@ const PRIVATE_INPUT_MAINTENANCE_VISITS: usize = 8;
 /// it belongs to.
 fn next_identity(counter: &AtomicU64) -> Option<u64> {
     counter
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
             held.checked_add(1)
         })
         .ok()
