@@ -570,6 +570,11 @@ Two questions about the candidate are open:
 
 ### t533
 
+**2026-12-29.** The [paired Linux bar](../../panel-sheet.md) now uses the
+Session-owned GPU copy by default on one active output. This updates the
+earlier rollout plan for that profile. The shared application path,
+portable host checks and cost comparison remain open.
+
 Direction approved by niltempus on 2026-12-27, for every host: one standard for shells, desktops and ordinary
 applications. 9P stays control only. A bounded local transfer moves the pixels into storage that Session owns, and only
 trusted display components share that storage. This replaces reading a client's writable pages as the goal.

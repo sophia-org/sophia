@@ -6,6 +6,13 @@ tags: [plan, 9p, rendering]
 ---
 # Keep display pixels in Session-owned storage
 
+## Implementation update, 2026-12-29
+
+The [GPU panel guide](../../panel-sheet.md) describes the revision 17
+bar deployed in the paired Linux desktop. The revision 16 CPU rehearsal
+below is historical. Ordinary applications, SDK parity and qualification
+on other hosts remain separate tasks.
+
 ## Scope and exit
 
 This private plan implements the [ownership decision](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md).
