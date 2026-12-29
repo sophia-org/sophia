@@ -6,6 +6,7 @@ use super::*;
 use crate::EngineInstance;
 use crate::image_budget::ImageBudget;
 use crate::private_transfer::Step;
+use crate::resident_slot::resident_test_slot;
 use sophia_9p::Errno;
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_protocol::{
@@ -158,18 +159,6 @@ const GRANT: ContentGrant = ContentGrant {
     content_grant_epoch: 2,
 };
 const WAIT: Duration = Duration::from_secs(10);
-
-// The resident two-output fixture locks 860160 bytes. RLIMIT_MEMLOCK is
-// per process, so two tests cannot both own these four images on the
-// 1 MiB host. Acquire before starting any test clock or peer. Keep the
-// guard outside the fixture so the last local reader drops before it.
-fn resident_test_slot() -> Option<std::sync::MutexGuard<'static, ()>> {
-    static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    cfg!(feature = "experimental-resident-transfer").then(|| {
-        SLOT.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    })
-}
 
 fn site(i: usize) -> Site {
     Site {
@@ -453,7 +442,10 @@ fn only_the_attached_root_reset_releases_the_issued_transfer() {
         assert!(f.wire.export().journal().fits(remaining, true));
         assert_eq!(f.budget.used(), 0);
     }
-    tx.set_nonblocking(true).unwrap();
+    // The root has already returned its budget and journal space. A
+    // parallel fork can retain the socket until exec closes its copy.
+    // Wait only for EOF, without another owner or transfer turn.
+    tx.set_read_timeout(Some(WAIT)).unwrap();
     assert_eq!(tx.read(&mut [0; 1]).unwrap(), 0);
 }
 

@@ -68,6 +68,8 @@ pub mod private_transfer;
 #[cfg(test)]
 #[path = "../tests/support/private_transfer.rs"]
 mod private_transfer_tests;
+#[path = "../tests/support/resident_slot.rs"]
+mod resident_slot;
 mod window_image;
 mod window_image_copy;
 pub use window_image::*;

@@ -28,6 +28,7 @@ fn one_ticket_per_live_or_queued_image_and_no_place_past_the_bound() {
 
 #[test]
 fn held_release_keeps_the_place_and_charge_off_the_display_thread() {
+    let _resident_slot = crate::resident_slot::resident_test_slot();
     // The queue has no consumer yet. The renderer must be able to
     // leave before the first unmap and the owner cannot spend the debit.
     let (worker, rx) = Worker::channel(PLACES + 1);
@@ -105,6 +106,7 @@ fn sub_budgets_share_one_disposal_limit() {
 
 #[test]
 fn every_reserved_return_fits_while_the_worker_is_stopped() {
+    let _resident_slot = crate::resident_slot::resident_test_slot();
     let (worker, rx) = Worker::channel(PLACES);
     let bytes = sophia_linux_peer::ResidentPixels::extent(4).unwrap();
     let total = (PLACES * bytes) as u64;
@@ -275,6 +277,7 @@ fn setup_credits_only_a_confirmed_rollback() {
 
 #[test]
 fn spare_reclaimed_and_published_images_need_the_same_confirmation() {
+    let _resident_slot = crate::resident_slot::resident_test_slot();
     for state in ["spare", "reclaimed", "published"] {
         for unconfirmed in [false, true] {
             let (worker, rx) = Worker::channel(PLACES);
