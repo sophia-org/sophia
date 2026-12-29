@@ -2,12 +2,16 @@
 id: zys46xgi
 date: 2026-12-29
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, rendering, performance]
 ---
 # How many bytes a window requests for a small redraw
 
 ## Result
+
+On 2026-12-29 niltempus approved keeping the private snapshot
+for continued development. The [scope decision](../milestones/oqwiva5r-keep-private-snapshots-and-defer-pixel-performance-qualification.md)
+defers performance qualification and leaves host admission unchanged.
 
 On Crunch, a 64 × 64 BGRA change required 16,384 pixel bytes and five
 receiver turns once both destinations held a baseline. The first two
@@ -445,8 +449,10 @@ CPU bounds and fill and submission latency percentiles.
 
 ## Current resumption
 
-[t466](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466)
-still needs the [matched measurement method](../plans/oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md#frame-method).
+The [t466 decision](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466)
+is complete. If the performance study resumes, retain the
+[matched measurement method](../plans/oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md#frame-method)
+and address these remaining limits.
 
 1. Resolve the niri restoration errors and review the fixed floating
    placement, continuous visibility, pacing and observer cost. Keep

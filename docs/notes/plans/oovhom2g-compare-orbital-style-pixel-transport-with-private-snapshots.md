@@ -7,6 +7,12 @@ tags: [plan, architecture, performance, portability, t466]
 ---
 # Compare Orbital-style pixel transport with private snapshots
 
+On 2026-12-29 niltempus approved the [scope decision](../milestones/oqwiva5r-keep-private-snapshots-and-defer-pixel-performance-qualification.md).
+Keep the private snapshot for development. The original experiment
+below remains the method for any future performance qualification.
+The [rehearsals](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#one-dell-on-crunch-2026-12-29)
+leave that qualification open.
+
 [Task t466](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466)
 asks how much CPU Sophia can save per presented frame while keeping each
 application isolated. Compare a reusable snapshot with direct composition.
@@ -237,6 +243,10 @@ failed control are in `~/.local/state/t331/t466/mini-wake-34044ff4a/` on
 Crunch.
 
 ## 6. Implementation order and exit
+
+The original exit below applies to the deferred study. The
+[revised exit](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466)
+governs the completed decision.
 
 1. Keep [t379](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t379)
    image-free. Start the isolated wake series alongside it.

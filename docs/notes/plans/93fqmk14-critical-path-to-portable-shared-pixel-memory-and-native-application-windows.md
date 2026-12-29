@@ -492,14 +492,12 @@ attaches exactly one handle, before such a host is admitted.
 
 ### t466
 
-**Open on 2026-12-29.** The [1080p rehearsal on Crunch](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#one-dell-on-crunch-2026-12-29)
-compared two windows on each Sophia path and niri 26.04 for
-2,000 presentation intervals. Direct handled half the faster
-window's offers. Leave it unmatched. Keep the earlier clock and
-sampler refusals. Review visibility, placement, scheduling and
-display restoration. The single-window and wake comparisons,
-1440p checks and balanced blocks on Crunch and the x13 remain
-open. Keep the snapshot and all host gates.
+**Closed on 2026-12-29.** Under the approved [scope decision](../milestones/oqwiva5r-keep-private-snapshots-and-defer-pixel-performance-qualification.md),
+the exit was to choose a path for continued development, record
+the evidence and state what remains unproved. Keep the private
+snapshot. The [1080p rehearsal](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#one-longer-rehearsal-with-memory-logging)
+met that exit. The full comparison remains deferred. The earlier
+scope and exit below describe the original performance study.
 
 **2026-12-27, with t533:** the comparison also covers the transfer into storage that Session owns, beside the present
 paths. It counts sender, receiver, kernel work, bytes, repair, image age and latency. The old baseline, the limits and
@@ -528,8 +526,9 @@ and reads in turn: a write saved is worth about 0.3 microseconds. With the 7 to
 microseconds an image by calculation. It is not worth a second state word, so it
 is not built.
 
-Exit: both paths and the wakeups are measured by the plan's fixed method, with
-the security property of each path stated, and the result is put to niltempus.
+The original exit required the fixed comparison of both paths and
+wakeups, the security property of each path and a report to niltempus.
+The remaining measurements were deferred on 2026-12-29.
 
 ### t469
 
@@ -622,9 +621,13 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
-**2026-12-27, with t533:** a disposable shell may be built and tried meanwhile. The shell moves only after the
-evidence of t444 and the comparison of t466, with all four guarantees, both SDKs, ordinary applications and the shell
-roles on the same path, including transactions and independent progress. Production does not change before that.
+**2026-12-29.** The [t466 decision](#t466) clears the comparison
+dependency for development. Keep the private snapshot. Decide and
+test the shell source limit in a disposable build. The [t444
+review](#t444) recorded host limitations. Before production use,
+prove all four guarantees, support both SDKs and show ordinary
+applications and shell roles on the same path, including frame
+transactions and independent progress.
 
 From t102 and t332: show parity of the shell with that baseline, and that offers of independent components progress
 side by side and fairly, without one waiting for the other.

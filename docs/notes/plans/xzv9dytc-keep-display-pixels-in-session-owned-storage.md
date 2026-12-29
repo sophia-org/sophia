@@ -146,11 +146,12 @@ refreshes and memory per window. A 64 by 64 BGRA patch contains 16 KiB
 before framing or repair. A full 1080p image contains 8,294,400 bytes.
 Neither figure is a measured saving.
 
-Build t533 before the t466 comparison. In t444, check both SDKs and
-Session against one set of byte vectors and a per-host evidence table.
-Exercise the t461 shell privately in parallel. Its production exit needs
-all four properties and the measured comparison, including independent
-progress, frame transactions and the old shell baseline. Only t492
+The [t466 decision](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466)
+keeps the private snapshot and defers the broader performance study.
+The [shell migration](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
+can proceed in a disposable build. Its production exit still needs
+all four properties, both SDKs, independent progress, frame
+transactions and comparison with the old shell baseline. Only t492
 retires the old ring, after every supported caller has migrated.
 
 The approved direction changes the ownership boundary. It does not
