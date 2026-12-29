@@ -1,4 +1,4 @@
-"""Check a Sophia CPU scene on an isolated PureDarwin ARM64 virt guest."""
+"""Check Sophia on an isolated PureDarwin ARM64 virt guest."""
 import hashlib
 import json
 import os
@@ -47,6 +47,39 @@ def verify(path, digest):
             raise ValueError(f"checksum mismatch: {path}")
 
 
+def desktop_files(binary, debugfs):
+    shutil.copy(binary, "payload")
+    files = [("payload", "portable_scene"), ("virt-frame", "virt-frame")]
+    # Engine links the Mac keyboard library even when using raw guest HID.
+    # Relocate only our temporary executable. Keep the host binary intact.
+    libraries = subprocess.check_output(["otool", "-L", "payload"], text=True)
+    for line in libraries.splitlines()[1:]:
+        library = Path(line.strip().split(" (compatibility version")[0])
+        if library.name.startswith("libxkbcommon."):
+            shutil.copy(library, "libxkbcommon.dylib")
+            run("install_name_tool", "-change", library, "@executable_path/libxkbcommon.dylib", "payload")
+            run("codesign", "--force", "--sign", "-", "payload")
+            files.append(("libxkbcommon.dylib", "libxkbcommon.dylib"))
+    source = fetch(GOP + "PDGOP.c", "cf33421d35371624694b2f2ccfd9273b79f214d44f7bd16ed80b5c0ac193bd87")
+    fetch(GOP + "include/PDGOP.h", "37eef6a483eff5135dfc6dc5b018c0eefffd5fe25a66edba35fbef32f9b755b8")
+    run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
+    run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
+        "-I", CACHE, source, HERE / "virt_frame.c", HERE / "frame_transfer.c",
+        "-L.", "-lIOKitCF", "-o", "virt-frame")
+    return files
+
+
+def sandbox_files():
+    cc = ["clang", "-arch", "arm64", "-mmacosx-version-min=15.0", "-O2",
+          "-std=c11", "-Wall", "-Wextra", "-Werror"]
+    probe = HERE.parents[1] / "crates/sophia-runtime/tests/support/launch_channel_probe.c"
+    run(*cc, HERE / "sandbox_check.c", "-o", "sandbox-check")
+    run(*cc, "-DSOPHIA_PROBE_NO_PROCFS", "-DSOPHIA_PROBE_SINGLE_PROCESS",
+        probe, HERE / "sandbox_resources.c", "-o", "wm-check")
+    shutil.copy(HERE / "wm-check.sb", "wm-check.sb")
+    return [(name, name) for name in ("sandbox-check", "wm-check", "wm-check.sb")]
+
+
 def prepare(binary):
     image = fetch(f"{ASSETS}/{IMAGE}", "2004c5a2c70ed3487934f074a4a5595b45a491f86c86ab92e66df589a125adcc")
     kernel = fetch(f"{ASSETS}-kernel-fix/{KERNEL}", "f9e7772e26cec5a12c0e6a00e7d69cb60a06338735a516221b1e7866f7f0f434")
@@ -66,29 +99,12 @@ def prepare(binary):
         if Path("root.ext4").stat().st_size != root_bytes:
             raise ValueError("missing guest root")
         debugfs = Path(subprocess.check_output(["brew", "--prefix", "e2fsprogs"], text=True).strip()) / "sbin/debugfs"
-        shutil.copy(binary, "payload")
-        files = [("payload", "portable_scene"), ("virt-frame", "virt-frame")]
-        # Engine links the Mac keyboard library even when using raw guest HID.
-        # Relocate only our temporary executable. Keep the host binary intact.
-        libraries = subprocess.check_output(["otool", "-L", "payload"], text=True)
-        for line in libraries.splitlines()[1:]:
-            library = Path(line.strip().split(" (compatibility version")[0])
-            if library.name.startswith("libxkbcommon."):
-                shutil.copy(library, "libxkbcommon.dylib")
-                run("install_name_tool", "-change", library, "@executable_path/libxkbcommon.dylib", "payload")
-                run("codesign", "--force", "--sign", "-", "payload")
-                files.append(("libxkbcommon.dylib", "libxkbcommon.dylib"))
-        source = fetch(GOP + "PDGOP.c", "cf33421d35371624694b2f2ccfd9273b79f214d44f7bd16ed80b5c0ac193bd87")
-        fetch(GOP + "include/PDGOP.h", "37eef6a483eff5135dfc6dc5b018c0eefffd5fe25a66edba35fbef32f9b755b8")
-        run(debugfs, "-R", "dump /usr/lib/libIOKitCF.dylib libIOKitCF.dylib", "root.ext4")
-        run("clang", "-O2", "-Wall", "-Werror", "-Wno-deprecated-declarations",
-            "-I", CACHE, source, HERE / "virt_frame.c", HERE / "frame_transfer.c",
-            "-L.", "-lIOKitCF", "-o", "virt-frame")
+        files = desktop_files(binary, debugfs) if binary else sandbox_files()
         for src, dest in files:
             run(debugfs, "-w", "-R", f"write {src} /{dest}", "root.ext4", stdout=sys.stderr)
             run(debugfs, "-R", f"dump /{dest} verify-{dest}", "root.ext4")
             if Path(f"verify-{dest}").read_bytes() != Path(src).read_bytes():
-                raise ValueError(f"guest executable mismatch: {dest}")
+                raise ValueError(f"guest file mismatch: {dest}")
         disk.seek(root_offset)
         with open("root.ext4", "rb") as root:
             shutil.copyfileobj(root, disk)
@@ -170,7 +186,7 @@ def interact(vm):
         raise RuntimeError(f"QEMU exited with {vm.returncode}: {tail!r}")
 
 
-def exercise(vm, reference):
+def exercise(vm, reference, sandbox):
     def wait(marker):
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -183,6 +199,15 @@ def exercise(vm, reference):
         raise RuntimeError(f"guest did not reach {marker!r}: {log[-800:]!r}")
 
     wait(b"2004h")
+    if sandbox:
+        vm.stdin.write(b"uname -a; /sandbox-check; echo EXIT=$?\r")
+        vm.stdin.flush()
+        wait(b"EXIT=0")
+        log = Path("serial").read_bytes()
+        if b"DEBUG_ARM64_VIRT" not in log or b"SOPHIA_SANDBOX_OK" not in log.splitlines():
+            raise RuntimeError(f"sandbox check failed: {log[-1200:]!r}")
+        print("PASS  PureDarwin enforced the file grants and the child used both streams")
+        return
     vm.stdin.write(b"uname -a; /virt-frame --desktop; echo EXIT=$?\r")
     vm.stdin.flush()
     wait(b"SOPHIA_MACH_FRAME 1 R")
@@ -238,25 +263,28 @@ def boot(binary, reference):
             "-device", "virtio-gpu-pci",
             "-drive", "file=guest.img,format=raw,if=none,snapshot=on,id=disk",
             "-device", "virtio-blk-pci,drive=disk", "-nic", "none",
-            "-display", "cocoa,show-cursor=on" if reference is None else "none",
+            "-display", "cocoa,show-cursor=on" if binary and reference is None else "none",
             "-serial", "stdio", "-no-reboot"]
     args.extend(["-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet"])
-    if reference is None:
-        args.extend(["-name", "Sophia | PureDarwin ARM64"])
-    else:
+    if reference is not None:
         args.extend(["-qmp", "unix:qmp,server=on,wait=off"])
+    elif binary is not None:
+        args.extend(["-name", "Sophia | PureDarwin ARM64"])
     with open("serial", "wb") as log, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=log, stderr=log) as vm:
         try:
-            exercise(vm, reference)
+            exercise(vm, reference, binary is None)
         finally:
             if vm.poll() is None:
                 vm.kill()
 
 
 if __name__ == "__main__":
-    binary = Path(sys.argv[1]).resolve(strict=True)
-    if sys.argv[2:] not in (["desktop"], ["desktop-check"]):
-        raise SystemExit("expected desktop or desktop-check")
+    if sys.argv[1:] == ["sandbox-check"]:
+        binary = None
+    elif len(sys.argv) == 3 and sys.argv[2] in ("desktop", "desktop-check"):
+        binary = Path(sys.argv[1]).resolve(strict=True)
+    else:
+        raise SystemExit("expected sandbox-check or a binary and desktop or desktop-check")
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        boot(binary, native_frames(binary) if sys.argv[2] == "desktop-check" else None)
+        boot(binary, native_frames(binary) if sys.argv[-1] == "desktop-check" else None)

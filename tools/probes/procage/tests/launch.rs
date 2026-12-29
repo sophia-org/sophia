@@ -28,14 +28,22 @@ fn private_role_stream() {
     exercise(Trial::PrivateStream);
 }
 
+#[test]
+#[ignore = "qualify WM files with a private stream and no socket grant"]
+fn private_wm_resources() {
+    exercise(Trial::PrivateResources);
+}
+
 enum Trial {
     Channel,
     Resources,
     PrivateStream,
+    PrivateResources,
 }
 
 fn exercise(trial: Trial) {
-    let wm = matches!(trial, Trial::Resources);
+    let wm = matches!(trial, Trial::Resources | Trial::PrivateResources);
+    let private = matches!(trial, Trial::PrivateStream | Trial::PrivateResources);
     let dir = tempfile::tempdir().unwrap();
     let binary = dir.path().canonicalize().unwrap().join("launch-probe");
     let fixture = include_bytes!(concat!(env!("OUT_DIR"), "/launch-probe"));
@@ -71,10 +79,12 @@ fn exercise(trial: Trial) {
             Access::Write,
             AbsPath::try_from(checkpoint.as_path()).unwrap(),
         ));
-        policy
-            .ipc
-            .unix_sockets
-            .push(AbsPath::try_from(socket.as_path()).unwrap());
+        if !private {
+            policy
+                .ipc
+                .unix_sockets
+                .push(AbsPath::try_from(socket.as_path()).unwrap());
+        }
         let listener = UnixListener::bind(&socket).unwrap();
         listener.set_nonblocking(true).unwrap();
         (listener, excluded)
@@ -100,12 +110,13 @@ fn exercise(trial: Trial) {
                 .env("PROBE_UNRELATED_FILE", &other)
                 .env("PROBE_UNRELATED_SOCKET", &unrelated)
                 .env("SOPHIA_WM_POLICY_CANDIDATE", &candidate)
-                .env("SOPHIA_WM_POLICY_CHECKPOINT", checkpoint.join("current"))
-                .env("SOPHIA_WM_9P_SOCKET", &socket);
+                .env("SOPHIA_WM_POLICY_CHECKPOINT", checkpoint.join("current"));
+            if !private {
+                command.env("SOPHIA_WM_9P_SOCKET", &socket);
+            }
         }
-        // One fresh, connected pair for this spawn. No named endpoint,
-        // filesystem rule or Unix socket grant is added to the policy.
-        let role = matches!(trial, Trial::PrivateStream).then(|| UnixStream::pair().unwrap());
+        // A private stream requests no Unix socket grant.
+        let role = private.then(|| UnixStream::pair().unwrap());
         let mut args = SpawnArgs::new().fd(channel.as_fd());
         if let Some((_, client)) = &role {
             command.env("PROBE_ROLE_FD", client.as_raw_fd().to_string());
@@ -137,11 +148,18 @@ fn exercise(trial: Trial) {
             );
             assert_eq!(std::fs::read(&candidate).unwrap(), b"candidate");
             assert!(!checkpoint.join("current.tmp").exists());
-            let (mut stream, _) = listener.accept().unwrap();
-            stream.set_nonblocking(true).unwrap();
-            let mut record = [0; 9];
-            stream.read_exact(&mut record).unwrap();
-            assert_eq!(&record, b"candidate");
+            if private {
+                assert_eq!(
+                    listener.accept().unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+            } else {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_nonblocking(true).unwrap();
+                let mut record = [0; 9];
+                stream.read_exact(&mut record).unwrap();
+                assert_eq!(&record, b"candidate");
+            }
             assert_eq!(
                 std::fs::read(checkpoint.join("current")).unwrap(),
                 b"candidate"

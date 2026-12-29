@@ -315,3 +315,50 @@ started a protected child. We kept the original deny rules.
 The Mini retained `package-check2.log` and `guest-compare-1798561695.serial`
 in the trial directory. The input profile had SHA-256
 `8c2a5d01fba4638205fe2ba713ece057a2d90c843cfc38f04a176792860782be`.
+
+## Native sandbox on PureDarwin
+
+On 29 December 2026, `tools/darwin/run sandbox-check` passed in the
+pinned PureDarwin 25.5.0 ARM64 guest. The guest's own `sandbox-exec`
+ran the [profile](../../../tools/darwin/wm-check.sb) without adding
+a shared library to the image. The parent checked that the volume was
+case sensitive and created distinct files for each spelling.
+
+The child could read `policy`. It could neither write it nor read
+`Policy`. It replaced `state/current` by rename and could neither read
+nor write `State/current`. Grouped expressions allowed reads of `red`
+and `blue` while excluding `green`, and denied writes to `state/red`
+and `state/blue` within the writable directory. The parent checked
+both private streams, reaped the child and saw EOF on both.
+
+Removing the read grant for `policy` from a temporary copy made the
+child fail on that read. The guest emitted no success marker. The
+separate desktop check matched all ten frames and exited on Return.
+See `path2.log`, `path-negative.log` and `priority-desktop.log` in the
+Mini's trial directory.
+
+These observations cover the ASCII fixtures in this profile. Procage
+still rejects the case-sensitive volume. The guest has yet to enforce
+the full channel policy, authenticate a protected WM with Factotum or
+commit a Session layout.
+
+## WM resources over a private stream
+
+On 29 December 2026 we repeated the [standalone tests](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial)
+with Rust 1.101.0 and Procage 0.17.1. Both WM variants request the same
+read-only candidate and writable checkpoint directory. Only the named
+variant asks for a socket grant. All four tests passed on macOS.
+
+On Crunch, Linux 6.18.71_1 with Landlock ABI 7 passed both channel
+tests. Procage refused both WM policies before starting a child.
+
+| WM transport | Rules Procage could only approximate on Linux T1 |
+| --- | --- |
+| Named socket | `fs-literal`, `ipc-unix-sockets`, `hd-trust-handoff` |
+| Private stream | `fs-literal`, `hd-trust-handoff` |
+
+The private stream eliminated the socket grant. The literal file rule
+remains approximate and the trust handoff reflects the filesystem at
+spawn. Neither test accepted those limits. Checkpoint replacement
+therefore remains untested under Procage on Crunch. See
+`priority-probe.log` and `priority-linux.log` in the Mini's trial directory.

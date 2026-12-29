@@ -6,16 +6,35 @@ tags: [plan, portability, darwin, freebsd]
 ---
 # Evaluate Procage for protected Sophia launches
 
-Can Session launch a protected WM on macOS, PureDarwin and Linux with
-the same authority and lifetime guarantees? Start with macOS. The
-[host trials](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#procage-launch-trials)
-explain why. This experiment belongs to [t256](../../../todo.md).
-Bubblewrap remains the Linux default. A failed launch must never retry
-with weaker protection.
+## Target order
 
-## First integration
+**PureDarwin first, FreeBSD second.** The next milestone for
+[t256](../../../todo.md) is a protected headless Sophia Session in the
+pinned PureDarwin ARM64 guest under QEMU. macOS hosts the guest and runs
+the [regression tests](#test-the-supervisor). Run Linux comparisons throughout
+the port. Keep Bubblewrap as the Linux default until its replacement
+qualifies. A failed launch must never retry with weaker protection.
 
-1. **Prove the macOS policy.** Extend the [resource check](#run-the-trial)
+1. **PureDarwin.** Keep the [native sandbox check](#run-the-trial)
+   passing. Resolve the compiler and process information requirements
+   before admitting a protected client. Repeat the
+   [headless layout test](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#headless-wm-layout-on-macos)
+   with real Session startup and retirement. Use the existing framebuffer
+   and input demo to bring up a visible desktop, then exercise ordinary
+   X11 applications. The desktop profile belongs in its own repository.
+2. **FreeBSD.** Repeat the same admission, layout and revocation tests in
+   the disposable VM on Crunch. Evaluate Capsicum against those requirements
+   before selecting a launcher. Keep the physical installation detached.
+3. **Linux.** Replace Bubblewrap across all protected roles. Qualify
+   the replacement against the installed launcher, switch the default,
+   verify rollback and then remove the Bubblewrap dependency.
+4. **macOS.** Defer AppKit until after the two native ports. Run Sophia
+   as a windowed or full-screen application in the user's existing session.
+   Keep the window and input adapter separate from the shared Darwin code.
+
+## Shared launch requirements
+
+1. **Check each host.** Use the [resource check](#run-the-trial)
    to cover checkpoint replacement by rename and access refusals for
    unrelated files and endpoints. Check that the child cannot write the
    policy. Compare the result with the actual [WM launch spec](../../../crates/sophia-session/src/live_session/wm/public_policy.rs).
@@ -37,26 +56,32 @@ with weaker protection.
    reject stale access, and verify fresh authority and complete cleanup.
    Leave the public wire and both SDKs unchanged unless separately reviewed.
 
-## Other hosts
+## Host checks
 
 **PureDarwin.** Track [issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
-for the minimal ARM64 image's shared library. Work on macOS admission
-can proceed independently. The [guest trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#loading-libsandbox-in-puredarwin)
-found limits on grouped expressions, process information and
-case-sensitive paths. [Compare the compilers](#compare-the-puredarwin-compilers)
-before testing any change in a guest. Build the three minimal ARM64
+for the minimal ARM64 image's shared library. The
+[native sandbox check](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-sandbox-on-puredarwin)
+covers case-sensitive fixtures and grouped expressions. Procage still
+rejects the volume. Its full channel policy also requires a denial of
+`process-info-pidinfo` that the strict compiler cannot enforce. Check
+the guest kernel's support for that operation and
+[compare the compilers](#compare-the-puredarwin-compilers) after each
+change. Preserve every denial. Build the three minimal ARM64
 images with the library and repeat the checks from a clean boot.
 Test a native implementation in the
 [development fork](https://github.com/greenm01/procage) only where it can
 enforce the requested policy. Repeat the same positive and negative
 controls on the pinned guest before enabling a role there.
 
-**Linux.** Keep the existing protected launch as the control. Resolve the
-file, socket and checkpoint policy gaps on the deployed kernel. Require
-the same grants and revocations through both launchers. Test each
-remaining role, the installed login, recovery and rollback before
-retiring any Bubblewrap path. Success for a WM alone cannot qualify
-device, lock, portal or application roles.
+**Linux.** Use Bubblewrap as the control. Procage is a candidate.
+The [private stream trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#wm-resources-over-a-private-stream)
+still needs an exact read grant for the policy file (`fs-literal`) and
+trust-handoff protection that holds after spawn (`hd-trust-handoff`).
+A named socket also needs `ipc-unix-sockets`. Reject approximations.
+Verify checkpoint replacement, authentication, revocation and cleanup
+through both launchers on the deployed kernel. Cover device, lock,
+portal and application roles as well as the WM. Test installed login,
+recovery and rollback before removing the old launcher.
 
 **FreeBSD.** Follow [Procage issue 6](https://github.com/hupe1980/procage/issues/6).
 Start with the FreeBSD 15.2 VM and a small Capsicum feasibility test.
@@ -69,6 +94,12 @@ platform tests and security maintenance.
 
 ## Run the trial
 
+On an Apple silicon Mac, run `tools/darwin/run sandbox-check` from the
+Sophia root. The command builds two C fixtures with Clang and boots
+the pinned QEMU guest with a temporary disk and networking disabled.
+The guest applies the [test profile](../../../tools/darwin/wm-check.sb)
+with its own `sandbox-exec`. This check runs independently of Procage.
+
 The [standalone test](../../../tools/probes/procage/tests/launch.rs)
 uses its own Cargo workspace and lockfile. Use a native C compiler and
 the pinned Rust toolchain. Run from the Sophia root.
@@ -79,9 +110,10 @@ cargo test --locked -- --include-ignored --nocapture --test-threads=1
 ```
 
 The default tests cover one launch channel and a second run with a
-separate, connected role stream. Include the opt-in WM test to check the
-policy file, checkpoint and named socket. A rejected policy fails that
-test. Record the backend, host release, toolchain and exact refusal.
+separate, connected role stream. Both opt-in WM tests check the same
+policy file and checkpoint. One requests a named socket and the other
+uses a private stream. A rejected policy fails the corresponding test.
+Record the backend, host release, toolchain and exact refusal.
 The binary includes the C fixture so the ARM64 build can also run in
 a disposable guest without a compiler.
 

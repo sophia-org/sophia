@@ -24,11 +24,11 @@ static int contact(int fd, const char *path) {
 
 int check_wm_resources(void) {
     const char *socket_path = getenv("SOPHIA_WM_9P_SOCKET");
-    if (!socket_path) return 0;
     const char *policy = getenv("SOPHIA_WM_POLICY_CANDIDATE");
     const char *checkpoint = getenv("SOPHIA_WM_POLICY_CHECKPOINT");
     const char *other = getenv("PROBE_UNRELATED_FILE");
-    if (!policy || !checkpoint || !other) return 1;
+    if (!policy && !checkpoint && !other && !socket_path) return 0;
+    if (!policy || !checkpoint || !other || (!socket_path && !getenv("PROBE_ROLE_FD"))) return 1;
     if (!denied(open(policy, O_WRONLY)) || !denied(open(other, O_RDONLY))) {
         fprintf(stderr, "expected refusal of candidate write and unrelated file read\n");
         return 1;
@@ -55,6 +55,7 @@ int check_wm_resources(void) {
         perror("replace checkpoint");
         return 1;
     }
+    if (!socket_path) return 0; /* The launch fixture checked the private stream. */
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0 || contact(fd, socket_path)
         || write(fd, record, sizeof(record)) != sizeof(record)) {
