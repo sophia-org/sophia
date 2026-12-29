@@ -73,6 +73,9 @@ fn refuses_incoming_rights_before_and_after_accept() {
     assert!(!path.exists());
     byte_stream::verify(peer.checked_socket().unwrap()).unwrap();
     assert_eq!(rights(&panel), Err(rustix::io::Errno::PERM));
+    // A parallel test can temporarily hold a duplicate between fork and
+    // exec. Shut down the endpoint before checking the worker's zero-time poll.
+    net::shutdown(&panel, net::Shutdown::Both).unwrap();
     drop(panel);
     assert!(
         peer.checked_socket().is_err(),
@@ -91,6 +94,7 @@ fn requires_the_live_protected_control() {
             control()
         };
         if !ordinary {
+            keeper.shutdown(std::net::Shutdown::Both).unwrap();
             drop(keeper);
         }
         let _side = connect(&path);
