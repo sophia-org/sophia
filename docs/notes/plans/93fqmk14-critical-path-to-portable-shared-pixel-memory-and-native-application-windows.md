@@ -144,6 +144,19 @@ items are each decided, and both SDK owners agree it can be implemented.
 
 ### t444
 
+**Done on 2026-12-29.** The [host results](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
+cover both SDKs pinned by Sophia `bc63bcfb5`. The shared Rust crate
+serves both ends on master. Linux, macOS and the FreeBSD and PureDarwin
+guests passed the conformance checks. Both SDKs caught both changed
+rows on each system. The inventory explains why the remaining readers
+and checks differ.
+
+Item 5 has a negative result. Linux pages remained readable after
+object deletion. Keep sent sources charged until Session ends. A
+separate Linux stream exceeded the proposed queue allowance. The
+four guarantees remain unproved as a set on every host. Keep all
+host gates closed. The byte contract and SDK pins stay fixed.
+
 **2026-12-27, with t533:** the frozen records and limits stay. The exit now also needs the storage boundary of t533
 stated, conformance rows for C and Rust, and evidence for all four guarantees on each host, with failures and blocked
 hosts recorded. A writable mapping handed to a client gets no new evidence, and t463 is not needed for this.
@@ -478,6 +491,19 @@ Exit, beside the one there: the carrier is decided, keeps whole records and
 attaches exactly one handle, before such a host is admitted.
 
 ### t466
+
+**Open on 2026-12-29.** The [transfer trial](../investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#two-processes-and-a-rendered-image-2026-12-29)
+now runs a separate producer, the private receiver, Engine and the
+native EGL renderer. On Crunch, all 114 headless compositions matched
+at 1080p and 1440p. The two altered images failed at the expected pixel
+row. The final build used 298 wake writes instead of 422 on 20 fixed
+workloads. That count gives no verdict on CPU cost.
+
+The paired controls and sampler worked with a supplied clock. The
+reference compositor cannot report the required tiled coordinates.
+Review the separate floating control and the paired pacing differences.
+Physical output, visibility, matched work and the balanced trials on
+Crunch and the x13 remain open. Keep the snapshot and all host gates.
 
 **2026-12-27, with t533:** the comparison also covers the transfer into storage that Session owns, beside the present
 paths. It counts sender, receiver, kernel work, bytes, repair, image age and latency. The old baseline, the limits and
