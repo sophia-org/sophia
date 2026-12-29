@@ -249,6 +249,45 @@ pub fn live_surfaces_owned_by_output(
         .collect()
 }
 
+#[cfg(not(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+)))]
+pub(super) use sophia_renderer_live::lower_head_composition_plan_with_caches as lower_native_head;
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub(super) use sophia_renderer_live::lower_head_with_panel as lower_native_head;
+
+pub(super) fn cpu_head_sources(
+    cpu_layers: &[LiveCpuPresentationLayer],
+) -> Vec<LiveOwnedHeadCompositionSource> {
+    // One source per layer per head, and each carries the client's pixels.
+    // The clone is a refcount bump: the registry, this frame, and every
+    // other head share one allocation, and the client's next patch copies
+    // it only while these still read it. It used to copy the whole buffer
+    // here, then again inside the conversion.
+    cpu_layers
+        .iter()
+        .map(
+            |source| sophia_renderer_live::LiveOwnedHeadCompositionSource {
+                surface: source.surface,
+                source: BufferSource::CpuBuffer {
+                    handle: source.buffer.handle,
+                },
+                kind: sophia_renderer_live::LiveOwnedHeadCompositionSourceKind::Cpu(
+                    source.buffer.clone().into(),
+                ),
+            },
+        )
+        .collect()
+}
+
 impl LiveProductionVisualRuntime {
     pub(super) fn cpu_output_head_composition_frames_from_layers<T: NativeCompositionTarget>(
         &self,
@@ -257,25 +296,7 @@ impl LiveProductionVisualRuntime {
         scene_generation: u64,
     ) -> Result<HeadCompositionFramesByOutput, Box<dyn std::error::Error>> {
         let committed = self.production.committed_surfaces();
-        // One source per layer per head, and each carries the client's pixels.
-        // The clone is a refcount bump: the registry, this frame, and every
-        // other head share one allocation, and the client's next patch copies
-        // it only while these still read it. It used to copy the whole buffer
-        // here, then again inside the conversion.
-        let sources = cpu_layers
-            .iter()
-            .map(
-                |source| sophia_renderer_live::LiveOwnedHeadCompositionSource {
-                    surface: source.surface,
-                    source: BufferSource::CpuBuffer {
-                        handle: source.buffer.handle,
-                    },
-                    kind: sophia_renderer_live::LiveOwnedHeadCompositionSourceKind::Cpu(
-                        source.buffer.clone().into(),
-                    ),
-                },
-            )
-            .collect::<Vec<_>>();
+        let sources = cpu_head_sources(cpu_layers);
         self.outputs
             .logical_viewports()
             .map(|(output, logical_viewport)| {
@@ -336,21 +357,7 @@ impl LiveProductionVisualRuntime {
         plans
             .iter()
             .map(|plan| {
-                #[cfg(not(all(
-                    feature = "experimental-panel-loan",
-                    target_os = "linux",
-                    target_pointer_width = "64",
-                    target_has_atomic = "64"
-                )))]
-                use sophia_renderer_live::lower_head_composition_plan_with_caches as lower;
-                #[cfg(all(
-                    feature = "experimental-panel-loan",
-                    target_os = "linux",
-                    target_pointer_width = "64",
-                    target_has_atomic = "64"
-                ))]
-                use sophia_renderer_live::lower_head_with_panel as lower;
-                let mut frame = lower(
+                let mut frame = lower_native_head(
                     plan,
                     sources,
                     &mut self.indicator_strip_cache.borrow_mut(),

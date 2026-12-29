@@ -157,6 +157,13 @@ impl LiveProductionVisualRuntime {
         let primary_output = outputs.primary_output();
         let event_count = authority_transaction_count_for_groups(&rebased_groups);
         let surface_metadata = self.surface_metadata.clone();
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let panel_sources = &self.panel_sources;
         let indicator_strip_cache = &self.indicator_strip_cache;
         let text_cache = &self.text_cache;
         let mut native_scanout = native_scanout;
@@ -189,6 +196,12 @@ impl LiveProductionVisualRuntime {
                 // A deferred cycle may service retained native work without
                 // producing a new CPU frame; only an actual frame set initializes outputs.
                 let initialize_native = native_frames.is_some();
+                // CPU application buffers can share a native head with a GPU panel.
+                let sources = if initialize_native {
+                    compositor_graphics::cpu_head_sources(&cpu_layers)
+                } else {
+                    Vec::new()
+                };
                 let mut output_adapter = crate::LiveProductionOutputRuntimeAdapter::new(
                     output_count,
                     |index,
@@ -259,11 +272,18 @@ impl LiveProductionVisualRuntime {
                                                     mapping: plan.mapping,
                                                     logical_content_checksum: plan
                                                         .logical_content_checksum,
-                                                    frame: sophia_renderer_live::lower_cpu_head_composition_plan_with_caches(
+                                                    frame: compositor_graphics::lower_native_head(
                                                         plan,
-                                                        &cpu_layers,
+                                                        &sources,
                                                         &mut indicator_strip_cache.borrow_mut(),
                                                         &mut text_cache.borrow_mut(),
+                                                        #[cfg(all(
+                                                            feature = "experimental-panel-loan",
+                                                            target_os = "linux",
+                                                            target_pointer_width = "64",
+                                                            target_has_atomic = "64"
+                                                        ))]
+                                                        panel_sources,
                                                     )?,
                                                 })
                                             })
