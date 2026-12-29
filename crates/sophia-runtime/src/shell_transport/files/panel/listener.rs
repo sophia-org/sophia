@@ -17,7 +17,7 @@ pub(in crate::shell_transport::files) struct Pending {
     #[cfg(feature = "experimental-resident-transfer")]
     observation: Option<(PanelSetup, bool)>,
     grant: ContentGrant,
-    budget: ImageBudget,
+    budget: PanelBudget,
     report: SyncSender<PanelFault>,
 }
 
@@ -37,7 +37,7 @@ impl ShellComponentTransport {
     #[cfg(feature = "experimental-resident-transfer")]
     pub fn arm_resident_panel_stream(
         &mut self,
-        budget: ImageBudget,
+        budget: PanelBudget,
         report: SyncSender<PanelFault>,
         short: bool,
     ) -> Result<PanelSetup, ShellTransportError> {
@@ -56,7 +56,7 @@ impl ShellComponentTransport {
     /// facts. A normal welcome cannot open a second socket.
     pub fn arm_panel_stream(
         &mut self,
-        budget: ImageBudget,
+        budget: PanelBudget,
         report: SyncSender<PanelFault>,
     ) -> Result<(), ShellTransportError> {
         let refused = || ShellTransportError::WrongContentGrant;
@@ -149,15 +149,17 @@ impl ShellFileWire {
         )
         .map_err(|_| refused())?;
         #[cfg(feature = "experimental-resident-transfer")]
-        let budget = pending
-            .budget
-            .within(if matches!(pending.observation, Some((_, true))) {
-                plan.charge - 1
-            } else {
-                plan.charge
-            });
+        let bytes =
+            pending
+                .budget
+                .bytes
+                .within(if matches!(pending.observation, Some((_, true))) {
+                    plan.charge - 1
+                } else {
+                    plan.charge
+                });
         #[cfg(not(feature = "experimental-resident-transfer"))]
-        let budget = &pending.budget;
+        let bytes = pending.budget.bytes.clone();
         let config = PanelChannel {
             grant: pending.grant,
             admission,
@@ -165,14 +167,17 @@ impl ShellFileWire {
             topology: store.facts_generation(),
             outputs,
             engine: EngineInstance::next().ok_or_else(refused)?,
-            budget: budget.clone(),
+            budget: PanelBudget {
+                bytes: bytes.clone(),
+                sources: pending.budget.sources.clone(),
+            },
             report: pending.report.clone(),
             socket,
         };
         let result = self.start_panel(epochs, config, Instant::now());
         #[cfg(feature = "experimental-resident-transfer")]
         if let Some((evidence, _)) = &pending.observation {
-            let charged = budget.used();
+            let charged = bytes.used();
             let receipt = match result {
                 Ok(()) if charged == plan.charge => Ok(()),
                 Ok(()) => Err(Failure::Budget),

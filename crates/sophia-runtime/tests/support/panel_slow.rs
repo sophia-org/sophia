@@ -18,7 +18,10 @@ struct Panels {
 }
 impl Panels {
     fn new() -> Self {
-        let (f, client, file, tx) = Fixture::active(560);
+        Self::with_sources(ImageBudget::new(2))
+    }
+    fn with_sources(sources: ImageBudget) -> Self {
+        let (f, client, file, tx) = Fixture::active_with(560, sources);
         Self {
             f,
             client,
@@ -300,4 +303,89 @@ fn picture_three_settles_while_release_of_one_waits_for_the_outbox() {
     );
     assert!(store.take_event().is_none());
     store.confirm_isb_release(first).unwrap();
+}
+
+fn refused_sources(sources: &ImageBudget, bytes: &ImageBudget) {
+    let (mut f, _client, _) = Fixture::attach(560);
+    let (rx, _tx) = UnixStream::pair().unwrap();
+    let before = sources.used();
+    let budget = PanelBudget {
+        bytes: bytes.clone(),
+        sources: sources.clone(),
+    };
+    assert_eq!(f.grant_with(rx, budget), Err(Errno::ENOSPC));
+    assert_eq!(sources.used(), before);
+    assert_eq!(bytes.used(), 0);
+    assert!(!f.wire.export().disclose_transfer());
+    #[cfg(feature = "experimental-resident-transfer")]
+    assert!(!bytes.disposal_started());
+}
+
+#[test]
+fn source_count_is_independent_of_bytes_and_rolls_back_the_whole_offer() {
+    let _slot = resident_test_slot();
+    let all = ImageBudget::new(3);
+    let a = all.within(2);
+    let b = all.within(2);
+    let bytes = ImageBudget::new(2 << 20);
+    refused_sources(&a, &ImageBudget::new(1));
+    assert_eq!(all.used(), 0);
+
+    let held = a.reserve(1).unwrap();
+    refused_sources(&a, &bytes);
+    assert_eq!(all.used(), 1);
+    let mut sibling = Panels::with_sources(b.clone());
+    assert_eq!((a.used(), b.used(), all.used()), (1, 2, 3));
+    drop(held);
+    // Two available in the component, just one in the parent.
+    refused_sources(&a, &bytes);
+    assert_eq!(all.used(), 2);
+    sibling.offer(0, 1);
+    sibling.request(1, 0);
+    let image = sibling.finish(1, 0, Instant::now());
+    sibling.used(0, &image);
+    drop(image);
+    #[cfg(feature = "experimental-resident-transfer")]
+    let byte_account = sibling.f.budget.clone();
+    drop(sibling);
+    #[cfg(feature = "experimental-resident-transfer")]
+    byte_account.check_disposals();
+    assert_eq!(all.used(), 0);
+}
+
+#[test]
+fn a_reader_keeps_one_target_across_close_and_reuse_until_final_release() {
+    let _slot = resident_test_slot();
+    let all = ImageBudget::new(4);
+    let account = all.within(2);
+    let mut first = Panels::with_sources(account.clone());
+    let bytes = first.f.budget.clone();
+    for n in 1..=3 {
+        first.offer(0, n);
+        first.request(n, 0);
+        let image = first.finish(n, 0, Instant::now());
+        first.used(0, &image);
+        assert_eq!(account.used(), 2);
+    }
+    first.offer(0, 4);
+    first.request(4, 0);
+    let held = first.finish(4, 0, Instant::now());
+    first.used(0, &held);
+    let other = held.clone();
+    drop(first);
+    #[cfg(feature = "experimental-resident-transfer")]
+    bytes.check_disposals();
+    assert_eq!((account.used(), all.used()), (1, 1));
+    assert!(bytes.used() > 0);
+    drop(held);
+    refused_sources(&account, &ImageBudget::new(2 << 20));
+    assert!(other.bytes().iter().all(|&b| b == 4));
+    drop(other);
+    #[cfg(feature = "experimental-resident-transfer")]
+    bytes.check_disposals();
+    assert_eq!((account.used(), all.used(), bytes.used()), (0, 0, 0));
+    let restarted = Panels::with_sources(account.clone());
+    assert_eq!(account.used(), 2);
+    drop(restarted);
+    assert_eq!(all.used(), 0);
 }

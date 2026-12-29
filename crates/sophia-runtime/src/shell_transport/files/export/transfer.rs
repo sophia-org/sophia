@@ -1,7 +1,7 @@
 //! Private panel file for a disposable owner. No ordinary negotiation
 //! selects it. The owner supplies the channel after the allocations exist.
 use super::*;
-use crate::image_budget::ImageBudget;
+use crate::private_transfer::PanelBudget;
 use crate::private_transfer::{
     Failure, Funding, Grant, Input, Offer, Receiver, Request, Scope, Step, Target,
 };
@@ -79,7 +79,7 @@ pub(in crate::shell_transport) struct Supplied {
     pub channel: u64,
     pub topology: u64,
     pub sites: Vec<Site>,
-    pub budget: ImageBudget,
+    pub budget: PanelBudget,
     pub socket: UnixStream,
     pub wake: Wake,
     pub work: Option<sophia_wake::Notifier>,
@@ -312,6 +312,13 @@ impl ShellFiles {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // Check the whole channel before reserving storage or return places.
+        // Split only after both budgets agree. An unfinished attempt rolls back.
+        let mut sources = s
+            .budget
+            .sources
+            .reserve(count as u64)
+            .map_err(|_| Errno::ENOSPC)?;
         let failure = |cause| match cause {
             Failure::Unbacked => Errno::EIO,
             Failure::Invalid => Errno::EINVAL,
@@ -319,19 +326,20 @@ impl ShellFiles {
         };
         #[cfg(feature = "experimental-resident-transfer")]
         let funds = match grants.as_slice() {
-            [a] => Vec::from(Funding::resident([*a], &s.budget).map_err(failure)?),
-            [a, b] => Vec::from(Funding::resident([*a, *b], &s.budget).map_err(failure)?),
+            [a] => Vec::from(Funding::resident([*a], &s.budget.bytes).map_err(failure)?),
+            [a, b] => Vec::from(Funding::resident([*a, *b], &s.budget.bytes).map_err(failure)?),
             _ => return Err(Errno::EINVAL.into()),
         };
         #[cfg(not(feature = "experimental-resident-transfer"))]
         let funds = match grants.as_slice() {
-            [a] => Vec::from(Funding::supplied([*a], &s.budget).map_err(failure)?),
-            [a, b] => Vec::from(Funding::supplied([*a, *b], &s.budget).map_err(failure)?),
+            [a] => Vec::from(Funding::supplied([*a], &s.budget.bytes).map_err(failure)?),
+            [a, b] => Vec::from(Funding::supplied([*a, *b], &s.budget.bytes).map_err(failure)?),
             _ => return Err(Errno::EINVAL.into()),
         };
         let stream_charge = funds[0].queue.clone();
         let mut prepared = Vec::with_capacity(count);
-        for (site, lane) in s.sites.into_iter().zip(funds) {
+        for (site, mut lane) in s.sites.into_iter().zip(funds) {
+            lane.source = Some(sources.split(1).ok_or(Errno::EINVAL)?);
             let scope = lane.grant.scope;
             let wake = s.wake.clone();
             let work = s.work.clone();

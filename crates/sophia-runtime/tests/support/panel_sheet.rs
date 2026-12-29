@@ -205,7 +205,7 @@ fn sheet_wire_never_discloses_the_byte_channel() {
     let path = b.state.socket_path().with_file_name("t533.sock");
     assert!(
         b.state
-            .arm_panel_stream(b.budget.clone(), std::sync::mpsc::sync_channel(1).0)
+            .arm_panel_stream(test_budget(&b.budget), std::sync::mpsc::sync_channel(1).0)
             .is_err()
     );
     assert!(!path.exists());

@@ -180,3 +180,39 @@ fn every_configured_role_can_register_a_default_ring_without_raising_global_budg
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+#[test]
+fn shell_source_limits_survive_attempts_and_share_one_session_total() {
+    use ShellComponentRole::{ApplicationLauncher, Bar, Dock};
+    let root = std::env::temp_dir().join(format!("panel-sources-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut owner = ShellComponentConnections::new().unwrap();
+    for (slot, role) in [Bar, ApplicationLauncher, Dock].into_iter().enumerate() {
+        owner
+            .add(
+                &format!("role{slot}"),
+                role,
+                &root.join(slot.to_string()),
+                rustix::process::geteuid().as_raw(),
+            )
+            .unwrap();
+    }
+    let old = owner.reserve_attempt(0).unwrap();
+    let bar = owner.connections[0].panel_sources.reserve(16).unwrap();
+    assert!(owner.connections[0].panel_sources.reserve(1).is_err());
+    owner.close(old).unwrap();
+    let new = owner.reserve_attempt(0).unwrap();
+    assert_ne!(old.grant, new.grant);
+    assert!(owner.connections[0].panel_sources.reserve(1).is_err());
+    let launcher = owner.connections[1].panel_sources.reserve(16).unwrap();
+    assert!(owner.connections[2].panel_sources.reserve(1).is_err());
+    drop(bar);
+    let dock = owner.connections[2].panel_sources.reserve(1).unwrap();
+    let replacement = owner.connections[0].panel_sources.reserve(15).unwrap();
+    assert!(owner.connections[0].panel_sources.reserve(1).is_err());
+    drop((replacement, dock, launcher));
+    owner.close(new).unwrap();
+    drop(owner);
+    std::fs::remove_dir_all(root).unwrap();
+}

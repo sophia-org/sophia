@@ -165,7 +165,7 @@ impl Bound {
                 })
                 .collect(),
             engine: EngineInstance::next().unwrap(),
-            budget: self.budget.clone(),
+            budget: test_budget(&self.budget),
             socket,
             report,
         }

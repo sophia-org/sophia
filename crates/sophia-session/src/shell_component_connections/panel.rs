@@ -6,6 +6,14 @@ use sophia_runtime::{PanelFault, image_budget::ImageBudget, private_transfer::St
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
+// Disposable policy. One component can use the prototype's 16 allocation
+// slots. At two destinations each, 32 targets would fill a 64-place return
+// queue. Byte, lock and actual return-place checks remain independent.
+#[cfg(target_os = "linux")]
+pub(super) const COMPONENT_SOURCES: u64 = 16;
+#[cfg(target_os = "linux")]
+pub(super) const ALL_SOURCES: u64 = 32;
+
 // A display lease can outlive its trial. Keep the observer on the
 // component through rollback, with the original epoch for attribution.
 #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
@@ -234,14 +242,17 @@ impl Connection {
         #[cfg(target_os = "linux")]
         {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
-            let budget = ImageBudget::new(64 * MIB);
+            let budget = sophia_runtime::private_transfer::PanelBudget {
+                bytes: ImageBudget::new(64 * MIB),
+                sources: self.panel_sources.clone(),
+            };
             #[cfg(not(feature = "experimental-resident-transfer"))]
             let armed = self.transport.arm_panel_stream(budget, tx);
             #[cfg(feature = "experimental-resident-transfer")]
             let armed = {
                 self.release_monitor = Some(ReleaseMonitor {
                     epoch: key.grant.connection_epoch,
-                    budget: budget.clone(),
+                    budget: budget.bytes.clone(),
                 });
                 let limit = rustix::process::getrlimit(rustix::process::Resource::Memlock);
                 #[cfg(feature = "experimental-panel-default")]

@@ -95,10 +95,11 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
     s.prepare_panel_listener().unwrap();
     let path = s.socket_path().with_file_name("t533.sock");
     let budget = ImageBudget::new(64 << 20);
+    let account = test_budget(&budget);
     let (report, faults) = std::sync::mpsc::sync_channel(1);
     assert!(!path.exists());
     #[cfg(target_os = "linux")]
-    assert!(s.arm_panel_stream(budget.clone(), report.clone()).is_err());
+    assert!(s.arm_panel_stream(account.clone(), report.clone()).is_err());
     let (mut marks, reader) = UnixStream::pair().unwrap();
     marks.set_nonblocking(true).unwrap();
     let (rx, writer) = UnixStream::pair().unwrap();
@@ -132,16 +133,16 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
     if sibling {
         use std::os::unix::fs::PermissionsExt;
         #[cfg(not(feature = "experimental-resident-transfer"))]
-        s.arm_panel_stream(budget.clone(), report.clone()).unwrap();
+        s.arm_panel_stream(account.clone(), report.clone()).unwrap();
         #[cfg(feature = "experimental-resident-transfer")]
         {
             setup = Some(
-                s.arm_resident_panel_stream(budget.clone(), report.clone(), short)
+                s.arm_resident_panel_stream(account.clone(), report.clone(), short)
                     .unwrap(),
             );
         }
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
-        assert!(s.arm_panel_stream(budget.clone(), report.clone()).is_err());
+        assert!(s.arm_panel_stream(account.clone(), report.clone()).is_err());
     }
     // The owner is the same uid but a different pid. Queue it first.
     let _foreign = other.then(|| UnixStream::connect(&path).unwrap());
@@ -272,7 +273,7 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
                     })
                     .collect(),
                 engine: EngineInstance::next().unwrap(),
-                budget: budget.clone(),
+                budget: account.clone(),
                 socket,
                 report: report.clone(),
             };

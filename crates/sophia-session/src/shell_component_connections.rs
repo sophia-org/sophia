@@ -91,6 +91,9 @@ impl std::fmt::Display for ComponentConnectionError {
 impl std::error::Error for ComponentConnectionError {}
 
 struct Connection {
+    // The slot lasts through revocation and re-negotiation.
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+    panel_sources: sophia_runtime::image_budget::ImageBudget,
     #[cfg(feature = "experimental-panel-transfer")]
     trial: Option<panel::Trial>,
     // Keep one cause through replacement. A successor never inherits it.
@@ -209,6 +212,8 @@ impl ComponentWait<'_> {
 /// and be retained with unresolved content owners on shutdown. Collection never
 /// substitutes for native/resource consumer disposition.
 pub struct ShellComponentConnections {
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+    panel_sources: sophia_runtime::image_budget::ImageBudget,
     connections: Vec<Connection>,
     epochs: ContentEpochRegistry,
     next_connection: u64,
@@ -245,6 +250,8 @@ impl ShellComponentConnections {
 
     pub fn new() -> Result<Self, ComponentConnectionError> {
         Ok(Self {
+            #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+            panel_sources: sophia_runtime::image_budget::ImageBudget::new(panel::ALL_SOURCES),
             connections: Vec::with_capacity(MAX_SHELL_COMPONENTS),
             epochs: ContentEpochRegistry::with_active_capacity(64 * MIB, MAX_SHELL_COMPONENTS)?,
             next_connection: 1,
@@ -347,6 +354,8 @@ impl ShellComponentConnections {
         let slot = self.connections.len();
         self.connections_have_dock |= role == ShellComponentRole::Dock;
         self.connections.push(Connection {
+            #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+            panel_sources: self.panel_sources.within(panel::COMPONENT_SOURCES),
             id: id.into(),
             role,
             transport,

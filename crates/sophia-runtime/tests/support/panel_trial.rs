@@ -5,7 +5,7 @@ use super::export::transfer::{CAPABILITIES, Site, Supplied, TransferFault};
 use super::*;
 use crate::EngineInstance;
 use crate::image_budget::ImageBudget;
-use crate::private_transfer::Step;
+use crate::private_transfer::{PanelBudget, Step};
 use crate::resident_slot::resident_test_slot;
 use sophia_9p::Errno;
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
@@ -160,6 +160,13 @@ const GRANT: ContentGrant = ContentGrant {
 };
 const WAIT: Duration = Duration::from_secs(10);
 
+fn test_budget(bytes: &ImageBudget) -> PanelBudget {
+    PanelBudget {
+        bytes: bytes.clone(),
+        sources: ImageBudget::new(2),
+    }
+}
+
 fn site(i: usize) -> Site {
     Site {
         scale: [1, 1],
@@ -232,6 +239,9 @@ impl Fixture {
             .unwrap();
     }
     fn grant(&mut self, socket: UnixStream) -> Result<(), Errno> {
+        self.grant_with(socket, test_budget(&self.budget))
+    }
+    fn grant_with(&mut self, socket: UnixStream, budget: PanelBudget) -> Result<(), Errno> {
         let (report, faults) = std::sync::mpsc::sync_channel(1);
         let grant = Supplied {
             report,
@@ -239,7 +249,7 @@ impl Fixture {
             channel: 17,
             topology: TOPOLOGY,
             sites: vec![site(0), site(1)],
-            budget: self.budget.clone(),
+            budget,
             socket,
             wake: self.wire.server.wake(),
             work: None,
@@ -334,9 +344,22 @@ impl Fixture {
         }
     }
     fn active(reserve: usize) -> (Self, Pipeline, sophia_9p_client::records::Fid, UnixStream) {
+        Self::active_with(reserve, ImageBudget::new(2))
+    }
+    fn active_with(
+        reserve: usize,
+        sources: ImageBudget,
+    ) -> (Self, Pipeline, sophia_9p_client::records::Fid, UnixStream) {
         let (mut f, mut c, root) = Self::attach(reserve);
         let (rx, tx) = UnixStream::pair().unwrap();
-        f.grant(rx).unwrap();
+        f.grant_with(
+            rx,
+            PanelBudget {
+                bytes: f.budget.clone(),
+                sources,
+            },
+        )
+        .unwrap();
         let (_, fid) = c.walk(root, &[b"pixel-trial"]).unwrap();
         assert!(matches!(f.reply(&mut c),Reply::Walk(ref q) if q.len()==1));
         c.lopen(fid, 2).unwrap();

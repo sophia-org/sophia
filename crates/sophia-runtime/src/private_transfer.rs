@@ -22,6 +22,15 @@ pub use reservation::{PanelBacking, PanelSetup};
 
 use receive::Incoming;
 
+/// Separate accounts for bytes and target count in the private shell trial.
+/// The owner keeps the source account across attempts for the same component.
+#[cfg(any(test, feature = "experimental-panel-transfer"))]
+#[derive(Clone)]
+pub struct PanelBudget {
+    pub bytes: ImageBudget,
+    pub sources: ImageBudget,
+}
+
 /// One data call per turn, even for a large image or a slow producer.
 pub const MAX_TURN: usize = 64 * 1024;
 /// The adapter must implement a single nonblocking receive and preserve
@@ -219,7 +228,7 @@ impl<I: Input> Receiver<I> {
         mut allocate: impl FnMut(
             &WindowImages,
             usize,
-            ImageCharge,
+            (ImageCharge, Option<std::sync::Arc<ImageCharge>>),
             T,
         ) -> Result<WindowImageStorage, Failure>,
     ) -> Result<Self, Failure> {
@@ -228,12 +237,21 @@ impl<I: Input> Receiver<I> {
             queue,
             surface,
             allowance,
+            source,
             destinations,
         } = funds;
         let images = WindowImages::new(surface, released);
+        // Both destinations keep the same target debit. A reader or pending
+        // disposal can outlive the receiver, including across a restart.
+        let source = source.map(std::sync::Arc::new);
         let mut free = Vec::with_capacity(2);
         for (reserved, place) in destinations {
-            free.push(allocate(&images, allowance, reserved, place)?);
+            free.push(allocate(
+                &images,
+                allowance,
+                (reserved, source.clone()),
+                place,
+            )?);
         }
         Ok(Self {
             input: Some(input),

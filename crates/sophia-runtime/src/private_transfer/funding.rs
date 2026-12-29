@@ -6,6 +6,7 @@ use std::sync::Arc;
 pub(crate) struct Funding<T> {
     pub(crate) grant: Grant,
     pub(crate) queue: Arc<ImageCharge>,
+    pub(crate) source: Option<ImageCharge>,
     pub(super) surface: SurfaceId,
     pub(super) allowance: usize,
     pub(super) destinations: [(ImageCharge, T); 2],
@@ -94,6 +95,7 @@ impl<T> Funding<T> {
                 grant,
                 queue: queue.clone(),
                 surface,
+                source: None,
                 allowance: usize::try_from(charge).map_err(|_| Failure::Invalid)?,
                 destinations: [destination()?, destination()?],
             });

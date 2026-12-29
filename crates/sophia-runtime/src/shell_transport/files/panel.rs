@@ -6,8 +6,7 @@ pub(super) mod listener;
 pub use super::export::transfer::TransferFault as PanelFault;
 use super::export::transfer::{Site, Supplied, SupplyError};
 use super::*;
-use crate::image_budget::ImageBudget;
-use crate::private_transfer::Step;
+use crate::private_transfer::{PanelBudget, Step};
 use crate::shell_transport::ShellTransportConnection;
 use crate::{ContentAllocationSnapshot, ContentEpochRegistry, EngineInstance};
 use sophia_9p::Errno;
@@ -60,7 +59,7 @@ pub struct PanelChannel {
     pub topology: u64,
     pub outputs: Vec<PanelOutput>,
     pub engine: EngineInstance,
-    pub budget: ImageBudget,
+    pub budget: PanelBudget,
     pub socket: UnixStream,
     pub report: std::sync::mpsc::SyncSender<PanelFault>,
 }
