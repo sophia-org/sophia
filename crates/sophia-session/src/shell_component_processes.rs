@@ -111,11 +111,67 @@ impl ShellComponentProcesses {
         if self.slots.get(slot).is_none_or(ProcessSlot::retained) {
             return Err("component process busy or unknown".into());
         }
+        let key = self.reserve_start(slot)?;
+        self.start_reserved(key, prepare, policy)
+    }
+
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "private scheduler selection follows separately")
+    )]
+    pub(crate) fn start_panel_sheet(
+        &mut self,
+        slot: usize,
+        prepare: impl FnOnce(ComponentConnectionKey, &Path) -> Result<ProcessLaunchSpec, String>,
+        policy: ShellContentAdmissionPolicy,
+    ) -> Result<ComponentConnectionKey, String> {
+        let owner = self.slots.get(slot).ok_or("unknown component")?;
+        if owner.retained() || owner.authentication.is_none() {
+            return Err("panel sheet requires fresh authentication".into());
+        }
+        if !matches!(
+            policy,
+            ShellContentAdmissionPolicy::Granted {
+                discrete_input: true
+            }
+        ) {
+            return Err("panel sheet requires discrete input".into());
+        }
+        self.connections
+            .prepare_sheet_listener(slot)
+            .map_err(|e| e.to_string())?;
+        let key = self.reserve_start(slot).inspect_err(|_| {
+            self.connections.cancel_sheet_listener(slot);
+        })?;
+        if let Err(error) = self.connections.select_sheet(key) {
+            let cleanup = self.request_stop(key).err();
+            return Err(format!("{error}; cleanup={cleanup:?}"));
+        }
+        self.start_reserved(key, prepare, policy)
+    }
+
+    fn reserve_start(&mut self, slot: usize) -> Result<ComponentConnectionKey, String> {
         let key = self
             .connections
             .reserve_attempt(slot)
             .map_err(|e| e.to_string())?;
         self.slots[slot].key = Some(key);
+        Ok(key)
+    }
+
+    fn start_reserved(
+        &mut self,
+        key: ComponentConnectionKey,
+        prepare: impl FnOnce(ComponentConnectionKey, &Path) -> Result<ProcessLaunchSpec, String>,
+        policy: ShellContentAdmissionPolicy,
+    ) -> Result<ComponentConnectionKey, String> {
+        let slot = key.slot;
         let result = (|| {
             let path = self
                 .connections

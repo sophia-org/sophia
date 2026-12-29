@@ -198,3 +198,12 @@ fn authenticated_shell_revocation_reaps_the_exact_launch_before_replacement() {
     );
     assert!(!owner.process_retained(next));
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "panel_sheet_start.rs"]
+mod panel_sheet_start;
