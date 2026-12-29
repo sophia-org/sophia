@@ -794,3 +794,24 @@ login tests and Clippy on the configuration and runtime libraries. The
 complete Mac workspace still fails to compile under `cargo test` and
 `cargo xtask check`. The failures include Linux memory seals, the
 Linux-only memory advice in ISB and GBM scanout type mismatches.
+
+## Three surfaces and startup order
+
+On December 29, 2026, the Mini saw another stock boot reach the account
+daemons without `SOPHIA_FULL_BOOT`. Console login was already disabled.
+The earlier passes did not isolate the cause. The disposable copy now
+uses the [launchctl startup hook](https://github.com/PureDarwin/PureDarwin/blob/b2385bf56d37946682209cd46994c95c7c43cc72/src/Libraries/XPC/launchctl/launchctl.c#L2421-L2424)
+to start the test once and return before the other daemons load. Three
+stock boots and both combined checks then reached the expected refusal.
+The original full image, sandbox library and both kernels stayed the same.
+
+The virtual keyboard's 3 key adds one opaque surface to the existing
+scene. The WM still chooses geometry and focus. The host compares
+visible pixels against the committed output and reports the original
+signed coordinates, including positions outside the virtual head.
+On the full and minimal disks the external three-surface check matched
+ten frames, including two clicks, a restart with an offscreen surface,
+and navigation after recovery. The two-surface control matched six
+frames on each disk. Each run required one sandbox denial and one
+retirement per launch. The visible full guest also restored the exact
+pre-restart frame. No physical devices or application windows were tested.

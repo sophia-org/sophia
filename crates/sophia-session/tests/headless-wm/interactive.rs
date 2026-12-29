@@ -1,4 +1,4 @@
-//! A private single-output Session for two synthetic, CPU-backed surfaces.
+//! A private single-output Session for synthetic, CPU-backed surfaces.
 use super::*;
 const WIDTH: usize = 640;
 const HEIGHT: usize = 360;
@@ -186,9 +186,19 @@ impl Session<'_> {
     }
     pub fn submit(&mut self, input: &str) {
         assert_eq!(self.phase, Phase::Done);
+        if input == "add" && self.reducer.scene().surfaces.len() == 2 {
+            let mut updated = self.reducer.scene().clone();
+            updated.generation += 1;
+            updated.surfaces.push(PolicySurfaceSnapshot {
+                surface: SurfaceId::new(3, 1),
+                geometry: updated.outputs[0].bounds,
+                ..updated.surfaces[0]
+            });
+            self.reducer.observe_scene(updated).unwrap();
+        }
         let scene = self.reducer.scene().clone();
         self.serial += 1;
-        let cause = if input == "reset" {
+        let cause = if matches!(input, "reset" | "add") {
             PolicyRequestCause::SceneChanged
         } else if let Some((x, y)) = input.split_once(' ') {
             let (x, y) = (x.parse::<i64>().unwrap(), y.parse::<i64>().unwrap());
@@ -236,7 +246,7 @@ impl Session<'_> {
     }
     pub fn frame(&self) -> Vec<u8> {
         let output = &self.reducer.committed()[0];
-        assert_eq!(output.placements.len(), 2);
+        assert_eq!(output.placements.len(), self.reducer.scene().surfaces.len());
         let focus = output.focus.unwrap();
         let mut frame = [34, 26, 22, 255].repeat(WIDTH * HEIGHT);
         for placement in &output.placements {
@@ -266,13 +276,23 @@ impl Session<'_> {
             let bottom = clamp(i64::from(r.y) + i64::from(r.height), HEIGHT);
             for y in top..bottom {
                 for x in left..right {
-                    let edge = x - left < 4 || right - x <= 4 || y - top < 4 || bottom - y <= 4;
+                    // Clip the pixels without moving the title bar or border.
+                    let dx = x as i64 - i64::from(r.x);
+                    let dy = y as i64 - i64::from(r.y);
+                    let edge = dx < 4
+                        || i64::from(r.width) - dx <= 4
+                        || dy < 4
+                        || i64::from(r.height) - dy <= 4;
                     let color = if edge && active {
                         [178, 236, 255, 255]
-                    } else if y - top < 26 {
+                    } else if dy < 26 {
                         [65, 50, 43, 255]
                     } else {
-                        [[160, 136, 49, 255], [95, 108, 206, 255]][index]
+                        [
+                            [160, 136, 49, 255],
+                            [95, 108, 206, 255],
+                            [113, 168, 77, 255],
+                        ][index]
                     };
                     let i = 4 * (y * WIDTH + x);
                     frame[i..i + 4].copy_from_slice(&color);

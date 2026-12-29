@@ -1,0 +1,47 @@
+"""Host-side controls for clipped synthetic surfaces on the virtual head."""
+import unittest
+
+from private_session import expected_frame
+
+
+def pixel(picture, x, y):
+    offset = 4 * (640 * y + x)
+    return picture[offset:offset + 4]
+
+
+class FrameTest(unittest.TestCase):
+    def test_offscreen_columns_never_wrap_into_adjacent_rows(self):
+        for x in (-308, 640):
+            with self.subTest(x=x):
+                rows = [(0, 8, 8, 308, 344, 0), (1, 324, 8, 308, 344, 1)]
+                original, _, _ = expected_frame(rows, 2)
+                actual, windows, focus = expected_frame([*rows, (2, x, 8, 308, 344, 0)], 3)
+                self.assertEqual(actual, original)
+                self.assertEqual(windows[2], (x, 8, 308, 344))
+                self.assertEqual(focus, 1)
+
+    def test_partial_columns_are_cropped_on_both_edges(self):
+        rows = [(0, -300, 8, 308, 344, 0), (1, 166, 8, 308, 344, 1),
+                (2, 632, 8, 308, 344, 0)]
+        picture, _, _ = expected_frame(rows, 3)
+        self.assertEqual(len(picture), 4 * 640 * 360)
+        for x in (0, 7):
+            self.assertEqual(pixel(picture, x, 34), bytes([160, 136, 49, 255]))
+        for x in (632, 639):
+            self.assertEqual(pixel(picture, x, 34), bytes([113, 168, 77, 255]))
+        for x in (8, 631):
+            self.assertEqual(pixel(picture, x, 34), bytes([34, 26, 22, 255]))
+        self.assertEqual(pixel(picture, 166, 34), bytes([178, 236, 255, 255]))
+
+    def test_identity_and_focus_are_unambiguous(self):
+        active = (0, 8, 8, 308, 344, 1)
+        other = (1, 324, 8, 308, 344, 0)
+        for rows in [[active, active], [active, (*other[:-1], 1)],
+                     [(*active[:-1], 0), other], [(0, -1, 8, 308, 344, 1), other],
+                     [active, (0, *other[1:])], [active]]:
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                expected_frame(rows, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

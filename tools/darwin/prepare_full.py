@@ -11,7 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 JOBS = "/System/Library/LaunchDaemons"
 DISABLED = ("org.puredarwin.argon", "com.apple.getty")
-JOB = JOBS + "/org.sophia.test.plist"
+BOOT = "/etc/rc.server"
 
 
 def digest(path):
@@ -59,11 +59,14 @@ def stage_root(dest):
     listing = subprocess.check_output(["debugfs", "-R", f"ls -p {JOBS}", "root.ext4"])
     if any((label + ".plist").encode() in listing for label in (*DISABLED, "org.sophia.test")):
         raise ValueError("unexpected competing launch job")
-    Path("job").write_bytes(plistlib.dumps(dict(
-        Label="org.sophia.test", ProgramArguments=["/bin/zsh", "-f", "/start-test"],
-        StandardOutPath="/dev/console", StandardErrorPath="/dev/console", RunAtLoad=True)))
+    # launchctl runs rc.server before it submits the system jobs. Hand off
+    # once and return so the rest of the full userland starts normally.
+    entries = subprocess.check_output(["debugfs", "-R", "ls -p /etc", "root.ext4"])
+    if b"/rc.server/" in entries:
+        raise ValueError("existing rc.server must be preserved")
+    Path("job").write_bytes(b"#!/bin/sh\n/bin/zsh -f /start-test </dev/null >/dev/console 2>&1 &\n")
     Path("start").write_bytes((HERE / "full_boot.zsh").read_bytes())
-    for local, guest in [("job", JOB), ("start", "/start-test")]:
+    for local, guest in [("job", BOOT), ("start", "/start-test")]:
         edit(f"write {local} {guest}")
         for field, value in [("uid", 0), ("gid", 0), ("mode", "0100644")]:
             edit(f"set_inode_field {guest} {field} {value}")

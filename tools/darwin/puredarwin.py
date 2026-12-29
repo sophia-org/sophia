@@ -195,7 +195,7 @@ def guest_status(log):
 
 
 def interact(vm, private=False):
-    keys = "Super+h/l move focus, R restarts the WM" if private else "Space steps, R resets"
+    keys = "3 adds a window, Super+h/l move focus, R restarts the WM" if private else "Space steps, R resets"
     print(f"PureDarwin ready. Click to focus, {keys}, Return or Esc quits.", flush=True)
     with open("serial", "rb") as serial:
         serial.seek(max(0, os.fstat(serial.fileno()).st_size - 1024))
@@ -337,23 +337,29 @@ def boot(binary, reference, profiles=None, full=None):
                 vm.kill()
 
 
+def run_wm(session, bundle, checking):
+    """Run the CLI fixture or an external desktop's input and frame checks."""
+    from full_guest import FullGuest
+    from sandbox_profiles import RustCheck
+
+    full = FullGuest(bundle, session.kernel, verify) if bundle else None
+    if full and checking:
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            boot(None, None, RustCheck(session.pd, session.fork), full)
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        boot(session.build(), True if checking else None, session, full)
+
+
 if __name__ == "__main__":
     from sandbox_profiles import PROFILES, ProfileCheck, RustCheck
 
     profiles = None
     if sys.argv[1:2] in (["wm"], ["wm-check"]):
         from private_session import PrivateSession
-        from full_guest import FullGuest
         if len(sys.argv) != 7 and not (len(sys.argv) == 9 and sys.argv[7] == "--full"):
             raise SystemExit("expected wm or wm-check PD PROCAGE KERNEL WM PROFILE [--full BUNDLE]")
         session = PrivateSession(*sys.argv[2:7])
-        full = FullGuest(sys.argv[8], session.kernel, verify) if len(sys.argv) == 9 else None
-        checking = sys.argv[1] == "wm-check"
-        if full and checking:
-            with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-                boot(None, None, RustCheck(session.pd, session.fork), full)
-        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-            boot(session.build(), True if checking else None, session, full)
+        run_wm(session, sys.argv[8] if len(sys.argv) == 9 else None, sys.argv[1] == "wm-check")
         raise SystemExit(0)
     if len(sys.argv) in (4, 5) and sys.argv[1] == "rust-check":
         binary = None

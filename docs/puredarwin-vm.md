@@ -68,9 +68,10 @@ tools/darwin/run wm "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE"
 tools/darwin/run wm-check "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE"
 ```
 
-In the window, click either surface or use Super+h and Super+l to move
-focus. The focused window has a gold border. R restarts the WM. Press
-Return or Escape to exit.
+Click a visible surface or use Super+h and Super+l to move focus.
+The focused window has a gold border. Press 3 to add a third synthetic
+surface. The WM chooses its position. Pressing 3 again leaves the count
+at three. R restarts the WM with the same scene. Return or Escape exits.
 
 The automated check drives the guest's USB devices through QEMU. It checks
 both columns and compares all display pixels with Engine's committed
@@ -81,6 +82,16 @@ and retire before the guest exits. The CPU fixture paints synthetic content.
 This check covers a private Session worker with a shared Factotum owner on
 a virtual display. Physical input, login, lock and application rendering
 require separate tests.
+
+The default check keeps two surfaces. An external desktop test can pass
+a Python function as `scenario` to `PrivateSession` in `tools/darwin/private_session.py`
+and call `puredarwin.run_wm(session, bundle, checking=True)`. The function
+receives `press(*qcodes)`, `click(x, y)` in scene coordinates and
+`frame(epoch, cycle, count=2)`. Each frame compares the full virtual
+display with the clipped scene and returns the original rectangles and
+focused index. The scenario must restart the WM once. The runner checks
+both launches and handles shutdown. Keep the expected placements and
+navigation rules in the desktop test.
 
 ### Full ARM64 image
 
@@ -99,9 +110,12 @@ python3 -B tools/darwin/prepare_full.py \
 ```
 
 The preparer reads the GPT and edits a scratch copy. It disables the
-Argon and console login jobs and starts a one-shot test with exclusive
-use of the display and serial console. The stock disk retains the
-upstream kernel. A second disk overlays the EFI partition with the
+Argon and console login jobs. PureDarwin's launchctl runs the test from
+`/etc/rc.server` before submitting the system jobs. That hook returns
+immediately so the guest can start the other services. The preparer
+refuses to replace an existing hook. Rebuild older bundles if startup
+stalls before `SOPHIA_FULL_BOOT`. The stock disk retains the upstream
+kernel. A second disk overlays the EFI partition with the
 development kernel. The preparer
 checks the changed disk against the raw copy and records SHA-256 digests.
 Keep the original build and transfer the whole `bundle` directory to
@@ -109,7 +123,7 @@ the Mac. Use a trusted build. The manifest detects mismatched files
 but cannot authenticate its source.
 
 ```sh
-python3 -B tools/darwin/test_full_guest.py
+PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" python3 -B -m unittest discover -s tools/darwin
 tools/darwin/run wm-check "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE" --full "$BUNDLE"
 tools/darwin/run wm "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE" --full "$BUNDLE"
 ```

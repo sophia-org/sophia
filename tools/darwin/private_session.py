@@ -1,4 +1,4 @@
-"""Build and observe a protected, two-surface Session in the ARM64 virt guest."""
+"""Build and observe a protected Session in the ARM64 virt guest."""
 import hashlib
 import os
 from pathlib import Path
@@ -10,8 +10,68 @@ import time
 HERE = Path(__file__).resolve().parent
 
 
+def expected_frame(rows, count):
+    """Paint just the visible parts of the committed rectangles, in stacking order."""
+    colors = (bytes([160, 136, 49, 255]), bytes([95, 108, 206, 255]), bytes([113, 168, 77, 255]))
+    if count not in (2, 3) or len(rows) != count or {row[0] for row in rows} != set(range(count)):
+        raise ValueError(f"unexpected placements: {rows}")
+    picture = bytearray(bytes([34, 26, 22, 255]) * (640 * 360))
+    windows = {}
+    focus = None
+    for index, x, y, width, height, active in rows:
+        if not (20 < width <= 640 and 30 < height <= 360 and 0 <= y <= 360-height):
+            raise ValueError(f"invalid column: {rows}")
+        windows[index] = (x, y, width, height)
+        if active:
+            if active != 1 or focus is not None or x < 0 or x + width > 640:
+                raise ValueError(f"expected one fully visible focus: {rows}")
+            focus = index
+        left, right = max(x, 0), min(x + width, 640)
+        if left >= right:
+            continue
+        for dy in range(height):
+            line = (bytes([65, 50, 43, 255]) if dy < 26 else colors[index]) * width
+            if active:
+                edge = bytes([178, 236, 255, 255])
+                line = edge * width if dy < 4 or dy >= height-4 else edge*4 + line[16:-16] + edge*4
+            offset = 4 * (640 * (y + dy) + left)
+            picture[offset:offset+4*(right-left)] = line[4*(left-x):4*(right-x)]
+    if focus is None:
+        raise ValueError(f"missing focus: {rows}")
+    return picture, windows, focus
+
+
+def two_windows(press, click, frame):
+    initial, focus = frame(1, 1)
+    if any(x < 0 or x+w > 640 for x, _, w, _ in initial.values()):
+        raise ValueError("two-window control requires both columns in view")
+    order = sorted(initial, key=lambda i: initial[i][0])
+    left, right = order
+    if initial[left][0] + initial[left][2] > initial[right][0]:
+        raise ValueError("expected two side-by-side columns")
+    print("Leaving the protected session idle for 47 seconds", flush=True)
+    time.sleep(47)
+    serial = 1
+    for target in ([right, left] if focus == left else [left, right]):
+        press("meta_l", "h" if target == left else "l")
+        serial += 1
+        if frame(1, serial) != (initial, target):
+            raise ValueError("keyboard focus mismatch")
+    x, y, width, height = initial[1-focus]
+    click(x + width // 2, y + height // 2)
+    if frame(1, 4) != (initial, 1-focus):
+        raise ValueError("tablet focus mismatch")
+    press("r")
+    if frame(2, 2) != (initial, 1-focus):
+        raise ValueError("WM restart changed committed layout")
+    press("meta_l", "h" if focus == left else "l")
+    if frame(2, 3) != (initial, focus):
+        raise ValueError("replacement WM did not respond")
+
+
 class PrivateSession:
-    def __init__(self, pd, fork, kernel, wm, profile):
+    def __init__(self, pd, fork, kernel, wm, profile, scenario=two_windows):
+        self.scenario = scenario
         self.pd, self.fork, self.kernel, self.wm, self.profile = (
             Path(value).resolve(strict=True) for value in (pd, fork, kernel, wm, profile)
         )
@@ -39,63 +99,30 @@ class PrivateSession:
                     **{"hold-time": 60})
             time.sleep(.12)
 
-        def frame(epoch, serial):
+        def click(x, y):
+            if not (0 <= x < 640 and 0 <= y < 360):
+                raise ValueError("click outside scene")
+            events = [dict(type="abs", data=dict(axis="x", value=2*x*32768//1280)),
+                      dict(type="abs", data=dict(axis="y", value=(40+2*y)*32768//800))]
+            for down in (True, False):
+                button = dict(type="btn", data=dict(button="left", down=down))
+                command(stream, "input-send-event", events=events + [button])
+                time.sleep(.06)
+
+        def frame(epoch, serial, count=2):
+            if epoch == 2 and serial == 2:
+                wait(b"WM refreshed 2")
             prefix = f"WM rect {epoch} {serial} ".encode()
-            wait(prefix + b"0 ")
-            wait(prefix + b"1 ")
+            for index in range(count):
+                wait(prefix + f"{index} ".encode())
             rows = [list(map(int, line[len(prefix):].split())) for line in
                     Path("serial").read_bytes().splitlines() if line.startswith(prefix)]
-            if len(rows) != 2 or sum(row[-1] for row in rows) != 1:
-                raise ValueError(f"expected two placements and one focus: {rows}")
-            picture = bytearray(bytes([34, 26, 22, 255]) * (640 * 360))
-            windows = {}
-            for index, x, y, width, height, active in rows:
-                if not (0 <= x < x+width <= 640 and 0 <= y < y+height <= 360
-                        and width > 20 and height > 30):
-                    raise ValueError(f"window outside fixture: {rows}")
-                windows[index] = (x, y, width, height)
-                body = (bytes([160, 136, 49, 255]), bytes([95, 108, 206, 255]))[index]
-                for dy in range(height):
-                    line = (bytes([65, 50, 43, 255]) if dy < 26 else body) * width
-                    if active:
-                        edge = bytes([178, 236, 255, 255])
-                        line = edge * width if dy < 4 or dy >= height-4 else edge*4 + line[16:-16] + edge*4
-                    offset = 4 * (640 * (y + dy) + x)
-                    picture[offset:offset+len(line)] = line
-                if active:
-                    focus = index
+            picture, windows, focus = expected_frame(rows, count)
             compare(stream, picture)
             print(f"WM epoch {epoch}, cycle {serial}, focus {focus}, windows {windows}", flush=True)
             return windows, focus
 
-        initial, focus = frame(1, 1)
-        order = sorted(initial, key=lambda i: initial[i][0])
-        left, right = order
-        if initial[left][0] + initial[left][2] > initial[right][0]:
-            raise ValueError("expected two side-by-side columns")
-        print("Leaving the protected session idle for 47 seconds", flush=True)
-        time.sleep(47)
-        serial = 1
-        for target in ([right, left] if focus == left else [left, right]):
-            press("meta_l", "h" if target == left else "l")
-            serial += 1
-            if frame(1, serial) != (initial, target):
-                raise ValueError("keyboard focus mismatch")
-        x, y, width, height = initial[1-focus]
-        events = [dict(type="abs", data=dict(axis="x", value=(2*x+width)*32768//1280)),
-                  dict(type="abs", data=dict(axis="y", value=(40+2*y+height)*32768//800))]
-        for down in (True, False):
-            command(stream, "input-send-event", events=events + [dict(type="btn", data=dict(button="left", down=down))])
-            time.sleep(.06)
-        if frame(1, 4) != (initial, 1-focus):
-            raise ValueError("tablet focus mismatch")
-        press("r")
-        wait(b"WM refreshed 2")
-        if frame(2, 2) != (initial, 1-focus):
-            raise ValueError("WM restart changed committed layout")
-        press("meta_l", "h" if focus == left else "l")
-        if frame(2, 3) != (initial, focus):
-            raise ValueError("replacement WM did not respond")
+        self.scenario(press, click, frame)
         press("ret")
         wait(b"EXIT=0")
         lines = Path("serial").read_bytes().splitlines()
@@ -105,4 +132,4 @@ class PrivateSession:
                 b"WM retired 1", b"WM retired 2"]:
             raise ValueError("missing sandbox or retirement evidence")
         command(stream, "quit")
-        print("PASS  Protected WM, two surfaces, keyboard, tablet, restart and exit")
+        print("PASS  Protected WM, keyboard, tablet, restart and exit")
