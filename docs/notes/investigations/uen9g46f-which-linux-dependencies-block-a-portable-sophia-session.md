@@ -815,3 +815,26 @@ and navigation after recovery. The two-surface control matched six
 frames on each disk. Each run required one sandbox denial and one
 retirement per launch. The visible full guest also restored the exact
 pre-restart frame. No physical devices or application windows were tested.
+
+## Restore a workspace after restarting the WM
+
+On December 29, 2026, the Mini tested Super+1, Super+2 and Super+3
+using the guest keyboard and the staged shortcut profile. Two empty workspaces
+produced identical pixels. The host distinguished them by checking the
+complete set of committed indicators for each cycle. An explicit end
+marker lets the host check a cycle with no rectangles.
+
+In the first visible run the WM restored the scroll offset but selected
+a column at x = −308. Its right edge was at x = 0, leaving no visible
+focus. The client now restores its remembered focus before layout.
+On both full and minimal ARM64 guests, the external desktop check
+matched twelve frames. It switched to two empty workspaces, returned
+to the scrolled scene, restarted the WM on an empty workspace, then
+verified focus and placement after returning again. Both launches
+retired after the expected sandbox denial.
+
+The visible full guest produced identical captures before leaving the
+scrolled workspace, after returning and after restarting elsewhere and
+returning. The Mini keeps the traces under
+`~/.local/state/sophia-mini/puredarwin/workspaces/`. These are virtual
+input and synthetic surfaces. No shell or login session ran.

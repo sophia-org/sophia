@@ -195,7 +195,8 @@ def guest_status(log):
 
 
 def interact(vm, private=False):
-    keys = "3 adds a window, Super+h/l move focus, R restarts the WM" if private else "Space steps, R resets"
+    keys = ("3 adds a window, Super+h/l move focus, Super+1/2/3 switch workspaces, "
+            "R restarts the WM") if private else "Space steps, R resets"
     print(f"PureDarwin ready. Click to focus, {keys}, Return or Esc quits.", flush=True)
     with open("serial", "rb") as serial:
         serial.seek(max(0, os.fstat(serial.fileno()).st_size - 1024))

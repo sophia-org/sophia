@@ -51,8 +51,11 @@ static int send_scene(void) {
                 fprintf(commands, "%u %u\n", xy[0], xy[1]) < 0)
                 break;
 #ifdef SOPHIA_PRIVATE_WM
-        } else if (command == '3') {
+        } else if (command == 'A') {
             if (fputs("add\n", commands) < 0)
+                break;
+        } else if (command >= '1' && command <= '3') {
+            if (fprintf(commands, "Super+%c\n", command) < 0)
                 break;
         } else if (command == 'H' || command == 'L') {
             if (fprintf(commands, "Super+%c\n", command == 'H' ? 'h' : 'l') < 0)
@@ -126,9 +129,11 @@ static char read_input(int keyboard, int mouse, struct viewport area, int *down,
         if (n == sizeof(event) && event[5] == 1) {
             switch (event[4]) {
 #ifdef SOPHIA_PRIVATE_WM
-            case 32: // 3 adds the third synthetic surface
-                if (!modifiers)
-                    return '3';
+            case 30: case 31: case 32: // Super+1 through Super+3
+                if (modifiers == 8 || modifiers == 128)
+                    return '1' + event[4] - 30;
+                if (event[4] == 32 && !modifiers)
+                    return 'A'; // Plain 3 adds the third synthetic surface.
                 break;
             case 11: case 15: // Super+h and Super+l
                 if (modifiers == 8 || modifiers == 128)

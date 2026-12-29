@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 def expected_frame(rows, count):
     """Paint just the visible parts of the committed rectangles, in stacking order."""
     colors = (bytes([160, 136, 49, 255]), bytes([95, 108, 206, 255]), bytes([113, 168, 77, 255]))
-    if count not in (2, 3) or len(rows) != count or {row[0] for row in rows} != set(range(count)):
+    if count not in (0, 2, 3) or len(rows) != count or {row[0] for row in rows} != set(range(count)):
         raise ValueError(f"unexpected placements: {rows}")
     picture = bytearray(bytes([34, 26, 22, 255]) * (640 * 360))
     windows = {}
@@ -36,9 +36,22 @@ def expected_frame(rows, count):
                 line = edge * width if dy < 4 or dy >= height-4 else edge*4 + line[16:-16] + edge*4
             offset = 4 * (640 * (y + dy) + left)
             picture[offset:offset+4*(right-left)] = line[4*(left-x):4*(right-x)]
-    if focus is None:
+    if count and focus is None:
         raise ValueError(f"missing focus: {rows}")
     return picture, windows, focus
+
+
+def read_frame(lines, epoch, serial, count, indicators=None):
+    def records(kind):
+        prefix = f"WM {kind} {epoch} {serial} ".encode()
+        return [list(map(int, line[len(prefix):].split()))
+                for line in lines if line.startswith(prefix)]
+
+    if indicators is not None:
+        actual = records("indicator")
+        if len(actual) != len(indicators) or dict(actual) != indicators:
+            raise ValueError(f"expected indicators {indicators}, got {actual}")
+    return expected_frame(records("rect"), count)
 
 
 def two_windows(press, click, frame):
@@ -109,15 +122,12 @@ class PrivateSession:
                 command(stream, "input-send-event", events=events + [button])
                 time.sleep(.06)
 
-        def frame(epoch, serial, count=2):
+        def frame(epoch, serial, count=2, *, indicators=None):
             if epoch == 2 and serial == 2:
                 wait(b"WM refreshed 2")
-            prefix = f"WM rect {epoch} {serial} ".encode()
-            for index in range(count):
-                wait(prefix + f"{index} ".encode())
-            rows = [list(map(int, line[len(prefix):].split())) for line in
-                    Path("serial").read_bytes().splitlines() if line.startswith(prefix)]
-            picture, windows, focus = expected_frame(rows, count)
+            wait(f"WM frame {epoch} {serial} done".encode())
+            lines = Path("serial").read_bytes().splitlines()
+            picture, windows, focus = read_frame(lines, epoch, serial, count, indicators)
             compare(stream, picture)
             print(f"WM epoch {epoch}, cycle {serial}, focus {focus}, windows {windows}", flush=True)
             return windows, focus
@@ -132,4 +142,4 @@ class PrivateSession:
                 b"WM retired 1", b"WM retired 2"]:
             raise ValueError("missing sandbox or retirement evidence")
         command(stream, "quit")
-        print("PASS  Protected WM, keyboard, tablet, restart and exit")
+        print("PASS  Protected WM, input, restart and exit")

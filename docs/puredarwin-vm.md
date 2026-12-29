@@ -71,7 +71,9 @@ tools/darwin/run wm-check "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE"
 Click a visible surface or use Super+h and Super+l to move focus.
 The focused window has a gold border. Press 3 to add a third synthetic
 surface. The WM chooses its position. Pressing 3 again leaves the count
-at three. R restarts the WM with the same scene. Return or Escape exits.
+at three. Bind Super+1, Super+2 and Super+3 in the profile to select
+workspaces. R restarts the WM with the same scene, even on an empty
+workspace. Return or Escape exits.
 
 The automated check drives the guest's USB devices through QEMU. It checks
 both columns and compares all display pixels with Engine's committed
@@ -87,11 +89,15 @@ The default check keeps two surfaces. An external desktop test can pass
 a Python function as `scenario` to `PrivateSession` in `tools/darwin/private_session.py`
 and call `puredarwin.run_wm(session, bundle, checking=True)`. The function
 receives `press(*qcodes)`, `click(x, y)` in scene coordinates and
-`frame(epoch, cycle, count=2)`. Each frame compares the full virtual
-display with the clipped scene and returns the original rectangles and
-focused index. The scenario must restart the WM once. The runner checks
-both launches and handles shutdown. Keep the expected placements and
-navigation rules in the desktop test.
+`frame(epoch, cycle, count=2, *, indicators=None)`. Each frame compares
+the full virtual display with the clipped scene and returns the original
+rectangles and focused index. Use `count=0` to require an empty background
+and no focus. Pass a mapping of slot to state bits as `indicators` to
+check the complete indicator set for that cycle. This distinguishes two
+empty workspaces whose pixels match. The scenario must restart the WM
+once. The runner checks both launches and handles shutdown. Keep the
+expected placements, indicator values and navigation rules in the
+desktop test.
 
 ### Full ARM64 image
 

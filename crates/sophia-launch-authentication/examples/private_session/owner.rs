@@ -183,7 +183,7 @@ pub fn run() {
         let mut restoring = previous.is_some();
         let restart = loop {
             let action = if next.starts_with("Super+") {
-                let binding = prepared
+                prepared
                     .candidates
                     .shortcut
                     .bindings
@@ -193,11 +193,13 @@ pub fn run() {
                             && b.steps.is_empty()
                             && b.hold_ms.is_none()
                     })
-                    .expect("unbound key");
-                let DesktopShortcutTarget::PolicyAction(action) = &binding.target else {
-                    panic!("expected policy action")
-                };
-                action
+                    .and_then(|binding| match &binding.target {
+                        DesktopShortcutTarget::PolicyAction(action) => Some(action.as_str()),
+                        _ => None,
+                    })
+                    // The bridge needs a frame even for an unbound chord.
+                    // Request the current scene without dispatching an action.
+                    .unwrap_or("reset")
             } else {
                 &next
             };

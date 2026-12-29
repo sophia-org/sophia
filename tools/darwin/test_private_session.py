@@ -1,7 +1,7 @@
 """Host-side controls for clipped synthetic surfaces on the virtual head."""
 import unittest
 
-from private_session import expected_frame
+from private_session import expected_frame, read_frame
 
 
 def pixel(picture, x, y):
@@ -10,6 +10,25 @@ def pixel(picture, x, y):
 
 
 class FrameTest(unittest.TestCase):
+    def test_empty_frame_has_only_background_and_no_focus(self):
+        lines = [b"WM rect 1 1 0 8 8 308 344 1", b"WM indicator 1 2 0 4",
+                 b"WM indicator 1 2 1 1", b"WM indicator 2 2 1 0"]
+        picture, windows, focus = read_frame(lines, 1, 2, 0, {0: 4, 1: 1})
+        self.assertEqual(picture, bytes([34, 26, 22, 255]) * (640 * 360))
+        self.assertEqual(windows, {})
+        self.assertIsNone(focus)
+        with self.assertRaises(ValueError):
+            read_frame(lines, 1, 1, 0)
+        with self.assertRaises(ValueError):
+            read_frame(lines, 1, 2, 2)
+
+    def test_indicator_rows_are_complete_and_unique(self):
+        rows = [b"WM indicator 1 2 0 4", b"WM indicator 1 2 1 1"]
+        for invalid in [rows[:1], rows + rows[:1], rows + [b"WM indicator 1 2 2 0"],
+                        [rows[0], b"WM indicator 1 2 1 0"]]:
+            with self.subTest(rows=invalid), self.assertRaises(ValueError):
+                read_frame(invalid, 1, 2, 0, {0: 4, 1: 1})
+
     def test_offscreen_columns_never_wrap_into_adjacent_rows(self):
         for x in (-308, 640):
             with self.subTest(x=x):

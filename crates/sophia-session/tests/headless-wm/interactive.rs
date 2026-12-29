@@ -200,8 +200,10 @@ impl Session<'_> {
         self.serial += 1;
         let cause = if matches!(input, "reset" | "add") {
             PolicyRequestCause::SceneChanged
-        } else if let Some((x, y)) = input.split_once(' ') {
-            let (x, y) = (x.parse::<i64>().unwrap(), y.parse::<i64>().unwrap());
+        } else if let Some((x, y)) = input.split_once(' ')
+            && let (Ok(x), Ok(y)) = (x.parse::<i64>(), y.parse::<i64>())
+        {
+            // Registered actions can also contain spaces.
             self.reducer.committed()[0]
                 .placements
                 .iter()
@@ -246,8 +248,13 @@ impl Session<'_> {
     }
     pub fn frame(&self) -> Vec<u8> {
         let output = &self.reducer.committed()[0];
-        assert_eq!(output.placements.len(), self.reducer.scene().surfaces.len());
-        let focus = output.focus.unwrap();
+        // A workspace can hide some or all of the scene's surfaces.
+        for indicator in self.reducer.indicator_publication().indicators {
+            eprintln!(
+                "WM indicator {} {} {} {}",
+                self.epoch, self.serial, indicator.slot, indicator.state_bits
+            );
+        }
         let mut frame = [34, 26, 22, 255].repeat(WIDTH * HEIGHT);
         for placement in &output.placements {
             let index = self
@@ -257,7 +264,7 @@ impl Session<'_> {
                 .iter()
                 .position(|s| s.surface == placement.surface)
                 .unwrap();
-            let active = focus == placement.surface;
+            let active = output.focus == Some(placement.surface);
             let r = placement.geometry;
             eprintln!(
                 "WM rect {} {} {index} {} {} {} {} {}",
@@ -299,6 +306,8 @@ impl Session<'_> {
                 }
             }
         }
+        // An empty projection has no rectangle lines to signal completion.
+        eprintln!("WM frame {} {} done", self.epoch, self.serial);
         frame
     }
 }
