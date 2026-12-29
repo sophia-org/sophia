@@ -31,6 +31,9 @@ mod exit_handle;
 ))]
 pub mod panel_sheet;
 mod pixel_source;
+#[cfg(all(feature = "queue-test", target_os = "linux", target_arch = "x86_64"))]
+#[path = "../tests/support/queue.rs"]
+pub mod queue_test;
 #[cfg(feature = "experimental-resident-transfer")]
 mod resident_pixels;
 #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]

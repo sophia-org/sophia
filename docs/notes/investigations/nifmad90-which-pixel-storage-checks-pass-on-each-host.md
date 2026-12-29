@@ -196,6 +196,95 @@ bound on concurrent calls and writer inheritance, fund the whole cost
 before handoff and prove final release or keep the charge. Native
 scheduling and progress under pressure remain unverified.
 
+## One confined sender per queue
+
+**2026-12-29, Crunch.** In a private Linux experiment the Runtime
+receiver could keep the queue charge until it had closed the reader
+and reaped the one permitted writer. The result depends on a trusted
+bootstrap that can do very little. The [rejection above](#two-message-queues-on-crunch)
+still applies to general clients.
+
+The [runner](../../../tools/probes/t461/README.md#one-confined-sender-per-queue)
+put the owner and its children in a fresh IPC namespace before queue
+creation. Each queue had two slots of 8,192 bytes. The owner opened a
+nonblocking reader and a separate blocking writer, removed the name and
+passed the writer to a static child. It reserved the queue and both
+images before creating the queue and registered both destinations
+before handing off the writer.
+
+Each child closed surplus descriptors and installed a filter allowing
+only reads, synchronous message sends and exit. Before the ready marker,
+the child verified that duplication, reading descriptor flags and
+querying its PID were refused. After the marker the owner checked one
+thread, descriptors 0 and 1 only, no new privileges and an active filter
+through procfs. One thread can have at most one synchronous send in
+progress. No child could start another thread or pass on the writer
+under this filter. Only the trusted test bootstrap ran before it.
+
+The two independent receivers used 1920 × 24 BGRA frames. Each new
+frame took 23 successful message reads. Both held real registered
+destinations under the ordinary 1 MiB lock limit. The fixture allowed
+65,536 bytes per queue and charged 188,416 bytes per image. It measured
+the following balances in bytes.
+
+| Event | Panel | Window | Total |
+| --- | ---: | ---: | ---: |
+| Both funded | 442,368 | 442,368 | 884,736 |
+| Panel revoked, old image still held, writer still alive | 253,952 | 442,368 | 696,320 |
+| Panel writer reaped, same image held | 188,416 | 442,368 | 630,784 |
+| Last panel reader dropped | 0 | 442,368 | 442,368 |
+| Replacement panel writer exited, reader still open | 442,368 | 442,368 | 884,736 |
+| Replacement closed, window retired without a confirmed wait | 0 | 65,536 | 65,536 |
+
+The first panel kept frame one while frame two filled its queue. The
+window published eight exact frames with the panel still full and a
+ninth after revocation. The panel refused a reservation of 188,417
+bytes, one more than its remaining balance. The same request succeeded
+after the test confirmed the writer's death by `SIGKILL`, while the old
+image was still readable. A repeated retirement check gave no second
+refund. The replacement exited normally before the local reader closed.
+In both orders the two-queue quota excluded a third creation until the
+remaining end closed.
+
+Window frame ten lacked the last byte. Publication failed and a supplied
+clock reached the deadline. The reader still saw frame nine. After its
+release the owner deliberately abandoned the wait receipt. The fixture
+kept the queue debit permanently against the grant, launch entry and
+parent. A fresh grant under that entry could no longer spend the full
+limit. The panel could still spend its own allowance. Independent test
+cleanup reaped the child and restored both kernel creation slots. This
+last case models a missing receipt, without inducing a wait failure.
+
+Ten repeat runs gave the same balances. Three altered runs had to fail.
+Room for a third queue invalidated the quota check. A changed frame
+number and invalid premultiplication reached `WrongTransfer` and
+`Format` respectively.
+
+### What remains open
+
+The payload calculation for each confined lane must allow two queued
+messages, one send and one receive in progress. That is up to 32,768
+bytes before metadata, allocator rounding, open references and the
+8,192-byte receiver buffer. The test observed full queues. It did not
+measure a blocked third send or a peak kernel allocation. The 65,536-byte
+allowance remains a test input. The application and shell accounts here
+share an artificial parent to exercise contention.
+
+The test uses `Command`, two fixed targets, a synthetic grant and a
+command pipe. No ordinary SDK can run under this four-call filter. The
+real protected launcher must establish equivalent bounds before client
+code runs, including any aliases in wrappers and concurrent calls from
+a multithreaded client. The authenticated 9P dispatcher, direct receipt
+into the private image, native scheduling under pressure, presentation
+and both SDKs still need evidence on a qualifying path. There is no
+change to revision 18 or to host admission.
+
+See `source461/bounded461/` in the [evidence directories](#evidence).
+The final isolated run is in `script-third.log`, repetitions in
+`repeat.log` and altered runs in `controls.log`. Verify
+`bounded461/proof.sha256` from `source461/`. The source patch applies to
+Sophia `3cc6f0bd8`.
+
 ## Resident panel replacement on Crunch
 
 These tests use the private Session receiver and its existing fixture

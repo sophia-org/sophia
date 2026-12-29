@@ -579,3 +579,12 @@ mod resident_charge;
 #[cfg(all(test, feature = "experimental-resident-transfer", target_os = "linux"))]
 #[path = "../tests/support/panel_pins.rs"]
 mod panel_pins;
+
+#[cfg(all(
+    test,
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "../tests/support/queue_lifetime.rs"]
+mod queue_lifetime;

@@ -112,6 +112,7 @@ them.
 | The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
 | Shell pixel ring frames: exact pixels and settlement, in one process with no display | `cargo test -p sophia-runtime --test shell_ring_workload` | the header of `crates/sophia-runtime/tests/support/ring_workload.rs` |
 | A full Linux message queue, writer lifetime and locked panel replacement | `sh tools/probes/t461/check.sh` and the isolated Rust tests | [Linux pixel queue and resident panel checks](../tools/probes/t461/README.md) |
+| Two confined Linux senders, queue charges and retirement in either order | `sh tools/probes/t461/check-confined.sh` | [One confined sender per queue](../tools/probes/t461/README.md#one-confined-sender-per-queue) |
 | Three shared slots with a cooperating producer, snapshot or direct read, software only | `tools/probes/t466/check.sh` with the reference fill | [Three shared slots](../tools/probes/t466/README.md) |
 | Compare eventfd writes on the same software frame queue | `tools/probes/t466/check-wake.sh` with the reference fill on Linux | [Wake policies](../tools/probes/t466/README.md#compare-wake-policies-on-linux) |
 | Recount the private two-process transfer, native EGL readback and wake checks | `python3 -B recount.py` in the extracted t466 archive | [Headless run](notes/investigations/zys46xgi-how-many-bytes-a-window-requests-for-a-small-redraw.md#reproduce-the-headless-run) |

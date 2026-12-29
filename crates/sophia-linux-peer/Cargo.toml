@@ -7,6 +7,8 @@ rust-version.workspace = true
 authors.workspace = true
 
 [features]
+# Kernel adapter for the private Runtime queue lifetime test.
+queue-test = []
 experimental-panel-exchange = ["dep:linux-raw-sys", "dep:rustix", "dep:sophia-ring-transport", "rustix/fs"]
 experimental-resident-transfer = ["dep:linux-raw-sys"]
 

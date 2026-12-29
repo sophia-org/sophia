@@ -62,3 +62,44 @@ prlimit --memlock=8388608:8388608 -- \
     --features experimental-resident-transfer,test-support \
     -- --ignored --test-threads=1 --nocapture
 ```
+
+## One confined sender per queue
+
+On the x86-64 Linux test host, run this separately from the other
+message queue checks.
+
+```sh
+sh tools/probes/t461/check-confined.sh
+```
+
+Use a nonroot account with the locked Rust dependencies, static C
+libraries, Python 3, Bubblewrap, procfs, `prlimit` and `timeout`. The
+runner uses the Crunch library layout under `/usr`. It needs permission
+to create an isolated IPC namespace and register the four small
+destinations. Leave the ordinary 1 MiB lock limit unchanged.
+
+The script builds the test binary and a static sender. It sets the
+disposable process's message quota to 33,152 bytes, twice the observed
+creation debit on Crunch. The check requires two creations to succeed
+and a third to fail. Other activity on the same user account or a
+different kernel layout can invalidate that precondition.
+
+The test owner creates both queues in the private namespace. Each
+writer becomes descriptor 1 of one trusted bootstrap. Descriptor 0 is
+a read-only command pipe. The sender closes the other descriptors and
+installs a syscall filter before sending the ready marker. Only reads,
+synchronous message sends and exit remain available. No ordinary SDK
+program runs under this filter.
+
+The test uses the Runtime receiver and registered destinations for
+both a panel and a window. It checks a full queue, independent window
+progress, cancellation, the last reader, both orders of process exit
+and receiver teardown, and an abandoned retirement. Expect exactly one
+passing test. The printed counts refer to the fixture's byte accounts.
+The final charge for the abandoned attempt is intentional.
+
+Each message goes through an 8,192-byte temporary buffer. Test commands
+replace a role's offer and grant, and the test supplies the expiry
+time for the short frame. This exercise gives no evidence of the full
+kernel allocation cost, an authenticated application launch or actual
+presentation. See the [recorded results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-confined-sender-per-queue).

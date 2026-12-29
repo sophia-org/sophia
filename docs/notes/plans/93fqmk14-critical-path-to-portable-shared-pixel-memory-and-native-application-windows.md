@@ -621,6 +621,14 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, confined sender.** The [private Linux test](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-confined-sender-per-queue)
+checked cancellation and final writer retirement with one confined
+task per queue. A missing retirement receipt left a lasting charge.
+That restriction would prevent an ordinary application from running.
+Keep the queue rejected for general use. Step 6 needs a bounded cost
+for all copies and references and an enforceable launch policy for
+real clients before application admission. Leave step 7 open.
+
 **2026-12-29, Linux carrier decision.** Reject the
 [two-message queue](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-message-queues-on-crunch)
 before public integration. Queue depth leaves concurrent sends outside
