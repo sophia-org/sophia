@@ -120,7 +120,7 @@ stalled frame expired. These are fixture results.
 
 | Host | SIZE_FIXED | PAGES_FIXED | READ_CANNOT_FAULT | PEER_CANNOT_BLOCK |
 | --- | --- | --- | --- | --- |
-| Linux | Two native extents checked. Full capability inventory open. | Small locked pairs passed. A larger pair was refused. | Last reader retained the bytes. Native fault and alias coverage incomplete. | Independent progress passed. The proposed queue bound failed. |
+| Linux | Two native extents checked. Full capability inventory open. | Small pairs passed at 1 MiB. Panel replacement passed in an isolated 16 MiB process. | Last reader retained the bytes. Native fault and alias coverage incomplete. | Independent progress passed. The proposed queue bound failed. |
 | FreeBSD guest | Supplied extent checked. Resident adapter refused. | No native adapter | Supplied reader lifetime only | Progress control passed. Native queue and scheduling bounds unproved. |
 | macOS | Supplied extent checked. Resident adapter refused. | No native adapter | Supplied reader lifetime only | Progress control passed. Native queue and scheduling bounds unproved. |
 | PureDarwin guest | Supplied extent checked. Resident adapter refused. | No native adapter | Supplied reader lifetime only | Progress control passed. Native queue and scheduling bounds unproved. |
@@ -140,6 +140,96 @@ drained and verified every byte after sender close. Changing only the
 sender option exceeded the proposed allowance by **294,912 payload bytes**.
 This disproves a bound based on the local option. It gives no upper bound
 on kernel memory or scheduling delays. No production grant was used.
+
+## Two-message queues on Crunch
+
+**Reject this carrier for t461.** The proposed limit of two messages
+bounds waiting payload. Session cannot yet account for all copies in
+progress or detect when the last writer gives up the queue. Keep
+`PEER_CANNOT_BLOCK` open.
+
+On Linux 6.18.71_1, the [software probe](../../../tools/probes/t461/README.md)
+opened separate read and write descriptions for each of two queues,
+removed the names and handed the writers to separate children across
+exec. Test sockets carried barriers. Neither child used the protected
+launcher. No display or 9P grant took part. The probe receives into
+8,192 bytes of scratch space before copying into the candidate image.
+The barrier tells the test when to check the short frame. Production
+still needs direct placement and its own deadline.
+
+| Control | Observed |
+| --- | --- |
+| Full queue | Two 8,192-byte messages fit. An extra byte got `EAGAIN`. A message of 8,193 bytes got `EMSGSIZE`. |
+| Duplicate writer | The child cleared its own nonblocking flag. The reader stayed nonblocking. A third full send reached its 200 ms deadline with two messages still queued. |
+| Independent queue while the first stayed full | The receiver checked 1920 × 24 in 23 turns and 1920 × 512 in 481. Each turn read one message. The 16-byte prefix counts in both totals. |
+| Incomplete third frame | The receiver got 184,335 of 184,336 bytes and retained frame two. |
+| Two separate corruptions of frame two | A wrong length and a changed last byte each caused exit 3 and retained frame one. |
+| First queue drained and reader closed | The surviving writer sent another 8,192 bytes. |
+
+A second probe lowered only its children's message quota. With the user
+account otherwise free, creation failed at 16,575 bytes and succeeded
+at 16,576. An empty, unlinked queue held by a duplicate writer prevented
+another creation at 16,576. Closing that writer restored headroom. A
+second run reproduced the same log. This measures a creation debit
+against the user's 819,200-byte allowance. The
+[Linux quota calculation](https://github.com/gregkh/linux/blob/v6.18.71/ipc/mqueue.c#L365-L384)
+accounts for 16,384 bytes of payload and 192 bytes of metadata here.
+It gives no measurement of peak kernel allocation or physical release.
+
+In upstream Linux 6.18.71 the [send path](https://github.com/gregkh/linux/blob/v6.18.71/ipc/mqueue.c#L1107-L1150)
+[allocates and copies the message](https://github.com/gregkh/linux/blob/v6.18.71/ipc/msgutil.c#L98-L121)
+before checking for a full queue, even on a nonblocking send. A blocked
+sender can keep that copy while waiting. Two queued messages plus one
+such sender account for 24,576 payload bytes in this model. This is an
+inference from the source. The probe observed the timeout and queue
+depth. The [receive path](https://github.com/gregkh/linux/blob/v6.18.71/ipc/mqueue.c#L1240-L1261)
+can refill the queue before it finishes copying and freeing the message
+it just removed. Receiver scratch, allocator costs and open references
+also need funding.
+
+The launch review found no per-launch limit on simultaneous senders.
+Launch slots, window counts and shell source counts constrain different
+resources. A single writer passed at `Startup::advance` before
+`ProtectedSpawn` can acquire aliases. Revocation must stop Session
+consumption independently. Before reconsidering this path, enforce a
+bound on concurrent calls and writer inheritance, fund the whole cost
+before handoff and prove final release or keep the charge. Native
+scheduling and progress under pressure remain unverified.
+
+## Resident panel replacement on Crunch
+
+These tests use the private Session receiver and its existing fixture
+allowances, separately from the queue experiment. At the ordinary
+1 MiB lock limit four small registration controls passed. Three of the
+four larger storage controls failed there, including a check that needs
+exactly 8 MiB. One disposable launch ran as the usual user with a
+16 MiB limit. Its 8 MiB child passed all four storage checks, including
+rollback after the second 1080p lock failed. The ordinary login retained
+its 1 MiB limit.
+
+Both panel tests passed in isolation on 4 KiB pages. A 1920 × 512 panel
+matched the revision 10 pixel oracle on 120 frames, with one request,
+status and release per frame and an empty journal after acknowledgement.
+This checks pixels and settlement. It supplies no timing comparison.
+
+The replacement test kept a reader of the 1920 × 24 panel while admitting
+the 1920 × 512 panel. With one byte too little, Session refused the
+replacement. At the exact budget the four destinations accounted for
+8,232,960 bytes in each of `VmLck` and `VmPin` on the same mappings,
+with two disabled rings. The parent charged 8,675,328 bytes including
+four 4,096-byte image allowances and two 212,992-byte stream allowances.
+After both owners stopped, the last reader saw all 184,320 bytes and held
+188,416 bytes of credit. Its release returned both counters, the ring
+count and the parent debit to zero. This covers the tested extents and
+reader lifetime. The native alias and fault review remains open.
+
+The [evidence directories](#evidence) contain `source461/mq461/`.
+See `observed.log`, `credit.log`, `pins-default.log`, `resident.log` and
+`run.w0wxHcYq/memory.log`. The two reviews are in sibling directories
+`mq-review6/` and `mq-review8/`. From `source461/` verify
+`mq461/proof.sha256`. The four source changes in `mq461/queue.patch` apply
+to Sophia `b9a135859`. The upstream files are identified by
+`mq461/kernel.sha256`.
 
 ## Linux source release
 

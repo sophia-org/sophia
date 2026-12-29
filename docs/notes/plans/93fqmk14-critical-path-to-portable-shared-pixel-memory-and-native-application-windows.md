@@ -621,6 +621,23 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-29, Linux carrier decision.** Reject the
+[two-message queue](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-message-queues-on-crunch)
+before public integration. Queue depth leaves concurrent sends outside
+the account. Closing the reader leaves a writer able to send. Keep
+step 6 closed until the launcher can bound all outstanding work and
+account for the final writer, or another carrier can prove both.
+The [large resident panel](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#resident-panel-replacement-on-crunch)
+passed the isolated pixel and lifetime controls. Step 7 still needs the
+full comparison.
+
+For the first application profile keep the existing ceilings of 1 GiB
+across Session, 512 MiB per launch entry, 256 MiB per grant and 2 s
+for validation. Keep the 500 ms handshake separate. Reduce these ceilings
+where host evidence requires it. Application source counts still need
+measurement. The shell keeps its separate 64 MiB account and the limits
+of 16 sources per component and 32 across Session.
+
 **2026-12-29, private Linux checks.** Session now
 [charges the pixel queue before bind](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#pixel-listener-and-window-checks-on-crunch-2026-12-29).
 Both SDKs settled retained frames beside a stalled window. The

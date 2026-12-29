@@ -487,7 +487,13 @@ fn private_panel_matches_revision_ten_pixels() {
     exact_frames(24);
 }
 
-// The two large destinations exceed the resident test host's lock budget.
+#[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+#[test]
+#[ignore = "isolated resident registration for two 1920 by 512 destinations"]
+fn resident_large_panel_matches_revision_ten_pixels() {
+    exact_frames(512);
+}
+
 #[cfg(not(feature = "experimental-resident-transfer"))]
 #[test]
 fn supplied_large_panel_matches_revision_ten_pixels() {

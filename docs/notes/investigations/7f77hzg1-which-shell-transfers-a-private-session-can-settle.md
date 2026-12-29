@@ -7,6 +7,14 @@ tags: [investigation, rendering, session]
 ---
 # Which shell transfers a private Session can settle
 
+## Large panel and queue lifetime on Crunch, 2026-12-29
+
+A [disposable launch with a higher lock limit](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#resident-panel-replacement-on-crunch)
+completed the 120-frame resident check at 1920 × 512 and the replacement
+test through the last reader. The [two-message queue experiment](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-message-queues-on-crunch)
+left simultaneous sends and the last writer outside Session's accounting.
+Keep the private test path separate from host admission.
+
 ## Pixel listener and window checks on Crunch, 2026-12-29
 
 At `35e4516b4`, a peer could connect to `pixel-v1.sock` before Session
