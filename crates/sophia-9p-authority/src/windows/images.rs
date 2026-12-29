@@ -10,6 +10,60 @@ use super::pixel_channel::ChannelState;
 use super::pixels::{FrameCopy, PixelWork, RingWork, Shared, WindowPixels};
 use super::{Client, Node, Window, WindowExport};
 
+// The private transfer trial borrows the application's real Create and
+// Configure history. It has no ring, mapping or public frame records.
+#[cfg(any(test, feature = "test-support"))]
+impl WindowExport {
+    fn transfer_size(
+        &self,
+        connection: ConnectionId,
+        name: WindowName,
+        grant: super::PixelGrant,
+        serial: u64,
+    ) -> Option<super::configures::Sized> {
+        let client = self.clients.get(&connection)?;
+        let channel = client.channel.as_ref()?;
+        if channel.state != ChannelState::Open || channel.grant != grant {
+            return None;
+        }
+        let window = client.windows.get(&name)?;
+        if window.pixels.as_ref()?.requested_ring() {
+            return None;
+        }
+        window.queue.configures.live(serial)
+    }
+
+    /// Pixel dimensions of a Configure actually read by this window.
+    pub fn transfer_configure(
+        &self,
+        connection: ConnectionId,
+        name: WindowName,
+        grant: super::PixelGrant,
+        serial: u64,
+    ) -> Option<(u32, u32)> {
+        let size = self.transfer_size(connection, name, grant, serial)?;
+        Some((size.width.try_into().ok()?, size.height.try_into().ok()?))
+    }
+
+    /// Only a complete image may answer a Configure and retire older sizes.
+    pub fn accept_transfer(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        grant: super::PixelGrant,
+        serial: u64,
+    ) -> bool {
+        let Some(size) = self.transfer_size(connection, name, grant, serial) else {
+            return false;
+        };
+        let Some(window) = self.window(connection, name) else {
+            return false;
+        };
+        window.queue.configures.accepted(size);
+        true
+    }
+}
+
 impl WindowExport {
     /// The next thing to do for this connection. Take all of it in each turn.
     pub fn pixel_work(&mut self, connection: ConnectionId) -> Option<PixelWork> {

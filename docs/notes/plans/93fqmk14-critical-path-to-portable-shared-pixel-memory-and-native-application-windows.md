@@ -570,10 +570,17 @@ Two questions about the candidate are open:
 
 ### t533
 
+**2026-12-29, private prototype.** The [window controls](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md)
+exercise the same bounded receiver as the CPU panel. An incomplete
+window can expire while another presents. The first window keeps its
+previous picture. The [evidence rules](xzv9dytc-keep-display-pixels-in-session-owned-storage.md#evidence-before-enabling-a-host)
+apply separately on each host. [t444](#t444) owns that proof and the SDK
+work. [t466](#t466) owns the cost comparison.
+
 **2026-12-29.** The [paired Linux bar](../../panel-sheet.md) now uses the
 Session-owned GPU copy by default on one active output. This updates the
-earlier rollout plan for that profile. The shared application path,
-portable host checks and cost comparison remain open.
+earlier rollout plan for that profile. Production application transport
+remains unchanged.
 
 The original plan from 2026-12-27 follows.
 

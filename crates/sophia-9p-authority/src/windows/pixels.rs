@@ -246,6 +246,11 @@ pub(super) struct WindowPixels {
 }
 
 impl WindowPixels {
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn requested_ring(&self) -> bool {
+        self.last_request != 0
+    }
+
     pub(super) fn close_ring_file(&mut self) {
         self.ring_open = false;
         self.last_control.clear();

@@ -10,8 +10,9 @@ tags: [plan, 9p, rendering]
 
 The [GPU panel guide](../../panel-sheet.md) describes the revision 17
 bar deployed in the paired Linux desktop. The revision 16 CPU rehearsal
-below is historical. Ordinary applications, SDK parity and qualification
-on other hosts remain separate tasks.
+below is historical. The [ordinary window trial](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md)
+reuses its bounded receiver in Session tests. Production application
+support, SDK parity and host qualification remain separate tasks.
 
 ## Scope and exit
 

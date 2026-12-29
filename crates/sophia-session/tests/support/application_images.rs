@@ -450,21 +450,25 @@ impl Application {
         let window = app.window;
         app.ring = app.open(&[b"windows", window.as_bytes(), b"pixel-ring-v1"], 2);
         app.frames = app.open(&[b"windows", window.as_bytes(), b"frames"], 2);
-        let settings = app.open(&[b"pixel-channel-v1"], 0);
-        let Record::Channel(channel) = app.record(settings, Family::Channel, 160) else {
+        app.join_channel(directory);
+        app
+    }
+
+    fn join_channel(&mut self, directory: &Path) {
+        let settings = self.open(&[b"pixel-channel-v1"], 0);
+        let Record::Channel(channel) = self.record(settings, Family::Channel, 160) else {
             panic!("Channel comes first");
         };
-        app.epochs = channel.epochs;
+        self.epochs = channel.epochs;
         let name = &channel.endpoint[..channel.endpoint_length as usize];
         let path = directory.join(std::str::from_utf8(name).unwrap());
         let address = rustix::net::SocketAddrUnix::new(path).unwrap();
-        rustix::net::connect(&app.channel, &address).unwrap();
+        rustix::net::connect(&self.channel, &address).unwrap();
         let hello = application_hello(1, &channel.epochs);
         let flags = rustix::net::SendFlags::empty();
-        assert_eq!(rustix::net::send(&app.channel, &hello, flags), Ok(40));
-        let ready = app.record(settings, Family::Channel, 160);
+        assert_eq!(rustix::net::send(&self.channel, &hello, flags), Ok(40));
+        let ready = self.record(settings, Family::Channel, 160);
         assert!(matches!(ready, Record::ChannelReady(_)));
-        app
     }
 
     fn request(&mut self, request: u64, capacity: usize, returned: Option<RingRef>) -> Granted {
@@ -893,3 +897,6 @@ fn one_picture(served: &Served, output: &std::process::Output) {
 
 #[path = "application_rings.rs"]
 mod rings;
+
+#[path = "application_transfer.rs"]
+mod transfer;

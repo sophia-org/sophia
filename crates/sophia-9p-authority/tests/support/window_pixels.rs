@@ -7,6 +7,9 @@ use sophia_protocol::pixel_ring::{
     RingRef, RingRefusedReason, RingRequest, RingReturn, Role, SlotUse, v2, window_target,
 };
 
+#[path = "window_transfer.rs"]
+mod transfer;
+
 const CHANNEL: &[u8] = b"pixel-channel-v1";
 const RING: &[u8] = b"pixel-ring-v1";
 const EALREADY: u32 = 114;
