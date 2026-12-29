@@ -43,31 +43,7 @@ impl RingClient {
         };
         let mut peer = raw::Peer::connect(path);
         peer.set_revision(10);
-        let version = [
-            65_536u32.to_le_bytes().as_slice(),
-            &8u16.to_le_bytes(),
-            b"9P2000.L",
-        ]
-        .concat();
-        assert_eq!(peer.rpc(100, &version).unwrap().0, 101);
-        let auth = [
-            10u32.to_le_bytes().as_slice(),
-            &[0; 4],
-            &u32::MAX.to_le_bytes(),
-        ]
-        .concat();
-        assert_eq!(peer.rpc(102, &auth).unwrap().0, 103);
-        let attach = [
-            1u32.to_le_bytes().as_slice(),
-            &10u32.to_le_bytes(),
-            &[0; 4],
-            &u32::MAX.to_le_bytes(),
-        ]
-        .concat();
-        assert_eq!(peer.rpc(104, &attach).unwrap().0, 105);
-        peer.open(2, b"events", 0);
-        peer.open(3, b"submit", 1);
-        peer.open(4, b"ack", 1);
+        peer.authenticate();
         let negotiate = encode_shell_file_negotiate(
             ShellFileHeader {
                 kind: ShellFileKind::Negotiate,

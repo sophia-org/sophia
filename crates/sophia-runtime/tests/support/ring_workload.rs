@@ -244,7 +244,7 @@ pub fn run(workload: Workload, mut inspect: impl FnMut(u64, &[u8])) -> Run {
     let name = std::thread::current().name().unwrap_or("run").to_owned();
     let directory = std::env::temp_dir().join(format!("ring-{}-{name}", std::process::id()));
     let (mut transport, mut epochs) = listen(&directory, workload.height);
-    let (mut owner, worker) = Worker::of(|| {
+    let (mut owner, worker) = Worker::of("isb-validation", || {
         ShellIsbImageOwner::new(limits().max_resource_bytes as usize, 65_536).unwrap()
     });
     let path = transport.socket_path().to_owned();

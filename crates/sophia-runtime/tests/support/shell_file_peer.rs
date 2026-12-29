@@ -40,6 +40,35 @@ impl Peer {
         }
     }
 
+    /// Attach on the supplied authentication fid and open the journal files.
+    pub fn authenticate(&mut self) {
+        let version = [
+            65_536u32.to_le_bytes().as_slice(),
+            &8u16.to_le_bytes(),
+            b"9P2000.L",
+        ]
+        .concat();
+        assert_eq!(self.rpc(100, &version).unwrap().0, 101);
+        let auth = [
+            10u32.to_le_bytes().as_slice(),
+            &[0; 4],
+            &u32::MAX.to_le_bytes(),
+        ]
+        .concat();
+        assert_eq!(self.rpc(102, &auth).unwrap().0, 103);
+        let attach = [
+            1u32.to_le_bytes().as_slice(),
+            &10u32.to_le_bytes(),
+            &[0; 4],
+            &u32::MAX.to_le_bytes(),
+        ]
+        .concat();
+        assert_eq!(self.rpc(104, &attach).unwrap().0, 105);
+        self.open(2, b"events", 0);
+        self.open(3, b"submit", 1);
+        self.open(4, b"ack", 1);
+    }
+
     pub fn into_stream(self) -> UnixStream {
         self.stream
     }
@@ -324,6 +353,10 @@ impl Peer {
     /// Refusal tests may observe export teardown before its final read reply.
     /// Return I/O errors so the caller can check them against the owner's result.
     pub fn try_next_event(&mut self) -> io::Result<Vec<u8>> {
+        self.try_event_with(|rest| u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize)
+    }
+
+    pub fn try_event_with(&mut self, size_of: impl Fn(&[u8]) -> usize) -> io::Result<Vec<u8>> {
         if let Some(bytes) = self.queued.pop_front() {
             return Ok(bytes);
         }
@@ -331,7 +364,8 @@ impl Peer {
         self.offset += bytes.len() as u64;
         let mut rest = &bytes[..];
         while !rest.is_empty() {
-            let size = u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize;
+            let size = size_of(rest);
+            assert!((4..=rest.len()).contains(&size));
             self.queued.push_back(rest[..size].to_vec());
             rest = &rest[size..];
         }

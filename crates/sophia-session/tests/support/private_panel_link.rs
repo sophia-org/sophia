@@ -146,3 +146,7 @@ fn panel_default_lean_permissions_stay_with_the_fresh_recovery() {
 #[cfg(all(target_os = "linux", feature = "experimental-panel-default"))]
 #[path = "private_panel_wire.rs"]
 mod wire;
+
+#[cfg(target_os = "linux")]
+#[path = "private_panel_progress.rs"]
+mod progress;
