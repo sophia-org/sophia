@@ -5,6 +5,8 @@ use sophia_runtime::private_transfer::{Failure, Offer, Request, Step};
 
 #[path = "application_receiver.rs"]
 mod receiver;
+#[path = "application_transfer_workload.rs"]
+mod workload;
 
 const EXTENT: (u32, u32) = (9, 5);
 const BYTES: usize = 9 * 5 * 4;
@@ -197,6 +199,42 @@ impl Lane {
         assert_eq!(self.turn(owner, now), Ok(Step::Complete));
     }
 
+    fn receive(
+        &mut self,
+        owner: &mut Owner,
+        request: Request,
+        payload: &[u8],
+        now: Instant,
+    ) -> usize {
+        assert_eq!(request.bytes, payload.len());
+        self.sender.write_all(&request.frame.to_le_bytes()).unwrap();
+        self.sender
+            .write_all(&(request.bytes as u64).to_le_bytes())
+            .unwrap();
+        let mut sent = 0;
+        let mut turns = 0;
+        loop {
+            turns += 1;
+            assert!(
+                turns <= payload.len() / 1024 + 32,
+                "transfer made no progress"
+            );
+            if sent < payload.len() {
+                match self.sender.write(&payload[sent..]) {
+                    Ok(n) => sent += n,
+                    Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock),
+                }
+            }
+            match self.turn(owner, now).unwrap() {
+                Step::Complete => break,
+                Step::Progress => (),
+                step => panic!("unexpected receive result {step:?}"),
+            }
+        }
+        assert_eq!(sent, payload.len());
+        turns
+    }
+
     fn publish(&self, owner: &mut Owner) -> Result<ImageEvent, Failure> {
         owner.transfer_publish(self.window)
     }
@@ -206,7 +244,7 @@ impl Lane {
         self.present(owner, frame, pixels);
     }
 
-    fn present(&self, owner: &mut Owner, frame: u64, pixels: &[u8]) {
+    fn present(&self, owner: &mut Owner, frame: u64, pixels: &[u8]) -> Option<Rect> {
         let ImageEvent::Accepted(name, image) = self.publish(owner).unwrap() else {
             panic!("no accepted image")
         };
@@ -221,6 +259,7 @@ impl Lane {
         assert_eq!(used.image.bytes(), pixels);
         assert_eq!(owner.queue.shown(id).unwrap().image, id);
         assert!(owner.queue.shown(id).is_none());
+        used.damage
     }
 }
 
@@ -272,32 +311,11 @@ fn check_repair(name: &str, width: u32, height: u32) {
             pixels[0] = 0;
         }
         let payload = if frame == 3 { &changed } else { &pixels };
-        assert_eq!(request.bytes, payload.len());
-        lane.sender.write_all(&request.frame.to_le_bytes()).unwrap();
-        lane.sender
-            .write_all(&(request.bytes as u64).to_le_bytes())
-            .unwrap();
-        let mut sent = 0;
-        let mut turns = 0;
-        loop {
-            turns += 1;
-            assert!(
-                turns <= payload.len() / 1024 + 32,
-                "transfer made no progress"
-            );
-            if sent < payload.len() {
-                match lane.sender.write(&payload[sent..]) {
-                    Ok(n) => sent += n,
-                    Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock),
-                }
-            }
-            match lane.turn(&mut owner, now).unwrap() {
-                Step::Complete => break,
-                Step::Progress => (),
-                step => panic!("unexpected receive result {step:?}"),
-            }
-        }
-        assert_eq!(sent, payload.len());
+        let turns = lane.receive(&mut owner, request, payload, now);
+        eprintln!(
+            "{width}x{height} repair frame={frame} requested={} turns={turns}",
+            request.bytes
+        );
         assert!(turns > 1, "even the patch spans several row vectors");
         lane.present(&mut owner, frame, &pixels);
     }
