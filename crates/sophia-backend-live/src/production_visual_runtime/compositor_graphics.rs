@@ -519,6 +519,31 @@ impl LiveProductionVisualRuntime {
         self.retained_output_head_composition_frames_from_sources(native_scanout, &source_set)
     }
 
+    /// The CPU backing never samples a private panel. Native heads build their
+    /// own full lists and resolve the lease against the active panel source.
+    pub(super) fn cpu_backing_display_list(
+        &self,
+        committed: &[CommittedSurfaceState],
+        order: &[SurfaceId],
+    ) -> Result<CompositorDisplayList, CompositorDisplayListError> {
+        let list = self.display_list(committed, order)?;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let list = {
+            let mut list = list;
+            list.commands.retain(|command| {
+                !matches!(command, CompositorDisplayCommand::ContentImage(image)
+                    if image.resource.shell().is_some_and(|lease| lease.is_panel_sheet()))
+            });
+            list
+        };
+        Ok(list)
+    }
+
     pub(super) fn display_list(
         &self,
         committed_surfaces: &[CommittedSurfaceState],
