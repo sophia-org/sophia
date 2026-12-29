@@ -41,12 +41,17 @@ def expected_frame(rows, count):
     return picture, windows, focus
 
 
-def read_frame(lines, epoch, serial, count, indicators=None):
+def read_frame(lines, epoch, serial, count, indicators=None, *, rejected=False):
     def records(kind):
         prefix = f"WM {kind} {epoch} {serial} ".encode()
         return [list(map(int, line[len(prefix):].split()))
                 for line in lines if line.startswith(prefix)]
 
+    prefix = f"WM outcome {epoch} {serial} ".encode()
+    outcomes = [line[len(prefix):] for line in lines if line.startswith(prefix)]
+    expected = b"RejectedInvalid" if rejected else b"Committed"
+    if outcomes != [expected]:
+        raise ValueError(f"expected {expected!r}, got {outcomes!r}")
     if indicators is not None:
         actual = records("indicator")
         if len(actual) != len(indicators) or dict(actual) != indicators:
@@ -122,12 +127,15 @@ class PrivateSession:
                 command(stream, "input-send-event", events=events + [button])
                 time.sleep(.06)
 
-        def frame(epoch, serial, count=2, *, indicators=None):
+        def frame(epoch, serial, count=2, *, indicators=None, rejected=False):
             if epoch == 2 and serial == 2:
                 wait(b"WM refreshed 2")
             wait(f"WM frame {epoch} {serial} done".encode())
             lines = Path("serial").read_bytes().splitlines()
-            picture, windows, focus = read_frame(lines, epoch, serial, count, indicators)
+            picture, windows, focus = read_frame(
+                lines, epoch, serial, count, indicators, rejected=rejected)
+            if rejected:
+                print(f"WM epoch {epoch}, cycle {serial}, RejectedInvalid", flush=True)
             compare(stream, picture)
             print(f"WM epoch {epoch}, cycle {serial}, focus {focus}, windows {windows}", flush=True)
             return windows, focus

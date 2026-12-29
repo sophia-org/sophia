@@ -145,9 +145,20 @@ impl Session<'_> {
             }
             Event::Projection(proposal) => {
                 assert_eq!(self.phase, Phase::Proposal);
-                let staged = self.reducer.stage_proposal(&proposal).unwrap();
-                let outcome = self.reducer.commit_staged(staged);
-                assert_eq!(outcome, PolicyProjectionOutcome::Committed);
+                // The CPU fixture has no asynchronous frontend settlement.
+                // Apply consumes the request even on a rejected proposal.
+                let serial = self.reducer.commit_serial();
+                let outcome = self.reducer.apply_proposal(&proposal);
+                match outcome {
+                    PolicyProjectionOutcome::Committed => {
+                        assert_eq!(self.reducer.commit_serial(), serial + 1);
+                    }
+                    PolicyProjectionOutcome::RejectedInvalid => {
+                        assert_eq!(self.reducer.commit_serial(), serial);
+                    }
+                    other => panic!("unexpected projection outcome: {other:?}"),
+                }
+                eprintln!("WM outcome {} {} {outcome:?}", self.epoch, self.serial);
                 self.phase = Phase::Outcome;
                 Command::ProjectionOutcome {
                     transaction: proposal.transaction,

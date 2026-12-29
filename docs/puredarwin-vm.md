@@ -89,13 +89,17 @@ The default check keeps two surfaces. An external desktop test can pass
 a Python function as `scenario` to `PrivateSession` in `tools/darwin/private_session.py`
 and call `puredarwin.run_wm(session, bundle, checking=True)`. The function
 receives `press(*qcodes)`, `click(x, y)` in scene coordinates and
-`frame(epoch, cycle, count=2, *, indicators=None)`. Each frame compares
+`frame(epoch, cycle, count=2, *, indicators=None, rejected=False)`. Each frame compares
 the full virtual display with the clipped scene and returns the original
 rectangles and focused index. Use `count=0` to require an empty background
 and no focus. Pass a mapping of slot to state bits as `indicators` to
 check the complete indicator set for that cycle. This distinguishes two
-empty workspaces whose pixels match. The scenario must restart the WM
-once. The runner checks both launches and handles shutdown. Keep the
+empty workspaces whose pixels match.
+
+The host expects one committed outcome per frame. For a separate test
+peer, pass `rejected=True` to require `RejectedInvalid` on that cycle.
+Check that the previous layout stays visible and that the same connection
+can commit the next action. The scenario must restart the WM once. The runner checks both launches and handles shutdown. Keep the
 expected placements, indicator values and navigation rules in the
 desktop test.
 

@@ -11,7 +11,8 @@ def pixel(picture, x, y):
 
 class FrameTest(unittest.TestCase):
     def test_empty_frame_has_only_background_and_no_focus(self):
-        lines = [b"WM rect 1 1 0 8 8 308 344 1", b"WM indicator 1 2 0 4",
+        lines = [b"WM outcome 1 1 Committed", b"WM outcome 1 2 Committed",
+                 b"WM rect 1 1 0 8 8 308 344 1", b"WM indicator 1 2 0 4",
                  b"WM indicator 1 2 1 1", b"WM indicator 2 2 1 0"]
         picture, windows, focus = read_frame(lines, 1, 2, 0, {0: 4, 1: 1})
         self.assertEqual(picture, bytes([34, 26, 22, 255]) * (640 * 360))
@@ -27,7 +28,18 @@ class FrameTest(unittest.TestCase):
         for invalid in [rows[:1], rows + rows[:1], rows + [b"WM indicator 1 2 2 0"],
                         [rows[0], b"WM indicator 1 2 1 0"]]:
             with self.subTest(rows=invalid), self.assertRaises(ValueError):
-                read_frame(invalid, 1, 2, 0, {0: 4, 1: 1})
+                read_frame([b"WM outcome 1 2 Committed", *invalid], 1, 2, 0, {0: 4, 1: 1})
+
+    def test_same_pixels_cannot_substitute_for_a_refusal(self):
+        refusal = b"WM outcome 1 2 RejectedInvalid"
+        commit = b"WM outcome 1 2 Committed"
+        read_frame([refusal], 1, 2, 0, rejected=True)
+        for rows in ([], [commit], [refusal, refusal], [refusal, commit],
+                     [b"WM outcome 2 2 RejectedInvalid"]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                read_frame(rows, 1, 2, 0, rejected=True)
+        with self.assertRaises(ValueError):
+            read_frame([refusal], 1, 2, 0)
 
     def test_offscreen_columns_never_wrap_into_adjacent_rows(self):
         for x in (-308, 640):

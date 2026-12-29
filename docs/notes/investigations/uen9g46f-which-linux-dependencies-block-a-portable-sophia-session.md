@@ -838,3 +838,20 @@ scrolled workspace, after returning and after restarting elsewhere and
 returning. The Mini keeps the traces under
 `~/.local/state/sophia-mini/puredarwin/workspaces/`. These are virtual
 input and synthetic surfaces. No shell or login session ran.
+
+## Reject one proposal and keep the last frame
+
+The Session test in `tests/support/policy_rejected_cycle.rs` already
+covers rejection and retry without presenting a frame. On December 29,
+2026, a separate protected test peer sent a valid record naming a
+surface state generation newer than the scene. The ordinary guest
+reducer returned `RejectedInvalid` without advancing its commit serial.
+The peer observed the refusal. The host required that outcome and
+compared the whole display against the preceding layout.
+
+The full and minimal ARM64 runs each matched six frames. A second
+key on the same connection committed the movement. The replacement
+WM recovered that layout and responded to a click. The initial trial
+omitted the profile's pointer focus capability and stopped at admission.
+The peer now reads the staged policy settings before negotiating.
+The Mini keeps the logs in `~/.local/state/sophia-mini/puredarwin/rejection/`.
