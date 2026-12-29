@@ -25,6 +25,9 @@ impl Readers {
     pub(super) fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
     }
+    pub(super) fn quarantine(&self) {
+        self.failed.store(true, Ordering::Release);
+    }
     fn flag(&self, slot: Slot) -> &AtomicBool {
         &self.busy[match slot {
             Slot::A => 0,
@@ -150,7 +153,7 @@ impl<F: ReadFence> Reading<F> {
     fn abandon(&mut self) {
         if let Some(picture) = self.picture.take() {
             let readers = &picture.0.readers;
-            readers.failed.store(true, Ordering::Release);
+            readers.quarantine();
             readers.wake.notify();
         }
     }

@@ -218,3 +218,84 @@ fn a_visible_present_carries_the_change_on_every_output_it_draws() {
         scene.target.teardown();
     }
 }
+
+#[cfg(all(
+    feature = "experimental-panel-loan",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn client_present_with_a_retained_panel_sheet() {
+    let outputs = [outputs()[0]];
+    let output = outputs[0];
+    let mut scene = desktop(&outputs);
+    let placement = sophia_runtime::ContentAllocationSnapshot {
+        native_opening: None,
+        output: ContentOutputId {
+            id: output.id.raw(),
+            generation: 1,
+        },
+        allocation: ContentAllocationId {
+            id: 1,
+            generation: 1,
+        },
+        scale_generation: 1,
+        scale_numerator: 1,
+        scale_denominator: 1,
+        role: 1,
+        edge: 1,
+        margins: ContentMargins::default(),
+        logical: ContentLogicalRect {
+            x: 0,
+            y: 0,
+            width: 4,
+            height: 2,
+        },
+        pixel: ContentPixelRect {
+            x: 0,
+            y: 0,
+            width: 4,
+            height: 2,
+        },
+        parent: ContentAllocationId::default(),
+        anchor_parent_rect: ContentPixelRect::default(),
+        allowed_reservation_extent: 2,
+    };
+    let mut store =
+        sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(grant())).unwrap();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let key = store.fixture_sheet_copy(&placement, wake.notifier());
+    let lease = store
+        .lease(
+            grant(),
+            ContentResourceId {
+                id: 1,
+                generation: 1,
+            },
+        )
+        .unwrap();
+    assert!(key.matches(&lease) && lease.cpu_bytes().is_none());
+    let mut target = Target::new(&outputs);
+    assert!(
+        scene
+            .runtime
+            .set_shell_component_content_on_target(
+                shell_frame(output, 1, lease),
+                LiveShellContentLayer::Shell,
+                &scene.scene,
+                Some(&mut target),
+            )
+            .unwrap()
+    );
+    target.complete(output.id);
+    scene.runtime.publish_presented_input_layers(&target);
+    let focus = scene.application;
+    let unchanged = layout(&scene, &[]);
+    present_cycle(&mut scene, &outputs, Client::Visible, focus, &unchanged);
+    assert_eq!(
+        scene.runtime.present_scheduler.in_flight_transaction(),
+        Some(TransactionId::from_raw(910))
+    );
+    scene.target.teardown();
+}

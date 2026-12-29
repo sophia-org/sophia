@@ -92,7 +92,8 @@ impl LiveProductionVisualRuntime {
         } else {
             let presentation_order =
                 raised_presentation_order(&self.presentation_order, raised_surface);
-            let display_list = self.display_list(&committed_surfaces, &presentation_order)?;
+            let display_list =
+                self.cpu_backing_display_list(&committed_surfaces, &presentation_order)?;
             let output = output_descriptors
                 .first()
                 .copied()
@@ -136,7 +137,8 @@ impl LiveProductionVisualRuntime {
             let committed_surfaces = self.committed_surfaces().to_vec();
             let presentation_order =
                 raised_presentation_order(&self.presentation_order, raised_surface);
-            let display_list = self.display_list(&committed_surfaces, &presentation_order)?;
+            let display_list =
+                self.cpu_backing_display_list(&committed_surfaces, &presentation_order)?;
             let output = output_descriptors
                 .first()
                 .copied()

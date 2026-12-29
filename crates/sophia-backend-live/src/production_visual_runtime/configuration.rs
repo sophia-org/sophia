@@ -284,6 +284,6 @@ impl LiveProductionVisualRuntime {
         self.focused_surface = focus;
         let presentation_order =
             raised_presentation_order(&self.presentation_order, raised_surface);
-        self.display_list(committed, &presentation_order)
+        self.cpu_backing_display_list(committed, &presentation_order)
     }
 }

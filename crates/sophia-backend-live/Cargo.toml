@@ -30,7 +30,7 @@ rustix = { workspace = true, features = ["fs", "std"] }
 sophia-linux-peer = { path = "../sophia-linux-peer" }
 stats_alloc = "=0.1.10"
 drm-ffi = "0.9.1"
-sophia-runtime = { path = "../sophia-runtime" }
+sophia-runtime = { path = "../sophia-runtime", features = ["test-support"] }
 sophia-xshmfence = { path = "../sophia-xshmfence" }
 
 [features]

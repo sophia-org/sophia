@@ -326,6 +326,12 @@ impl Lane {
     }
     fn poison(&mut self) {
         self.unknown = true;
+        // A worker can already have posted Done and be waiting in recv.
+        // Mark the whole reservation uncertain before closing that mailbox,
+        // so a missed custody deadline cannot become a clean retirement.
+        if self.pending.is_some() {
+            self.readers.quarantine();
+        }
         self.stop();
     }
 
