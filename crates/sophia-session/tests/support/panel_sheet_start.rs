@@ -98,6 +98,12 @@ fn selected_sheet_retains_pending_authentication_until_stop_is_serviced() {
         )
         .unwrap();
     assert!(owner.connections.sheet_selected(key));
+    let requested = |owner: &ShellComponentProcesses| {
+        let auth = owner.slots[0].authentication.as_ref().unwrap();
+        auth.pending.as_ref().unwrap().retain_sheet_authority
+    };
+    assert!(requested(&owner));
+    assert!(owner.take_sheet_authority(key).is_none());
     assert_eq!(
         owner.phase(key).unwrap(),
         ComponentConnectionPhase::Reserved
@@ -105,6 +111,7 @@ fn selected_sheet_retains_pending_authentication_until_stop_is_serviced() {
     assert!(owner.slots[0].process.is_none());
     owner.request_stop(key).unwrap();
     assert!(owner.process_retained(key));
+    assert!(owner.take_sheet_authority(key).is_none());
     assert!(owner.start_panel_sheet(0, |_, _| panic!(), INPUT).is_err());
     assert!(
         owner
@@ -117,6 +124,11 @@ fn selected_sheet_retains_pending_authentication_until_stop_is_serviced() {
     owner.visit_authenticated(65536, &mut launches, wake.notifier(), Instant::now());
     assert!(!owner.process_retained(key));
     assert!(owner.slots[0].process.is_none());
+    let next = start(&mut owner);
+    assert!(!requested(&owner));
+    assert!(owner.take_sheet_authority(key).is_none());
+    assert!(owner.take_sheet_authority(next).is_none());
+    owner.request_stop(next).unwrap();
 }
 
 #[test]
@@ -162,4 +174,10 @@ fn sheet_budget_refusal_cancels_the_listener_without_retaining_an_attempt() {
     );
     assert!(!owner.connections.sheet_selected(next));
     owner.request_stop(next).unwrap();
+}
+
+#[test]
+fn sheet_authority_can_cross_worker_threads() {
+    fn require_send_sync<T: Send + Sync>() {}
+    require_send_sync::<crate::launch_authentication::WorkerAuthority>();
 }

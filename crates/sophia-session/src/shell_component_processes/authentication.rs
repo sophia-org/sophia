@@ -14,7 +14,14 @@ pub(super) struct ComponentAuthentication {
     registration: Option<Registration>,
     lease: Option<SpawnLease>,
     policy: ShellContentAdmissionPolicy,
-    pub(super) stopping: bool,
+    stopping: bool,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(super) sheet_authority: Option<crate::launch_authentication::WorkerAuthority>,
 }
 
 #[path = "../../tests/support/authenticated_shell_process.rs"]
@@ -29,17 +36,30 @@ impl ComponentAuthentication {
         self.pending.is_some() || (self.stopping && self.retained())
     }
 
+    pub(super) fn stop(&mut self) {
+        self.stopping = true;
+        #[cfg(all(
+            feature = "experimental-panel-loan",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            self.sheet_authority = None;
+        }
+    }
+
     pub(super) fn start(
         &mut self,
         spec: ProcessLaunchSpec,
         policy: ShellContentAdmissionPolicy,
-    ) -> Result<(), String> {
+    ) -> Result<&mut Startup, String> {
         if self.retained() {
             return Err("component authentication custody remains".into());
         }
         self.policy = policy;
         self.stopping = false;
-        self.pending = Some(Startup::new(
+        Ok(self.pending.insert(Startup::new(
             ProcessSupervisor::new(SupervisedProcessKind::Shell, spec),
             SupervisorCommand::StartProcess {
                 process: SupervisedProcessKind::Shell,
@@ -52,8 +72,7 @@ impl ComponentAuthentication {
                 aname: self.recipe.aname.clone(),
             },
             Instant::now(),
-        )?);
-        Ok(())
+        )?))
     }
 }
 
@@ -72,6 +91,33 @@ impl ShellComponentProcesses {
             return None;
         }
         slot.process.as_ref()
+    }
+
+    /// Hand off the launch observation once. The worker must keep checking liveness.
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "private sheet join follows separately")
+    )]
+    pub(crate) fn take_sheet_authority(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> Option<crate::launch_authentication::WorkerAuthority> {
+        if !self.connected_sheet(key).ok()? {
+            return None;
+        }
+        self.authenticated_supervisor(key)?;
+        let authority = self.slots[key.slot]
+            .authentication
+            .as_mut()?
+            .sheet_authority
+            .take()?;
+        authority.live().ok()?.then_some(authority)
     }
 
     /// Session-selected policy, fixed before the first attempt. Replacements
@@ -99,6 +145,13 @@ impl ShellComponentProcesses {
             lease: None,
             policy: ShellContentAdmissionPolicy::Denied,
             stopping: false,
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            sheet_authority: None,
         });
         Ok(())
     }
@@ -121,7 +174,7 @@ impl ShellComponentProcesses {
                 .is_some_and(|r| launches.phase(r) != Some(Phase::Active))
                 && !auth.stopping
             {
-                auth.stopping = true;
+                auth.stop();
                 failures.push(ComponentProcessEvent::Failed(
                     key,
                     "shell launch authority revoked".into(),
@@ -170,11 +223,20 @@ impl ShellComponentProcesses {
                                     .map_err(|e| e.to_string())
                             });
                         if let Err(error) = result {
-                            auth.stopping = true;
+                            auth.stop();
                             let _ = launches.revoke(started.registration, now);
                             let _ = process.request_termination();
                             failures.push(ComponentProcessEvent::Failed(key, error));
                         } else {
+                            #[cfg(all(
+                                feature = "experimental-panel-loan",
+                                target_os = "linux",
+                                target_pointer_width = "64",
+                                target_has_atomic = "64"
+                            ))]
+                            {
+                                auth.sheet_authority = started.sheet_authority;
+                            }
                             crate::session_println!(
                                 "sophia_shell_component schema=1 status=negotiating slot={} connection_epoch={}",
                                 key.slot,
@@ -186,7 +248,7 @@ impl ShellComponentProcesses {
                         if pending.finished() {
                             auth.pending = None;
                         }
-                        auth.stopping = true;
+                        auth.stop();
                         let _ = self.connections.close(key);
                         failures.push(ComponentProcessEvent::Failed(key, error));
                     }

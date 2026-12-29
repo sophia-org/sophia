@@ -190,7 +190,16 @@ impl ShellComponentProcesses {
             spec = spec.env(wire.socket_env(), path).process_group();
             #[cfg(feature = "native-session")]
             if let Some(authentication) = self.slots[slot].authentication.as_mut() {
-                authentication.start(spec, policy)?;
+                let _pending = authentication.start(spec, policy)?;
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                {
+                    _pending.retain_sheet_authority = self.connections.sheet_selected(key);
+                }
                 crate::session_println!(
                     "sophia_shell_component schema=1 status=launch_requested slot={} connection_epoch={}",
                     key.slot,
@@ -279,7 +288,7 @@ impl ShellComponentProcesses {
             // Closing the local wire removes all service authority immediately.
             // The next authentication visit cancels/reaps a pending spawn and
             // retires the registration before allowing another attempt.
-            authentication.stopping = true;
+            authentication.stop();
         }
         let signal = slot.process.as_mut().map_or(Ok(()), |p| {
             p.request_termination().map_err(|e| e.to_string())
@@ -318,6 +327,15 @@ impl ShellComponentProcesses {
                         key.grant.connection_epoch
                     );
                     slot.process = None;
+                    #[cfg(all(
+                        feature = "experimental-panel-loan",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    if let Some(auth) = slot.authentication.as_mut() {
+                        auth.sheet_authority = None;
+                    }
                     *event = Some(ComponentProcessEvent::ProcessRetired(
                         key,
                         self.connections.close(key),

@@ -16,6 +16,13 @@ pub(crate) struct Started {
     pub supervisor: ProcessSupervisor,
     pub registration: Registration,
     pub factory: Box<dyn FileAuthenticationFactory>,
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub sheet_authority: Option<super::WorkerAuthority>,
     pub lease: SpawnLease,
     pub diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
 }
@@ -34,6 +41,13 @@ pub(crate) enum ApplicationStartup {
 }
 
 pub(crate) struct Startup {
+    #[cfg(all(
+        feature = "experimental-panel-loan",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) retain_sheet_authority: bool,
     supervisor: Option<ProcessSupervisor>,
     spawning: Option<ProtectedSpawn>,
     lease: Option<SpawnLease>,
@@ -103,6 +117,13 @@ impl Startup {
             .checked_add(delay)
             .ok_or("role restart delay overflow")?;
         Ok(Self {
+            #[cfg(all(
+                feature = "experimental-panel-loan",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            retain_sheet_authority: false,
             supervisor: Some(supervisor),
             spawning: None,
             lease: None,
@@ -374,6 +395,13 @@ impl Startup {
                 let custody = launches
                     .worker_authority(registration, supervisor, now)
                     .map_err(|e| format!("role custody: {e:?}"))?;
+                #[cfg(all(
+                    feature = "experimental-panel-loan",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                let sheet_authority = self.retain_sheet_authority.then(|| custody.clone());
                 let binding = match &self.grant {
                     Some(grant) => self.endpoint.try_bind_grant(
                         custody,
@@ -400,6 +428,13 @@ impl Startup {
                     supervisor: self.supervisor.take().expect("started role"),
                     registration,
                     factory: Box::new(factory),
+                    #[cfg(all(
+                        feature = "experimental-panel-loan",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    sheet_authority,
                     lease: self.lease.take().expect("protected spawn lease"),
                     diagnostic: self.diagnostic.take(),
                 }))
