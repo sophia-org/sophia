@@ -305,8 +305,9 @@ fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
 #[test]
 fn an_unsupported_revision_is_refused_and_then_ends_the_connection() {
     let service = HostServices::new(false);
+    let newer = SERVICE_FILE_REVISION + 1;
     for (epoch, (minimum_revision, maximum_revision)) in
-        [(4, 5), (0, 0), (1, 0)].into_iter().enumerate()
+        [(newer, newer + 1), (0, 0), (1, 0)].into_iter().enumerate()
     {
         let mut reader = Peer::new(&service, epoch as u64 + 1, true);
         reader

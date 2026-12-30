@@ -337,6 +337,7 @@ fn exchange(
             ServiceId::System => state.system.current().1 == SAMPLE,
             ServiceId::Battery => state.battery.current().1 == BATTERY,
             ServiceId::Volume => matches!(state.volume().current().1, ServiceState::Available(_)),
+            ServiceId::Network => matches!(state.network.current().1, ServiceState::Available(_)),
         };
     }
     assert!(published);
