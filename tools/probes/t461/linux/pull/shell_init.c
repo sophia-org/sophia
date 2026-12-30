@@ -58,9 +58,22 @@ static void run(const char *sdk, const char *peer)
     CHECK(count("pids.max") == 32 && count("memory.max") == 268435456);
     CHECK(count("memory.swap.max") == 0 && count("pids.current") == 0);
     CHECK(mount("tmpfs", "/tmp", "tmpfs", 0, "mode=1777") == 0);
+    CHECK(chown("cgroup.procs", 1000, 1000) == 0);
+    put("cgroup.subtree_control", "+memory +pids");
+    CHECK(mkdir("owner", 0755) == 0);
+    for (int i = 1; i <= 5; ++i) {
+        char leaf[16];
+        snprintf(leaf, sizeof leaf, "s%d", i);
+        CHECK(mkdir(leaf, 0755) == 0 && chdir(leaf) == 0);
+        put("pids.max", "6");
+        put("memory.max", "33554432");
+        put("memory.swap.max", "0");
+        CHECK(chown("cgroup.procs", 1000, 1000) == 0 && chdir("..") == 0);
+    }
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (!pid) {
+        CHECK(chdir("owner") == 0);
         put("cgroup.procs", "0");
         CHECK(count("cgroup.procs") == (unsigned long)getpid());
         struct rlimit files = {256, 256};
@@ -71,6 +84,7 @@ static void run(const char *sdk, const char *peer)
         CHECK(setgroups(0, NULL) == 0 && setgid(1000) == 0 && setuid(1000) == 0);
         CHECK(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
         CHECK(clearenv() == 0 && setenv("SOPHIA_PRIVATE_PANEL_PEER", peer, 1) == 0);
+        CHECK(setenv("SOPHIA_PULL_PARENT", sdk, 1) == 0);
         CHECK(setenv("SOPHIA_PULL_GUEST", "1", 1) == 0);
         dprintf(1, "pull shell start=%s uid=%u gid=%u peer=%s\n", sdk, getuid(), getgid(), peer);
         execl("/owner", "/owner", "--exact",
@@ -90,9 +104,13 @@ static void run(const char *sdk, const char *peer)
     dprintf(1, "pull shell done=%s tasks=%lu bytes=%lu empty=1 events=0\n", sdk, peak, bytes);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     if (getpid() != 1) return 2;
+    if (argc != 2 || strcmp(argv[1], "mounted")) {
+        execl("/reroot", "/reroot", "/newroot", "/init", "mounted", NULL);
+        CHECK(0);
+    }
     struct utsname host;
     CHECK(uname(&host) == 0 && !strcmp(host.release, "6.18.71_1"));
     CHECK(mount("proc", "/proc", "proc", 0, NULL) == 0);

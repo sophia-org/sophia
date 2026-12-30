@@ -63,6 +63,8 @@ int main(int argc, char **argv)
         snprintf(path, sizeof path, "/cg/lab/p%d", i);
         group(path, "6", "33554432");
     }
+    group("/cg/lab/s1", "6", "33554432");
+    group("/cg/lab/s2", "6", "33554432");
     group("/cg/lab/owner", "24", "268435456");
     pid_t pid = fork();
     CHECK(pid >= 0);

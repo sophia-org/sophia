@@ -16,7 +16,7 @@ def verify(console):
         if line.startswith(prefix):
             lines.append(prefix.rstrip())
             line = line[len(prefix):]
-        if line.startswith(("pull shell", "pull sdk", "test ", "running ", "ok")):
+        if line.startswith(("pull shell", "pull sdk", "pull protected", "test ", "running ", "ok")):
             lines.append(line.rstrip())
     rows = iter(lines)
 
@@ -33,9 +33,11 @@ def verify(console):
         take("running 1 test")
         take(re.escape(prefix.rstrip()))
         take("pull sdk sources=16 total=32 bytes=67108864 unarmed=refunded")
-        for frames in (120, 200, 50, 2):
+        for index, frames in enumerate((120, 200, 50, 2), 1):
+            take(f"pull protected leaf=s{index} waited=1 empty=1 custody=withdrawn")
             retained = "true" if frames == 2 else "false"
             take(f"pull sdk frames={frames} retained={retained}")
+        take("pull protected leaf=s5 waited=1 empty=1 custody=withdrawn")
         take("pull sdk killed=9 held=20 source=charged retired=0")
         take("ok")
         result = take(r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; "

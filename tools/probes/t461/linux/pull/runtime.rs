@@ -429,6 +429,7 @@ fn backing_controls() {
     println!("pull backing short=refused unregistered=refused");
 }
 
+mod pressure;
 mod timing;
 
 fn main() {
@@ -442,6 +443,9 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("mutate") {
         return mutate();
     }
+    if std::env::args().nth(1).as_deref() == Some("pressure-producer") {
+        return pressure::producer();
+    }
     if let Ok(h) = fs::read_to_string("/timing") {
         timing::run(h.trim().parse().unwrap());
     } else {
@@ -449,6 +453,8 @@ fn main() {
         repair(1, 24);
         repair(2, 512);
         hostile();
+        pressure::verify(13, 24);
+        pressure::verify(14, 512);
         stalled();
         for (id, h, hz) in [(7, 24, 0), (8, 512, 0), (9, 24, 60), (10, 512, 60)] {
             burst(id, h, hz);

@@ -35,49 +35,74 @@ impl std::os::fd::AsFd for Pull {
 /// allocation exactly. The descriptor is the only thing given to the peer.
 pub struct PullPanel {
     budget: PanelBudget,
-    peer: Option<(u32, std::os::fd::OwnedFd)>,
+    source: Option<std::fs::File>,
+    reservation: Option<crate::LaunchReservation>,
+    peer: Option<(u32, crate::LaunchCustody)>,
     pub(crate) grant: Grant,
     pub(crate) receiver: Receiver<Pull>,
     pub(crate) wake: std::sync::Arc<std::sync::OnceLock<sophia_wake::Notifier>>,
 }
 
 impl PullPanel {
-    /// Keep the source allowance through supervised producer exit. The
-    /// launch fixture controls exactly one inherited source. An abandoned
-    /// receipt cannot refund the debit on helper exit.
+    /// Consume the prepared source exactly once. The same supervisor
+    /// must subsequently prove custody of this exact launch reservation.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn before_source_handoff(&mut self) -> Option<super::Writer> {
-        self.receiver.before_writer_handoff(1)
+    pub fn reserve_launch(
+        &mut self,
+        generation: u64,
+    ) -> io::Result<(
+        std::os::unix::net::UnixStream,
+        crate::LaunchChannel,
+        i32,
+        super::Writer,
+    )> {
+        use std::os::fd::AsRawFd;
+        let (relay, mut channel) = crate::LaunchChannel::reserve(generation)?;
+        let file = self.source.as_ref().ok_or(io::ErrorKind::AlreadyExists)?;
+        let fd = file.as_raw_fd();
+        if fd < 3 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let writer = self
+            .receiver
+            .before_writer_handoff(1)
+            .ok_or(io::ErrorKind::AlreadyExists)?;
+        self.reservation = Some(channel.reservation());
+        channel.panel_source = self.source.take().map(Into::into);
+        Ok((relay, channel, fd, writer))
     }
 
-    /// Bind exactly once while the supervisor still holds the child.
-    pub fn bind_child(&mut self, child: &std::process::Child) -> io::Result<()> {
+    pub fn bind_supervisor(
+        &mut self,
+        supervisor: &mut crate::ProcessSupervisor,
+    ) -> io::Result<crate::LaunchCustody> {
         if self.peer.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        self.peer = Some((
-            child.id(),
-            sophia_linux_peer::child_exit_handle(child.id())?,
-        ));
-        Ok(())
+        let reservation = self
+            .reservation
+            .as_ref()
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let custody = supervisor
+            .launch_custody(reservation, crate::ProtectionDomainRole::MetadataShell)?
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let pid = supervisor.peer_id().ok_or(io::ErrorKind::NotConnected)?;
+        self.peer = Some((pid, custody.clone()));
+        Ok(custody)
     }
 
     pub(crate) fn matches(&self, pid: u32, budget: &PanelBudget) -> bool {
-        use rustix::event::{PollFd, PollFlags, Timespec, poll};
-        let Some((expected, exit)) = &self.peer else {
+        let Some((expected, custody)) = &self.peer else {
             return false;
         };
-        let mut fds = [PollFd::new(exit, PollFlags::IN)];
         pid == *expected
             && self.budget.bytes.same_account(&budget.bytes)
             && self.budget.sources.same_account(&budget.sources)
-            && matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+            && self.source.is_none()
+            && custody.is_live().unwrap_or(false)
     }
 
-    pub fn prepare(
-        grant: Grant,
-        budget: &PanelBudget,
-    ) -> Result<(Self, std::fs::File, PullExit), Failure> {
+    pub fn prepare(grant: Grant, budget: &PanelBudget) -> Result<(Self, PullExit), Failure> {
         if !matches!(grant.scope.target, Target::Component(_)) {
             return Err(Failure::Invalid);
         }
@@ -97,12 +122,13 @@ impl PullPanel {
         Ok((
             Self {
                 budget: budget.clone(),
+                source: Some(file),
+                reservation: None,
                 peer: None,
                 grant,
                 receiver,
                 wake,
             },
-            file,
             exit,
         ))
     }
@@ -135,7 +161,12 @@ impl Receiver<Pull> {
             return Err(Failure::Invalid);
         }
         let [mut funds] = Funding::resident([grant], budget, None)?;
-        funds.source = source;
+        let slot = match source {
+            Some(count) => {
+                Some(QueueCharge::bind_source(&mut funds.queue, count).ok_or(Failure::Invalid)?)
+            }
+            None => None,
+        };
         let input = Pull {
             worker: None,
             jobs: 0,
@@ -148,7 +179,12 @@ impl Receiver<Pull> {
             funds,
             released,
             |images, allowance, charge, ticket| {
-                images.reserve_intake(grant.capacity, allowance, ticket, Box::new(charge))
+                images.reserve_intake(
+                    grant.capacity,
+                    allowance,
+                    ticket,
+                    Box::new((charge, slot.clone())),
+                )
             },
         )?;
         Self::pin_destinations(std::iter::once(&mut rx), |_| true)?;
@@ -303,3 +339,7 @@ impl Pull {
         Ok(Step::Complete)
     }
 }
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "../../tests/support/pull_source.rs"]
+mod test_source;

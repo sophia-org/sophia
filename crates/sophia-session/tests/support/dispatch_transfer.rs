@@ -295,6 +295,8 @@ pub(in crate::namespace_launch) fn run(
         }),
         wake,
         peer: Some(pid),
+        #[cfg(feature = "experimental-resident-transfer")]
+        limit: None,
     };
     let from = Listener {
         endpoint: endpoint.listener,

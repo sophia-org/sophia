@@ -9,11 +9,162 @@ tags: [investigation, rendering, portability]
 
 ## Current resumption
 
-Use the [stock userspace intake](#stock-userspace-intake-on-crunch)
+Use the [protected guest results](#protected-launches-and-mixed-settlement-on-crunch)
 for the next [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
 checks. Keep the [stream refusal](#one-writer-with-default-socket-settings)
 and [kernel experiment](#protected-copy-slots-in-a-linux-guest) as
 historical evidence. No host has qualified the private profile.
+
+## Protected launches and mixed settlement on Crunch
+
+The [userspace decision](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#userspace-intake-2026-12-30)
+allows a trusted Session helper to read a fixed producer source during a
+loan. On 2026-12-30 the [stock guest runners](../../../tools/probes/t461/README.md#stock-userspace-intake)
+exercised both roles on Void Linux 6.18.71_1. All runs used diskless
+guests on Crunch. The host configuration and installed desktop stayed
+unchanged.
+
+### Launch and peer identity
+
+Session reserved one fresh cgroup v2 leaf before each launch. It placed
+the wrapper before releasing the exec gate, then checked that the inner
+process belonged to that leaf and to the expected protected launch.
+Each leaf allowed six tasks, 32 MiB and no swap. The application guest
+limited the whole group to 64 tasks and 512 MiB. Each shell guest group
+allowed 32 tasks and 256 MiB. The guest supervisor kept the cgroup tree
+outside the client mounts. A spent leaf could not serve a replacement.
+
+The application path checked the live worker again before dispatch.
+Retirement required the supervisor wait, the end of the worker and an
+empty leaf with clean limit counters. A failed wait, a limit event or an
+unresolved leaf keeps the application place occupied. No wait on the
+Session owner thread retries a delayed cgroup update.
+
+The first C peer failed before 9P startup. Its PID namespace hid the
+Session PID. Both private SDKs now check the role stream against a
+separate inherited launch stream before sending 9P requests. They check
+the credentials and hold live process handles simultaneously. Hidden
+PIDs require the same pidfs device and inode. The launch stream carries
+no messages. The existing direct fixture still requires a visible PID.
+
+### Exercise of both roles
+
+Six authenticated window launches passed through the limited recipe
+path. Of twelve offers, ten completed their copy, eight were selected
+by the Engine queue and one completed copy was returned as cancelled
+after a new Configure. Revocation prevented the other completed copy
+from being published. Two intake helpers stopped during a loan. In the first
+case a sibling answered a 9P version request, each protected SDK bar
+delivered two frames and another application worker delivered two
+images. The second stopped job expired under the original two-second
+deadline. The owner observed that expiry 1,122 µs late and refused
+publication. Each launch kept the previous reader alive across teardown.
+
+For each SDK a separate run completed five protected launches. The
+first three settled 120 frames alongside a partial window, 200 beside a
+stalled peer and 50 beside a busy peer. The fourth exercised two
+retained transactions and held the second image through exit. The fifth
+killed the producer after the twentieth acceptance and checked that
+image before releasing its last reader. Both SDKs reached the private
+16 per component and 32 per Session source ceilings and the 64 MiB
+byte limit using one real allocation and sibling reservations.
+The checkers rejected 13 altered application logs and 12 altered shell
+logs, including missing waits, wrong launch identities, premature
+refunds and duplicate retirement rows.
+
+### Settlement and source lifetime
+
+The mixed test used the 9P export, its journal, the real helper and
+resource store with a local producer, supplied login and supplied time.
+It repeated the following twelve-offer distribution 80 times.
+
+| Outcome | Attempts | Settlement |
+| --- | ---: | --- |
+| Accepted | 560 | Request, status and release |
+| Stale generation or topology | 80 each | Refused before request |
+| Cancelled while waiting | 80 | Cancelled status and release |
+| Bad last pixel or expired helper | 80 each | Abort recorded, channel closed, no reusable release |
+
+The owner acknowledged 2,000 journal records and reaped 240 helpers.
+Another 120 full images at each of 1920 × 24 and 1920 × 512 matched
+exactly, with 360 records at each size. The supplied clock in the mixed
+test exercises settlement. The application run exercises real expiry.
+
+### A slot was returned too early
+
+A new check kept the producer receipt outstanding after the helper
+exited and both images were disposed. The byte charge remained but
+the source count fell to zero. The old code attached that count only
+to the destinations. The fixed receiver shares one source slot between
+both images and the writer obligation. A replacement at that point
+now fails, even with a writable source still open. Receipt retirement
+and final reader release can happen in either order.
+
+In a separate run within the same test the owner deliberately lost one
+receipt. The source and all display images were closed. The source
+count stayed at one and the 188,416-byte debit became permanent. A
+replacement needing that capacity failed with `LimitPermanent`.
+The portable test covers both orders, with and without a receipt.
+
+### A stopped writer above its memory threshold
+
+A separate guest exercised the Runtime receiver at both sizes. A
+trusted test process held a writable alias of the actual source. It
+touched 9 MiB in a group with an 8 MiB high threshold, a 32 MiB hard
+limit and no swap. It removed and rewrote the last page, then stopped.
+The owner required both a new kernel high event and a current charge
+above the threshold. The first image stayed byte-exact and a full
+second read produced the expected change within two seconds while the
+writer remained stopped.
+
+| Size | New high events | Group bytes at stop | Source bytes still charged after helper and readers |
+| --- | ---: | ---: | ---: |
+| 1920 × 24 | 119 | 9,957,376 | 188,416 |
+| 1920 × 512 | 136 | 10,072,064 | 3,936,256 |
+
+A replacement that needed one byte of the occupied allowance failed.
+The owner killed and waited for that exact child, checked that its group
+had no tasks and still observed the debit until it retired the receipt.
+The run recorded no hard limit or out-of-memory event. The separate
+load group put pressure on the producer. The display owner and helper
+were in their own groups. This run did not stress the whole machine or
+measure every source operation a general application could perform.
+The checker rejected 16 changed logs covering both sizes, including
+missing pressure events, missing charges and repeated records.
+
+### Scope of the result
+
+The guest exercises real protected launches and a finite set of
+cooperating test programs. The application uses a Rust test client.
+The SDK window checks cover the records. The shell login policy and
+renderer are supplied. No physical presentation was measured. These
+checks do not establish the cost or final lifetime of every alias a
+general client might create. The empty groups and final fixture
+balances cannot prove physical memory reclamation. Keep the host
+admission gate closed pending the [storage checks](#what-the-backing-controls-establish)
+under pressure and an enforceable policy for outstanding references.
+The earlier [CPU samples](#receiver-cpu-samples) still show a higher
+receiver cost. No timing comparison used these protected runs.
+
+### Reproducing the protected runs
+
+Use the [stock runner commands](../../../tools/probes/t461/README.md#stock-userspace-intake)
+from this change with C SDK `1b2721d` and Rust SDK `2e819ef`. The two
+portable runs passed 34 checks each on arm64 macOS and x86-64 Linux.
+The following SHA-256 digests identify the protected binaries and
+the logs retained under `source461/settle461` on Crunch. The red log
+captures the early source refund before the fix.
+
+```text
+45918d60a9e4a6677ed67decbb6861297be56c3976d11a82d74f86cf39b04be3  pull-c
+753d8e34eca94ef1f617eb45911845ff3cefe455b6319ba6d73f5d07d03af46f  pull-rs
+b369582346b907f520b27f973b25ea0f2fa7e609e25a6091878074bc1f468140  sophia-intake
+a5c3c3762dafabf9729e84d4d71d2a02041d07c59fe1737939ef943ec7cd34e0  joint.log
+5d9049fdc845a91a7c73ab7e77111ec902c93716f632050f32e48d08bccd7927  shell.log
+f94aab5583c2ae6e9f13a4cf3a3c550e4c10f91a99619a5e455cc30bedddc027  mixed.log
+1710eac7ef4cb546d4bfc64d5550c1f5f4b8b76fe4680df03e3f1b8a993edb39  mixed-red2.log
+e783241a9e3a004bfe5f21e3db5332b1761cdf29126bac7b6058910d97e6aab9  pressure.log
+```
 
 ## Stock userspace intake on Crunch
 
@@ -132,8 +283,8 @@ All 8,000 measured pull images matched. The paced samples had zero
 missed deadlines. Each of four one-second idle observations recorded
 zero readiness wakes and zero helper CPU. Pull used more CPU in all four
 samples. The seven baseline workload checks included the 960-offer mixed
-settlement run. Its slot-generation and cancellation cases still need
-equivalent tests on the one-loan protocol. These measurements establish
+settlement run. The [later settlement run](#settlement-and-source-lifetime)
+checks the corresponding one-loan outcomes. The CPU samples establish
 no parity claim.
 
 ### Reproduction inputs

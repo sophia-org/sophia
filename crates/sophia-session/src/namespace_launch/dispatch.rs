@@ -41,6 +41,8 @@ enum Owner {
         /// The process that the images are for.
         #[cfg(target_os = "linux")]
         peer: Option<u32>,
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+        limit: Option<Arc<LimitedLaunch>>,
     },
 }
 /// One connection of a native application, with its images if it has any.
@@ -144,7 +146,15 @@ impl Owner {
                 wake,
                 #[cfg(target_os = "linux")]
                 peer,
+                #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+                limit,
             } => {
+                #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+                if let Some(limit) = limit {
+                    let pid = peer
+                        .ok_or_else(|| std::io::Error::other("limited application peer absent"))?;
+                    limit.check(pid)?;
+                }
                 let notify = wake.clone();
                 let notify = Box::new(move || notify.notify());
                 #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
@@ -353,6 +363,8 @@ impl RunningNamespaceClient {
             wake: wake.clone(),
             #[cfg(target_os = "linux")]
             peer: self.peer_id(),
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            limit: self.slot.as_ref().expect("running slot").limit.clone(),
         };
         self.serve_role(service, owner, wake)
     }

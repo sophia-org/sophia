@@ -2,13 +2,29 @@
 //! writer copies before exposure. Local readers keep their own references.
 use super::{ImageBudget, ImageCharge};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 // Zero is terminal. A retired charge cannot cover a second channel.
 // Every other value except LOCAL counts outstanding writer receipts.
 const LOCAL: usize = usize::MAX;
 
+/// A fixed producer has one source slot shared by its reader leases
+/// and writer receipt. The byte charge can end before the final reader.
+pub(super) struct SourceSlot {
+    debit: Option<ImageCharge>,
+    abandoned: AtomicBool,
+}
+
+impl Drop for SourceSlot {
+    fn drop(&mut self) {
+        if *self.abandoned.get_mut() {
+            self.debit.take().unwrap().sent();
+        }
+    }
+}
+
 pub(crate) struct QueueCharge {
+    source: Option<Arc<SourceSlot>>,
     charge: Option<ImageCharge>,
     pending: AtomicUsize,
 }
@@ -17,8 +33,35 @@ impl QueueCharge {
     pub(crate) fn local(charge: ImageCharge) -> Arc<Self> {
         Arc::new(Self {
             charge: Some(charge),
+            source: None,
             pending: AtomicUsize::new(LOCAL),
         })
+    }
+
+    /// Only a fresh single-source channel can bind a slot. Both images
+    /// take a reference before the first writer can escape.
+    #[cfg(any(
+        test,
+        all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-resident-transfer"
+        )
+    ))]
+    pub(super) fn bind_source(
+        queue: &mut Arc<Self>,
+        debit: ImageCharge,
+    ) -> Option<Arc<SourceSlot>> {
+        let local = Arc::get_mut(queue)?;
+        if local.source.is_some() || *local.pending.get_mut() != LOCAL {
+            return None;
+        }
+        let slot = Arc::new(SourceSlot {
+            debit: Some(debit),
+            abandoned: AtomicBool::new(false),
+        });
+        local.source = Some(slot.clone());
+        Some(slot)
     }
 
     pub(crate) fn covers_queue(&self, budget: &ImageBudget, bytes: u64) -> bool {
@@ -48,6 +91,9 @@ impl QueueCharge {
 impl Drop for QueueCharge {
     fn drop(&mut self) {
         if !matches!(*self.pending.get_mut(), LOCAL | 0) {
+            if let Some(source) = &self.source {
+                source.abandoned.store(true, Ordering::Relaxed);
+            }
             self.charge.take().unwrap().sent();
         }
     }

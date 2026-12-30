@@ -38,6 +38,9 @@ def controls():
         yield reap(index, height)
     yield reap(3, 512)
     yield "pull hostile rewrite=1 punch=1 immutable=2"
+    for height in (24, 512):
+        yield (f"pull pressure h={height} high=[1-9][0-9]* bytes=[1-9][0-9]* "
+               f"stopped=1 images=2 held={height * 7680 + 4096} final=0")
     yield reap(4, 512)
     yield reap(5, 24)
     yield "pull stopped sibling=1 timeout=1 published=0"
@@ -62,6 +65,10 @@ def check(log, height=None):
             raise ValueError(f"wanted {pattern!r}, got {line!r}")
 
 
+        if line.startswith("pull pressure "):
+            values = dict(word.split("=") for word in line.split()[2:])
+            if not (8 << 20) < int(values["bytes"]) <= (32 << 20):
+                raise ValueError("pressure outside expected range")
         if line.startswith(("pull timing ", "pull idle ")):
             values = dict(word.split("=") for word in line.split()[2:])
             if line.startswith("pull idle "):
@@ -83,6 +90,6 @@ if __name__ == "__main__":
     height = int(sys.argv[2]) if len(sys.argv) == 3 else None
     check(Path(sys.argv[1]).read_text(), height)
     if height is None:
-        print("Verified ten intake retirements, two repairs, mutation, stop, cancellation and four work samples")
+        print("Verified twelve intake retirements, two repairs, mutation, pressure, stop, cancellation and four work samples")
     else:
         print(f"Verified Component 1920x{height} receiver timing and settlement")

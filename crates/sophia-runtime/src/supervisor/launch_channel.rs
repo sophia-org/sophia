@@ -32,6 +32,12 @@ pub struct LaunchChannel {
     pub(super) generation: u64,
     pub(super) child: UnixStream,
     pub(super) issuer: Option<OwnedFd>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    pub(crate) panel_source: Option<OwnedFd>,
     pub(super) reservation: LaunchReservation,
 }
 
@@ -81,6 +87,12 @@ impl LaunchChannel {
                 generation,
                 child,
                 issuer: None,
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-resident-transfer"
+                ))]
+                panel_source: None,
                 reservation,
             },
         ))

@@ -502,3 +502,11 @@ fn supplied_large_panel_matches_revision_ten_pixels() {
 
 #[path = "panel_mixed.rs"]
 mod mixed;
+
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "panel_pull_mixed.rs"]
+mod pull_mixed;

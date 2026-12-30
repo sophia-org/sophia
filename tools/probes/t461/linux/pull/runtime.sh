@@ -4,6 +4,11 @@ set -euo pipefail
 umask 077
 timing=()
 ring=0
+mixed=0
+if [[ $# == 1 && $1 == --mixed ]]; then
+    mixed=1
+    shift
+fi
 if [[ $# == 1 && $1 == --ring ]]; then
     ring=1
     shift
@@ -33,7 +38,20 @@ build() {
 build tools/qemu_reroot.c reroot
 build "$here/runtime_init.c" init
 build "$here/intake.c" usr/bin/sophia-intake
-if (( ring )); then
+if (( mixed )); then
+    export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+    cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+        --lib --features experimental-resident-transfer,experimental-native-frame-transaction \
+        --no-run --message-format=json-render-diagnostics >"$root/build"
+    test_elf=$(python3 -c '
+import json,sys
+[test] = [r["executable"] for r in map(json.loads,sys.stdin)
+          if r.get("executable") and r["profile"]["test"]
+          and r["target"]["name"]=="sophia_runtime"]
+print(test)' <"$root/build")
+    strip -o "$image/owner" "$test_elf"
+    touch "$image/mixed"
+elif (( ring )); then
     # Keep the original t448 tests and their measurement boundaries intact.
     cargo-slot sophia cargo test --locked --offline -p sophia-runtime --release \
         --test shell_ring_cpu --test shell_ring_workload --no-run \
@@ -95,7 +113,15 @@ fi
 )
 sha256sum "$root/initrd"
 bash "$here/../boot.sh" "$root"
-if (( ring )); then
+if (( mixed )); then
+    grep -qx 'pull mixed attempts=960 accepted=560 stale_generation=80 stale_topology=80 malformed=80 expired=80 cancelled=80 reaped=240 records=2000 final=0' "$root/console"
+    for height in 24 512; do
+        grep -qx "pull exact height=$height frames=120 events=360 final=0" "$root/console"
+    done
+    grep -qx 'pull lost source=1 bytes=188416 replacement=permanently-refused' "$root/console"
+    grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored;' "$root/console"
+    grep -qx 'pull guest complete' "$root/console"
+elif (( ring )); then
     grep -q 'test result: ok. 7 passed; 0 failed' "$root/console"
     grep -q 'test result: ok. 1 passed; 0 failed' "$root/console"
     test "$(grep -c 'block_cpu_ns_per_frame' "$root/console")" = 4

@@ -9,7 +9,7 @@ def verify(log, peers=False):
     if re.search(r"panicked|BUG:|WARNING:|Oops:|Kernel panic|FAILED|pull init failed", log):
         raise ValueError("guest fault")
     lines = [line.rstrip() for line in log.splitlines()
-             if line.startswith(("pull ", "slot ", "test ", "running "))]
+             if line.startswith(("pull ", "slot ", "limit ", "test ", "running "))]
     seen = set()
 
     def take(pattern):
@@ -38,7 +38,8 @@ def verify(log, peers=False):
         if epoch == 4:
             take(r"pull sibling epoch=4 before=stopped version=9P2000\.L after=stopped")
             if peers:
-                for peer in ("pull-c", "pull-rs"):
+                for index, peer in enumerate(("pull-c", "pull-rs"), 1):
+                    take(f"pull protected leaf=s{index} waited=1 empty=1 custody=withdrawn")
                     take("pull sdk frames=2 retained=false")
                     take(f"pull overlap held=4 peer=/usr/bin/{peer} frames=2 refunded=1")
             application(5, "Neighbour")
@@ -60,6 +61,7 @@ def verify(log, peers=False):
             take("slot shared epoch=5 parent=23617536")
         current = 2 if epoch in (1, 5) else 1
         take(f"slot authority case={case} peer=live previous=held current={current}")
+        take(f"limit launch group=/cg/lab/p{epoch} peer={launch[1]} waited=1 empty=1")
         take(f"pull reader epoch={epoch} reaped=1 frame=1 charge=3936256")
         # Wrapper, application and libtest thread. No slot writer thread.
         row = take(f"pull receipt epoch={epoch} peak=[3-6] memory=([0-9]+) empty=1 final=0")

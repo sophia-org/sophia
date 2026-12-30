@@ -32,11 +32,12 @@ impl From<SpawnFailure> for String {
 pub(crate) fn retire_process(
     mut supervisor: ProcessSupervisor,
     diagnostic: Option<PreparedLaunch>,
-) {
-    let _ = supervisor.terminate();
+) -> bool {
+    let waited = supervisor.terminate().is_ok();
     if let (Some(diagnostic), Some(status)) = (&diagnostic, supervisor.exit_status()) {
         diagnostic.exited(status);
     }
+    waited
 }
 
 /// Bubblewrap's parent-death signal follows the spawning thread. Keep that

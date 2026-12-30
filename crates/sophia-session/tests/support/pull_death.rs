@@ -1,32 +1,14 @@
 //! Kill a real SDK producer before its stream can settle. Keep the last
 //! reader across both process waits. No ordinary Session uses this helper.
 use super::*;
-use std::os::{fd::AsRawFd, unix::process::ExitStatusExt};
 
 pub(super) fn killed_producer() {
     let mut session = Session::new("pull-killed");
-    let (key, source, exit) = prepare_pull(&mut session, false);
-    let lane = session.owner.connections[1]
-        .trial
-        .as_mut()
-        .unwrap()
-        .pull
-        .as_mut()
-        .unwrap();
-    let writer = lane.before_source_handoff().unwrap();
-    let mut cmd = Command::new(std::env::var_os("SOPHIA_PRIVATE_PANEL_PEER").unwrap());
-    cmd.env_clear()
-        .arg("--pull")
-        .arg(source.as_raw_fd().to_string())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    sophia_linux_peer::inherit_one_fd_on_exec(&mut cmd, source.into()).unwrap();
-    let mut child = Producer(cmd.spawn().unwrap());
-    drop(cmd);
-    lane.bind_child(&child.0).unwrap();
-    let (_, path) = session.begin_reserved(key, child.0.id(), true, 1);
-    let mut tx = child.0.stdin.take().unwrap();
-    let mut rx = child.0.stdout.take().unwrap();
+    let (key, path, child, mut tx, mut rx) = protected::launch(
+        &mut session,
+        std::env::var_os("SOPHIA_PRIVATE_PANEL_PEER").unwrap(),
+        false,
+    );
     writeln!(tx, "{} {} 200", key.grant.connection_epoch, path.display()).unwrap();
     let _rx = session.join(std::thread::spawn(move || {
         let mut ready = [0; 6];
@@ -39,14 +21,14 @@ pub(super) fn killed_producer() {
         session.turn();
     }
     assert_eq!(session.accepted(1), 20);
-    child.0.kill().unwrap();
-    assert_eq!(child.0.wait().unwrap().signal(), Some(9));
+    child.kill();
     session.owner.close(key).unwrap();
+    let writer = child.finish_held(true);
     let bytes = session.owner.panel_accounts.bytes.clone();
     let sources = session.owner.panel_accounts.sources.clone();
     let image = expected_panel_image();
     let until = Instant::now() + WAIT;
-    while !exit.reaped() || bytes.used() != 2 * image {
+    while bytes.used() != 2 * image {
         assert!(Instant::now() < until, "helper retirement");
         session.owner.collect();
         bytes.check_disposals();

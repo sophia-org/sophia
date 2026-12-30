@@ -626,19 +626,28 @@ and a trusted userspace receiver for both windows and components. Keep
 the stream and kernel slot investigations as historical evidence. No
 custom kernel, device or module is needed by the current path.
 
-The [stock guest results](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#stock-userspace-intake-on-crunch)
-cover the application dispatcher, both SDK bar producers, shared record
-fixtures, held images and private source ceilings. The profile stays
-opt-in. The first CPU samples are higher than revision 10. Do not infer
-performance parity or remove the baseline.
+The [protected guest runs](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-launches-and-mixed-settlement-on-crunch)
+cover six authenticated application launches, both protected SDK bar
+producers, stalled and busy neighbours, retained frames and producer
+death. The one-loan workload checks 960 mixed attempts and exact pixels
+at both panel sizes. Keep 16 sources per component and 32 across Session
+within the 64 MiB shell budget. A source slot stays charged through the
+last reader and writer retirement. A lost receipt consumes that place.
 
-For step 6 require the ordinary launch supervisor to enforce admission,
-task and alias limits and retirement through termination. Qualify
-private display storage on at least one host.
-For step 7 use that admitted path for both roles. Keep 16 sources per
-component and 32 across Session within 64 MiB, counting replacements.
-Run the whole t448 comparison, including mixed settlement and producer
-death. Keep the installed defaults and t492 separate.
+**Step 6 remains open.** Use the protected launch path and the private
+display images for the remaining host checks. The [stopped writer](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#a-stopped-writer-above-its-memory-threshold)
+kept source credit occupied under producer pressure. Check the display
+owner and helper under pressure, including stalled intake and arbitrary
+remaining source references. Keep uncertain charges through replacement. A clean
+leaf and a process wait establish the end of those processes only.
+Require real role policy at both admission and publication.
+
+**Step 7 depends on step 6.** Run the t448 workload on the qualified
+profile beside revision 10, including the SDK window and shell joins.
+The SDK window examples currently check records. Their live guest roles
+are shell components. Keep the higher receiver CPU samples visible.
+No production cutover or revision 10 removal is authorized by these
+tests. Removal belongs to t492.
 
 #### Historical carrier investigations
 

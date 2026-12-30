@@ -8,6 +8,8 @@ use crate::launch_authentication::{
 use crate::namespace_views::{ApprovedEndpoint, NamespaceRecipeOwner, PublishedRecipe};
 use sophia_config::namespace_policy::{LoadedNamespaceRecipe, NamespaceRecipeProfile};
 use sophia_factotum::launch::Audiences;
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+use sophia_linux_peer::launch_limit::LaunchLimit;
 use sophia_protocol::{
     NamespaceId,
     namespace_view::{EndpointProtocol, NAMESPACE_DIRECTORY_ENV},
@@ -88,12 +90,64 @@ impl Drop for RunningMark {
     }
 }
 
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+struct LimitedLaunch {
+    reservation: LaunchLimit,
+    authority: Option<(u32, crate::launch_authentication::WorkerAuthority)>,
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+impl LimitedLaunch {
+    fn check(&self, pid: u32) -> std::io::Result<()> {
+        self.reservation.check_member(pid)?;
+        if !self
+            .authority
+            .as_ref()
+            .is_some_and(|(inner, a)| *inner == pid && a.live().unwrap_or(false))
+        {
+            return Err(std::io::Error::other(
+                "limited application lost launch custody",
+            ));
+        }
+        Ok(())
+    }
+}
+
 struct Slot {
+    #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+    limit: Option<Arc<LimitedLaunch>>,
+    #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+    wait_result: Option<bool>,
     occupied: Arc<AtomicUsize>,
     _running: Option<RunningMark>,
 }
 impl Drop for Slot {
     fn drop(&mut self) {
+        // The reaper joins dispatch before dropping this slot. Never credit
+        // uncertain custody, even if the leaf happens to look empty.
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+        if let Some(limit) = self.limit.as_mut() {
+            let result = Arc::get_mut(limit)
+                .filter(|_| self.wait_result != Some(false))
+                .ok_or_else(|| std::io::Error::other("application retirement incomplete"))
+                .and_then(|limit| {
+                    // Only the background reaper waits for delayed cgroup accounting.
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    let mut result = limit.reservation.retire();
+                    while self.wait_result == Some(true)
+                        && matches!(&result, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+                        && Instant::now() < deadline
+                    {
+                        std::thread::sleep(Duration::from_millis(1));
+                        result = limit.reservation.retire();
+                    }
+                    result
+                });
+            if let Err(error) = result {
+                tracing::error!(%error, "application launch capacity withheld");
+                return;
+            }
+        }
         self.occupied.fetch_sub(1, Ordering::AcqRel);
     }
 }
@@ -125,13 +179,52 @@ impl NamespaceLaunchService {
     ) -> Result<PendingNamespaceClient, String> {
         self.start_with(request, launches, wake, now, None)
     }
+    /// Session supplies an exclusive, pre-reserved leaf. No recipe or client
+    /// selects a group, and failed placement never retries without limits.
+    #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+    pub fn start_limited(
+        &self,
+        request: ClientLaunchRequest,
+        launches: &mut LaunchCoordinator,
+        wake: sophia_wake::Notifier,
+        now: Instant,
+        limit: LaunchLimit,
+    ) -> Result<PendingNamespaceClient, String> {
+        if request.recipe.policy().profile != NamespaceRecipeProfile::Native {
+            return Err("launch limits require a native recipe".into());
+        }
+        self.begin(request, launches, wake, now, None, Some(limit))
+    }
+
     pub(crate) fn start_with(
+        &self,
+        request: ClientLaunchRequest,
+        launches: &mut LaunchCoordinator,
+        wake: sophia_wake::Notifier,
+        now: Instant,
+        assignment: Option<issuer::Assignment>,
+    ) -> Result<PendingNamespaceClient, String> {
+        self.begin(
+            request,
+            launches,
+            wake,
+            now,
+            assignment,
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            None,
+        )
+    }
+
+    fn begin(
         &self,
         mut request: ClientLaunchRequest,
         launches: &mut LaunchCoordinator,
         wake: sophia_wake::Notifier,
         now: Instant,
         assignment: Option<issuer::Assignment>,
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))] limit: Option<
+            LaunchLimit,
+        >,
     ) -> Result<PendingNamespaceClient, String> {
         if !launches.uses_namespaces(&self.registry) {
             return Err("namespace launch and authentication owners differ".into());
@@ -196,6 +289,15 @@ impl NamespaceLaunchService {
             })
             .map_err(|_| "namespace client capacity exhausted")?;
         let slot = Slot {
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            limit: limit.map(|reservation| {
+                Arc::new(LimitedLaunch {
+                    reservation,
+                    authority: None,
+                })
+            }),
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            wait_result: None,
             occupied: self.slots.clone(),
             _running: request.running.take(),
         };
@@ -433,6 +535,21 @@ impl PendingNamespaceClient {
                     .ok_or("gated application provenance absent")?
                     .identity,
             );
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            if let Some(limit) = self
+                .resources
+                .as_mut()
+                .expect("prepared namespace")
+                .slot
+                .limit
+                .as_mut()
+            {
+                Arc::get_mut(limit)
+                    .expect("undispatched launch")
+                    .reservation
+                    .place(pid)
+                    .map_err(|e| format!("application placement: {e}"))?;
+            }
             // Capture before exec: an X connection can arrive immediately
             // after release, before authentication activation finishes.
             self.gate
@@ -569,6 +686,23 @@ impl PendingNamespaceClient {
             services: Vec::new(),
             exit_by: None,
         };
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+        if let Some(limit) = running.slot.as_mut().expect("running slot").limit.as_mut() {
+            let supervisor = running.supervisor.as_mut().expect("started supervisor");
+            let pid = supervisor
+                .peer_id()
+                .ok_or("limited application peer absent")?;
+            let limit = Arc::get_mut(limit).expect("undispatched launch");
+            limit.authority = Some((
+                pid,
+                launches
+                    .worker_authority(registration, supervisor, now)
+                    .map_err(|e| format!("limited application custody: {e:?}"))?,
+            ));
+            limit
+                .check(pid)
+                .map_err(|e| format!("application membership: {e}"))?;
+        }
         if factory.is_none() {
             running.revoke_protocol();
             self.finished = true;
@@ -697,7 +831,11 @@ struct RetiredPending {
 impl Drop for RetiredPending {
     fn drop(&mut self) {
         if let Some(startup) = self.startup.take() {
-            startup.retire();
+            let _waited = startup.retire();
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            if let Some(resources) = &mut self._resources {
+                resources.slot.wait_result = Some(_waited);
+            }
         }
     }
 }
@@ -812,16 +950,14 @@ impl Drop for RunningNamespaceClient {
             names.revoke_grants();
         }
         if let Some(reaper) = self.reaper.take() {
-            reaper.retire((
-                RetiredProcess {
-                    supervisor: self.supervisor.take(),
-                    diagnostic: self.diagnostic.take(),
-                },
-                self.names.take(),
-                std::mem::take(&mut self.services),
-                self.lease.take(),
-                self.slot.take(),
-            ));
+            reaper.retire(RetiredProcess {
+                supervisor: self.supervisor.take(),
+                diagnostic: self.diagnostic.take(),
+                _names: self.names.take(),
+                _services: std::mem::take(&mut self.services),
+                _lease: self.lease.take(),
+                _slot: self.slot.take(),
+            });
         }
     }
 }
@@ -829,11 +965,23 @@ impl Drop for RunningNamespaceClient {
 struct RetiredProcess {
     supervisor: Option<ProcessSupervisor>,
     diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
+    _names: Option<NamespaceRecipeOwner>,
+    _services: Vec<dispatch::DispatchWorker>,
+    _lease: Option<SpawnLease>,
+    // Last, after the supervisor and every dispatch worker.
+    _slot: Option<Slot>,
 }
 impl Drop for RetiredProcess {
     fn drop(&mut self) {
         if let Some(supervisor) = self.supervisor.take() {
-            crate::launch_authentication::spawn::retire_process(supervisor, self.diagnostic.take());
+            let _waited = crate::launch_authentication::spawn::retire_process(
+                supervisor,
+                self.diagnostic.take(),
+            );
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            if let Some(slot) = &mut self._slot {
+                slot.wait_result = Some(_waited);
+            }
         }
     }
 }

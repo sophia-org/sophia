@@ -306,16 +306,31 @@ impl Session {
         discrete_input: bool,
         keep: usize,
     ) -> (ComponentConnectionKey, PathBuf) {
+        self.begin_assigned(
+            key,
+            &ProtectionDomainEvidence {
+                backend: ProtectionBackendKind::Bubblewrap,
+                supervisor_pid: std::process::id(),
+                peer_pid,
+                roles: [ProtectionDomainRole::MetadataShell].into(),
+            },
+            discrete_input,
+            keep,
+        )
+    }
+
+    fn begin_assigned(
+        &mut self,
+        key: ComponentConnectionKey,
+        evidence: &ProtectionDomainEvidence,
+        discrete_input: bool,
+        keep: usize,
+    ) -> (ComponentConnectionKey, PathBuf) {
         let slot = key.slot;
         self.owner
             .begin_authenticated_negotiation(
                 key,
-                &ProtectionDomainEvidence {
-                    backend: ProtectionBackendKind::Bubblewrap,
-                    supervisor_pid: std::process::id(),
-                    peer_pid,
-                    roles: [ProtectionDomainRole::MetadataShell].into(),
-                },
+                evidence,
                 WAIT,
                 ShellContentAdmissionPolicy::Granted { discrete_input },
                 Box::new(authority::Factory),

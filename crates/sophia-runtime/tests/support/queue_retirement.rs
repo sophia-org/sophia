@@ -154,3 +154,39 @@ fn two_owners_cannot_claim_the_same_last_writer_place() {
     replacement.retired();
     assert_eq!(root.used(), 0);
 }
+
+#[test]
+fn a_fixed_source_needs_both_the_last_reader_and_writer_retirement() {
+    for reader_first in [false, true] {
+        for lost in [false, true] {
+            let bytes = ImageBudget::new(COST);
+            let sources = ImageBudget::new(1);
+            let mut queue = reserve(&bytes);
+            let mut reader = QueueCharge::bind_source(&mut queue, sources.reserve(1).unwrap());
+            assert!(reader.is_some());
+            let writer = QueueCharge::before_handoff(&queue, 1).unwrap();
+            drop(queue);
+            if reader_first {
+                drop(reader.take());
+                assert_eq!(sources.reserve(1).err(), Some(LimitReached));
+                assert_eq!(bytes.used(), COST);
+            }
+            if lost {
+                drop(writer);
+            } else {
+                writer.retired();
+            }
+            if !reader_first {
+                assert_eq!(sources.reserve(1).err(), Some(LimitReached));
+                drop(reader);
+            }
+            if lost {
+                assert_eq!(sources.reserve(1).err(), Some(LimitPermanent));
+                assert_eq!(bytes.reserve(1).err(), Some(LimitPermanent));
+            } else {
+                assert_eq!((bytes.used(), sources.used()), (0, 0));
+                drop(sources.reserve(1).unwrap());
+            }
+        }
+    }
+}

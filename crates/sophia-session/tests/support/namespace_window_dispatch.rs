@@ -78,44 +78,41 @@ fn start_with(
     let reference = endpoint.service.clone();
     request.approved.insert("application".into(), endpoint);
     request.launch = launch;
+    let coordinator = &mut f.auth.coordinator;
+    let wake = f.wake.notifier();
+    let now = Instant::now();
+    #[cfg(not(t461_slot))]
+    let pending = f.service.start(request, coordinator, wake, now);
     #[cfg(t461_slot)]
-    let mut gate_group = guest.map(|(group, pipe)| {
+    let pending = if let Some((group, pipe)) = guest {
+        use sophia_linux_peer::launch_limit::{LaunchLimit, Limits};
         request.pipes = Some([std::fs::File::open("/dev/null").unwrap().into(), pipe]);
-        group
-    });
-    let mut pending = f
-        .service
-        .start(
-            request,
-            &mut f.auth.coordinator,
-            f.wake.notifier(),
-            Instant::now(),
+        let limit = LaunchLimit::reserve(
+            "/cg/lab".as_ref(),
+            group.strip_prefix("/cg/lab/").unwrap(),
+            Limits {
+                memory: 512 << 20,
+                tasks: 64,
+            },
+            Limits {
+                memory: 32 << 20,
+                tasks: 6,
+            },
         )
         .unwrap();
+        f.service
+            .start_limited(request, coordinator, wake, now, limit)
+    } else {
+        f.service.start(request, coordinator, wake, now)
+    };
+    let mut pending = pending.unwrap();
     loop {
         assert!(Instant::now() < deadline, "application startup deadline");
         f.auth.tick();
-        // Once spawning starts the forked wrapper is behind ExecGate.
-        // Peek the cached pid before the usual provenance capture releases it.
-        #[cfg(t461_slot)]
-        if let Some(group) = gate_group
-            && f.auth
-                .coordinator
-                .phase(pending.registration.as_ref().unwrap().registration())
-                == Some(Phase::Spawning)
-        {
-            let Some(pid) = pending.gate.as_mut().unwrap().poll().unwrap() else {
-                continue;
-            };
-            t461_slot::groups::place(group, pid);
-            gate_group = None;
-        }
         if let Some(running) = pending
             .poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now())
             .unwrap()
         {
-            #[cfg(t461_slot)]
-            assert!(gate_group.is_none());
             return (running, reference);
         }
     }
@@ -1013,6 +1010,11 @@ fn exercise_publication(
     let pid = running.peer_id().unwrap();
     #[cfg(t461_slot)]
     let (launch, receipt) = {
+        let limit = running.slot.as_ref().unwrap().limit.as_ref().unwrap();
+        limit.check(pid).unwrap();
+        assert!(limit.check(std::process::id()).is_err());
+        // The wrapper is in the same leaf, but is not the authorized peer.
+        assert!(limit.check(running.process_id().unwrap()).is_err());
         t461_slot::groups::member(group, pid);
         t461_slot::groups::member(group, running.process_id().unwrap());
         crate::namespace_launch::dispatch::transfer::slot::Launch::new(case, pid, socket)
@@ -1145,7 +1147,10 @@ fn exercise_publication(
         }
     }
     drop(running);
-    #[cfg(t461_slot)]
-    receipt.finish(group, &account, previous);
     f.reclaimed();
+    #[cfg(t461_slot)]
+    {
+        println!("limit launch group={group} peer={pid} waited=1 empty=1");
+        receipt.finish(group, &account, previous);
+    }
 }

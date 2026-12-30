@@ -15,6 +15,7 @@ probe=tools/probes/t461/linux/pull
 bash "$probe/run.sh" --boot "$pull_c" "$pull_rs"
 bash "$probe/shell.sh" "$pull_c" "$pull_rs"
 bash "$probe/runtime.sh"
+bash "$probe/runtime.sh" --mixed
 bash "$probe/runtime.sh" --ring
 bash "$probe/runtime.sh" --timing 24
 bash "$probe/runtime.sh" --timing 512
@@ -25,9 +26,26 @@ Configure and 9P pixel file. Omitting the two paths runs just the
 application cases. The second checks the two SDK bar producers through
 Session, including retained frames, source limits and a kill after frame
 20. The third checks the private backing, image repair, source mutation
-and helper cancellation. The other commands
-measure revision 10 and the candidate at both heights. Use an idle host
-and keep all logs. A checker pass verifies the recorded counts. Compare
+and helper cancellation. It also puts a stopped producer above an
+8 MiB cgroup memory threshold. Require a fresh high event, two correct
+images and a debit for the outstanding source through the last reader
+at both sizes. The fourth checks settlement of 960 attempts
+through the 9P export and compares every pixel of another 120 frames
+at each height. It uses a local producer with a real helper. The last
+three commands measure revision 10 and the candidate at both heights.
+
+Both SDK peers must accept `--pull FD --protected [--frames]`.
+The launcher places each wrapper behind its exec gate in a fresh
+six-task, 32 MiB cgroup with swap disabled. The protected peer checks
+the Session identity on the role and launch sockets before 9P startup.
+The launch stream stays silent. The application log must include six
+matching launch and retirement rows. With both SDK paths it must also
+include two protected shell waits during the stopped application copy.
+The shell log must show five separate waits per SDK, including the kill
+case. These checks use a fixed inventory in the guest. An empty group
+alone cannot establish the lifetime of every external source reference.
+
+Use an idle host and keep all logs. A checker pass verifies the recorded counts. Compare
 the measurement boundaries before interpreting CPU numbers.
 
 For the helper's standalone controls, copy `intake.c`, `test.py` and
@@ -51,9 +69,9 @@ sh tools/probes/t461/check-portable.sh
 
 The runner builds the Runtime library with test support and links the
 nineteen receiver checks and four fixed slot checks. It compiles the budget and
-queue modules directly with their eight unit tests. The two common 9P
+queue modules directly with their nine unit tests. The two common 9P
 pixel record checks cover both roles, including rejection of stale
-bindings and legacy stream offers. Expect 33 passes.
+bindings and legacy stream offers. Expect 34 passes.
 This avoids the full workspace's platform-specific development
 dependencies. The receiver checks use supplied backing and a Unix
 stream or test input. The queue accounting itself needs no OS resource

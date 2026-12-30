@@ -23,6 +23,8 @@ mod darwin_launch;
 mod exec_gate;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 mod exit_handle;
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+pub mod launch_limit;
 #[cfg(all(
     target_os = "linux",
     target_pointer_width = "64",
@@ -617,15 +619,15 @@ pub fn inherit_one_fd_on_exec(
     inherit_launch_fds_on_exec(command, descriptor, None)
 }
 
-/// Preserve the launch channel and, for an issuer, its private second channel.
+/// Preserve the launch channel and one optional descriptor selected by the supervisor.
 /// The same ownership and hook-order rules as `inherit_one_fd_on_exec` apply.
 pub fn inherit_launch_fds_on_exec(
     command: &mut std::process::Command,
     descriptor: OwnedFd,
-    issuer: Option<OwnedFd>,
+    companion: Option<OwnedFd>,
 ) -> io::Result<()> {
     use std::os::unix::process::CommandExt as _;
-    if descriptor.as_raw_fd() < 3 || issuer.as_ref().is_some_and(|fd| fd.as_raw_fd() < 3) {
+    if descriptor.as_raw_fd() < 3 || companion.as_ref().is_some_and(|fd| fd.as_raw_fd() < 3) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "handoff overlaps stdio",
@@ -637,7 +639,7 @@ pub fn inherit_launch_fds_on_exec(
     unsafe {
         command.pre_exec(move || {
             mark_non_stdio_cloexec()?;
-            for fd in std::iter::once(&descriptor).chain(issuer.as_ref()) {
+            for fd in std::iter::once(&descriptor).chain(companion.as_ref()) {
                 if libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }

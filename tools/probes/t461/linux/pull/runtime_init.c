@@ -60,6 +60,10 @@ int main(int argc, char **argv)
     group("/cg/lab", "32", "335544320");
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/helpers", "4", "33554432");
+    if (access("/timing", F_OK) != 0 && access("/mixed", F_OK) != 0 && access("/workload", F_OK) != 0) {
+        group("/cg/lab/load", "2", "33554432");
+        put("memory.high", "8388608");
+    }
     group("/cg/lab/owner", "24", "268435456");
     file = fopen("/proc/sys/kernel/io_uring_disabled", "r");
     CHECK(file && fgets(cmd, sizeof cmd, file) && fclose(file) == 0);
@@ -75,6 +79,12 @@ int main(int argc, char **argv)
         CHECK(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
         dprintf(1, "pull guest=%s uid=%d lock=%lu\n", host.release, getuid(),
                 (unsigned long)lock.rlim_cur);
+        if (access("/mixed", F_OK) == 0) {
+            execl("/owner", "/owner", "--exact",
+                  "shell_transport::files::panel_trial::slow::pull_mixed::mixed_loans",
+                  "--ignored", "--nocapture", "--test-threads=1", (char *)NULL);
+            CHECK(0);
+        }
         if (access("/workload", X_OK) == 0) {
             pid_t test = fork();
             CHECK(test >= 0);

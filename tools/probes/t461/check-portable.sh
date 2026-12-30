@@ -61,4 +61,4 @@ if ! "$tmp/check" >"$tmp/results"; then
     exit 1
 fi
 cat "$tmp/results"
-grep -q '^test result: ok\. 33 passed; 0 failed; 0 ignored;' "$tmp/results"
+grep -q '^test result: ok\. 34 passed; 0 failed; 0 ignored;' "$tmp/results"

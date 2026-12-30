@@ -135,7 +135,6 @@ fn prepare_pull(
     retained: bool,
 ) -> (
     ComponentConnectionKey,
-    std::fs::File,
     sophia_runtime::private_transfer::PullExit,
 ) {
     use sophia_runtime::private_transfer::{Grant, PullPanel, Scope, Target};
@@ -143,7 +142,7 @@ fn prepare_pull(
     let key = session.owner.reserve_attempt(1).unwrap();
     session.owner.select_trial(key).unwrap();
     let connection = &mut session.owner.connections[1];
-    let (lane, source, exit) = PullPanel::prepare(
+    let (lane, exit) = PullPanel::prepare(
         Grant {
             scope: Scope {
                 connection: key.grant.connection_epoch,
@@ -162,7 +161,7 @@ fn prepare_pull(
     let trial = connection.trial.as_mut().unwrap();
     trial.pull = Some(lane);
     trial.retained = retained;
-    (key, source, exit)
+    (key, exit)
 }
 
 fn sdk_profile(session: &mut Session, frames: u64, retained: bool) -> Running {
@@ -189,11 +188,6 @@ pub(crate) fn draw_during_window_stall(path: &str) {
 }
 
 fn sdk_on(session: &mut Session, frames: u64, retained: bool, path: std::ffi::OsString) -> Running {
-    let mut command = Command::new(path);
-    command
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
     #[cfg(all(
         test,
         target_os = "linux",
@@ -201,64 +195,48 @@ fn sdk_on(session: &mut Session, frames: u64, retained: bool, path: std::ffi::Os
         feature = "experimental-resident-transfer",
         feature = "experimental-native-frame-transaction"
     ))]
-    let pull = std::env::var("SOPHIA_PULL_GUEST").as_deref() == Ok("1");
-    #[cfg(all(
-        test,
-        target_os = "linux",
-        target_arch = "x86_64",
-        feature = "experimental-resident-transfer",
-        feature = "experimental-native-frame-transaction"
-    ))]
-    let prepared = pull.then(|| {
-        use std::os::fd::AsRawFd;
-        let (key, source, exit) = prepare_pull(session, retained);
-        let lane = session.owner.connections[1]
-            .trial
-            .as_mut()
-            .unwrap()
-            .pull
-            .as_mut()
-            .unwrap();
-        let writer = lane.before_source_handoff().unwrap();
-        assert!(lane.before_source_handoff().is_none());
-        command.arg("--pull").arg(source.as_raw_fd().to_string());
-        sophia_linux_peer::inherit_one_fd_on_exec(&mut command, source.into()).unwrap();
-        (key, exit, writer)
-    });
+    if std::env::var("SOPHIA_PULL_GUEST").as_deref() == Ok("1") {
+        let (key, socket, child, tx, rx) = protected::launch(session, path, retained);
+        return exchange(session, key, socket, frames, tx, rx, move || {
+            child.finish(false);
+            println!("pull sdk frames={frames} retained={retained}");
+        });
+    }
     let mut child = Producer(
-        command
+        Command::new(path)
+            .env_clear()
             .args(retained.then_some("--frames"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap(),
     );
-    drop(command);
-    #[cfg(all(
-        test,
-        target_os = "linux",
-        target_arch = "x86_64",
-        feature = "experimental-resident-transfer",
-        feature = "experimental-native-frame-transaction"
-    ))]
-    let (key, path) = if let Some((key, _, _)) = &prepared {
-        let trial = session.owner.connections[1].trial.as_mut().unwrap();
-        let lane = trial.pull.as_mut().unwrap();
-        lane.bind_child(&child.0).unwrap();
-        assert!(lane.bind_child(&child.0).is_err());
-        session.begin_reserved(*key, child.0.id(), true, 1)
-    } else {
-        session.begin_panel_profile(child.0.id(), retained)
-    };
-    #[cfg(not(all(
-        test,
-        target_os = "linux",
-        target_arch = "x86_64",
-        feature = "experimental-resident-transfer",
-        feature = "experimental-native-frame-transaction"
-    )))]
     let (key, path) = session.begin_panel_profile(child.0.id(), retained);
+    let tx = child.0.stdin.take().unwrap();
+    let rx = child.0.stdout.take().unwrap();
+    exchange(session, key, path, frames, tx, rx, move || {
+        let end = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                assert!(status.success(), "{status:?}");
+                break;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    })
+}
+
+fn exchange(
+    session: &mut Session,
+    key: ComponentConnectionKey,
+    path: PathBuf,
+    frames: u64,
+    mut tx: impl Write + Send + 'static,
+    mut replies: impl Read + Send + 'static,
+    wait: impl FnOnce() + Send + 'static,
+) -> Running {
     assert_eq!(key.grant.content_grant_epoch, key.grant.connection_epoch);
-    let mut tx = child.0.stdin.take().unwrap();
-    let mut replies = child.0.stdout.take().unwrap();
     let (tell, told) = channel();
     let (go, start) = channel();
     let thread = std::thread::spawn(move || {
@@ -289,31 +267,8 @@ fn sdk_on(session: &mut Session, frames: u64, retained: bool, path: std::ffi::Os
         );
         writeln!(tx, "exit").unwrap();
         drop(tx);
-        let end = Instant::now() + WAIT;
-        loop {
-            if let Some(status) = child.0.try_wait().unwrap() {
-                assert!(status.success(), "{status:?}");
-                break;
-            }
-            assert!(Instant::now() < end);
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait();
         assert_eq!(replies.read(&mut [0]).unwrap(), 0);
-        #[cfg(all(
-            test,
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-resident-transfer",
-            feature = "experimental-native-frame-transaction"
-        ))]
-        if let Some((_, exit, writer)) = prepared {
-            writer.retired();
-            while !exit.reaped() {
-                assert!(Instant::now() < end);
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            println!("pull sdk frames={frames} retained={retained}");
-        }
     });
     let mut running = Running { go, told, thread };
     assert_eq!(session.told(&mut running), 0);
@@ -485,7 +440,7 @@ fn sdk_pull_frames() {
     let other_bytes = bytes
         .reserve(byte_limit - 3 * expected_panel_image())
         .unwrap();
-    let (key, source, exit) = prepare_pull(&mut session, false);
+    let (key, exit) = prepare_pull(&mut session, false);
     assert_eq!(bytes.used(), byte_limit);
     assert!(bytes.reserve(1).is_err());
     let total = &session.owner.panel_accounts.sources;
@@ -499,7 +454,7 @@ fn sdk_pull_frames() {
         (bytes.used(), total.used()),
         (3 * expected_panel_image(), 1)
     );
-    drop(source);
+
     session.owner.close(key).unwrap();
     let end = Instant::now() + WAIT;
     while !exit.reaped() {
@@ -525,3 +480,12 @@ fn sdk_pull_frames() {
 ))]
 #[path = "pull_death.rs"]
 mod death;
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-resident-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+#[path = "pull_launch.rs"]
+mod protected;

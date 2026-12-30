@@ -67,25 +67,30 @@ pub(crate) struct Startup {
 impl Startup {
     /// Background retirement only: retain custody and the capacity slot until
     /// an outstanding spawn returns and its child has been reaped.
-    pub(crate) fn retire(mut self) {
+    pub(crate) fn retire(mut self) -> bool {
+        let mut waited = true;
         if let Some(spawning) = self.spawning.take() {
             spawning.cancel();
             loop {
                 match spawning.poll() {
                     Ok(Some(result)) => {
-                        super::spawn::retire_process(result.supervisor, result.diagnostic);
+                        waited = super::spawn::retire_process(result.supervisor, result.diagnostic);
                         drop(result.lease);
                         break;
                     }
                     Ok(None) => std::thread::sleep(Duration::from_millis(1)),
-                    Err(_) => break,
+                    Err(_) => {
+                        waited = false;
+                        break;
+                    }
                 }
             }
         }
         if let Some(supervisor) = self.supervisor.take() {
-            super::spawn::retire_process(supervisor, self.diagnostic.take());
+            waited &= super::spawn::retire_process(supervisor, self.diagnostic.take());
         }
         self.lease.take();
+        waited
     }
 
     pub(crate) fn with_diagnostic(
