@@ -2200,8 +2200,8 @@ allocation evidence.
 
 `crates/sophia-9p/tests/journal_read_cost.rs` measures the real Journal read and
 wire encoder separately, with output capacity prepared outside the measured
-region. One test runs all cases to avoid unrelated test threads polluting the
-process-wide allocator counter. Assertions verify payload bytes, unchanged
+region. One program runs all cases without the test runner, whose own thread
+would pollute the process-wide allocator counter. Assertions verify payload bytes, unchanged
 retention until acknowledgement and final record release. The baseline below
 predates exact sizing; the fixture now rejects reallocation regressions.
 

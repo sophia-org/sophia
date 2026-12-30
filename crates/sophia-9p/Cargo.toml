@@ -17,6 +17,10 @@ stats_alloc = "=0.1.10"
 sophia-9p-client = { workspace = true }
 
 [[test]]
+name = "journal_read_cost"
+harness = false
+
+[[test]]
 name = "unix_readiness_allocations"
 harness = false
 

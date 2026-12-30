@@ -178,3 +178,8 @@ required-features = ["operator-trial"]
 [[test]]
 name = "indicator_projection_allocations"
 harness = false
+
+[[test]]
+name = "output_snapshot_allocations"
+harness = false
+required-features = ["native-session"]

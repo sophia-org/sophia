@@ -21,6 +21,10 @@ default = []
 # A candidate shell image placed by its admitted description alone (n7fj3c2p, G3-3).
 experimental-combined-frame-job = ["sophia-runtime/experimental-combined-frame-job"]
 
+[[test]]
+name = "frame_service_allocations"
+harness = false
+
 [lints]
 workspace = true
 
