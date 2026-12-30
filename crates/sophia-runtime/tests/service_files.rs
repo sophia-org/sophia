@@ -7,6 +7,7 @@ use sophia_9p::export::*;
 use sophia_9p::{Errno, OpenFlags, ReadOutcome};
 use sophia_protocol::service_files::ServiceState::{Available, Unsupported, Waiting};
 use sophia_protocol::service_files::*;
+use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 use sophia_runtime::service_files::{ServiceFileNode as Node, *};
 
 const EBUSY: Errno = Errno(16);
@@ -30,30 +31,26 @@ struct Peer {
 }
 
 impl Peer {
-    fn new(service: &SystemService, qids: &ServiceFileQids, epoch: u64, reader: bool) -> Self {
+    fn new(service: &SystemService, epoch: u64, reader: bool) -> Self {
         let profile = if reader {
             ServiceProfile::Reader
         } else {
             ServiceProfile::Provider(ServiceId::System)
         };
-        let mut export = ServiceFileExport::new(
-            epoch,
-            profile,
-            ServiceFileLimits::default(),
-            service.clone(),
-            qids.clone(),
-        )
-        .unwrap();
-        export.bind_connection(ConnectionId(epoch)).unwrap();
+        let mut export =
+            ServiceFileExport::new(profile, ServiceFileLimits::default(), service.clone()).unwrap();
+        let context = AttachContext {
+            connection: ConnectionId(epoch),
+            peer: None,
+            uname: b"service",
+            aname: b"",
+            n_uname: 0,
+        };
+        assert_eq!(export.attach(&context).err(), Some(Errno::EACCES));
         export
-            .attach(&AttachContext {
-                connection: ConnectionId(epoch),
-                peer: None,
-                uname: b"",
-                aname: b"",
-                n_uname: 0,
-            })
-            .unwrap();
+            .prepare_authenticated_root(&context)
+            .unwrap()
+            .publish();
         Self {
             export,
             epoch,
@@ -197,7 +194,6 @@ impl Peer {
 
 struct Pair {
     service: SystemService,
-    qids: ServiceFileQids,
     provider: Peer,
     reader: Peer,
 }
@@ -205,9 +201,8 @@ struct Pair {
 /// A provider and one reader, negotiated and with nothing left to read.
 fn pair() -> Pair {
     let service = SystemService::new(false);
-    let qids = ServiceFileQids::default();
-    let mut provider = Peer::new(&service, &qids, 1, false);
-    let mut reader = Peer::new(&service, &qids, 2, true);
+    let mut provider = Peer::new(&service, 1, false);
+    let mut reader = Peer::new(&service, 2, true);
     provider.negotiate();
     reader.negotiate();
     let demand = provider.drain();
@@ -220,7 +215,6 @@ fn pair() -> Pair {
     );
     Pair {
         service,
-        qids,
         provider,
         reader,
     }
@@ -229,9 +223,8 @@ fn pair() -> Pair {
 #[test]
 fn each_profile_sees_only_its_own_files() {
     let service = SystemService::new(false);
-    let qids = ServiceFileQids::default();
-    let mut provider = Peer::new(&service, &qids, 1, false);
-    let mut reader = Peer::new(&service, &qids, 2, true);
+    let mut provider = Peer::new(&service, 1, false);
+    let mut reader = Peer::new(&service, 2, true);
     let common = ["api", "limits", "events", "transaction", "submit", "ack"];
     assert_eq!(provider.entries(), [&common[..], &["status"]].concat());
     assert_eq!(
@@ -263,9 +256,8 @@ fn each_profile_sees_only_its_own_files() {
 #[test]
 fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
     let service = SystemService::new(false);
-    let qids = ServiceFileQids::default();
-    let mut provider = Peer::new(&service, &qids, 1, false);
-    let mut reader = Peer::new(&service, &qids, 2, true);
+    let mut provider = Peer::new(&service, 1, false);
+    let mut reader = Peer::new(&service, 2, true);
     assert_eq!(reader.system(), Err(Errno::EACCES), "not negotiated");
     assert!(matches!(
         provider.negotiate()[..],
@@ -295,12 +287,7 @@ fn an_unsupported_revision_is_refused_and_then_ends_the_connection() {
     for (epoch, (minimum_revision, maximum_revision)) in
         [(2, 3), (0, 0), (1, 0)].into_iter().enumerate()
     {
-        let mut reader = Peer::new(
-            &service,
-            &ServiceFileQids::default(),
-            epoch as u64 + 1,
-            true,
-        );
+        let mut reader = Peer::new(&service, epoch as u64 + 1, true);
         reader
             .submit(ServiceFileCandidate::Negotiate {
                 minimum_revision,
@@ -454,7 +441,7 @@ fn a_refused_candidate_leaves_no_receipt_and_spends_no_identity() {
 fn a_reader_cannot_publish_and_nobody_can_before_negotiation() {
     let mut p = pair();
     assert_eq!(p.reader.snapshot(2, facts(1)), Err(Errno::EACCES));
-    let mut early = Peer::new(&p.service, &p.qids, 3, false);
+    let mut early = Peer::new(&p.service, 3, false);
     assert_eq!(early.snapshot(2, facts(1)), Err(Errno::EACCES));
     assert_eq!(p.reader.system(), Ok((1, Waiting)));
 }
@@ -477,7 +464,7 @@ fn a_lock_hides_the_service_and_ends_demand() {
     );
 
     // Negotiation works during a lock. Its first announcement waits.
-    let mut late = Peer::new(&p.service, &p.qids, 3, true);
+    let mut late = Peer::new(&p.service, 3, true);
     assert_eq!(late.negotiate().len(), 2);
     assert_eq!(late.system(), Err(Errno::EAGAIN));
 
@@ -520,7 +507,7 @@ fn a_closed_connection_returns_what_it_lent() {
     let mut p = pair();
     p.provider.snapshot(2, facts(250)).unwrap();
     // A second provider waits for the first to end.
-    let mut next = Peer::new(&p.service, &p.qids, 3, false);
+    let mut next = Peer::new(&p.service, 3, false);
     let hello = ServiceFileCandidate::Negotiate {
         minimum_revision: 1,
         maximum_revision: 1,
@@ -551,7 +538,7 @@ fn a_closed_connection_returns_what_it_lent() {
 #[test]
 fn a_reader_that_stops_acknowledging_is_ended_alone() {
     let mut p = pair();
-    let mut other = Peer::new(&p.service, &p.qids, 3, true);
+    let mut other = Peer::new(&p.service, 3, true);
     other.negotiate();
     p.provider.snapshot(2, facts(250)).unwrap();
     let start = Instant::now();

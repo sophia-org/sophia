@@ -40,7 +40,7 @@ pub enum ProtectionDomainRole {
     /// In a domain this requires confinement; the explicit host-client path
     /// uses this custody role without claiming protection evidence.
     NamespaceClient,
-    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    /// Publishes one host service and holds no other authority.
     ServiceProvider,
 }
 
@@ -383,7 +383,6 @@ fn validate_role_composition(
     for exclusive in [
         ProtectionDomainRole::ConfinedXApplication,
         ProtectionDomainRole::NamespaceClient,
-        #[cfg(all(target_os = "macos", feature = "procage-headless"))]
         ProtectionDomainRole::ServiceProvider,
     ] {
         if roles.contains(&exclusive)
@@ -684,7 +683,6 @@ pub(crate) fn bubblewrap_command(
 
 fn required_role(process: SupervisedProcessKind) -> ProtectionDomainRole {
     match process {
-        #[cfg(all(target_os = "macos", feature = "procage-headless"))]
         SupervisedProcessKind::ServiceProvider => ProtectionDomainRole::ServiceProvider,
         SupervisedProcessKind::WindowManager => ProtectionDomainRole::SpatialPolicy,
         SupervisedProcessKind::PortalBroker => ProtectionDomainRole::PortalBroker,

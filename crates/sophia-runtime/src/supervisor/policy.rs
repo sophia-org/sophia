@@ -28,7 +28,7 @@ pub enum SupervisedProcessKind {
     LockProvider,
     /// A recipe-selected client, with operations granted independently by Session.
     NamespaceClient,
-    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    /// An adapter that publishes one host service (`sophia_service_fs_v1`).
     ServiceProvider,
 }
 

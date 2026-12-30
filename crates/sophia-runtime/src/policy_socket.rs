@@ -4,6 +4,7 @@ use crate::PolicyRole;
 pub const SOPHIA_WM_9P_SOCKET_ENV: &str = "SOPHIA_WM_9P_SOCKET";
 pub const SOPHIA_SHELL_9P_SOCKET_ENV: &str = "SOPHIA_SHELL_9P_SOCKET";
 pub const SOPHIA_LOCK_9P_SOCKET_ENV: &str = "SOPHIA_LOCK_9P_SOCKET";
+pub const SOPHIA_SERVICE_9P_SOCKET_ENV: &str = "SOPHIA_SERVICE_9P_SOCKET";
 
 // Compatibility names for adapters that have not yet been retired.
 pub use crate::{RoleEndpoint as PolicyRoleEndpoint, RoleEndpointError as PolicyRoleEndpointError};
@@ -17,6 +18,8 @@ impl PolicyRole {
             Self::Broker => crate::broker_files::SOPHIA_BROKER_9P_SOCKET_ENV,
             Self::Output => crate::SOPHIA_OUTPUT_9P_SOCKET_ENV,
             Self::Lock => SOPHIA_LOCK_9P_SOCKET_ENV,
+            // One launch holds one service profile, so they share a name.
+            Self::ServiceProvider | Self::ServiceReader => SOPHIA_SERVICE_9P_SOCKET_ENV,
         }
     }
 }

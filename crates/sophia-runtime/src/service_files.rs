@@ -14,25 +14,38 @@ use crate::journal_reads::JournalReads;
 use crate::service_state::GrantedService;
 
 mod filesystem;
+#[cfg(target_os = "linux")]
+mod transport;
 pub use filesystem::{ServiceFileAttachment, ServiceFileHandle, ServiceFileNode};
-
-pub type ServiceFileQids = FileQids;
+#[cfg(target_os = "linux")]
+pub use transport::{ServiceFileTransport, ServiceTurn};
 
 /// The `system` service, shared by its provider, its readers and Session. A
 /// change made through one connection is visible to every other at once; its
 /// owner then calls `advance` on each export so that it is announced.
 #[derive(Clone)]
-pub struct SystemService(Arc<Mutex<GrantedService<SystemFacts>>>);
+pub struct SystemService(Arc<Shared>);
+
+struct Shared {
+    state: Mutex<GrantedService<SystemFacts>>,
+    qids: FileQids,
+    /// Never repeats, so nothing a replaced connection sent can match a later one.
+    epochs: FileQids,
+}
 
 impl SystemService {
     pub fn new(locked: bool) -> Self {
-        Self(Arc::new(Mutex::new(GrantedService::new(locked))))
+        Self(Arc::new(Shared {
+            state: Mutex::new(GrantedService::new(locked)),
+            qids: FileQids::default(),
+            epochs: FileQids::default(),
+        }))
     }
 
     /// Every operation on the state completes or changes nothing, so a panic
     /// elsewhere in a holder leaves it usable.
     pub fn state(&self) -> MutexGuard<'_, GrantedService<SystemFacts>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -67,11 +80,11 @@ pub struct ServiceFileExport {
     epoch: u64,
     profile: ServiceProfile,
     service: SystemService,
-    qids: ServiceFileQids,
     base: u64,
     limits: ServiceFileLimits,
     limits_bytes: Vec<u8>,
     api: String,
+    /// The first connection to sign in. No other can take its place.
     connection: Option<ConnectionId>,
     attached: bool,
     phase: Phase,
@@ -92,15 +105,12 @@ pub struct ServiceFileExport {
 }
 
 impl ServiceFileExport {
-    /// The epoch must differ from that of every earlier connection to this
-    /// service. Share one allocator across reconnects.
     pub fn new(
-        epoch: u64,
         profile: ServiceProfile,
         limits: ServiceFileLimits,
         service: SystemService,
-        qids: ServiceFileQids,
     ) -> Result<Self, Errno> {
+        let epoch = service.0.epochs.allocate(1)?;
         let limits_bytes = encode_service_file_object(epoch, ServiceFileObject::Limits(limits))
             .map_err(|_| Errno::EINVAL)?;
         let role = match profile {
@@ -110,9 +120,8 @@ impl ServiceFileExport {
         Ok(Self {
             epoch,
             profile,
+            base: service.0.qids.allocate(filesystem::NODES)?,
             service,
-            base: qids.allocate(filesystem::NODES)?,
-            qids,
             limits,
             limits_bytes,
             api: format!(
@@ -133,16 +142,6 @@ impl ServiceFileExport {
             object: None,
             object_open: false,
         })
-    }
-
-    /// Bind only the connection admitted by the protected endpoint. This
-    /// cannot replace an existing grant or revive a revoked export.
-    pub fn bind_connection(&mut self, connection: ConnectionId) -> Result<(), Errno> {
-        if self.phase == Phase::Revoked || self.connection.is_some() {
-            return Err(Errno::EACCES);
-        }
-        self.connection = Some(connection);
-        Ok(())
     }
 
     pub fn negotiated(&self) -> bool {
@@ -172,8 +171,9 @@ impl ServiceFileExport {
 
     /// Enforce this connection's deadlines and journal what its client has not
     /// been told. The worker calls this at `wait` and after any change to the
-    /// service, even when the peer sends nothing.
-    pub fn advance(&mut self, now: Instant) -> Result<(), Errno> {
+    /// service, even when the peer sends nothing. True means that something was
+    /// journalled, so a waiting read must be tried again.
+    pub fn advance(&mut self, now: Instant) -> Result<bool, Errno> {
         if self.ack_deadline.is_some_and(|deadline| now >= deadline) {
             self.revoke(now);
         }
@@ -182,7 +182,7 @@ impl ServiceFileExport {
         }
         self.service.state().expire(now);
         if !self.negotiated() {
-            return Ok(());
+            return Ok(false);
         }
         let event = match self.profile {
             ServiceProfile::Provider(_) => {
@@ -216,8 +216,9 @@ impl ServiceFileExport {
             self.announced = announced;
             self.outstanding = Some(sequence);
             self.start_ack_clock(now);
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     /// How long the worker may sleep before it must call `advance`.
@@ -260,7 +261,7 @@ impl ServiceFileExport {
             encode_service_file_object(self.epoch, ServiceFileObject::System { generation, state })
                 .map_err(|_| Errno::EIO)?;
         let object = Arc::new(Object {
-            qid: self.qids.allocate(1)?,
+            qid: self.service.0.qids.allocate(1)?,
             revision,
             generation,
             bytes,
@@ -362,7 +363,7 @@ impl ServiceFileExport {
         self.staged_submitted = true;
         self.receipt = Some(receipt);
         self.start_ack_clock(now);
-        self.advance(now)
+        self.advance(now).map(drop)
     }
 
     fn negotiate(
@@ -423,7 +424,7 @@ impl ServiceFileExport {
                 self.revoke(now);
             }
         }
-        self.advance(now)
+        self.advance(now).map(drop)
     }
 }
 

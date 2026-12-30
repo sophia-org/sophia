@@ -80,8 +80,9 @@ impl Export for ServiceFileExport {
     type Node = Node;
     type Handle = ServiceFileHandle;
 
-    fn attach(&mut self, context: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
-        Ok(self.prepare_authenticated_root(context)?.publish())
+    /// Launch authentication is the only way in.
+    fn attach(&mut self, _: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
+        Err(Errno::EACCES)
     }
 
     fn connection_closed(&mut self, connection: ConnectionId) {
@@ -186,7 +187,7 @@ impl Export for ServiceFileExport {
                 if self.staging.is_some() || self.receipt.is_some() {
                     return Err(EBUSY);
                 }
-                let id = self.qids.allocate(1)?;
+                let id = self.service.0.qids.allocate(1)?;
                 self.staging = Some(Staging::new(
                     id,
                     StagingBounds {
@@ -293,6 +294,8 @@ impl Export for ServiceFileExport {
 /// preparation has no effect.
 pub struct ServiceFileAttachment<'a> {
     attached: &'a mut bool,
+    bound: &'a mut Option<ConnectionId>,
+    connection: ConnectionId,
     epoch: Epoch,
 }
 
@@ -301,6 +304,7 @@ impl PreparedFileRoot for ServiceFileAttachment<'_> {
 
     fn publish(self) -> Attachment<Node> {
         *self.attached = true;
+        *self.bound = Some(self.connection);
         Attachment {
             root: Node::Root,
             epoch: self.epoch,
@@ -316,17 +320,23 @@ impl ProtectedFiles for ServiceFileExport {
         context: &AttachContext<'_>,
     ) -> Result<Self::Prepared<'_>, Errno> {
         self.live(Instant::now())?;
-        if self.attached || self.connection != Some(context.connection) {
+        if self.attached
+            || self
+                .connection
+                .is_some_and(|bound| bound != context.connection)
+        {
             return Err(Errno::EACCES);
         }
         Ok(ServiceFileAttachment {
             attached: &mut self.attached,
+            bound: &mut self.connection,
+            connection: context.connection,
             epoch: Epoch(self.epoch),
         })
     }
 
     fn allocate_auth_qid(&mut self) -> Result<u64, Errno> {
-        self.qids.allocate(1)
+        self.service.0.qids.allocate(1)
     }
 
     fn reset_authenticated_root(&mut self, connection: ConnectionId) {

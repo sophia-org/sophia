@@ -6,7 +6,7 @@
 #![cfg(test)]
 use super::*;
 
-const EXISTING_ROLES: [ProtectionDomainRole; 7] = [
+const EXISTING_ROLES: [ProtectionDomainRole; 8] = [
     ProtectionDomainRole::SpatialPolicy,
     ProtectionDomainRole::MetadataShell,
     ProtectionDomainRole::MetadataBroker,
@@ -14,9 +14,10 @@ const EXISTING_ROLES: [ProtectionDomainRole; 7] = [
     ProtectionDomainRole::ApplicationFrontend,
     ProtectionDomainRole::OutputAuthority,
     ProtectionDomainRole::LockProvider,
+    ProtectionDomainRole::ServiceProvider,
 ];
 
-const SUPERVISED: [SupervisedProcessKind; 8] = [
+const SUPERVISED: [SupervisedProcessKind; 9] = [
     SupervisedProcessKind::WindowManager,
     SupervisedProcessKind::PortalBroker,
     SupervisedProcessKind::MetadataBroker,
@@ -25,6 +26,7 @@ const SUPERVISED: [SupervisedProcessKind; 8] = [
     SupervisedProcessKind::LockProvider,
     SupervisedProcessKind::SophiaXAuthority,
     SupervisedProcessKind::NamespaceClient,
+    SupervisedProcessKind::ServiceProvider,
 ];
 
 #[test]
