@@ -91,6 +91,10 @@ impl<T: Copy> GrantedService<T> {
         self.settle(now);
     }
 
+    pub fn readers(&self) -> usize {
+        self.readers
+    }
+
     /// The number of negotiated readers that hold this service's grant.
     pub fn set_readers(&mut self, readers: usize, now: Instant) {
         self.readers = readers;

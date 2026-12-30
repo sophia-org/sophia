@@ -1,8 +1,8 @@
 # Service files — revision 1
 
-**Status: design accepted on 2026-12-29. Nothing serves it yet.** The record
-codec and the rules for state, demand and retries exist and are tested. No
-endpoint, configuration node or SDK module exists. The
+**Status: design accepted on 2026-12-29. Nothing serves it yet.** The records,
+the service rules and the files of one connection exist and are tested without
+a transport. No endpoint, configuration node or SDK module exists. The
 [decision](notes/decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
 records the reasons, and the
 [layout](../protocol/sophia-service-files-v1.kdl) gives

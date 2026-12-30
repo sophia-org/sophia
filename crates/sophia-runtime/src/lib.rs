@@ -12,6 +12,7 @@ mod control;
 #[cfg(target_os = "linux")]
 pub mod developer_launch;
 mod error;
+mod file_qids;
 #[cfg(feature = "experimental-native-frame-transaction")]
 pub mod frame_credits;
 #[cfg(target_os = "linux")]
@@ -23,6 +24,7 @@ mod host_domain;
 pub mod image_channel;
 #[cfg(target_os = "linux")]
 pub mod inspection;
+mod journal_reads;
 #[cfg(all(
     any(feature = "panel-control-ring", feature = "observer-transport"),
     target_os = "linux",
@@ -39,7 +41,6 @@ mod output_file_admission;
 mod output_file_events;
 mod output_file_export;
 mod output_file_journal;
-mod output_file_reads;
 #[cfg(target_os = "linux")]
 mod output_file_service;
 #[cfg(target_os = "linux")]
@@ -64,6 +65,7 @@ pub mod provision;
     all(target_os = "macos", feature = "experimental-private-wm-test")
 ))]
 mod role_endpoint;
+pub mod service_files;
 pub mod service_state;
 mod session;
 mod shared_pixels;

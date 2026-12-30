@@ -1,17 +1,19 @@
 //! Read coverage is bounded by retained journal bytes. Arbitrary partial and
 //! overlapping reads count, but holes cannot authorize cumulative release.
+use sophia_9p::journal::Journal;
 use sophia_9p::{Errno, ReadOutcome};
-use sophia_protocol::output_files::*;
 
-use crate::OutputFileJournal;
+/// Every record file header is this long: its total size at 0, its sequence
+/// at 24.
+const HEADER_BYTES: usize = 32;
 
-pub(crate) struct OutputFileReads {
+pub(crate) struct JournalReads {
     floor: u64,
     covered: Vec<bool>,
     acknowledged: u64,
 }
 
-impl OutputFileReads {
+impl JournalReads {
     pub(crate) fn new() -> Self {
         Self {
             floor: 0,
@@ -22,7 +24,7 @@ impl OutputFileReads {
 
     pub(crate) fn read(
         &mut self,
-        journal: &OutputFileJournal,
+        journal: &Journal,
         offset: u64,
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
@@ -42,11 +44,7 @@ impl OutputFileReads {
     /// Return the byte boundary to release only when every preceding record
     /// has been read. The journal remains untouched until the owner also
     /// verifies object-publication dependencies.
-    pub(crate) fn prepare_ack(
-        &self,
-        journal: &OutputFileJournal,
-        sequence: u64,
-    ) -> Result<usize, Errno> {
+    pub(crate) fn prepare_ack(&self, journal: &Journal, sequence: u64) -> Result<usize, Errno> {
         if sequence == self.acknowledged && sequence != 0 {
             return Ok(0);
         }
@@ -56,11 +54,11 @@ impl OutputFileReads {
         let mut end: usize = 0;
         loop {
             let ReadOutcome::Ready(header) =
-                journal.read(self.floor + end as u64, OUTPUT_FILE_HEADER_BYTES as u32)?
+                journal.read(self.floor + end as u64, HEADER_BYTES as u32)?
             else {
                 return Err(Errno::EINVAL);
             };
-            if header.len() != OUTPUT_FILE_HEADER_BYTES {
+            if header.len() != HEADER_BYTES {
                 return Err(Errno::EINVAL);
             }
             let size = u32::from_le_bytes(header[..4].try_into().expect("header")) as usize;

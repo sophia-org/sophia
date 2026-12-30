@@ -1,9 +1,6 @@
 //! Custody for one already-authorized output connection. Socket credential
 //! admission remains with the transport; attach strings grant no authority.
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sophia_9p::connection::ConnectionId;
@@ -12,7 +9,8 @@ use sophia_9p::{Errno, ReadOutcome};
 use sophia_protocol::output_files::*;
 use sophia_protocol::{OutputAuthoritySnapshot, OutputV1Outcome, OutputV1Snapshot, TransactionId};
 
-use crate::output_file_reads::OutputFileReads;
+use crate::file_qids::FileQids;
+use crate::journal_reads::JournalReads;
 use crate::{AdmittedOutputProposal, OutputFileAdmission, OutputFileSubmission};
 
 mod filesystem;
@@ -20,26 +18,7 @@ pub use filesystem::{OutputFileHandle, OutputFileNode};
 mod authentication;
 pub use authentication::OutputFileAttachment;
 
-/// Share this allocator across reconnects. Neither fid reuse nor a fresh
-/// connection epoch can cause a published Qid to name different bytes.
-#[derive(Clone)]
-pub struct OutputFileQids(Arc<AtomicU64>);
-
-impl Default for OutputFileQids {
-    fn default() -> Self {
-        Self(Arc::new(AtomicU64::new(1)))
-    }
-}
-
-impl OutputFileQids {
-    fn allocate(&self, count: u64) -> Result<u64, Errno> {
-        self.0
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
-                next.checked_add(count)
-            })
-            .map_err(|_| Errno::ENOSPC)
-    }
-}
+pub type OutputFileQids = FileQids;
 
 struct Topology {
     qid: u64,
@@ -70,7 +49,7 @@ pub struct OutputFileExport {
     staging: Option<Staging>,
     staged_submitted: bool,
     receipt: Option<u64>,
-    reads: OutputFileReads,
+    reads: JournalReads,
     ack_deadline: Option<Instant>,
     refused: bool,
     delivery: Option<OutputFileSubmission>,
@@ -112,7 +91,7 @@ impl OutputFileExport {
             staging: None,
             staged_submitted: false,
             receipt: None,
-            reads: OutputFileReads::new(),
+            reads: JournalReads::new(),
             ack_deadline: None,
             refused: false,
             delivery: None,
@@ -297,7 +276,7 @@ impl OutputFileExport {
         }
         let bytes = self
             .reads
-            .prepare_ack(self.admission.journal(), ack.sequence)?;
+            .prepare_ack(self.admission.journal().records(), ack.sequence)?;
         if self
             .publication
             .as_ref()
