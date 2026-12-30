@@ -699,6 +699,22 @@ fn read_x_record(stream: &mut std::os::unix::net::UnixStream) -> [u8; 32] {
     record
 }
 
+/// Lets this process open more files, once. The tests run many services side by
+/// side, and together they pass the usual soft limit of 1024. The service refuses
+/// descriptors before that, so an unrelated test would fail.
+#[cfg(unix)]
+fn raise_descriptor_limit() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Rlimit { current, maximum } = getrlimit(Resource::Nofile);
+        let wanted = maximum.map_or(4096, |maximum| maximum.min(4096));
+        if current.is_some_and(|current| current < wanted) {
+            setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), maximum }).unwrap();
+        }
+    });
+}
+
 /// Connects to a listening authority, tolerating a listener that is still starting.
 ///
 /// `wait_for_socket` waits for the path to appear, which is not the same as the
@@ -708,6 +724,7 @@ fn read_x_record(stream: &mut std::os::unix::net::UnixStream) -> [u8; 32] {
 /// that keeps being refused is a failure.
 #[cfg(unix)]
 fn connect_x_socket(path: &std::path::Path) -> std::os::unix::net::UnixStream {
+    raise_descriptor_limit();
     let deadline = std::time::Instant::now() + X_RECORD_READ_TIMEOUT;
     loop {
         match std::os::unix::net::UnixStream::connect(path) {
