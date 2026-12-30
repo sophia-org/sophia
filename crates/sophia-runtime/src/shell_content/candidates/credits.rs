@@ -546,3 +546,7 @@ impl ContentCandidateStore {
             })
     }
 }
+
+#[cfg(all(test, feature = "native-pixel-pull"))]
+#[path = "../../../tests/support/paired_scene.rs"]
+mod paired_scene;
