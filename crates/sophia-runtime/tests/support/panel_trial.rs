@@ -235,9 +235,10 @@ impl Fixture {
     fn select_profile(&mut self, capabilities: u64) {
         let limits = ContentLimits::prototype(GRANT);
         let bytes = encode_limits_object(1, &limits).unwrap();
+        let revision = if capabilities == 0x3004_0783 { 19 } else { 0 };
         self.wire
             .export_mut()
-            .complete_negotiation(Some((bytes, limits)), capabilities)
+            .complete_negotiation_with_image_revision(Some((bytes, limits)), capabilities, revision)
             .unwrap();
     }
     fn grant(&mut self, socket: UnixStream) -> Result<(), Errno> {

@@ -53,6 +53,7 @@ struct Trial {
     height: u32,
     bytes: usize,
     charge: u64,
+    destinations: u64,
     client: Pipeline,
     file: Fid,
     events: Fid,
@@ -67,12 +68,19 @@ struct Trial {
 
 impl Trial {
     fn new(accounts: &PanelBudget, height: u32) -> Self {
+        Self::with_profile(accounts, height, false)
+    }
+    fn with_profile(accounts: &PanelBudget, height: u32, paired: bool) -> Self {
+        let capabilities = if paired { 0x3004_0783 } else { 0x1000_0783 };
         let (mut f, mut client, root) =
-            Fixture::attach_over(2048, UnixStream::pair().unwrap(), 0x1000_0783);
+            Fixture::attach_over(2048, UnixStream::pair().unwrap(), capabilities);
         let bytes = 1920 * height as usize * 4;
         let charge = bytes as u64 + 4096;
         let mut target = site(0);
         target.size.height = height as i32;
+        if paired {
+            target.target = SurfaceId::new(0, 1);
+        }
         f.sites[0] = target;
         f.sites.truncate(1);
         f.budget = accounts.bytes.clone();
@@ -89,7 +97,12 @@ impl Trial {
             capacity: bytes,
             queue_bytes: charge,
         };
-        let (mut lane, exit) = PullPanel::prepare(grant, accounts).unwrap();
+        let (mut lane, exit) = if paired {
+            PullPanel::prepare_with_popout(grant, accounts)
+        } else {
+            PullPanel::prepare(grant, accounts)
+        }
+        .unwrap();
         let (source, writer) = lane.local_producer();
         let (report, faults) = std::sync::mpsc::sync_channel(1);
         f.faults = Some(faults);
@@ -114,13 +127,14 @@ impl Trial {
         assert!(matches!(f.reply(&mut client), Reply::Read(b) if b.len()==88 && &b[..4]==b"SP1D"));
         assert_eq!(
             (accounts.sources.used(), accounts.bytes.used()),
-            (1, 3 * charge)
+            (1, if paired { 5 } else { 3 } * charge)
         );
         Self {
             f,
             height,
             bytes,
             charge,
+            destinations: if paired { 4 } else { 2 },
             client,
             file,
             events,
@@ -368,7 +382,10 @@ impl Trial {
         self.source.write_all_at(&[0; 4], 0).unwrap();
         assert_eq!(accounts.sources.reserve(1).err(), Some(LimitReached));
         assert_eq!(
-            accounts.bytes.reserve(2 * self.charge + 1).err(),
+            accounts
+                .bytes
+                .reserve(self.destinations * self.charge + 1)
+                .err(),
             Some(LimitReached)
         );
         drop(self.source);
@@ -449,4 +466,38 @@ fn mixed_loans() {
         Some(LimitPermanent)
     );
     println!("pull lost source=1 bytes=188416 replacement=permanently-refused");
+}
+
+#[cfg(feature = "native-pixel-pull")]
+#[test]
+#[ignore = "requires the installed intake helper in an isolated Linux root"]
+fn paired_reader_stall_expires_on_the_owner_clock_without_socket_interest() {
+    let _slot = resident_test_slot();
+    let accounts = PanelBudget {
+        bytes: ImageBudget::new(5 * 188416),
+        sources: ImageBudget::new(1),
+    };
+    let mut trial = Trial::with_profile(&accounts, 24, true);
+    trial.visit(1, Case::Accept);
+    let old = trial.last.take().unwrap();
+    trial.visit(2, Case::Accept);
+    let before = Instant::now();
+    trial.offer(3, Case::Accept);
+    let end = trial.f.wire.export().transfer_deadline().unwrap();
+    assert!(end >= before + Duration::from_secs(2));
+    assert!(end <= Instant::now() + Duration::from_secs(2));
+    let near = end - Duration::from_nanos(1);
+    assert_eq!(trial.f.visit(TOPOLOGY, near), Ok(Some(Step::Waiting)));
+    trial.quiet();
+    assert!(trial.f.wire.authentication_wait(near) <= Duration::from_nanos(1));
+    assert_eq!(trial.f.visit(TOPOLOGY, end), Ok(None));
+    trial.terminal(3, ContentReason::Cancelled);
+    assert!(trial.f.wire.export().transfer_deadline().is_none());
+    // Both leases have been held through cancellation. Their pixels must
+    // survive. Releasing either gives the bar a reusable destination.
+    let current = trial.last.replace(old);
+    trial.release_previous();
+    trial.last = current;
+    trial.visit(4, Case::Accept);
+    trial.finish(&accounts, 11);
 }

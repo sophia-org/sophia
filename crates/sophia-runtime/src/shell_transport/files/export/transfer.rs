@@ -273,6 +273,22 @@ impl ShellFiles {
         Some((p.number, t.lanes[p.index].site.output[0]))
     }
 
+    /// A paired source is unavailable to both surfaces until its loan
+    /// settles. Wake at the queue deadline even if no reader drops and
+    /// there is no helper fd to watch yet.
+    pub(in crate::shell_transport) fn transfer_deadline(&self) -> Option<Instant> {
+        let Pilot::Active(t) = &self.trial else {
+            return None;
+        };
+        if t.paired() && t.sent.is_none() {
+            return t
+                .lanes
+                .iter()
+                .find_map(|l| l.waiting.as_ref().map(|w| w.expires));
+        }
+        t.deadline
+    }
+
     /// Only an issued request can have data. A reader-blocked output
     /// must sleep on its wake, even if the producer has data queued.
     pub(in crate::shell_transport) fn transfer_interest(

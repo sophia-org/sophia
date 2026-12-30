@@ -232,10 +232,8 @@ impl ShellFileWire {
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
         let wait = self
             .export()
-            .transfer_interest()
-            .map_or(wait, |(_, until)| {
-                wait.min(until.saturating_duration_since(now))
-            });
+            .transfer_deadline()
+            .map_or(wait, |until| wait.min(until.saturating_duration_since(now)));
         wait.min(
             self.image
                 .as_ref()
