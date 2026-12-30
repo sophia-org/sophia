@@ -19,8 +19,10 @@ class Provider:
                 ("unused", "probe.sb")]
 
     def check(self, log):
-        expected = [b"PROVIDER admitted 2", b"PROVIDER retired 2",
-                    b"PROVIDER admitted 3", b"PROVIDER retired 3"]
+        expected = [b"PROVIDER published 1", b"PROVIDER locked",
+                    b"PROVIDER resumed", b"PROVIDER retired 1",
+                    b"PROVIDER published 2", b"PROVIDER expired",
+                    b"PROVIDER silent", b"PROVIDER retired 2"]
         records = [line for line in log.splitlines() if line.startswith(b"PROVIDER ")]
         if records != expected or b"cs_invalid_page" in log:
             raise ValueError(f"provider check failed {log[-1200:]!r}")
@@ -34,7 +36,7 @@ def main():
     guest = FullGuest(args.bundle, args.kernel, puredarwin.verify, development_control=True)
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         puredarwin.boot(None, None, Provider(args.session), guest)
-        print("PASS  PureDarwin confined provider login, retirement and replacement")
+        print("PASS  PureDarwin confined provider demand, lock, retry and expiry")
 
 
 if __name__ == "__main__":

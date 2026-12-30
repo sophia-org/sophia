@@ -65,71 +65,113 @@ fn unrepresented_grants_consume_the_handoff_without_starting_a_child() {
     }
 }
 
-#[path = "support/empty_root.rs"]
-mod empty_root;
 #[path = "support/agent.rs"]
 mod shared;
-use sophia_9p::Limits;
 use sophia_launch_authentication::{
     LaunchCoordinator, LaunchPolicy, LaunchService,
     headless::{Error as OwnerError, HeadlessSession},
 };
+use sophia_runtime::service_files::SystemService;
 use std::time::Instant;
 
-#[test]
-fn failed_spawn_and_expired_registration_release_the_slot() {
+fn owner(role: ProtectionDomainRole) -> Result<(shared::Agent, HeadlessSession), OwnerError> {
     let service = LaunchService::default();
     let mut coordinator = LaunchCoordinator::new(service.clone(), shared::namespaces());
     let mut agent = shared::Agent::new();
     assert!(service.publish(Some(agent.ingress.clone())));
     agent.until(&mut coordinator, LaunchCoordinator::ready);
-    let mut session = HeadlessSession::new(coordinator);
     let policy = LaunchPolicy {
-        principal: 1,
+        principal: 11,
         namespace: 1,
-        audience: 2,
-        role: ProtectionDomainRole::ServiceProvider,
+        audience: 11,
+        role,
     };
-    for timeout in [false, true] {
+    let session = HeadlessSession::new(
+        coordinator,
+        SystemService::new(false),
+        std::env::current_exe().unwrap().join("missing"),
+        policy,
+        Instant::now(),
+    )?;
+    Ok((agent, session))
+}
+
+#[test]
+fn only_providers_can_use_the_slot() {
+    assert!(matches!(
+        owner(ProtectionDomainRole::MetadataShell),
+        Err(OwnerError::Registration(
+            sophia_launch_authentication::Error::Invalid
+        ))
+    ));
+}
+
+fn drain(agent: &mut shared::Agent, session: &mut HeadlessSession, now: Instant) {
+    let start = Instant::now();
+    while !session.stopped() && session.retry_at().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        agent.owner.poll(now).unwrap();
+        session.poll(now).unwrap();
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn failed_launch_is_counted_once_and_stops_after_three_retries() {
+    let (mut agent, mut session) = owner(ProtectionDomainRole::ServiceProvider).unwrap();
+    let mut now = Instant::now();
+    for delay in [Some(1), Some(5), Some(30), None] {
+        session.poll(now).unwrap();
         let start = Instant::now();
-        session
-            .start(
-                std::env::current_exe().unwrap().join("missing"),
-                policy,
-                empty_root::Root::default(),
-                Limits::default(),
-                start,
-            )
-            .unwrap();
-        let mut error = None;
-        while !session.ready() {
+        assert!(session.registration().is_some());
+        loop {
             assert!(start.elapsed() < Duration::from_secs(5));
-            let now = Instant::now()
-                + if timeout {
-                    Duration::from_secs(11)
-                } else {
-                    Duration::ZERO
-                };
-            if !timeout || error.is_some() {
-                agent.owner.poll(now).unwrap();
-            }
-            if let Err(e) = session.poll(now) {
-                assert!(error.is_none());
-                error = Some(e);
-                assert!(session.admitted(now).unwrap().is_none());
+            agent.owner.poll(now).unwrap();
+            if let Err(error) = session.poll(now) {
+                assert!(
+                    matches!(
+                        error,
+                        OwnerError::Process(Error::ProtectionDomainFailed { .. })
+                    ),
+                    "{error:?}"
+                );
+                break;
             }
             std::thread::yield_now();
         }
-        assert!(
-            matches!(
-                (&error, timeout),
-                (Some(OwnerError::TimedOut), true)
-                    | (
-                        Some(OwnerError::Process(Error::ProtectionDomainFailed { .. })),
-                        false
-                    )
-            ),
-            "{error:?}"
+        assert!(session.registration().is_none());
+        assert!(session.admitted(now).unwrap().is_none());
+        assert!(session.retry_at().is_none());
+        drain(&mut agent, &mut session, now);
+        assert_eq!(
+            session.retry_at(),
+            delay.map(|secs| now + Duration::from_secs(secs))
         );
+        if let Some(at) = session.retry_at() {
+            session.poll(at - Duration::from_nanos(1)).unwrap();
+            assert!(session.registration().is_none());
+            now = at;
+        }
+    }
+    session.poll(now + Duration::from_secs(3600)).unwrap();
+    assert!(session.stopped());
+}
+
+#[test]
+fn logout_cancels_pending_registration_and_retry() {
+    for timeout in [false, true] {
+        let (mut agent, mut session) = owner(ProtectionDomainRole::ServiceProvider).unwrap();
+        let mut now = Instant::now();
+        session.poll(now).unwrap();
+        assert!(session.registration().is_some());
+        if timeout {
+            now += Duration::from_secs(10);
+            assert!(matches!(session.poll(now), Err(OwnerError::TimedOut)));
+            drain(&mut agent, &mut session, now);
+            assert!(session.retry_at().is_some());
+        }
+        session.stop().unwrap();
+        drain(&mut agent, &mut session, now);
+        assert!(session.stopped());
     }
 }

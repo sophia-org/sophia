@@ -447,13 +447,15 @@ See the [results](../investigations/uen9g46f-which-linux-dependencies-block-a-po
 
 ## Test the headless provider
 
-This is [stage 2 of the services plan](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113).
-It uses the [headless owner](../../../crates/sophia-launch-authentication/src/headless.rs)
-and the [Darwin launcher](../../../crates/sophia-runtime/src/supervisor/procage_darwin.rs).
-A caller supplies a protected export, provisions the Factotum connection
-and drives its queue alongside the owner. Keep polling after a failure or
-a stop. Wait for `ready()` before handing the slot to a replacement.
-The owner makes no retry decision.
+This checks stages 2 and 3 of the [services plan](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113).
+The [headless owner](../../../crates/sophia-launch-authentication/src/headless.rs)
+creates a provider export for each launch through the
+[Darwin launcher](../../../crates/sophia-runtime/src/supervisor/procage_darwin.rs).
+The caller supplies the system service, the program and its launch policy.
+It drives the Factotum queue and polls the owner even on idle turns.
+Keep polling after an error. The owner withdraws the value and waits for
+the child and its registration to retire before scheduling a retry. At
+logout call `stop()` and poll until `stopped()`.
 
 On the Mini, use the same `PD`, `PROCAGE` and `KC` as the
 [Rust launcher check](#test-the-rust-launcher-in-puredarwin).

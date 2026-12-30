@@ -1980,6 +1980,7 @@ dependencies = [
  "sophia-protocol",
  "sophia-runtime",
  "sophia-service-client",
+ "tracing",
 ]
 
 [[package]]

@@ -3,7 +3,9 @@
 use sophia_9p_client::pipeline::{Pipeline, Reply};
 use sophia_9p_client::records::Fid;
 use sophia_protocol::service_files::*;
+#[cfg(target_os = "linux")]
 use sophia_runtime::SOPHIA_SERVICE_9P_SOCKET_ENV;
+#[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
@@ -12,7 +14,7 @@ pub struct Peer {
     pub pipe: Pipeline,
     pub root: Fid,
     events: Fid,
-    epoch: u64,
+    pub epoch: u64,
     offset: u64,
     submission: u64,
 }
@@ -44,6 +46,7 @@ pub fn read(pipe: &mut Pipeline, fid: Fid, offset: u64) -> Vec<u8> {
 }
 
 impl Peer {
+    #[cfg(target_os = "linux")]
     pub fn sign_in(profile: &[u8]) -> Self {
         let socket = std::env::var_os(SOPHIA_SERVICE_9P_SOCKET_ENV).unwrap();
         let role = UnixStream::connect(socket).unwrap();
@@ -84,6 +87,10 @@ impl Peer {
     }
 
     pub fn submit(&mut self, value: ServiceFileCandidate) {
+        self.try_submit(value).unwrap();
+    }
+
+    pub fn try_submit(&mut self, value: ServiceFileCandidate) -> Result<(), sophia_9p::Errno> {
         self.submission += 1;
         let bytes = encode_service_file_candidate(self.epoch, self.submission, value).unwrap();
         let control = ServiceFileSubmit {
@@ -94,11 +101,18 @@ impl Peer {
         let transaction = open(&mut self.pipe, self.root, b"transaction", 2);
         write(&mut self.pipe, transaction, &bytes);
         let submit = open(&mut self.pipe, self.root, b"submit", 1);
-        write(&mut self.pipe, submit, &control.encode().unwrap());
+        let bytes = control.encode().unwrap();
+        let tag = self.pipe.write(submit, 0, &bytes).unwrap();
+        let result = match answer(&mut self.pipe, tag) {
+            Reply::Write(n) if n as usize == bytes.len() => Ok(()),
+            Reply::Error(error) => Err(error),
+            other => panic!("{other:?}"),
+        };
         for fid in [transaction, submit] {
             let tag = self.pipe.clunk(fid).unwrap();
             answer(&mut self.pipe, tag);
         }
+        result
     }
 
     /// Wait for the next events, acknowledge them and return them.

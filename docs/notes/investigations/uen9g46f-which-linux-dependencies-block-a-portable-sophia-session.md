@@ -980,7 +980,7 @@ channel tests passed and six were ignored. The Mac workspace gates
 still fail on Linux memory and socket APIs, the seat and device
 libraries, native EGL and panel transfers.
 
-This covers one headless slot. It does not serve system facts, choose
+That first check covered one headless slot. It did not serve system facts, choose
 a restart policy, authenticate a second audience or run a desktop.
 The guest still requires the development compiler and kernel.
 
@@ -1053,3 +1053,33 @@ asks new contributors to discuss kernel and library changes first,
 find a maintainer to own the change and write their own issue and PR
 text. These branches contain AI-generated implementation and tests.
 They are for evaluation. No upstream submission has been made.
+
+
+## System provider on Darwin
+
+On December 29, 2026, the [provider check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-headless-provider)
+passed with the service export from Sophia `9ef2d3775`. The full ARM64
+development guest used the kernel from `5fce239`, the compiler from
+`b6c30b34` and Procage `95702b79`. The Mac used released Procage 0.17.1.
+The normal Mac dependency graph still excluded the experimental features,
+test support, DRM, libinput, libseat and libudev.
+
+Both runs used a real Factotum conversation, two private streams and a
+confined child. The example supplied the reader count, lock transitions
+and memory values. The provider could neither attach without proof nor
+walk the reader's `system` file. It received `ESTALE` on inactive demand
+and again after unlock when it tried the old demand generation.
+
+Lock cleared the first value. After unlock the child published another
+value and exited. The owner cleared it, reaped the child and waited a
+second before the next launch. The replacement used the same principal,
+a fresh launch generation and a fresh connection epoch. Three seconds
+of silence cleared its value. The check advanced the owner clock to the
+30-second deadline and cancelled the pending retry at logout.
+
+The five Mac launch tests covered missing streams, excess grants, wrong
+role, cancellation, timeout and four failed spawns. With a supplied clock,
+the owner waited 1, 5 and 30 seconds and stopped after the fourth failure.
+The desktop, a second audience and host measurements remain outside this
+check. The Mac workspace gates still encounter the Linux dependencies
+listed above.

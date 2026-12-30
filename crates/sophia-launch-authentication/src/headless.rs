@@ -1,18 +1,24 @@
 //! Session's single provider slot on a private Darwin role stream.
 //! The supervisor of the shared Factotum connection drives its own queue.
 //! This owner drives the launch coordinator, the child and the role export.
-//! The caller supplies the export and decides whether to restart.
+//! Session fixes the provider profile and retains the same service and retry
+//! budget across launches. Its readers have separate connections.
 use super::{
     LaunchCoordinator, LaunchPolicy, Phase, Registration, RegistrationOwner,
     files::{EndpointBudget, RoleFileFactory},
 };
 use sophia_9p::{ConnectionId, Errno, Limits, unix::Server};
 use sophia_factotum::launch::Audiences;
-use sophia_protocol::ClientAdmissionContext;
+use sophia_protocol::{
+    ClientAdmissionContext,
+    service_files::{ServiceFileLimits, ServiceId, ServiceProfile},
+};
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProcessSupervisorError, ProtectionDomainRole,
     ProtectionDomainSpec, SupervisedProcessKind,
-    authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory, ProtectedFiles},
+    authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory},
+    service_files::{ServiceFileExport, SystemService},
+    service_state::{ServiceHealth, ServiceRetry},
 };
 use std::{
     io,
@@ -24,13 +30,13 @@ use std::{
 
 #[derive(Debug)]
 pub enum Error {
-    Busy,
     Registration(super::Error),
     Process(ProcessSupervisorError),
     Io(io::Error),
     Login(Errno),
     Ended,
     TimedOut,
+    Silent,
 }
 
 impl From<super::Error> for Error {
@@ -56,17 +62,18 @@ impl From<Errno> for Error {
 
 type Spawn = JoinHandle<Result<(ProcessSupervisor, UnixStream), ProcessSupervisorError>>;
 
-struct Launch<E: ProtectedFiles> {
+struct Launch {
     owner: RegistrationOwner,
-    server: Server<AuthenticatedFiles<E>>,
-    deadline: Instant,
+    server: Server<AuthenticatedFiles<ServiceFileExport>>,
+    deadline: Option<Instant>,
     spec: Option<ProcessLaunchSpec>,
     stream: Option<UnixStream>,
     connection: Option<(ConnectionId, RoleFileFactory)>,
 }
 
-impl<E: ProtectedFiles> Drop for Launch<E> {
+impl Drop for Launch {
     fn drop(&mut self) {
+        self.server.export_mut().files_mut().revoke(Instant::now());
         if let Some((_, factory)) = &mut self.connection
             && let Some(login) = self.server.export_mut().retire(Instant::now())
         {
@@ -75,103 +82,172 @@ impl<E: ProtectedFiles> Drop for Launch<E> {
     }
 }
 
-pub struct HeadlessSession<E: ProtectedFiles> {
-    launches: LaunchCoordinator,
-    endpoint: EndpointBudget,
-    launch: Option<Launch<E>>,
-    spawning: Option<Spawn>,
-    supervisor: Option<ProcessSupervisor>,
-    retiring: Option<Registration>,
+enum State {
+    Due(Instant),
+    Live(Box<Launch>),
+    Retiring(Registration, Option<Duration>),
+    Stopped,
 }
 
-impl<E: ProtectedFiles> HeadlessSession<E> {
-    /// Keep the same coordinator and endpoint budget across every replacement.
-    pub fn new(launches: LaunchCoordinator) -> Self {
-        Self {
-            endpoint: launches.endpoint(),
-            launches,
-            launch: None,
-            spawning: None,
-            supervisor: None,
-            retiring: None,
-        }
-    }
+/// One configured system provider. Poll on every owner turn, even when its
+/// stream is idle. A failed attempt is reported once and retried internally.
+pub struct HeadlessSession {
+    launches: LaunchCoordinator,
+    endpoint: EndpointBudget,
+    service: SystemService,
+    program: PathBuf,
+    policy: LaunchPolicy,
+    retry: ServiceRetry,
+    state: State,
+    spawning: Option<Spawn>,
+    supervisor: Option<ProcessSupervisor>,
+}
 
-    pub fn ready(&self) -> bool {
-        self.launches.ready() && self.launch.is_none() && self.retiring.is_none()
-    }
-
-    /// Accept only the dedicated single-role domain. Neither descriptor nor
-    /// environment comes from the supplied program or from the role export.
-    pub fn start(
-        &mut self,
+impl HeadlessSession {
+    /// The first launch waits for Factotum. Neither stream nor any environment
+    /// variable comes from the supplied program.
+    pub fn new(
+        launches: LaunchCoordinator,
+        service: SystemService,
         program: PathBuf,
         policy: LaunchPolicy,
-        files: E,
-        limits: Limits,
         now: Instant,
-    ) -> Result<Registration, Error> {
-        if !self.ready() {
-            return Err(Error::Busy);
-        }
-        if policy.role != ProtectionDomainRole::ServiceProvider || !program.is_absolute() {
+    ) -> Result<Self, Error> {
+        if policy.role != ProtectionDomainRole::ServiceProvider
+            || !program.is_absolute()
+            || policy.audience == 0
+            || policy.namespace == 0
+            || policy.principal == 0
+        {
             return Err(super::Error::Invalid.into());
         }
+        Ok(Self {
+            endpoint: launches.endpoint(),
+            launches,
+            service,
+            program,
+            policy,
+            retry: ServiceRetry::default(),
+            state: State::Due(now),
+            spawning: None,
+            supervisor: None,
+        })
+    }
+
+    pub fn stopped(&self) -> bool {
+        matches!(self.state, State::Stopped)
+    }
+
+    pub fn registration(&self) -> Option<Registration> {
+        match &self.state {
+            State::Live(launch) => Some(launch.owner.registration()),
+            _ => None,
+        }
+    }
+
+    pub fn retry_at(&self) -> Option<Instant> {
+        match self.state {
+            State::Due(at) => Some(at),
+            _ => None,
+        }
+    }
+
+    fn start(&mut self, now: Instant) -> Result<(), Error> {
+        let files = ServiceFileExport::new(
+            ServiceProfile::Provider(ServiceId::System),
+            ServiceFileLimits::default(),
+            self.service.clone(),
+        )?;
+        let limits =
+            Limits::new(65_536, 512, 16, 32, 131_072, 1).map_err(|_| super::Error::Invalid)?;
         let server = Server::new(AuthenticatedFiles::pending(files), limits)?;
+        let policy = self.policy;
         let audiences = Audiences::new(&[policy.audience]).map_err(|_| super::Error::Invalid)?;
         let owner = self.launches.reserve_owned(policy, audiences, now)?;
-        let registration = owner.registration();
-        self.launch = Some(Launch {
+        self.state = State::Live(Box::new(Launch {
             owner,
             server,
-            deadline: now + Duration::from_secs(10),
+            deadline: Some(now + Duration::from_secs(10)),
             spec: Some(
-                ProcessLaunchSpec::new(program)
+                ProcessLaunchSpec::new(self.program.clone())
                     .process_group()
                     .protection_domain(ProtectionDomainSpec::procage_provider()),
             ),
             stream: None,
             connection: None,
-        });
-        Ok(registration)
+        }));
+        Ok(())
     }
 
-    /// One bounded turn, including when there is no client I/O. On error the
-    /// owner must continue polling until retirement before starting again.
+    /// Continue polling after an error. Retirement and retry are separate
+    /// turns, and losing Factotum while idle never spends a retry.
     pub fn poll(&mut self, now: Instant) -> Result<(), Error> {
         let coordinator = self.launches.poll(now);
-        if let Some(id) = self.retiring {
-            self.collect_spawn()?;
-            if let Some(child) = &mut self.supervisor {
-                child.request_termination()?;
-                if child.poll_termination()? {
-                    self.supervisor = None;
+        match self.state {
+            State::Retiring(id, delay) => {
+                // This launch has already failed or been cancelled. Reap a
+                // late child without reporting the same attempt twice.
+                let _ = self.collect_spawn();
+                if let Some(child) = &mut self.supervisor {
+                    child.request_termination()?;
+                    if child.poll_termination()? {
+                        self.supervisor = None;
+                    }
                 }
+                if self.spawning.is_none()
+                    && self.supervisor.is_none()
+                    && self.launches.phase(id).is_none()
+                {
+                    self.state = delay.map_or(State::Stopped, |wait| State::Due(now + wait));
+                }
+                coordinator.map_err(Into::into)
             }
-            if self.spawning.is_none()
-                && self.supervisor.is_none()
-                && self.launches.phase(id).is_none()
-            {
-                self.retiring = None;
+            State::Live(_) => {
+                let result = coordinator
+                    .map_err(Error::from)
+                    .and_then(|()| self.advance(now));
+                if let Err(reason) = &result {
+                    let delay = self.failed(now, reason);
+                    self.retire(delay)?;
+                }
+                result
             }
-            return coordinator.map_err(Into::into);
+            State::Due(at) if now >= at && self.launches.ready() => {
+                coordinator?;
+                if let Err(error) = self.start(now) {
+                    self.state = self
+                        .failed(now, &error)
+                        .map_or(State::Stopped, |wait| State::Due(now + wait));
+                    return Err(error);
+                }
+                Ok(())
+            }
+            _ => coordinator.map_err(Into::into),
         }
-        let result = coordinator
-            .map_err(Error::from)
-            .and_then(|()| self.advance(now));
-        if result.is_err() {
-            self.stop()?;
+    }
+
+    fn failed(&mut self, now: Instant, reason: &Error) -> Option<Duration> {
+        let delay = self.retry.failed(now);
+        if delay.is_none() {
+            tracing::error!(
+                schema = 1,
+                status = "stopped",
+                service = "system",
+                until = "next_session",
+                error = ?reason,
+                "sophia_live_service_provider"
+            );
         }
-        result
+        delay
     }
 
     fn advance(&mut self, now: Instant) -> Result<(), Error> {
         self.collect_spawn()?;
-        let Some(launch) = &mut self.launch else {
+        let State::Live(launch) = &mut self.state else {
             return Ok(());
         };
         let id = launch.owner.registration();
-        if now >= launch.deadline && !launch.server.export().admitted() {
+        if launch.deadline.is_some_and(|at| now >= at) {
             return Err(Error::TimedOut);
         }
         match self.launches.phase(id) {
@@ -216,8 +292,27 @@ impl<E: ProtectedFiles> HeadlessSession<E> {
             Some(Phase::Retiring) | None => return Err(Error::Ended),
         }
         launch.server.export_mut().poll(now)?;
-        if !launch.server.turn(Some(Duration::ZERO))? || launch.server.connection_count() != 1 {
+        let files = launch.server.export_mut().files_mut();
+        if files.advance(now)? {
+            launch.server.wake().wake();
+        }
+        let files = launch.server.export().files();
+        if files.is_revoked() {
             return Err(Error::Ended);
+        }
+        // A late candidate must not rescue a provider whose failure deadline
+        // already passed. Check before servicing any buffered client writes.
+        if files.negotiated() && self.service.state().expire(now) == ServiceHealth::Failed {
+            return Err(Error::Silent);
+        }
+        if !launch.server.turn(Some(Duration::ZERO))?
+            || launch.server.connection_count() != 1
+            || launch.server.export().files().is_revoked()
+        {
+            return Err(Error::Ended);
+        }
+        if launch.server.export().files().negotiated() && launch.deadline.take().is_some() {
+            self.retry.negotiated(now);
         }
         Ok(())
     }
@@ -229,19 +324,16 @@ impl<E: ProtectedFiles> HeadlessSession<E> {
                 .join()
                 .map_err(|_| io::Error::other("provider spawn panicked"))??;
             self.supervisor = Some(child);
-            if let Some(launch) = &mut self.launch {
+            if let State::Live(launch) = &mut self.state {
                 launch.stream = Some(stream);
             }
         }
         Ok(())
     }
 
-    /// Expose facts only after checking this connection's current afid custody.
-    pub fn admitted(
-        &mut self,
-        now: Instant,
-    ) -> Result<Option<(ClientAdmissionContext, &mut E)>, Error> {
-        let Some(launch) = &mut self.launch else {
+    /// Verify this connection's current afid custody before reporting identity.
+    pub fn admitted(&mut self, now: Instant) -> Result<Option<ClientAdmissionContext>, Error> {
+        let State::Live(launch) = &mut self.state else {
             return Ok(None);
         };
         let Some((connection, _)) = launch.connection else {
@@ -251,17 +343,26 @@ impl<E: ProtectedFiles> HeadlessSession<E> {
         if !export.admitted() {
             return Ok(None);
         }
-        let context = export.check_side_channel(connection, now)?;
-        Ok(Some((context, export.files_mut())))
+        Ok(Some(export.check_side_channel(connection, now)?))
     }
 
-    /// Drop the registration guard and role connection before signalling. A
-    /// spawn in flight retains its slot until the returned child is reaped.
+    /// Logout cancels even a pending retry. A spawn in flight retains its
+    /// slot until the returned child is reaped.
     pub fn stop(&mut self) -> Result<(), Error> {
-        if let Some(launch) = self.launch.take() {
-            self.retiring = Some(launch.owner.registration());
-            drop(launch);
-        }
+        self.retire(None)
+    }
+
+    fn retire(&mut self, delay: Option<Duration>) -> Result<(), Error> {
+        let id = match &self.state {
+            State::Live(launch) => launch.owner.registration(),
+            State::Retiring(id, _) => *id,
+            _ => {
+                self.state = State::Stopped;
+                return Ok(());
+            }
+        };
+        // Drop the export and its registration guard before signalling.
+        self.state = State::Retiring(id, delay);
         if let Some(child) = &mut self.supervisor {
             child.request_termination()?;
         }
@@ -269,7 +370,7 @@ impl<E: ProtectedFiles> HeadlessSession<E> {
     }
 }
 
-impl<E: ProtectedFiles> Drop for HeadlessSession<E> {
+impl Drop for HeadlessSession {
     fn drop(&mut self) {
         let _ = self.stop();
         // Final teardown may wait. Never detach a spawn that can return a child.
