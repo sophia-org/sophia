@@ -905,3 +905,11 @@ include!("window_transfer_cases.rs");
 
 #[cfg(all(t461_pull, feature = "native-pixel-pull"))]
 include!("native_colour_clients.rs");
+
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "window_failure.rs"]
+mod window_failure;

@@ -600,3 +600,65 @@ fn a_dismissed_copy_that_never_ends_closes_the_source_without_a_release() {
     // The producer may still hold the source, so its place is not returned.
     assert_eq!(menu.accounts.sources.used(), 1);
 }
+
+#[test]
+#[ignore = "requires /usr/bin/sophia-intake"]
+fn pressure_cancels_only_a_waiting_menu_offer_and_spends_its_generation() {
+    let _slot = resident_test_slot();
+    let mut menu = Menu::new();
+    menu.accepted(&offer(1, 1, 1));
+    assert_eq!(
+        menu.connection()
+            .service_panel_under_pressure(Instant::now(), 82, true),
+        Ok(None)
+    );
+    assert!(menu.bound.wire().export().issued_panel().is_none());
+    assert_eq!(
+        menu.drain_events(),
+        [
+            Event::Status(1, 4, CANCELLED),
+            Event::Release(1, u64::from(CANCELLED)),
+        ]
+    );
+    assert!(menu.lease(1).is_none());
+    menu.refused(&offer(1, 2, 1), WireErrno::ESTALE, "cancelled generation");
+    menu.show(1, 2, 2);
+}
+
+#[test]
+#[ignore = "requires /usr/bin/sophia-intake"]
+fn pressure_leaves_an_issued_menu_copy_and_its_deadline_intact() {
+    let _slot = resident_test_slot();
+    let mut menu = Menu::new();
+    menu.issue_held();
+    let (_, deadline) = menu.bound.wire().export().transfer_interest().unwrap();
+    assert_eq!(
+        menu.connection()
+            .service_panel_under_pressure(Instant::now(), 82, true),
+        Ok(Some(Step::Waiting))
+    );
+    assert!(menu.drain_events().is_empty());
+    assert_eq!(
+        menu.bound.wire().export().transfer_interest().unwrap().1,
+        deadline
+    );
+    menu.signal(Signal::CONT, "running");
+    loop {
+        let now = Instant::now();
+        assert!(now < deadline);
+        match menu
+            .connection()
+            .service_panel_under_pressure(now, 83, true)
+        {
+            Ok(Some(Step::Complete)) => break,
+            Ok(Some(Step::Progress | Step::Waiting)) => std::thread::yield_now(),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(
+        menu.drain_events(),
+        [Event::Status(1, 2, 0), Event::Release(1, 0)]
+    );
+    let image = menu.lease(1).expect("issued picture");
+    assert_eq!(image.cpu_bytes().unwrap(), picture(1, 1));
+}

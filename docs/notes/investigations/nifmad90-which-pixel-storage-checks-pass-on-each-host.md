@@ -9,12 +9,167 @@ tags: [investigation, rendering, portability]
 
 ## Current resumption
 
+Start with the [packaged pressure tests](#packaged-pressure-tests).
+
 Use the [native clients](#native-release-clients-on-crunch) and
 the [protected guest results](#protected-launches-and-mixed-settlement-on-crunch)
 for the next [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
 checks. Keep the [stream refusal](#one-writer-with-default-socket-settings)
 and [kernel experiment](#protected-copy-slots-in-a-linux-guest) as
 historical evidence. No host has qualified the private profile.
+
+## Packaged pressure tests
+
+On 2026-12-30 the [disposable guest](../../../tools/probes/t461/README.md#proving-recovery-on-a-packaged-desktop)
+ran on Crunch with stock Void Linux 6.18.71_1, virtio video and input,
+the login memory and task limits, zero swap and a 1,280 MiB memory lock
+limit. It used a seconds clock to make panel changes observable. The
+guest launched the assembled Session directly, with a test policy and
+the packaged Hagia, Lom, Bemenu, C and Rust Colour clients and Focus.
+This covers the process and pixel paths inside the guest. The physical
+seat, real login route and scanout on Crunch remain untested.
+
+### Why launch admission alone failed
+
+The first six boots used Sophia `18d5050fe` and desktop `438157180`.
+Each refused a new launch before applications started and again with
+three running. Fresh launches succeeded after relief. Yet the original
+C window disappeared on all six runs after a fourth application opened.
+On one run Lom restarted twice. The first checks had proved admission
+recovery and missed a loss of continuity.
+
+A window can hold both private pictures across a change in layout.
+When a spare does not become available by the deadline, a waiting
+offer now consumes its number and generation and receives a matching
+cancellation and source return without a copy request. The same rule
+applies under measured critical pressure. Both SDKs enforce that
+order. The five clients coalesce redraws and retry after 500 ms.
+A request already issued keeps its original deadline. A lost helper
+cannot authorize source reuse.
+
+### Helper faults and sibling windows
+
+The focused `--pressed` test used the runtime from `18d5050fe` with
+the new guest controls. Three boots throttled one helper. During the
+stall a sibling on a separate budget completed all 24 draws in each
+boot. The longest observed owner turn was 2 microseconds. The reader
+kept its bytes across source rewrites and hole punching. No uncertain
+copy was published or credited. Killing the helper woke the receiver.
+If a deadline report was already queued it took priority over EOF.
+The old datagram channel failed the death check. Eleven deliberate
+changes to the test inputs or implementation failed their controls.
+
+A separate run with `memory.high=0` on the shared intake group took
+about four seconds to open a lane, and two of 24 neighbouring draws
+took over 100 ms. A connection worker can still stall during helper
+startup if the limit changes after admission. On the release source,
+the same control took 2.07 seconds to open, with no missed neighbouring
+draws on that run. A repeat of the isolated stall control also passed.
+The shell prepares its helpers outside the display loop. A shared intake group cannot promise
+independent scheduling. The matched login leaves this threshold at
+`max`.
+
+Three two-window guest runs at `300526c3b` used one authenticated
+connection. Killing a helper during a read, stopping it past the
+deadline and killing it before dispatch each ended only the affected
+window. Its pull file became stale without returning the loan. Its
+image kept its bytes and the exposed source stayed charged. The
+sibling drew throughout and the same connection opened a replacement
+window. With both destinations held, cancellation before the request
+kept the sequence continuous. The next small damage caused a full
+repair after a reader dropped. On `18d5050fe` the connection ended.
+On `02eed2f3e` polling between the failure and retirement panicked.
+The final code clears read interest before that poll.
+
+Four independent guest boots also triggered the real admission
+monitor with a spare destination. The test put the intake threshold
+3% above current usage. That made the sample critical without an
+actual throttle event. Offers 1 and 2 had succeeded. Offer 3 received
+cancellation and return with no request. Offer 4 immediately after
+relief did too. After 999–1,000 ms, offer 5 succeeded with full repair.
+A separate shell transport test supplied the pressure decision and
+checked the same waiting cancellation, generation consumption and
+retry. Stopping and resuming an already issued copy under the same
+decision preserved the deadline and the original source loan.
+
+### Combined desktop and return to view
+
+The release was `niltempus-6ab823efefd3fd1ffb67`. All 90 manifest
+checks and all five client digest checks passed. The existing Crunch
+native configuration passed the packaged CLI's config check. The
+unprivileged login and verifier controls refused as expected. Keep
+the released inputs distinct from the later test and evidence changes.
+
+| Input | Signed revision |
+| --- | --- |
+| Sophia | `300526c3b1e7462685aa3f1a4cd5ea9a668426f4` |
+| Desktop | `98987ddcc68e06f8d35f6d3c9cff54954e9f8da0` |
+| C SDK | `b9d57f4e9116a8a26e9424a74a73092d965a0861` |
+| Rust SDK | `5f6ba0ba720b7bab9ff478b7c8f0357dad4e4b20` |
+| Lom | `b1729b2884bc029c54f758b2dad9600906eaa8a0` |
+| Bemenu | `0890481a21c260d3ea5d0d3a9da1b12c220227a9` |
+| Focus | `69e994532e66ea51c60a24a9fbc3f287514e77a0` |
+
+Six boots alternated pressure on Session and on intake. Each lowered
+`memory.high` to 4,096 bytes for five seconds before launching
+applications and again with three running. All twelve attempted
+launches were refused while the next process group was unused.
+All twelve fresh attempts after recovery succeeded. Two boots also
+began under a lower threshold. In both, the shell groups stayed
+unused until recovery. Lom and Bemenu then started automatically.
+
+The original checker accepted five runs. On boot 4 it treated the
+initial normal observations while Session was still small as early
+recovery. Both roles subsequently reported critical pressure before
+the handshake. Neither returned to normal until relief. Replaying the
+same six logs with ordering checked from the first pressure transition
+accepted all six. Four inserted early recoveries failed the check.
+
+In every boot the same Session, Hagia, Lom, Bemenu, three applications
+and five helpers survived the busy desktop challenge. A fourth
+application got its own helper. The C window received 34 cancellation
+and release pairs over the six boots. The logs cannot distinguish a
+cancellation before a request from one after it. In the first boot,
+acceptance of frame 17 overlapped shutdown. Do not use that acceptance
+as evidence that a visible window recovered.
+
+In a seventh boot, the 626 × 758 original C window moved from
+x = −1,263 to x = 9 on the 1,280 × 800 guest output. Focusing the
+first column and pressing Space changed its colour. Frame 10 was
+accepted and generation 10 returned. Session then recorded software
+presentation retirement on the same surface. The original processes
+and all six helpers were present before the allocation publisher
+stopped. The retirement identifies the surface only. The
+checker rejected six altered versions of this sequence.
+
+All seven Sessions exited successfully and emptied the login group.
+The shell components reported failure on shutdown after the transport
+closed and Hagia reported a dispatch error. There was no premature
+shell process exit. Do not claim graceful client shutdown, real OOM
+survival or bounded latency from these runs. The helper death test
+used an explicit kill. No test changed Crunch's installed login.
+
+### Pressure evidence
+
+Both [evidence directories](#evidence) contain the same 214 files in
+`source461/native461x/pressure-proof-6ab823efefd3fd1ffb67/`.
+The SHA-256 of `MANIFEST.sha256` is
+`9360fc7d124768038b2c0d1bc71732040f11409091ab75fd12128cbe1610f807`.
+Verify the files from that directory. The [replay instructions](../../../tools/probes/t461/README.md#proving-recovery-on-a-packaged-desktop)
+also work with `pressure8/series7` and `pressure8/refocus7/1-focus` as
+the inputs to `desktop_controls.py`.
+
+* `pressure8/series6` preserves the failing runs. Compare
+  `pressure8/original7.tsv` with `pressure8/rescored7.tsv` and
+  `native461x/pressure7/replayed.log` for the startup ordering check.
+* `native461x/verified7.log` ties the release manifest and private
+  source revisions to the client bytes used in separate role guests.
+  `native461x/pressure7` holds their logs, the helper tests and shell
+  transport tests. The empty-test-filter log is a rejected stale build.
+  The window fixture now checks the test inventory before booting.
+* `runtime-pressure-w3p7-logs`, `window-failure-w3p7-logs` and
+  `window-pressure-w3p7-logs` preserve the independent helper, failure
+  and measured cancellation runs with their original checksums.
 
 ## Native release clients on Crunch
 
@@ -47,8 +202,9 @@ They establish neither simultaneous desktop operation nor physical scanout.
 The protected build selects the new file for both roles. Capacity stays
 fixed at the initial window allocation, up to 4 MiB. A changed output,
 scale or topology needs a new launcher binding. The desktop login tests
-used a fixed stub. A real login, helper and display-owner pressure,
-and the matched t448 comparison remain open.
+used a fixed stub. The [combined guest](#combined-desktop-and-return-to-view)
+now covers helper and display-owner pressure. Real login and the
+matched t448 comparison remain open.
 
 ## Protected launches and mixed settlement on Crunch
 

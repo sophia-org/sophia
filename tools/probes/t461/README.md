@@ -121,6 +121,66 @@ scheduler. A refused additional window ends with the existing
 `WindowEnd::Budget` response. Previously funded windows keep their file
 and image lifecycle.
 
+### Proving recovery on a packaged desktop
+
+Only a fresh measurement of critical pressure may cancel a waiting
+offer on a funded channel. Missing or stale observations still block
+new allocations. A waiting offer has no copy request. Match the
+zero-byte cancellation status, source return and write receipt before
+offering again. The example clients keep the current picture, combine
+changes and wait 500 ms before retrying. A helper that has already
+received a request must finish by the original deadline. A failed read
+ends the affected window and never authorizes reuse of an uncertain
+source. Stop polling the closed helper before the next retirement turn.
+
+The monitor accounts for concurrent preparations until a later sample
+covers their completion. The launch check can accept historical role
+memory events after recovery only if the three hard counters still
+match the fresh observation. A new hard event, an unhealthy leaf or
+a failed custody check still refuses the launch.
+
+Use the reviewed release and its exact Nix store closure on Crunch.
+Set `RELEASE` to the desktop output, `LOM` to the matching Lom source,
+and `OUT` to a fresh directory outside the checkout. The harness
+uses the stock kernel pinned in `desktop.sh`, a private virtio seat,
+the login limits, a test policy and a seconds clock. It launches the
+packaged Session directly inside a disposable guest. It does not
+exercise the greeter, host seat handoff or physical scanout.
+
+```sh
+mkdir -m700 "$OUT"
+nix-store -qR "$RELEASE" > "$OUT/closure"
+sed 's|format "%d/%m/%Y %H:%M"|format "%d/%m/%Y %H:%M:%S"|' \
+    "$LOM/examples/minimal/shell.kdl" > "$OUT/clock.kdl"
+cd tools/probes/t461/linux/pull
+export T461_KVM_LOCK="$HOME/.local/state/sophia-mini-crunch/t461-kvm.lock"
+bash runtime.sh --pressed
+bash window_failure.sh
+bash desktop.sh "$RELEASE" "$OUT/closure" "$OUT/clock.kdl" "$OUT/series" \
+    boot-intake session intake boot-session intake session
+bash desktop.sh "$RELEASE" "$OUT/closure" "$OUT/clock.kdl" "$OUT/refocus" focus
+python3 -B desktop_controls.py "$OUT/series" "$OUT/refocus/1-focus"
+python3 -B desktop_check.py "$OUT/refocus/1-focus" focus
+```
+
+The separate focus boot binds Super+F8 to Hagia's first column. It
+brings the original C window back into view after a fourth application
+opens, changes its colour by keyboard and checks its release and a
+subsequent software presentation on that surface before shutdown.
+
+During a startup challenge the host waits for desktop readiness and
+both role diagnostics before acknowledging the five-second hold.
+Both shell leaves must remain unused until recovery. In every boot,
+lower the target's `memory.high` before the first application and again
+with three applications and both shell clients present. Require one
+explicit refusal each time, an unused next leaf, automatic recovery of
+both roles and fresh user-initiated launches after relief. Never replay
+a refused action. Check process identities, helper placement, changed
+pictures, source settlement, Session exit and an empty login group.
+Keep client shutdown errors separate from the Session exit. Only
+the protocol checks distinguish a cancellation before a request from
+one after a request. The console alone cannot establish that distinction.
+
 ## Portable queue accounting and receiver
 
 From the checkout run the same checks on each Unix host with the

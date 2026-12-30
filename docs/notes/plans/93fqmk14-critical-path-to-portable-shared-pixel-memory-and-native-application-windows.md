@@ -634,20 +634,22 @@ at both panel sizes. Keep 16 sources per component and 32 across Session
 within the 64 MiB shell budget. A source slot stays charged through the
 last reader and writer retirement. A lost receipt consumes that place.
 
-**Step 6 remains open.** Use the protected launch path and the private
-display images for the remaining host checks. The [stopped writer](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#a-stopped-writer-above-its-memory-threshold)
-kept source credit occupied under producer pressure. Check the display
-owner and helper under pressure, including stalled intake and arbitrary
-remaining source references. Keep uncertain charges through replacement. A clean
+**Step 6 remains open.** The [packaged pressure tests](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#packaged-pressure-tests)
+cover the display owner, intake, a stopped helper, a held source alias
+and two windows on one connection. The [stopped writer](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#a-stopped-writer-above-its-memory-threshold)
+kept source credit occupied under producer pressure. Check the remaining
+host guarantees at a real protected login, including role policy at
+admission and publication, mapping rights and custody of every remaining
+source reference. Keep uncertain charges through replacement. A clean
 leaf and a process wait establish the end of those processes only.
-Require real role policy at both admission and publication.
 
 **Step 7 depends on step 6.** Run the t448 workload on the qualified
 profile beside revision 10, including the SDK window and shell joins.
-The [native client guests](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#native-release-clients-on-crunch)
-exercise both SDK windows, Focus, Lom and Bemenu under real protected
-launches. Repeat them together in the matched desktop. Keep the higher
-receiver CPU samples visible.
+The [combined desktop](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#combined-desktop-and-return-to-view)
+now runs both Colour applications, Focus, Lom and Bemenu together.
+Keep the higher receiver CPU samples visible. The pressure tests
+establish continuity in a disposable guest and carry no performance score.
+
 No production cutover or revision 10 removal is authorized by these
 tests. Removal belongs to t492.
 
