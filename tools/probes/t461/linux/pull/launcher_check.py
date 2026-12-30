@@ -26,12 +26,12 @@ def verify(log):
         pictures.add(shown.groups())
     if len(pictures) != 1:
         raise ValueError(f"openings differ: {pictures!r}")
-    # SIGTERM to the client itself is a clean stop: its wrapper reaps it.
-    if rows[5] != "native-launcher leaf=p1 end=terminated orphan=false":
+    # Logout must reap the client without waking it with a wire error.
+    if rows[5] != "native-launcher leaf=p1 end=logout orphan=false":
         raise ValueError(f"unexpected end: {rows[5]!r}")
     if not re.fullmatch(r"native-launcher leaf=p2 end=stopped orphan=(true|false)", rows[7]):
         raise ValueError(f"unexpected end: {rows[7]!r}")
-    if "bemenu_native status=stopped result=0" not in log.splitlines():
+    if "bemenu_native status=stopped result=0" not in lines[:lines.index(rows[5])]:
         raise ValueError("no clean Bemenu exit")
     if not re.fullmatch(r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; "
                         r"[0-9]+ filtered out; finished in [0-9.]+s", rows[8]):

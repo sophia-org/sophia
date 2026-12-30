@@ -19,6 +19,36 @@ impl ProcessSupervisor {
         self.request_end(true)
     }
 
+    /// Logout only. Give the pinned program the existing termination interval
+    /// to finish normally. Keep the wrapper and its wait status in custody.
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn request_confined_shutdown(&mut self) -> Result<(), ProcessSupervisorError> {
+        if self.termination_deadline.is_some() {
+            return Ok(());
+        }
+        let Some(managed) = self.child.as_ref() else {
+            return Ok(());
+        };
+        let Some(inside) = &managed.inside else {
+            return self.request_termination();
+        };
+        managed.custody_active.store(false, Ordering::Release);
+        if let Err(error) = inside.request_shutdown() {
+            self.request_confined_termination()?;
+            return Err(ProcessSupervisorError::WaitFailed {
+                process: self.process,
+                message: error.to_string(),
+            });
+        }
+        self.termination_deadline = Some(Instant::now() + TERMINATION_LIMIT);
+        self.awaiting_inner_exit = true;
+        Ok(())
+    }
+
     fn request_end(&mut self, inner_first: bool) -> Result<(), ProcessSupervisorError> {
         if self.termination_deadline.is_some() || self.child.is_none() {
             return Ok(());

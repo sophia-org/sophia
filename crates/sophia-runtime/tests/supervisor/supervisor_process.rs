@@ -681,3 +681,65 @@ fn a_protected_launch_has_ended_only_with_the_program_inside() {
     }
     println!("{reaped_first} times the launcher was reaped first");
 }
+
+/// Wait for a real signal handler inside the wrapper. PID 1 in a new PID
+/// namespace can ignore TERM until its handler has been installed.
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+#[test]
+fn confined_logout_preserves_exit_status_and_escalates_only_after_grace() {
+    use std::time::Instant;
+
+    let root = std::env::temp_dir().join(format!("shell-term-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    for (handler, code, logout) in [
+        ("exit 0", Some(0), true),
+        ("exit 3", Some(3), true),
+        ("", None, true),
+        ("exit 0", None, false),
+    ] {
+        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+            .unwrap()
+            .path(ProtectionPath::read_write_at(&root, "/evidence"))
+            .unwrap();
+        let spec = ProcessLaunchSpec::new("/usr/bin/sh")
+            .arg("-c")
+            .arg(format!(
+                "trap '{handler}' TERM; echo ready >/evidence/ready; while :; do sleep 0.05; done"
+            ))
+            .protection_domain(domain);
+        let mut owner = ProcessSupervisor::new(SupervisedProcessKind::Shell, spec);
+        owner
+            .apply(SupervisorCommand::StartProcess {
+                process: SupervisedProcessKind::Shell,
+                delay: Duration::ZERO,
+            })
+            .unwrap();
+        let inner = sophia_linux_peer::child_exit_handle(owner.peer_id().unwrap()).unwrap();
+        let ready = root.join("ready");
+        wait_for_exits("confined handler", || ready.exists());
+        let start = Instant::now();
+        if logout {
+            owner.request_confined_shutdown().unwrap();
+        }
+        owner.request_confined_termination().unwrap();
+        wait_for_exits("supervised exit", || owner.poll_termination().unwrap());
+        let status = owner.take_exit_status().unwrap();
+        assert!(ended(&inner));
+        if let Some(code) = code {
+            assert_eq!(status.code(), Some(code));
+        } else {
+            assert!(!status.success());
+            if logout {
+                assert!(start.elapsed() >= Duration::from_secs(2));
+            } else {
+                assert!(start.elapsed() < Duration::from_secs(2));
+            }
+        }
+        std::fs::remove_file(ready).unwrap();
+    }
+    std::fs::remove_dir(root).unwrap();
+}

@@ -16,6 +16,12 @@ use crate::{
 mod accounting;
 mod connection;
 pub use connection::ShellTransportConnection;
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub use connection::WithdrawnShellWire;
 mod launcher;
 mod legacy;
 pub use launcher::ShellLauncherCandidateEvent;

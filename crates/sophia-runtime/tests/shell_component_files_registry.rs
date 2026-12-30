@@ -379,3 +379,51 @@ fn explicit_three_owner_capacity_over_files_preserves_budget_and_neighbor_progre
     registry.collect();
     assert!(registry.accounting().quiescent());
 }
+
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+#[test]
+fn logout_revokes_the_epoch_without_breaking_the_waiting_reader() {
+    let mut registry = ContentEpochRegistry::new(64 * MIB).unwrap();
+    let mut role = Component::new();
+    let bar = limits(1);
+    role.transport
+        .reserve_content(&mut registry, bar.clone())
+        .unwrap();
+    let (welcome, connected) = role.negotiate(&mut registry, 1, CONTENT);
+    welcome.unwrap();
+    let (mut client, record) = connected.unwrap();
+    assert_eq!(record, ShellContentRecord::Limits(bar.clone()));
+    client.poll_io().unwrap();
+    role.transport.poll_io(&mut registry).unwrap();
+
+    let hold = role
+        .transport
+        .connection(&mut registry)
+        .withdraw_for_shutdown()
+        .unwrap();
+    role.transport.disconnect(&mut registry).unwrap();
+    assert!(!registry.disconnect(bar.grant));
+    assert!(role.transport.content_limits().is_none());
+    assert!(
+        role.transport
+            .connection(&mut registry)
+            .withdraw_for_shutdown()
+            .is_none()
+    );
+    // The SDK can defer reporting EOF until its next drive. Inspect the
+    // socket directly, independently of that clock.
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fd = [PollFd::new(&client, PollFlags::RDHUP)];
+    assert_eq!(poll(&mut fd, Some(&Timespec::default())).unwrap(), 0);
+    drop(hold);
+    assert_eq!(poll(&mut fd, Some(&Timespec::default())).unwrap(), 1);
+    assert!(
+        fd[0]
+            .revents()
+            .intersects(PollFlags::HUP | PollFlags::RDHUP)
+    );
+}

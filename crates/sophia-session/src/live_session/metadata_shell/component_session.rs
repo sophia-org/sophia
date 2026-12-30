@@ -766,6 +766,14 @@ impl ShellComponentSession {
         self.stop_sheet(key);
         self.portal_edge.take_if(|(current, _)| *current == key);
         self.revoked.record(key.grant)?;
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if self.stopping {
+            return self.processes.request_logout(key).map_err(Into::into);
+        }
         self.processes.request_stop(key).map_err(Into::into)
     }
     pub(crate) fn fail_service_at(

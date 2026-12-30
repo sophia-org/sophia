@@ -59,6 +59,18 @@ impl InsideProcess {
         ))
     }
 
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) fn request_shutdown(&self) -> std::io::Result<()> {
+        match rustix::process::pidfd_send_signal(&self.0, rustix::process::Signal::TERM) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Ends the program and says whether it is gone.
     pub(super) fn end(&self) -> std::io::Result<bool> {
         #[cfg(target_os = "linux")]
