@@ -165,7 +165,7 @@ keeps the private snapshot and defers the broader performance study.
 The [shell migration](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
 can proceed in a disposable build. Its production exit still needs
 all four properties, both SDKs, independent progress, frame
-transactions and comparison with the old shell baseline. Only t492
+transactions and [protected login acceptance](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30). Only t492
 retires the old ring, after every supported caller has migrated.
 
 The approved direction changes the ownership boundary. It does not

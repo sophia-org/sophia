@@ -65,6 +65,21 @@ operator rollback. Switching releases is an operator action. A failed
 client connection cannot select a different release or carrier. Existing
 X11 compatibility and role permissions are unchanged.
 
+### Acceptance of the native release, 2026-12-30
+
+The owner retired the revision 10 performance comparison for the
+unified 9P path. This supersedes the side-by-side requirement in the
+earlier step 7 migration plan for t461 and the speed condition for
+t492. It makes no claim about relative speed. Keep the existing
+measurements as historical evidence.
+
+Qualify the new path on its own. Require correct pixels, independent
+progress, bounded work, safe settlement and recovery under pressure.
+Keep the four host guarantees, the SDK checks and the protected login
+test. Removing the old ring still requires a replacement for every
+supported use and a separate change. The frozen ring contract and its
+published records are unchanged.
+
 ## Alternatives
 
 Reading client-writable pages for each snapshot still requires evidence

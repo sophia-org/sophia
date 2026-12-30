@@ -643,8 +643,11 @@ admission and publication, mapping rights and custody of every remaining
 source reference. Keep uncertain charges through replacement. A clean
 leaf and a process wait establish the end of those processes only.
 
-**Step 7 depends on step 6.** Run the t448 workload on the qualified
-profile beside revision 10, including the SDK window and shell joins.
+**Step 7 depends on step 6.** On 2026-12-30 the owner
+[retired the revision 10 performance comparison](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30).
+This decision supersedes earlier comparison requirements below.
+Keep t448's correctness, lifetime, idle and independent progress checks
+on the new path, including the SDK window and shell joins.
 The [combined desktop](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#combined-desktop-and-return-to-view)
 now runs both Colour applications, Focus, Lom and Bemenu together.
 Keep the higher receiver CPU samples visible. The pressure tests
@@ -673,7 +676,7 @@ identifies the daily clients. Make the following checks in order.
 3. Build one matched release. Keep the prior release intact for rollback.
    From a fresh login verify the panel, launcher and native windows
    together under normal user limits. No per-client switch is required
-   or offered. Keep the revision 10 comparison outside that session.
+   or offered. Keep the previous release available for rollback.
 
 The older migration entries below describe earlier experiments. The
 installed native policy above supersedes their compatibility choices.
@@ -773,8 +776,8 @@ For step 7 count one source per funded shell target. Keep the
 of 16 per component and 32 across Session, including replacements,
 within a separate 64 MiB account. This settles the private policy
 decision. Carry it into the next coordinated contract and SDK update.
-Repeat the limits on the qualified carrier alongside the full t448
-workload and revision 10. The frozen version 1 contract and both SDK
+Repeat the limits on the qualified carrier with the retained t448
+checks. The frozen version 1 contract and both SDK
 pins stay unchanged for this experiment.
 
 #### Earlier trials
@@ -860,8 +863,8 @@ prove all four guarantees, support both SDKs and show ordinary
 applications and shell roles on the same path, including frame
 transactions and independent progress.
 
-From t102 and t332: show parity of the shell with that baseline, and that offers of independent components progress
-side by side and fairly, without one waiting for the other.
+Keep the independent progress requirement from t102 and t332.
+A stalled component cannot hold up another component.
 
 On the critical path since 2026-12-27, after [t481](rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#t481).
 niltempus, as Mini's Codex passed it on: finish t469, then t466 and the choice of
@@ -872,10 +875,13 @@ This is step 7 of the contract's
 [migration](../../sophia-shared-pixel-memory.md#11-migration). The shell moves
 from its revision 10 ring to Session storage over a qualified carrier.
 
-Exit: the number of sources that the shell may have is decided and its limit
-is tested; the gate of step 7 is met, with the shell workload of t448 passing
-beside revision 10; and both SDKs speak the new revision. Removing the revision
-10 ring is step 8, which is [t492](#t492).
+#### Current exit
+
+Qualify the host and verify the matched desktop at a protected login.
+Require the tested shell source limits, both SDKs on the same 9P path,
+correct pictures, retained transactions, exact settlement, independent
+progress and recovery. Old-ring performance parity is no longer a gate.
+Removing the ring belongs to [t492](#t492).
 
 ### t492
 
@@ -889,8 +895,6 @@ only when all of this is shown:
 - the shell runs on the shared contract and t461's exit is met;
 - [revision 13 frame transactions](../../sophia-frame-transactions-wire.md) have a
   replacement there, with their cases passing;
-- the shell workload (t448) is no slower than on the old ring, measured by the
-  frozen method;
 - no supported client, SDK release or installed desktop still asks for it.
 
 Exit: the old ring's code, records and tests are gone from Sophia and both SDKs, a

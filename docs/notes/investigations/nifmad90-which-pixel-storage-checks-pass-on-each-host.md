@@ -203,8 +203,8 @@ The protected build selects the new file for both roles. Capacity stays
 fixed at the initial window allocation, up to 4 MiB. A changed output,
 scale or topology needs a new launcher binding. The desktop login tests
 used a fixed stub. The [combined guest](#combined-desktop-and-return-to-view)
-now covers helper and display-owner pressure. Real login and the
-matched t448 comparison remain open.
+now covers helper and display-owner pressure. The protected login is
+still open. The owner [retired the revision 10 comparison](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30).
 
 ## Protected launches and mixed settlement on Crunch
 
