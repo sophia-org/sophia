@@ -38,6 +38,7 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
             publish: vec![],
             developer_launch: false,
             capture_outputs: vec![],
+            services: vec![],
         };
         let policy = NamespacePolicyConfig {
             grants: Default::default(),
@@ -96,6 +97,7 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
             &namespaces,
             cookie.path(),
             31,
+            None,
             None,
         )
         .unwrap();

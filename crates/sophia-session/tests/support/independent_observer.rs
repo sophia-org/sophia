@@ -779,6 +779,7 @@ fn observer_named(f: &Fixture, name: &str) -> (InspectionService, issuer::Assign
                 .unwrap(),
         )),
         application: None,
+        services: None,
         portal: (
             portal,
             Arc::new(sophia_portal::recipient_object::PortalObjectRecipient::new(
@@ -798,6 +799,7 @@ fn observer_named(f: &Fixture, name: &str) -> (InspectionService, issuer::Assign
             publish: vec![],
             developer_launch: false,
             capture_outputs: vec![],
+            services: vec![],
         },
         &f.root,
     )

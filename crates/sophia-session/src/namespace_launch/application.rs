@@ -3,7 +3,7 @@
 use super::*;
 use sophia_portal::recipient_object::PortalObjectRecipient;
 use sophia_protocol::namespace_view::ServiceReference;
-use sophia_runtime::inspection::InspectionAcceptor;
+use sophia_runtime::{inspection::InspectionAcceptor, service_files::SystemService};
 use std::process::{Child, ExitStatus};
 
 #[derive(Default)]
@@ -11,6 +11,8 @@ pub struct NamespaceApplicationServices {
     pub inspection: Option<(ServiceReference, InspectionAcceptor)>,
     pub portal: Option<(ServiceReference, Arc<PortalObjectRecipient>)>,
     pub application: Option<(ServiceReference, ApplicationWindows)>,
+    /// The host services that the recipe grants.
+    pub host: Option<(ServiceReference, SystemService)>,
 }
 
 /// How the windows of native applications reach Session.
@@ -178,6 +180,9 @@ impl ApplicationProcess {
                 }
                 if let Some((reference, windows)) = self.services.application.take() {
                     running.serve_application(&reference, windows, wake.clone())?;
+                }
+                if let Some((reference, service)) = self.services.host.take() {
+                    running.serve_services(&reference, service, wake.clone())?;
                 }
                 if let Some((reference, owner)) = self.services.portal.take() {
                     running.serve_portal(&reference, owner, wake)?;

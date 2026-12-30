@@ -64,6 +64,7 @@ pub(super) fn validate_configuration(
     normal: bool,
     factotum: bool,
     wm: bool,
+    service_provider: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     policy.validate_grants()?;
     if policy.recipes.is_empty() {
@@ -73,6 +74,15 @@ pub(super) fn validate_configuration(
         return Err(
             "namespace recipes require a normal Session with Factotum launch authentication".into(),
         );
+    }
+    // As for a shell component, a grant needs something to read.
+    if !service_provider
+        && policy
+            .recipes
+            .values()
+            .any(|recipe| !recipe.services.is_empty())
+    {
+        return Err("a namespace recipe reads a service with no provider".into());
     }
     if !wm
         && policy
@@ -287,6 +297,7 @@ impl LiveApplicationLaunches {
         xauthority: &Path,
         session_generation: u64,
         wm: Option<&LiveWmSession>,
+        system: Option<&sophia_runtime::service_files::SystemService>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let policy = &config.core_config_state.active().session.namespace_policy;
         if policy.recipes.is_empty() {
@@ -433,6 +444,23 @@ impl LiveApplicationLaunches {
             } else {
                 None
             };
+            let services = if recipe.services.is_empty() {
+                None
+            } else {
+                let endpoint = ApprovedEndpoint {
+                    // One owner for the whole Session, like inspection.
+                    service: ServiceReference {
+                        identity: 2,
+                        generation: session_generation,
+                        protocol: EndpointProtocol::NineP2000L,
+                        interface: "service-reader".into(),
+                        version: 1,
+                    },
+                    audience: crate::launch_authentication::startup::SERVICE_READER_AUDIENCE,
+                    availability: ServiceAvailability::Available,
+                };
+                Some((endpoint, system.ok_or("host service owner absent")?.clone()))
+            };
             let objects = portals
                 .entry(context.id)
                 .or_insert_with(|| {
@@ -455,6 +483,7 @@ impl LiveApplicationLaunches {
                     x11,
                     inspection,
                     application,
+                    services,
                     portal: (
                         ApprovedEndpoint {
                             service: reference(

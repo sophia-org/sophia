@@ -56,6 +56,10 @@ variable:
 The files and records are the same over both. No descriptor travels on the 9P
 stream.
 
+A program that a [namespace recipe](#programs-started-by-a-recipe) started gets
+neither variable. It finds its endpoint by discovery and signs in with
+`uname="namespace-client"` and the interface name as `aname`.
+
 A component that is both a bar and a reader opens two connections from one
 launch. Session registers that launch with both approved audiences and binds
 each endpoint to one of them, with separate grants and transport budgets. The
@@ -89,9 +93,35 @@ descriptor component may not. These are configuration errors:
 - a grant for a service with no configured provider
 
 A profile without `services` launches exactly as it does today, with no
-service endpoint. Shell components are the first readers. Admitting other
-programs through a [namespace recipe](namespace-client-guide.md) uses this same
-profile but needs its own policy change. That is a later stage.
+service endpoint.
+
+### Programs started by a recipe
+
+A namespace recipe in the core configuration grants the same reader profile to
+the ordinary programs it starts:
+
+```kdl
+session {
+    namespace-policy {
+        recipe "facts" profile="observer" developer-launch=#true {
+            services "system"
+        }
+    }
+}
+```
+
+Any recipe profile may use `services`, with the same names and errors as above.
+Session refuses to start when a recipe reads a service that the desktop profile
+gives no provider. An independent grant cannot include services.
+
+[Discovery](namespace-discovery.md) lists one 9P endpoint with interface
+`service-reader`, version 1. It serves every service that the recipe grants. The
+shipped names put it at `roles/services`. A custom naming file must mount
+`services` itself. A client should look for the interface, not the path. An
+endpoint may accept another connection after one ends.
+
+The grant ends with the launch. The [client guide](namespace-client-guide.md#read-host-services)
+gives the steps.
 
 ## Bounds
 
@@ -99,7 +129,8 @@ profile but needs its own policy change. That is a later stage.
 | --- | --- |
 | Services | 8 |
 | Providers for each service | 1 |
-| Reader connections | 4 |
+| Reader connections from shell components | 4, one for each component |
+| Reader connections from programs started by a recipe | 4 in the session |
 | Any whole record | 1,024 bytes |
 | Journal for each connection | 64 records and 4,096 bytes |
 | Retained versions of each object | The current one and at most one older pinned one |
@@ -107,6 +138,9 @@ profile but needs its own policy change. That is a later stage.
 | Silence before a value is withdrawn | 3 seconds |
 | Silence before a provider has failed | 30 seconds |
 | Time from launch to negotiation | 10 seconds |
+
+The two kinds of reader have separate places, so ordinary programs cannot keep a
+bar from reading. A program over the limit is disconnected without a login.
 
 Revision 1 fixes these values. `limits` reports those that a client needs.
 
@@ -328,6 +362,8 @@ Acceptance requires all of the following from the implementation:
   while a reader holds an unacknowledged announcement or an old pin
 - each kind of failure counted once, the retry delays, the final stop and the
   reset, using a supplied clock
+- a program started by a recipe that finds the endpoint and reads the same facts
+  as a bar, and refusal without the grant, without a provider and over the limit
 - a stalled reader that delays neither another reader nor the provider
 - demand that is inactive before the first reader, after the last one leaves and
   during a lock, and a provider that stops when it reads the change

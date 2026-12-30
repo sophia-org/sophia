@@ -27,11 +27,23 @@ fn namespace_launch_policy_requires_its_authentication_and_publication_owners() 
         (true, true, false),
     ] {
         assert!(
-            application_launches::validate_configuration(policy, normal, factotum, wm).is_err(),
+            application_launches::validate_configuration(policy, normal, factotum, wm, true)
+                .is_err(),
             "recipe configuration must require its real owners"
         );
     }
-    assert!(application_launches::validate_configuration(policy, true, true, true).is_ok());
+    let validate = |policy, provider| {
+        application_launches::validate_configuration(policy, true, true, true, provider)
+    };
+    assert!(validate(policy, false).is_ok());
+    let mut reading = policy.clone();
+    let recipe = reading.recipes.get_mut("tools").unwrap();
+    recipe.services = vec![sophia_config::ServiceName::System];
+    assert!(
+        validate(&reading, false).is_err(),
+        "a grant needs a configured provider"
+    );
+    assert!(validate(&reading, true).is_ok());
 }
 
 #[test]

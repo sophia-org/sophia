@@ -61,6 +61,29 @@ visible occlusion and clipping preserved. It omits Session's pointer sprite;
 there is no crop or window-capture option. See the
 [image semantics](portal-client-files.md#image-extent-occlusion-and-cursor).
 
+## Read host services
+
+A recipe can let its programs read host facts such as processor and memory use,
+if the desktop profile configures a provider:
+
+```kdl
+recipe "facts" profile="observer" developer-launch=#true {
+    services "system"
+}
+```
+
+Discovery then lists an endpoint with interface `service-reader`. Sign in with
+that name and use it as a reader of the
+[service files](sophia-service-files.md). The C SDK's `examples/system` is a
+complete program:
+
+```sh
+sophia run --recipe facts -- /absolute/path/to/sophia-system-c
+```
+
+It prints one line for each change until you stop it. While it runs, the
+provider samples.
+
 ## Discover, authenticate, then use the role
 
 ```text

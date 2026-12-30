@@ -9,10 +9,12 @@ const X_RECIPE: &str = "namespace-recipe 1\ncd /roles\nmount x-group x11\nmount 
 const OBSERVER_RECIPE: &str = "namespace-recipe 1\ncd /roles\nmount inspection inspection\nmount portal portal\nbind inspection status\n";
 const NATIVE_RECIPE: &str =
     "namespace-recipe 1\ncd /roles\nmount application application\nmount portal portal\n";
+/// Added to any of these for a recipe that grants a host service.
+const SERVICES: &str = "mount services services\n";
 
 enum Source {
     Builtin {
-        text: &'static str,
+        text: String,
         fragments: BTreeMap<String, String>,
     },
     Pinned(PinnedNamespaceRecipe),
@@ -36,7 +38,13 @@ impl LoadedNamespaceRecipe {
                     }
                     NamespaceRecipeProfile::Observer => OBSERVER_RECIPE,
                     NamespaceRecipeProfile::Native => NATIVE_RECIPE,
-                },
+                }
+                .to_owned()
+                    + if policy.services.is_empty() {
+                        ""
+                    } else {
+                        SERVICES
+                    },
                 fragments: BTreeMap::new(),
             },
         };

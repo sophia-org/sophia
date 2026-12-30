@@ -169,13 +169,22 @@ fn recipe(node: &KdlNode) -> Result<NamespaceRecipeConfig, ConfigParseError> {
         publish: Vec::new(),
         developer_launch: optional_bool_property(node, "developer-launch", false)?,
         capture_outputs: Vec::new(),
+        services: Vec::new(),
     };
     if recipe.developer_launch && profile == NamespaceRecipeProfile::SharedX {
         return schema_error("developer namespace launch requires a confined profile");
     }
     if let Some(body) = node.children() {
-        validate_root_names(body, &["request", "publish", "capture-output"])?;
+        validate_root_names(body, &["request", "publish", "capture-output", "services"])?;
         for child in body.nodes() {
+            if child.name().value() == "services" {
+                if !recipe.services.is_empty() {
+                    return schema_error("a recipe takes one services setting");
+                }
+                recipe.services = crate::service_providers::parse_grants(child)
+                    .or_else(|error| schema_error(error.to_string()))?;
+                continue;
+            }
             exact_shape(child, 1, &[], false)?;
             if child.name().value() == "capture-output" {
                 let output = string_argument(child, 0, 1, 256)?;

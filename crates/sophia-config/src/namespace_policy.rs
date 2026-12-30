@@ -52,6 +52,8 @@ pub struct NamespaceRecipeConfig {
     /// Trusted approval for these output connectors, separate from the ability
     /// to request capture. Session still checks lock and native incarnation.
     pub capture_outputs: Vec<String>,
+    /// Host services that its programs may read. See `docs/sophia-service-files.md`.
+    pub services: Vec<crate::ServiceName>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -204,6 +206,7 @@ impl NamespacePolicyConfig {
                 || recipe.source.is_some()
                 || recipe.developer_launch
                 || !recipe.capture_outputs.is_empty()
+                || !recipe.services.is_empty()
                 || !recipe.publish.is_empty()
                 || recipe.request != [RecipePortalCapability::ScreenCapture]
                 || self.applications.values().any(|assigned| assigned == name)

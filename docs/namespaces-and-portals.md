@@ -537,7 +537,9 @@ fragment; their approved group references differ. Selected publication restricts
 the service catalog to `x-group` (X11, interface `x11`) and `portal` (9P, interface
 `portal-client`), or `inspection` and `portal` for observer. This recipient view
 is distinct from the trusted protocol-authority `portal-requester` export:
-clients receive neither its upload interface nor execution custody. The observer's
+clients receive neither its upload interface nor execution custody. A recipe with
+a `services` grant also has `services` (9P, interface `service-reader`), whatever
+its profile. See [service files](sophia-service-files.md#programs-started-by-a-recipe). The observer's
 `status` alias captures the same inspection reference and grant. A custom naming
 file may rearrange these services but cannot introduce other roles. Missing
 required services refuse the entire publication.

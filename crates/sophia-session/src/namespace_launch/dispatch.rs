@@ -11,6 +11,7 @@ use sophia_protocol::namespace_view::ServiceReference;
 use sophia_runtime::{
     authenticated_files::FileAuthentication,
     inspection::{INSPECTION_IDLE_CHECK, InspectionAcceptor, InspectionConnection},
+    service_files::{ServiceReader, SystemService},
 };
 use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
@@ -35,6 +36,10 @@ enum Owner {
         objects: Arc<PortalObjectRecipient>,
         epoch: u64,
     },
+    Services {
+        service: SystemService,
+        provider: sophia_wake::Notifier,
+    },
     Application {
         windows: Box<ApplicationWindows>,
         wake: sophia_wake::Notifier,
@@ -42,6 +47,22 @@ enum Owner {
         #[cfg(target_os = "linux")]
         peer: Option<u32>,
     },
+}
+/// One reader of host services. The provider's owner is told when it starts or
+/// stops counting as demand.
+struct ServiceConnection {
+    reader: ServiceReader,
+    provider: sophia_wake::Notifier,
+}
+impl ServiceConnection {
+    fn poll(&mut self) -> std::io::Result<bool> {
+        let before = self.reader.reading();
+        let live = self.reader.poll();
+        if self.reader.reading() != before {
+            self.provider.notify();
+        }
+        live
+    }
 }
 /// One connection of a native application, with its images if it has any.
 struct NativeConnection {
@@ -79,6 +100,7 @@ enum Connection {
     Inspection(InspectionConnection),
     Portal(PortalClientConnection),
     Application(Box<NativeConnection>),
+    Services(Box<ServiceConnection>),
 }
 impl Owner {
     fn is_live(&self) -> bool {
@@ -96,7 +118,7 @@ impl Owner {
                 }
                 owner.is_live()
             }
-            Self::Portal { .. } | Self::Application { .. } => true,
+            Self::Portal { .. } | Self::Application { .. } | Self::Services { .. } => true,
         }
     }
     fn adopt(
@@ -137,6 +159,14 @@ impl Owner {
                 factory,
             )
             .map(Connection::Portal),
+            Self::Services { service, provider } => {
+                let reader = service.adopt_reader(stream, factory)?;
+                let provider = provider.clone();
+                Ok(Connection::Services(Box::new(ServiceConnection {
+                    reader,
+                    provider,
+                })))
+            }
             Self::Application {
                 windows,
                 wake,
@@ -200,6 +230,7 @@ impl Connection {
             Self::Inspection(connection) => connection.poll_fds(),
             Self::Portal(connection) => connection.poll_fds(),
             Self::Application(connection) => connection.poll_fds(),
+            Self::Services(connection) => connection.reader.poll_fds(),
         }
     }
     fn poll(&mut self) -> std::io::Result<bool> {
@@ -207,6 +238,7 @@ impl Connection {
             Self::Inspection(connection) => connection.poll(),
             Self::Portal(connection) => connection.poll(),
             Self::Application(connection) => connection.poll(),
+            Self::Services(connection) => connection.poll(),
         }
     }
 }
@@ -316,6 +348,28 @@ impl RunningNamespaceClient {
             },
             wake,
         )
+    }
+
+    /// The current facts of the host services that the recipe grants, and
+    /// nothing about their provider or other readers.
+    pub fn serve_services(
+        &mut self,
+        reference: &ServiceReference,
+        service: SystemService,
+        wake: sophia_wake::Notifier,
+    ) -> Result<(), String> {
+        if !reference.is_valid()
+            || reference.protocol != EndpointProtocol::NineP2000L
+            || reference.interface != "service-reader"
+            || reference.version != 1
+        {
+            return Err("host service dispatch mismatch".into());
+        }
+        let owner = Owner::Services {
+            service,
+            provider: wake.clone(),
+        };
+        self.serve_role(reference, owner, wake)
     }
 
     /// The application's own windows. `images` decides whether one can open at

@@ -281,6 +281,7 @@ fn run_boundary(boundary: &str) {
             publish: vec![],
             developer_launch: true,
             capture_outputs: vec![],
+            services: vec![],
         },
         &f.root,
     )

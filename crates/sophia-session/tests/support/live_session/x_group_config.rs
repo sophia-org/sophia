@@ -13,6 +13,7 @@ fn recipes_prepare_their_groups_and_only_selected_portal_participation() {
         publish: vec![RecipePortalCapability::Clipboard],
         developer_launch: false,
         capture_outputs: vec![],
+        services: vec![],
     };
     let mut policy = NamespacePolicyConfig {
         grants: Default::default(),
@@ -113,6 +114,7 @@ fn clipboard_prompt_uses_one_direction_and_an_approved_independent_recipe() {
         publish: vec![],
         developer_launch: false,
         capture_outputs: vec![],
+        services: vec![],
     };
     let group = NamespaceRecipeConfig {
         name: "group".into(),

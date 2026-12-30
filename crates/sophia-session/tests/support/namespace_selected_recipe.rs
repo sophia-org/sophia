@@ -51,6 +51,35 @@ fn shipped_observer_publishes_aliases_from_one_immutable_policy_snapshot() {
 }
 
 #[test]
+fn a_shipped_recipe_names_host_services_only_when_it_grants_them() {
+    let mut f = Fixture::new();
+    let mut approved = observer_services();
+    let mut services = catalog(&[("services", 12)]).remove("services").unwrap();
+    services.service.interface = "service-reader".into();
+    approved.insert("services".into(), services);
+    let denied = LoadedNamespaceRecipe::load(&policy("observer", ""), &f.root).unwrap();
+    assert!(
+        f.owner.publish_selected(1, &denied, &approved).is_err(),
+        "an endpoint that the recipe does not grant"
+    );
+    let grant = r#"{ services "system"; }"#;
+    let granted = LoadedNamespaceRecipe::load(&policy("observer", grant), &f.root).unwrap();
+    assert!(
+        f.owner
+            .publish_selected(2, &granted, &observer_services())
+            .is_err(),
+        "a grant without its endpoint"
+    );
+    let published = f.owner.publish_selected(3, &granted, &approved).unwrap();
+    let view = published.namespace.lease.view();
+    let found = view.endpoints.iter().find(|e| e.path == "roles/services");
+    assert_eq!(found.unwrap().endpoint.service.interface, "service-reader");
+    // The interface is fixed too, whatever the endpoint is called.
+    approved.get_mut("services").unwrap().service.interface = "service-provider".into();
+    assert!(f.owner.publish_selected(4, &granted, &approved).is_err());
+}
+
+#[test]
 fn observer_cannot_publish_other_role_interfaces_or_survive_missing_services() {
     let mut f = Fixture::new();
     let loaded = LoadedNamespaceRecipe::load(&policy("observer", ""), &f.root).unwrap();

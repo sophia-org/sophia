@@ -519,9 +519,23 @@ fn run_session(
     }));
     wait_for_x_server_socket(&config.socket_path, &mut server)?;
     verify_confined_group_sockets(&group_layout, &group_sockets, &mut server)?;
+    let services = match config.service_provider.as_ref() {
+        Some(_) if config.factotum.is_none() => {
+            return Err("service providers require Factotum launch authentication".into());
+        }
+        Some(selection) => Some(service_provider::ServiceProvider::prepare(
+            selection,
+            &config.wm_socket_path.with_extension("service"),
+            &config.bubblewrap,
+            private_namespace()?,
+            authenticated_launches.endpoint(),
+        )?),
+        None => None,
+    };
     let mut application_launches = LiveApplicationLaunches::prepare(
         &config, namespace_registry.clone(), &x_namespaces, xauthority.path(),
-        session_generation, wm_session.as_ref())?;
+        session_generation, wm_session.as_ref(),
+        services.as_ref().map(service_provider::ServiceProvider::service))?;
     x_frontend::presentation::leave_out_evidence(application_launches.kept_groups());
     if let Some((p, role)) = config.x_groups.prompt.as_ref().zip(provider) {
         application_launches.set_portal_provider(p.issuer.clone(), role)?;
@@ -545,19 +559,6 @@ fn run_session(
     let mut session_launches = SessionLaunchQueue::default();
     let (mut shell_components, mut component_directory) =
         component_lifecycle::prepare(&config, client_render_devices.as_ref())?;
-    let services = match config.service_provider.as_ref() {
-        Some(_) if config.factotum.is_none() => {
-            return Err("service providers require Factotum launch authentication".into());
-        }
-        Some(selection) => Some(service_provider::ServiceProvider::prepare(
-            selection,
-            &config.wm_socket_path.with_extension("service"),
-            &config.bubblewrap,
-            private_namespace()?,
-            authenticated_launches.endpoint(),
-        )?),
-        None => None,
-    };
     if let Some(components) = shell_components.as_mut() {
         if config.factotum.is_none() {
             return Err("shell components require Factotum launch authentication".into());

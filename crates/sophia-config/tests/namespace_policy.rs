@@ -109,6 +109,38 @@ fn capture_approval_is_explicit_output_scoped_and_restart_bound() {
 }
 
 #[test]
+fn a_recipe_names_the_host_services_its_programs_may_read() {
+    let old = parse(r#"recipe "facts" profile="observer""#).unwrap();
+    let recipe = |config: &sophia_config::CoreConfigSnapshot| {
+        config.session.namespace_policy.recipes["facts"].clone()
+    };
+    assert!(recipe(&old).services.is_empty(), "denied unless named");
+    for profile in [
+        r#"profile="observer""#,
+        r#"profile="native""#,
+        r#"profile="shared-x""#,
+        r#"profile="confined-x" group=7"#,
+    ] {
+        let new = parse(&format!(
+            r#"recipe "facts" {profile} {{ services "system"; }}"#
+        ))
+        .unwrap();
+        assert_eq!(recipe(&new).services, [sophia_config::ServiceName::System]);
+        assert!(CoreConfigDelta::between(&old, &new).restart_required);
+    }
+    for bad in [
+        r#"{ services; }"#,
+        r#"{ services "battery"; }"#,
+        r#"{ services "system" "system"; }"#,
+        r#"{ services "system"; services "system"; }"#,
+        r#"{ services "system" write=#true; }"#,
+    ] {
+        let body = format!(r#"recipe "facts" profile="observer" {bad}"#);
+        assert!(parse(&body).is_err(), "accepted {body}");
+    }
+}
+
+#[test]
 fn policy_refuses_ambiguous_or_escalating_configuration() {
     for bad in [
         r#"recipe "x" profile="shared-x" group=7"#,

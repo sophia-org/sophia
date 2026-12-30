@@ -92,6 +92,7 @@ impl Fixture {
                     publish: vec![],
                     developer_launch: true,
                     capture_outputs: vec![],
+                    services: vec![],
                 },
                 &self.root,
             )

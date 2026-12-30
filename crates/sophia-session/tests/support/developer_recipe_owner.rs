@@ -36,7 +36,7 @@ fn developer_launch_requires_both_host_administration_and_explicit_recipe_permis
     assert!(LiveDeveloperLaunches::start(config,wake.notifier()).unwrap().socket_path().is_none(),"default recipes cannot publish developer launch");
     let mut snapshot=config.core_config_state.active().clone();
     snapshot.session.namespace_policy=NamespacePolicyConfig {grants: Default::default(), agent_never: Default::default(), recipes:[("tools",true),("closed",false)].into_iter().map(|(name,enabled)| (name.into(),NamespaceRecipeConfig {
-        name:name.into(), profile:NamespaceRecipeProfile::Observer,source:None,request:vec![RecipePortalCapability::ScreenCapture],publish:vec![],developer_launch:enabled, capture_outputs: vec![],
+        name:name.into(), profile:NamespaceRecipeProfile::Observer,source:None,request:vec![RecipePortalCapability::ScreenCapture],publish:vec![],developer_launch:enabled, capture_outputs: vec![], services: vec![],
     })).collect(),applications:BTreeMap::new()};
     config.core_config_state=sophia_config::CoreConfigState::from_snapshot(snapshot);
     config.control_access=sophia_config::DesktopControlAccess::Disabled;
@@ -45,7 +45,7 @@ fn developer_launch_requires_both_host_administration_and_explicit_recipe_permis
     config.inspection_access=sophia_config::DesktopInspectionAccess::Disabled;
     fixture.wm.start_inspection(config,31, None);
     let registry=factotum::namespaces();
-    let mut applications=LiveApplicationLaunches::prepare(config,registry.clone(),&BTreeMap::new(),Path::new("/unused"),31,Some(&fixture.wm)).unwrap();
+    let mut applications=LiveApplicationLaunches::prepare(config,registry.clone(),&BTreeMap::new(),Path::new("/unused"),31,Some(&fixture.wm), None).unwrap();
     let mut auth=factotum::Fixture::with_namespaces(registry);
     let mut owner=LiveDeveloperLaunches::start(config,wake.notifier()).unwrap();
     let mut children=Vec::new();

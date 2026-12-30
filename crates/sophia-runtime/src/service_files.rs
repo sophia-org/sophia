@@ -1,6 +1,7 @@
 //! Custody for one admitted service connection, provider or reader. The
 //! protected endpoint admits the connection and Session fixes its profile
 //! before launch. The rules are those of `docs/sophia-service-files.md`.
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -13,9 +14,11 @@ use crate::file_qids::FileQids;
 use crate::journal_reads::JournalReads;
 use crate::service_state::GrantedService;
 
+mod connection;
 mod filesystem;
 #[cfg(target_os = "linux")]
 mod transport;
+pub use connection::ServiceReader;
 pub use filesystem::{ServiceFileAttachment, ServiceFileHandle, ServiceFileNode};
 #[cfg(target_os = "linux")]
 pub use transport::{ServiceFileTransport, ServiceTurn};
@@ -31,6 +34,8 @@ struct Shared {
     qids: FileQids,
     /// Never repeats, so nothing a replaced connection sent can match a later one.
     epochs: FileQids,
+    /// Open connections from programs that a namespace recipe started.
+    recipe_readers: AtomicUsize,
 }
 
 impl SystemService {
@@ -39,6 +44,7 @@ impl SystemService {
             state: Mutex::new(GrantedService::new(locked)),
             qids: FileQids::default(),
             epochs: FileQids::default(),
+            recipe_readers: AtomicUsize::new(0),
         }))
     }
 
