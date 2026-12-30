@@ -157,6 +157,8 @@ use session_sender::SessionSender;
 mod visual_progress;
 use native_session_evidence::{NativeEvidenceSnapshot, NativeSessionEvidence};
 mod policy_transport_worker;
+#[path = "../tests/headless-wm/linux.rs"]
+mod private_linux_wm;
 mod process_supervision;
 mod proof_artifacts;
 mod render_devices;

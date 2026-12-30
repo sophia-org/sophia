@@ -17,7 +17,7 @@ mod nim_peer_tests;
 pub(super) struct NinePPolicyAdapter {
     startup: FileStartup,
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 impl super::super::PolicyTransportWorker {
     pub(in crate::live_session) fn new_private_files(
         stream: UnixStream,

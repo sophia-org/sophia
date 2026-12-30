@@ -1145,3 +1145,35 @@ test covered a concurrent event, a refusal, a short write and a deadline.
 The policy-only guest control also passed. The experiment covers a WM
 restart within one Session. It does not establish durable recovery,
 a public SDK contract, stock kernel confinement or physical acceptance.
+
+## Linux WM control over 9P
+
+2026-12-30. The [Linux control](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#linux-wm-control)
+ran on Crunch with the physical input and rendering devices hidden.
+Bubblewrap started the actual WM. The sole explicit file grant was
+the executable. Session supplied a launch relay and a connected WM
+stream. The WM authenticated through Factotum on each launch. The
+supervisor refused caller-supplied descriptors, a socket name, an extra
+file grant and an issuer.
+
+The client needed a C binding fix. GCC rejected a mutable vector of names
+where the SDK expected a vector of const names. A one-name C helper now
+builds that vector without casting. The full ARM64 recovery test passed
+again with the same client sources.
+
+Twelve runs each committed five projections, saved five checkpoints and
+retired two launches. The scrolled columns at x = −308, 8 and 324 had
+focus on the right. After replacement, reconciliation and a new projection
+the committed CPU frame matched byte for byte. The synthetic scene was
+640 by 360. There was no display or keyboard in this test.
+
+The launcher checked live custody and worker authority immediately before
+each retirement, revoked both, reaped the process and waited for the old
+registration to disappear. In the final twelve runs 20 of the 24 retiring
+clients logged a pending SDK read ending with remote error 116 (`ESTALE`).
+All 20 followed the retirement marker. A pending read can see revocation
+before the child handles the termination signal. A disconnect before
+retirement still fails the check.
+
+This gives a control for changing host enforcement. It proves neither
+a launch without Bubblewrap nor isolation of arbitrary applications.

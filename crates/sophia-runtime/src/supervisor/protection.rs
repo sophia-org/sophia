@@ -445,13 +445,40 @@ pub(crate) fn spawn_protected_with_io(
             }
             configured = configured.env(GRANT_ISSUER_FD_ENV, issuer.as_raw_fd().to_string());
         }
+        let extra = channel.issuer;
+        #[cfg(all(target_os = "linux", feature = "test-support"))]
+        let extra = if let Some(stream) = channel.role_stream {
+            // Only the private WM control can use the second slot. It cannot
+            // combine the stream with an issuer, a socket or a host resource.
+            let expected = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy])
+                .and_then(|domain| domain.path(ProtectionPath::read_only(&launch.program)))
+                .map_err(|_| {
+                    ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into())
+                })?;
+            if process != SupervisedProcessKind::WindowManager
+                || domain != &expected
+                || extra.is_some()
+                || !launch.args.is_empty()
+                || !launch.environment.is_empty()
+                || !launch.removed_environment.is_empty()
+                || launch.working_directory.is_some()
+                || !launch.process_group
+                || stderr.is_some()
+                || pipes.is_some()
+                || exec_gate.is_some()
+            {
+                return Err(ProtectionDomainLaunchError::Spawn(
+                    "expected only the private WM executable and streams".into(),
+                ));
+            }
+            configured = configured.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());
+            Some(stream.into())
+        } else {
+            extra
+        };
         let mut command = bubblewrap_command(&configured, domain, prepare_launch_host)?;
-        sophia_linux_peer::inherit_launch_fds_on_exec(
-            &mut command,
-            channel.child.into(),
-            channel.issuer,
-        )
-        .map_err(|error| ProtectionDomainLaunchError::Spawn(error.to_string()))?;
+        sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, channel.child.into(), extra)
+            .map_err(|error| ProtectionDomainLaunchError::Spawn(error.to_string()))?;
         command
     } else {
         bubblewrap_command(launch, domain, |_| {})?

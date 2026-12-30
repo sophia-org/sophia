@@ -134,6 +134,38 @@ informs the trial. Test executable loading and the two inherited streams
 first. Check access denials and child lifetime before considering an adapter.
 The trial does not depend on a Procage port.
 
+## Linux WM control
+
+Use a disposable checkout and a trusted private test executable. Supply a
+desktop profile with its absolute path in the window manager entry. The
+executable must accept a launch channel and private role stream as in the
+[guest checkpoint test](../../puredarwin-vm.md#private-wm-checkpoint-recovery).
+Choose a registered WM action that visibly changes the synthetic scene
+after a third surface appears.
+
+```sh
+export SOPHIA_PRIVATE_PROFILE=/absolute/path/to/desktop.kdl
+export SOPHIA_PRIVATE_ACTION=focus-column-next
+cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+    --all-features private_linux_wm -- --include-ignored --nocapture
+```
+
+Session reads the profile. The test supervisor grants the WM its executable
+read-only and supplies the two streams. Its only extra descriptor beside
+the launch channel is the role endpoint. The issuer, caller-supplied
+environment, arguments and additional bindings are refused. The client
+authenticates afresh after replacement. Both launches use one principal
+and the same profile digest. Check that the action changes the frame,
+that the replacement restores it byte for byte and that the old launch
+loses authority before the next one starts.
+
+This is the [Bubblewrap control](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-wm-control-over-9p).
+It exercises a real protected WM with a synthetic scene. The role stream
+is available on Linux only through Runtime's test support. The next
+comparison must hold this workload fixed while changing host enforcement.
+Keep the installed path until the replacement also passes the denial,
+lifetime and cleanup checks above.
+
 ## Run the trial
 
 On an Apple silicon Mac, run `tools/darwin/run sandbox-check` from the

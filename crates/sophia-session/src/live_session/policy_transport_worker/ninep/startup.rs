@@ -60,7 +60,7 @@ impl FileStartup {
     }
     /// Adopt a single supervisor-created stream. The private transport
     /// always requires an authentication owner, even in headless tests.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     pub(super) fn private(
         stream: UnixStream,
         epoch: u64,
@@ -86,6 +86,10 @@ impl FileStartup {
         )?;
         Ok(Self {
             reactor: Some(reactor),
+            #[cfg(target_os = "linux")]
+            endpoint: None,
+            #[cfg(target_os = "linux")]
+            authentication: None,
             cancellation,
             epoch,
             limits,

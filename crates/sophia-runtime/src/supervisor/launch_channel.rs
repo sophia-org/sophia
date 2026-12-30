@@ -34,7 +34,10 @@ pub struct LaunchChannel {
     pub(super) generation: u64,
     pub(super) child: UnixStream,
     pub(super) issuer: Option<OwnedFd>,
-    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "procage-headless"),
+        all(target_os = "linux", feature = "test-support")
+    ))]
     pub(super) role_stream: Option<UnixStream>,
     pub(super) reservation: LaunchReservation,
 }
@@ -81,7 +84,10 @@ impl LaunchChannel {
                 generation,
                 child,
                 issuer: None,
-                #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "procage-headless"),
+                    all(target_os = "linux", feature = "test-support")
+                ))]
                 role_stream: None,
                 reservation,
             },
@@ -118,7 +124,10 @@ impl LaunchChannel {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "procage-headless"))]
+#[cfg(any(
+    all(target_os = "macos", feature = "procage-headless"),
+    all(target_os = "linux", feature = "test-support")
+))]
 impl super::ProcessSupervisor {
     /// Provision a private role stream bound to one protected launch. No caller
     /// supplies a descriptor, and a failed spawn returns neither endpoint.

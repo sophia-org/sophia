@@ -31,19 +31,12 @@ mod live_session {
     #[path = "../../tests/headless-wm/interactive.rs"]
     pub mod interactive;
 
-    pub struct Desktop {
-        qids: PolicyFilesystemQids,
-        reducer: PolicyProjectionReducer,
-    }
+    #[path = "../../tests/headless-wm/model.rs"]
+    mod model;
+    use model::Phase;
+    pub use model::{CAPS, Desktop};
 
     impl Desktop {
-        pub fn new(scene: PolicySceneSnapshot) -> Self {
-            Self {
-                qids: PolicyFilesystemQids::new(),
-                reducer: PolicyProjectionReducer::new(scene).unwrap(),
-            }
-        }
-
         // Retain the same owner and qid allocator across supervised restarts.
         pub fn start(
             &mut self,
@@ -73,17 +66,6 @@ mod live_session {
                 phase: Phase::Admission,
             }
         }
-    }
-
-    #[derive(PartialEq, Debug)]
-    enum Phase {
-        Admission,
-        Configuration,
-        Ready,
-        Proposal,
-        Outcome,
-        Saving,
-        Done,
     }
 
     pub struct Run<'a> {
@@ -189,11 +171,7 @@ mod live_session {
     }
 }
 
-pub use live_session::{Desktop, Run, interactive};
-pub const CAPS: u64 = SOPHIA_WM_CAPABILITY_CONFIGURATION
-    | SOPHIA_WM_CAPABILITY_CHROME
-    | SOPHIA_WM_CAPABILITY_PROFILE_ACTIVATION;
-
+pub use live_session::{CAPS, Desktop, Run, interactive};
 pub fn identity(epoch: u64, policy: &[u8]) -> PolicyProfileIdentity {
     PolicyProfileIdentity::new(epoch, 1, Sha256::digest(policy).into()).unwrap()
 }
