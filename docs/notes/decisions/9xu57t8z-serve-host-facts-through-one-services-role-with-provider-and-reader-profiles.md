@@ -75,6 +75,22 @@ and memory totals. Its arguments resembled the supervisor's but were not
 identical. This supports the claim that a Linux `system` provider needs no
 extra access. It does not prove it for the real launcher or a real provider.
 
+The same day, a C probe ran on macOS 27.3.1 under Procage at `2c8188c`. Its
+policy used the runtime base and program-only execution, as the
+[private shell launch](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-private-shell)
+does. No launch channel or role stream was present.
+
+| Read | Confined result |
+| --- | --- |
+| Processor ticks, `host_statistics` | Allowed |
+| Memory statistics, `host_statistics64` | Allowed |
+| `hw.memsize` and `hw.logicalcpu` | Allowed |
+| `vm.swapusage` | Refused |
+| An ungranted file, as a control | Refused |
+
+All six reads succeeded outside the sandbox. Swap on macOS therefore needs a
+grant for that one name, or the provider must mark it absent.
+
 ## Alternatives
 
 - **Extend the bar role** with another capability and object, as focused labels
@@ -106,14 +122,19 @@ t113 warns against a competing service protocol. This role does not replace
 PipeWire, UPower or a system bus, and applications should keep using them. It
 carries reduced facts from those services to confined desktop clients.
 
-## Open questions
+## Choices settled in review
 
-1. What restart limit applies to a provider that keeps failing? The contract
-   says only that its service stays `waiting`.
-2. Which macOS confinement will hold a provider? The Darwin supervisor work
-   under t256 must answer this before a macOS provider is accepted.
-3. Should an ordinary program read services through a namespace recipe in the
-   first release, or only shell components?
+niltempus settled three questions on 2026-12-29:
+
+1. **Readers.** Shell components come first. Ordinary programs follow through a
+   namespace recipe, as a separate stage after a client shows live figures.
+2. **Failing providers.** Session retries after 1, 5 and 30 seconds, then stops
+   until the next session. Ten minutes of clean running resets the count.
+3. **Platforms.** Linux and macOS are accepted together. Neither provider
+   qualifies alone, and neither may run without its sandbox.
+
+The third choice makes a macOS launch policy for providers part of this work.
+It does not need the AppKit adapter, because a provider has no window.
 
 ## Acceptance and connections
 

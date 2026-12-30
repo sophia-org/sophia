@@ -77,7 +77,7 @@ descriptor component may not. These are configuration errors:
 A profile without `services` launches exactly as it does today, with no
 service endpoint. Shell components are the first readers. Admitting other
 programs through a [namespace recipe](namespace-client-guide.md) uses this same
-profile but needs its own policy change.
+profile but needs its own policy change. That is a later stage.
 
 ## Bounds
 
@@ -247,12 +247,22 @@ channel and only the host access that its service needs. That access belongs to
 the provider. It is never passed to a reader.
 
 On Linux, `system` should need nothing beyond the private `/proc` that every
-protected process already has. A later provider that uses D-Bus needs a
+protected process already has. On macOS it needs the runtime base of the
+Procage policy. That base refuses `vm.swapusage`, so a macOS provider marks swap
+absent unless its policy grants that one name. A later provider that uses D-Bus needs a
 filtered connection limited to named services. The session bus itself is never
 bound into a provider.
 
-Each replacement provider gets a new launch and epoch and starts by
-negotiating. While there is none, the service is `waiting`. A provider failure
+When a provider exits or loses its connection, Session starts a replacement
+after 1 second, then 5, then 30. After a fourth failure it logs that the
+service has stopped and does not try again until the next session. Ten minutes
+of continuous running resets the count. Retirement at logout is not a failure.
+
+A provider must handle a restart of its host service itself. It reports
+`temporary` and reconnects. It does not exit.
+
+Each replacement gets a new launch and epoch and starts by negotiating. While
+there is none, the service is `waiting`. A provider failure
 does not affect the desktop, its readers' other connections or another
 provider.
 
@@ -280,11 +290,13 @@ Acceptance requires all of the following from the implementation:
 - one launch authenticating a bar and a reader connection, with each refused
   the other's audience, and both ended by retirement
 - provider exit, silence and replacement, each clearing the old value
+- the retry delays, the final stop and the reset, using a supplied clock
 - a stalled reader that delays neither another reader nor the provider
 - no sampling before the first reader, after the last one leaves or during a
   lock
 - no publication during a lock, and no older value after it
 - independent C and Rust readers that decode the same golden records
-- a `system` provider checked inside its real sandbox on Linux, and on macOS
+- a `system` provider checked inside its real sandbox on both Linux and macOS.
+  Neither is accepted without the other
 
 A synthetic run does not establish behavior on a physical desktop.

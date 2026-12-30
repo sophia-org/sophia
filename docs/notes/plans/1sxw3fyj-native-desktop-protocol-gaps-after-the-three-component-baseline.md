@@ -127,11 +127,12 @@ The first slice is **`system`**: processor, memory and swap use, read-only.
 
 | Stage | Work | Exit |
 | --- | --- | --- |
-| 1 | Review and accept the contract | The decision is accepted and its open questions are answered |
-| 2 | Sophia codec, export, configuration, supervision and golden records | The contract's [required evidence](../../sophia-service-files.md#required-evidence) passes with a generic provider and supplied values |
+| 1 | Review and accept the contract | The decision is accepted. Its three review questions were settled on 2026-12-29 |
+| 2 | Sophia codec, export, configuration, golden records and supervision, with provider launch policies for Bubblewrap on Linux and Procage on macOS | The contract's [required evidence](../../sophia-service-files.md#required-evidence) passes with a generic provider and supplied values, on both systems. Checks of the real `system` provider belong to stage 4 |
 | 3 | C and Rust SDK modules | Both decode the same golden records and pass matching lifecycle tests. Sophia then updates its pins |
-| 4 | A `system` provider in `sophia-org/sophia-services` | It runs in its real sandbox on Linux and on macOS, using only the public SDK |
+| 4 | A `system` provider in `sophia-org/sophia-services` | It runs in its real sandbox on Linux **and** macOS, using only the public SDK. Both pass before stage 5 starts |
 | 5 | A client shows live figures | A disposable session shows them, and they disappear when the provider stops. Physical acceptance is separate |
+| 6 | Ordinary programs read services through a namespace recipe | A small reader in a language other than Rust shows the same figures. The recipe grant, discovery and refusals are tested, and the reader limit is reviewed |
 
 Battery follows as another read-only service. Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.
