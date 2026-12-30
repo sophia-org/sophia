@@ -1488,8 +1488,11 @@ were restored.
 The user logged in again through greetd on tty7. A new session armed
 the guard and started Hagia at epoch 1 with the same executable digest,
 native launcher and 9P transport. Both shell components negotiated
-revision 10. The authenticator became ready and Kitty opened. A rejected
-unlock still needs a physical check.
+revision 10. The authenticator became ready and Kitty opened. Kleis
+covered the screen. Session rejected attempt 1, then accepted attempt 2
+and unlocked in the same lock epoch. Kitty, Hagia, Kleis, Lom and
+Bemenu were still running. The second logout also passed the lifecycle
+verifier with no protocol errors.
 
 Two hardware issues surfaced during this login. Pointer drags sometimes
 ended with `reason=device` when the user tried to select text with the
@@ -1503,14 +1506,42 @@ deadline and restored the console. The second recorded
 `X11 render device is unavailable`. Only the AMD GPU had a render node.
 Neither trial established that the dock could display a frame.
 
+### Paired and stock logins through greetd on the x13
+
+The operator installed two additional entries. Verification matched the
+release trees and their manifests, checked both menu entries and found
+the original native release still selected by the `current` link.
+
+On the paired login Session passed `--wm-launch=private-bubblewrap`.
+Bubblewrap ran the same private Hagia as the native launcher. On the
+stock login Session omitted the override and Bubblewrap ran ordinary
+Hagia. Both selected 9P2000.L. In each login Bemenu opened, two Kitty
+processes survived a policy restart, and the last transaction before
+the restart and the first after it counted three surfaces. Both
+replacements reported `preserved_layout=true`. Kleis covered the
+display, rejected the first attempt and unlocked on the second.
+
+The paired login returned to greetd with status zero. Its lifecycle
+passed verification. The final X11 tally contained two compatibility
+refusals, one each for `major/minor/code` of `2/0/3` and `135/3/160`.
+The tally alone does not identify the client or the cause.
+
+Both Bubblewrap launches exposed a race in the diagnostic record. The
+first WM digest matched the selected Hagia. At epoch 2 it matched
+`/usr/bin/bwrap`. Hashing the running peer through `/proc` confirmed
+that its executable matched the selected Hagia and its parent's
+executable matched Bubblewrap. A supervisor can supply the child PID
+before that child executes Hagia. Take the replacement digest after
+the policy negotiation, as at first launch. The installed builds
+predate this correction.
+
 ### Current resumption
 
 The experimental switch affects the WM only. Other roles still use
 their existing launchers. The user and build must remain trusted.
 The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
-now include an attended native start. The earlier paired physical
-comparison used a text login. Both private launchers refuse live
-profile reload.
+now include all three launchers through greetd on the x13. Both private
+launchers refuse live profile reload.
 WSL's read-only X socket directory blocked the
 whole-Session test there. An outer sandbox hid the root ownership of
 PAM configuration, so the check moved to native Void without relaxing
