@@ -7,7 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-procage-headless = ["sophia-runtime/procage-headless"]
+procage-headless = ["sophia-runtime/procage-headless", "dep:tracing"]
 experimental-private-wm-test = ["experimental-procage-wm", "sophia-runtime/experimental-private-wm-test", "sophia-headless-wm-test/private-wm"]
 experimental-procage-wm = ["sophia-runtime/experimental-procage-wm"]
 observer-transport = ["sophia-runtime/observer-transport"]
@@ -23,6 +23,9 @@ sophia-linux-peer = { path = "../sophia-linux-peer" }
 sophia-portal = { path = "../sophia-portal" }
 sophia-protocol = { path = "../sophia-protocol" }
 sophia-runtime = { path = "../sophia-runtime" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 sophia-9p-authority = { path = "../sophia-9p-authority" }
