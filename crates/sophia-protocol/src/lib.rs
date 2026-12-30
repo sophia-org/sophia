@@ -30,6 +30,7 @@ pub mod policy_scalars;
 pub mod portal_files;
 pub mod presentation;
 pub mod provision;
+pub mod service_files;
 pub mod table;
 pub mod wm_files;
 pub mod wm_records;

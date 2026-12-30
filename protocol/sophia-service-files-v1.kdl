@@ -1,7 +1,5 @@
-// ACCEPTED 2026-12-29, not yet implemented. Rules: docs/sophia-service-files.md.
-// These records grant no admission, service or provider authority. Integers
-// are little endian. Move this file to protocol/ together with its
-// codecs and golden fixtures.
+// Service file records. Rules: docs/sophia-service-files.md. These records grant
+// no admission, service or provider authority. Integers are little endian.
 protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-bytes=1024 max-candidate-bytes=1024 {
     // Exact contents of the api file; E is the decimal connection epoch.
     api "sophia-service-files version=1 role=provider epoch=E fd_transfer=none\n"

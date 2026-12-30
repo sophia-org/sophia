@@ -1,11 +1,12 @@
 # Service files — revision 1
 
-**Status: design accepted on 2026-12-29. Nothing here is implemented.** No endpoint,
-configuration node, codec or SDK module exists. The
+**Status: design accepted on 2026-12-29. Only the record codec exists.** No endpoint,
+configuration node or SDK module exists. The
 [decision](notes/decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
 records the reasons, and the
-[layout](notes/decisions/9xu57t8z-services-layout-proposal.kdl) gives
-the bytes. The first service is `system`: processor, memory and swap use.
+[layout](../protocol/sophia-service-files-v1.kdl) gives
+the bytes, with
+[golden records](../protocol/golden/sophia-service-files-v1.records). The first service is `system`: processor, memory and swap use.
 
 A bar that shows processor load or battery charge needs facts from the host.
 Each system supplies them differently. This role gives clients one portable way

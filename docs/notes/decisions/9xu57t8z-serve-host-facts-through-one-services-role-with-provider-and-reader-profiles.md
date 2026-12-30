@@ -34,7 +34,7 @@ service. A **reader** sees the current facts of the services granted to it.
 Session sits between them and owns grants, limits, expiry and the current value.
 
 The [contract](../../sophia-service-files.md) gives the rules and the
-[layout proposal](9xu57t8z-services-layout-proposal.kdl) the bytes. The main
+[layout](../../../protocol/sophia-service-files-v1.kdl) the bytes. The main
 choices are:
 
 - **Start with `system`:** processor, memory and swap use. It is read-only,
@@ -169,8 +169,7 @@ them.
 ## Acceptance and connections
 
 Accepted by niltempus on 2026-12-29. This approves the contract for
-implementation. It does not establish that any part works. The KDL moves to
-`protocol/` in the patch that adds its codecs and golden records.
+implementation. It does not establish that any part works.
 
 The [staged plan](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
 owns the order of work and its exits. The [task ledger](../../../todo.md) owns
