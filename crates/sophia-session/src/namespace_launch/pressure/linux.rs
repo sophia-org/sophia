@@ -124,6 +124,7 @@ impl Observer {
         let mut roles = [(Normal, u64::MAX); 2];
         let completed = self.monitor.completed.load(Ordering::Acquire);
         let mut counters = [None; 2];
+        let mut pause = [false; 2];
         for g in &mut self.groups {
             if stale {
                 g.gauge.observe(None, false);
@@ -135,6 +136,7 @@ impl Observer {
             let (level, space) = g.gauge.observe(sample, tick);
             for role in [Native, Shell] {
                 if g.role.is_none_or(|r| r == role) {
+                    pause[role as usize] |= g.gauge.measured_critical;
                     let (state, headroom) = &mut roles[role as usize];
                     *state = (*state).max(level);
                     *headroom = (*headroom).min(space);
@@ -150,7 +152,7 @@ impl Observer {
             book.observed = completed;
             book.counters = counters;
             for (i, (state, space)) in roles.into_iter().enumerate() {
-                self.monitor.critical[i].publish(at, if state == Critical { 0 } else { KIB });
+                self.monitor.critical[i].publish(at, if pause[i] { KIB } else { 0 });
                 self.monitor.views[i].publish(at, if state == Normal { space } else { 0 });
             }
         }

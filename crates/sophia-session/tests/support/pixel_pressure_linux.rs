@@ -45,11 +45,18 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
             .each_ref()
             .map(|s| s.accepts(monitor.started.elapsed(), NEW_LANE))
     };
+    let paused = || {
+        monitor
+            .critical
+            .each_ref()
+            .map(|s| s.accepts(monitor.started.elapsed(), 0))
+    };
     // Simulate a delayed first observation. A stale interval needs the
     // same four healthy ticks as a lost sample, even without a new event.
     for _ in 0..3 {
         obs.refresh(true);
         assert_eq!(allowed(), [false, false]);
+        assert_eq!(paused(), [false, false]);
     }
     obs.refresh(true);
     assert_eq!(allowed(), [true, true]);
@@ -63,6 +70,10 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
     .unwrap();
     obs.refresh(false);
     assert!(monitor.baseline(&path).is_err());
+    assert_eq!(paused(), [true, false]);
+    assert!(
+        !monitor.critical[Native as usize].accepts(monitor.started.elapsed() + FRESH + PERIOD, 0)
+    );
     for _ in 0..4 {
         obs.refresh(true);
     }
@@ -95,5 +106,14 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
         obs.refresh(true);
     }
     assert_eq!(allowed(), [true, false]);
+    assert_eq!(paused(), [false, false]);
+    // Losing a different sample cannot hide measured intake pressure.
+    fs::write(root.join("login/memory.current"), "100000000").unwrap();
+    obs.refresh(false);
+    assert_eq!(paused(), [true, true]);
+    fs::write(root.join("login/memory.current"), "").unwrap();
+    obs.refresh(false);
+    assert_eq!(paused(), [false, false]);
+    assert_eq!(allowed(), [false, false]);
     fs::remove_dir_all(root).unwrap();
 }

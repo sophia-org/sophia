@@ -1,4 +1,4 @@
-//! Admission only. A bad or expired sample must never pause a funded lane,
+//! A bad or expired sample must never pause a funded lane,
 //! renew a validation deadline, or release a source or an image.
 use std::{
     io,
@@ -70,6 +70,7 @@ struct Gauge {
     state: State,
     previous: Option<Sample>,
     healthy: u8,
+    measured_critical: bool,
 }
 
 impl Gauge {
@@ -78,12 +79,14 @@ impl Gauge {
             state: Normal,
             previous: None,
             healthy: 0,
+            measured_critical: false,
         }
     }
 
     fn observe(&mut self, sample: Option<Sample>, tick: bool) -> (State, u64) {
         let Some(s) = sample else {
             self.healthy = 0;
+            self.measured_critical = false;
             self.state = Critical;
             return (Critical, 0);
         };
@@ -109,6 +112,10 @@ impl Gauge {
                 self.healthy = 0;
             }
         }
+        // Lost observations close admission, but only measured pressure
+        // may defer a new copy on an already funded channel.
+        self.measured_critical =
+            level == Critical || (self.measured_critical && self.state == Critical);
         (self.state, warning.saturating_sub(s.current))
     }
 }
@@ -166,8 +173,10 @@ impl Monitor {
         }
     }
 
+    // Only setup takes this lock. No file access, diagnostics, helper
+    // creation or outstanding job holds it. Frame turns use snapshots.
     fn hold(&self, role: Role, bytes: u64) -> io::Result<Projection<'_>> {
-        let mut book = self.book.try_lock().map_err(|_| suspended())?;
+        let mut book = self.book.lock().map_err(|_| suspended())?;
         let total = book.outstanding.checked_add(bytes).ok_or_else(suspended)?;
         if !self.views[role as usize].accepts(self.started.elapsed(), total) {
             return Err(suspended());
@@ -185,7 +194,7 @@ impl Monitor {
             // strict launch limits, including zero historical counters.
             return Ok(None);
         };
-        let book = self.book.try_lock().map_err(|_| suspended())?;
+        let book = self.book.lock().map_err(|_| suspended())?;
         if !self.views[i].accepts(
             self.started.elapsed(),
             book.outstanding.saturating_add(NEW_LANE),
@@ -236,9 +245,8 @@ pub(super) fn baseline(root: &Path) -> io::Result<Option<[u64; 3]>> {
 /// deadline. Only waiting, unrequested offers can be cancelled here.
 pub(crate) fn stop_new_reads(role: Role) -> bool {
     match WATCH.get() {
-        Some(Ok(m)) => !m.critical[role as usize].accepts(m.started.elapsed(), 0),
-        None if cfg!(test) => false,
-        _ => true,
+        Some(Ok(m)) => m.critical[role as usize].accepts(m.started.elapsed(), 0),
+        _ => false,
     }
 }
 
