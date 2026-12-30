@@ -178,6 +178,13 @@ lookup to a `system` provider. The provider is `sophia-battery` in
 The host with no battery on each system, crunch and the Mac mini, reported
 `unsupported`. The x13's kernel gives no time estimate, so none is shown.
 
+Stage 4 is built. In a QEMU guest on crunch, Lom showed the kernel's simulated
+battery through Session and `sophia-battery`: on battery power, charging, then
+plugged in. The text left the bar each time the provider was killed, returned
+after each of the three retries, and stayed away after the fourth failure. CPU
+and memory figures continued throughout. Lom has not been checked with a real
+battery or on a physical display.
+
 Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
