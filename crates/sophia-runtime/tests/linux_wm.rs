@@ -6,7 +6,7 @@ use sophia_runtime::{
 };
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -66,6 +66,19 @@ fn incomplete_streams_or_wider_grants_never_fall_back() {
         assert!(owner.protection_evidence().is_none());
         assert_eq!(relay.read(&mut [0]).unwrap(), 0);
     }
+}
+
+#[test]
+#[ignore = "requires a root-owned /usr/bin/true on the x86-64 Linux comparison host"]
+fn a_root_owned_program_runs_as_an_ordinary_user() {
+    let program = Path::new("/usr/bin/true");
+    assert_eq!(fs::metadata(program).unwrap().uid(), 0);
+    assert!(!rustix::process::geteuid().is_root());
+    let mut owner = ProcessSupervisor::new(WM, spec(program));
+    let (_relay, channel) = LaunchChannel::reserve(1).unwrap();
+    let _stream = owner.start_with_private_role(channel).unwrap();
+    wait_for_exit(&mut owner);
+    assert!(owner.exit_status().unwrap().success());
 }
 
 struct Scratch(PathBuf);

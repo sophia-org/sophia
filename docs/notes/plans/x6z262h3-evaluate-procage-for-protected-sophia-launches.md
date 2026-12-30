@@ -171,9 +171,10 @@ user and mount namespaces, procfs, detached file mounts, pidfds,
 Landlock ABI 6 or later and seccomp filters. It resolves the glibc
 interpreter at `/lib64/ld-linux-x86-64.so.2` and expects root-owned
 `libc.so.6` and `libm.so.6` beside the resolved file. It supports no
-other dependencies. Build the test WM as that user. Create the profile
-and executable with `umask 077` in a private directory. Keep both
-private throughout the run.
+other dependencies. Use a root-owned installed WM or build it as the
+session user in a private directory with `umask 077`. Both paths reject
+set-ID bits, file capabilities and group or world write access. Keep the
+test profile private. The launcher always runs as an ordinary user.
 
 The first check needs a C compiler. The second needs Bubblewrap for the
 control half.
