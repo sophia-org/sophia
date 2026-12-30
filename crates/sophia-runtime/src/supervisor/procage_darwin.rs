@@ -231,8 +231,8 @@ pub(super) fn spawn(
             ProtectionBackendKind::ProcageProvider(ServiceId::System) => {
                 procage::puredarwin::spawn_program(program, &streams)
             }
-            ProtectionBackendKind::ProcageProvider(ServiceId::Battery) => {
-                return Err(failed("guest cannot enforce the battery provider policy"));
+            ProtectionBackendKind::ProcageProvider(ServiceId::Battery | ServiceId::Volume) => {
+                return Err(failed("guest cannot enforce this provider's policy"));
             }
             #[cfg(feature = "experimental-private-wm-test")]
             ProtectionBackendKind::ProcageShellProbe => {
