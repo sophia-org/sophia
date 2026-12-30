@@ -16,13 +16,17 @@ extern "C" {
 #define SOPHIA_SERVICE_SNAPSHOT_BYTES 88u
 #define SOPHIA_SERVICE_BATTERY_SNAPSHOT_BYTES 64u
 #define SOPHIA_SERVICE_VOLUME_SNAPSHOT_BYTES 976u
+#define SOPHIA_SERVICE_NETWORK_SNAPSHOT_BYTES 72u
 #define SOPHIA_SERVICE_ACTION_BYTES 56u
 #define SOPHIA_SERVICE_OUTCOME_BYTES 48u
-/* The newest revision. Battery needs revision 2, and volume revision 3. */
-#define SOPHIA_SERVICE_REVISION 3u
-/* The least time between two accepted `system` or `battery` snapshots. */
+/* The newest revision. Battery needs revision 2, volume revision 3 and network
+ * revision 4. */
+#define SOPHIA_SERVICE_REVISION 4u
+/* The least time between two accepted `system`, `battery` or `network`
+ * snapshots. */
 #define SOPHIA_SERVICE_INTERVAL_MS 1000u
-/* How long a `system` value may go unreplaced before Session withdraws it. */
+/* How long a `system` or `network` value may go unreplaced before Session
+ * withdraws it. */
 #define SOPHIA_SERVICE_SILENCE_MS 3000u
 /* The same for `battery`. */
 #define SOPHIA_SERVICE_BATTERY_SILENCE_MS 30000u
@@ -51,13 +55,15 @@ enum sophia_service_kind {
   SOPHIA_SERVICE_BATTERY_SNAPSHOT = 258,
   SOPHIA_SERVICE_VOLUME_SNAPSHOT = 259,
   SOPHIA_SERVICE_VOLUME_ACTION = 260,
-  SOPHIA_SERVICE_ACTION_OUTCOME = 261
+  SOPHIA_SERVICE_ACTION_OUTCOME = 261,
+  SOPHIA_SERVICE_NETWORK_SNAPSHOT = 262
 };
 /* A provider serves one of these. A reader's service is zero. */
 enum sophia_service_id {
   SOPHIA_SERVICE_SYSTEM = 1,
   SOPHIA_SERVICE_BATTERY = 2,
-  SOPHIA_SERVICE_VOLUME = 3
+  SOPHIA_SERVICE_VOLUME = 3,
+  SOPHIA_SERVICE_NETWORK = 4
 };
 /* Session fixes the profile before launch. */
 enum sophia_service_profile {
@@ -162,6 +168,24 @@ enum sophia_service_result {
                                    * happened. Do not repeat it. Only Session
                                    * reports this. */
 };
+enum sophia_service_network_presence {
+  SOPHIA_SERVICE_RECEIVED = 1,
+  SOPHIA_SERVICE_SENT = 2
+};
+enum sophia_service_connection {
+  SOPHIA_SERVICE_DISCONNECTED = 1, /* No interface has a default route. */
+  SOPHIA_SERVICE_WIRED = 2,
+  SOPHIA_SERVICE_WIFI = 3,
+  SOPHIA_SERVICE_OTHER = 4 /* Connected, by a kind that is not known. */
+};
+/* The host's main connection. It does not prove that the internet is
+ * reachable. A speed without its bit is not known yet: never show it as zero. */
+struct sophia_service_network_facts {
+  uint16_t state;
+  uint16_t connection; /* Zero unless available. */
+  uint32_t present;    /* Zero without a connection. */
+  uint64_t received_bytes_per_second, sent_bytes_per_second;
+};
 /* The two limits an owner may choose. The rest are fixed, and checked. */
 struct sophia_service_limits {
   uint32_t assembly_timeout_ms, ack_progress_timeout_ms;
@@ -199,6 +223,9 @@ int sophia_service_decode_battery(const void *, size_t, uint64_t epoch,
 int sophia_service_decode_volume(const void *, size_t, uint64_t epoch,
                                  uint64_t *generation, uint64_t *target,
                                  struct sophia_service_volume_facts *);
+int sophia_service_decode_network(const void *, size_t, uint64_t epoch,
+                                  uint64_t *generation,
+                                  struct sophia_service_network_facts *);
 int sophia_service_decode_event(const void *, size_t, uint64_t epoch,
                                 struct sophia_service_event *);
 /* Offers every revision up to SOPHIA_SERVICE_REVISION. */
@@ -215,6 +242,9 @@ int sophia_service_encode_battery_snapshot(
 int sophia_service_encode_volume_snapshot(
     uint64_t epoch, uint64_t submission, uint64_t demand,
     const struct sophia_service_volume_facts *, unsigned char out[976]);
+int sophia_service_encode_network_snapshot(
+    uint64_t epoch, uint64_t submission, uint64_t demand,
+    const struct sophia_service_network_facts *, unsigned char out[72]);
 /* `target` is that of the object that the client showed. */
 int sophia_service_encode_action(uint64_t epoch, uint64_t submission,
                                  uint64_t target,

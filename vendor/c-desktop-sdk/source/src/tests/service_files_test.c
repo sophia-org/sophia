@@ -10,7 +10,7 @@ struct record {
   unsigned char bytes[976];
   size_t size;
 };
-static struct record records[48];
+static struct record records[64];
 static size_t record_count;
 
 static void load(void) {
@@ -30,7 +30,7 @@ static void load(void) {
     ++record_count;
   }
   fclose(f);
-  assert(record_count == 42); /* A new record needs a check here. */
+  assert(record_count == 51); /* A new record needs a check here. */
 }
 static const struct record *golden(const char *name) {
   size_t i;
@@ -45,6 +45,7 @@ static int accepted(const char *name, const void *bytes, size_t size) {
   struct sophia_service_facts facts;
   struct sophia_service_battery_facts battery;
   struct sophia_service_volume_facts volume;
+  struct sophia_service_network_facts network;
   struct sophia_service_event event;
   uint64_t generation, target;
   if (!strcmp(name, "limits"))
@@ -60,6 +61,9 @@ static int accepted(const char *name, const void *bytes, size_t size) {
       !strcmp(name, "volume_waiting"))
     return !sophia_service_decode_volume(bytes, size, EPOCH, &generation,
                                          &target, &volume);
+  if (!strncmp(name, "network_", 8) && strcmp(name, "network_published"))
+    return !sophia_service_decode_network(bytes, size, EPOCH, &generation,
+                                          &network);
   return !sophia_service_decode_event(bytes, size, EPOCH, &event);
 }
 static struct sophia_service_facts full(void) {
@@ -202,8 +206,8 @@ static void golden_records_match(void) {
   assert(e.generation == 4 && !e.active);
 
   assert(!sophia_service_encode_negotiate(EPOCH, 11, out));
-  /* The same record, offering one revision more. */
-  assert(out[34] == 3);
+  /* The same record, offering two revisions more. */
+  assert(out[34] == 4);
   out[34] = 2;
   assert(!memcmp(out, golden("negotiate_2")->bytes, 40));
   assert(!sophia_service_encode_submit(EPOCH, 11, 88, out));
@@ -233,7 +237,7 @@ static void changed_and_shortened_records_are_refused(void) {
     ++cases;
   }
   fclose(f);
-  assert(cases == 125);
+  assert(cases == 147);
   for (i = 0; i < record_count; ++i)
     for (size = 0; size < records[i].size; ++size)
       assert(!accepted(records[i].name, records[i].bytes, size));
@@ -477,11 +481,62 @@ static void the_api_line_is_exact(void) {
                                    SOPHIA_SERVICE_READER, &epoch));
   assert(epoch == 7); /* A failure leaves the output alone. */
 }
+static void network_is(const char *name,
+                       struct sophia_service_network_facts want) {
+  const struct record *r = golden(name);
+  struct sophia_service_network_facts got;
+  uint64_t generation;
+  assert(!sophia_service_decode_network(r->bytes, r->size, EPOCH, &generation,
+                                        &got));
+  assert(generation == 6 && got.state == want.state &&
+         got.connection == want.connection && got.present == want.present &&
+         got.received_bytes_per_second == want.received_bytes_per_second &&
+         got.sent_bytes_per_second == want.sent_bytes_per_second);
+}
+static void network_snapshot_is(const char *name,
+                                struct sophia_service_network_facts f) {
+  const struct record *r = golden(name);
+  unsigned char out[72];
+  assert(!sophia_service_encode_network_snapshot(EPOCH, 11, 3, &f, out));
+  assert(r->size == sizeof out && !memcmp(out, r->bytes, sizeof out));
+}
+static void network_records_match(void) {
+  struct sophia_service_network_facts moving = {0}, f = {0};
+  struct sophia_service_event e;
+  unsigned char out[72];
+  moving.state = SOPHIA_SERVICE_AVAILABLE;
+  moving.connection = SOPHIA_SERVICE_WIFI;
+  moving.present = SOPHIA_SERVICE_RECEIVED | SOPHIA_SERVICE_SENT;
+  moving.received_bytes_per_second = 5u << 20;
+  network_is("network_available", moving);
+  network_snapshot_is("network_snapshot", moving);
+  f.state = SOPHIA_SERVICE_WAITING;
+  network_is("network_waiting", f);
+  network_snapshot_is("network_snapshot_waiting", f);
+  f.state = SOPHIA_SERVICE_UNSUPPORTED;
+  network_is("network_unsupported", f);
+  f.state = SOPHIA_SERVICE_AVAILABLE;
+  f.connection = SOPHIA_SERVICE_WIRED;
+  network_snapshot_is("network_snapshot_first", f);
+  f.connection = SOPHIA_SERVICE_DISCONNECTED;
+  network_is("network_disconnected", f);
+  /* Without a connection nothing moves, not even at zero. */
+  f.present = SOPHIA_SERVICE_SENT;
+  assert(sophia_service_encode_network_snapshot(EPOCH, 1, 1, &f, out));
+  assert(sophia_service_encode_network_snapshot(EPOCH, 1, 0, &moving, out));
+
+  e = event("negotiated_network_provider", SOPHIA_SERVICE_NEGOTIATED);
+  assert(e.revision == 4 && e.service == SOPHIA_SERVICE_NETWORK);
+  e = event("network_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
+  assert(e.service == SOPHIA_SERVICE_NETWORK && e.generation == 6 &&
+         e.qid_path == 93);
+}
 int main(void) {
   load();
   golden_records_match();
   battery_records_match();
   volume_records_match();
+  network_records_match();
   changed_and_shortened_records_are_refused();
   values_outside_the_contract_are_not_encoded();
   battery_values_outside_the_contract_are_not_encoded();

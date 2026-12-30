@@ -1,14 +1,14 @@
-tree 9b0c197047965155f4629f66ebce70e46768c0da
-parent 44d02c9020bfb6796bf777af38928e136d5ae715
-author Mason Austin Green <mason@greenm01.net> 1798647729 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798647729 -0500
+tree 627d531ace6fa39d68f10c6506f9d00c119efb36
+parent e57b18317d1d72decab464bf72119e0b721f512b
+author Mason Austin Green <mason@greenm01.net> 1798654122 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798654122 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUvshsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLXDwEAhi0JiPbaJ0Nssebbt6g/
- 3wnLyX6Kp9snOXxSGOir2nUA/1BpxUOCpiQ1/4fngv5oQzUYxFWlAgkVFna7SLdE
- DfoJ
- =LUyE
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazVIqxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJZEQD+L/Sbv4dwHfPeCLw3l2Wd
+ T1BvEpG/34zJdPMdLOM1wwcBAMmEYdLXfK1VG/44ll7BI2CP9xpuWX49nI93s2Yf
+ i9sL
+ =jLjG
  -----END PGP SIGNATURE-----
 
-Follow the service contract now that Session offers revision 3 (t110)
+Add the network service in contract revision 4 (t110)

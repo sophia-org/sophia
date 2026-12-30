@@ -1,10 +1,12 @@
 use std::os::fd::{AsFd, OwnedFd};
 
+#[cfg(not(target_os = "macos"))]
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create};
 
 use sophia_isb::{IsbError, MappedIsb};
 
 use crate::ProducerError;
+#[cfg(not(target_os = "macos"))]
 use crate::io::c_name;
 
 /// An Immutable Shared Buffer (ISB) under construction or ready to offer.
@@ -63,7 +65,8 @@ impl IsbSource {
     }
 }
 
-/// Create a sealable memfd of `width * height * 4` bytes.
+/// Create a sealable memfd of `width * height * 4` bytes. Refused on macOS,
+/// which has none.
 pub fn create_isb(width: u32, height: u32) -> Result<IsbSource, ProducerError> {
     if width == 0 || height == 0 {
         return Err(ProducerError::Argument);
@@ -72,6 +75,16 @@ pub fn create_isb(width: u32, height: u32) -> Result<IsbSource, ProducerError> {
         .checked_mul(u64::from(height))
         .and_then(|pixels| pixels.checked_mul(4))
         .ok_or(ProducerError::Argument)?;
+    sealable(bytes)
+}
+
+#[cfg(target_os = "macos")]
+fn sealable(_bytes: u64) -> Result<IsbSource, ProducerError> {
+    Err(ProducerError::Refused)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sealable(bytes: u64) -> Result<IsbSource, ProducerError> {
     let name = c_name("sophia-image")?;
     let fd = memfd_create(&name, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
         .map_err(|_| ProducerError::Refused)?;
@@ -100,6 +113,15 @@ pub fn create_mapped_isb(
 /// Add WRITE, GROW, SHRINK and SEAL seals. On every result the
 /// caller keeps the descriptor; a refused seal means the descriptor
 /// must not be offered.
+#[cfg(target_os = "macos")]
+pub fn finish_isb(_source: &IsbSource) -> Result<(), ProducerError> {
+    Err(ProducerError::Refused)
+}
+
+/// Add WRITE, GROW, SHRINK and SEAL seals. On every result the
+/// caller keeps the descriptor; a refused seal means the descriptor
+/// must not be offered.
+#[cfg(not(target_os = "macos"))]
 pub fn finish_isb(source: &IsbSource) -> Result<(), ProducerError> {
     let seals = SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL;
     fcntl_add_seals(source.fd.as_fd(), seals).map_err(|_| ProducerError::Refused)

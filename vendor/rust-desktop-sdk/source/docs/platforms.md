@@ -6,7 +6,8 @@
 | Linux aarch64 | Expected to work (no architecture-specific code) but not tested; not claimed. |
 | FreeBSD | Planned next, with native CI. Not claimed until that CI passes. |
 | OpenBSD, NetBSD | Not qualified; each is qualified separately. |
-| macOS, Windows | Out of scope. |
+| macOS | Not claimed. The workspace builds. Creating sealed images or a pixel ring, and connecting an image channel, are refused. |
+| Windows | Out of scope. |
 
 ## Rules
 

@@ -1,8 +1,8 @@
 # Extraction and contract provenance
 
-## Host services files v1, revision 3, 2026-12-30
+## Host services files v1, revision 4, 2026-12-30
 
-Signed Sophia revision `8e7a170d4f8fd1f4eec224775af4f47962da6488` supplies
+Signed Sophia revision `3eb6b6c4a6b4afd8dd14cf1bba976ecae88fcbb1` supplies
 `docs/sophia-service-files.md`, `protocol/sophia-service-files-v1.kdl` and
 `protocol/golden/sophia-service-files-v1.records`. The copies in `spec/` and
 `spec/golden/` are byte for byte the same, and `spec/SHA256SUMS` checks them.

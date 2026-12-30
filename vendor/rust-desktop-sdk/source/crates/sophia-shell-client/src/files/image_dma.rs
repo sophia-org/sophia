@@ -179,14 +179,14 @@ impl DmaAdapter {
             let wanted = producer.poll_events();
             let mut fds = [rustix::event::PollFd::new(
                 &fd,
-                rustix::event::PollFlags::from_bits_retain(wanted.0),
+                rustix::event::PollFlags::from_bits_retain(wanted.0 as _),
             )];
             let zero = rustix::event::Timespec {
                 tv_sec: 0,
                 tv_nsec: 0,
             };
             if rustix::event::poll(&mut fds, Some(&zero)).is_ok() {
-                let revents = ReadyEvents(fds[0].revents().bits());
+                let revents = ReadyEvents(fds[0].revents().bits() as _);
                 if let Err(ProducerError::Argument) = producer.dispatch(revents, now_ms) {
                     return Err(ShellClientError::InvalidArgument("image clock"));
                 }

@@ -1,5 +1,6 @@
 //! Descriptor and mapping accounting. One test in its own binary, so no
 //! concurrent test opens descriptors or maps memory between counts.
+#![cfg(target_os = "linux")]
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use sophia_isb::{IsbError, MappedIsb};
 

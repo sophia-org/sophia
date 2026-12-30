@@ -210,7 +210,9 @@ clicked it there. FreeBSD's confined launch waits for t256.
 
 Network is next. The accepted
 [decision](../decisions/n6wq3zke-add-network-as-a-read-only-host-service.md) sets
-its facts, host access and stages. Media, Bluetooth and brightness follow it.
+its facts, host access and stages. Stage 1 is built: contract revision 4, its
+golden records, Session's service state and both SDKs. No profile can name
+`network` yet, and no provider exists. Media, Bluetooth and brightness follow it.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 
 ## Ordering and shared acceptance

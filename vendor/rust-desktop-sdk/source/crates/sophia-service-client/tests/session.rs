@@ -2,12 +2,13 @@
 //! `service_session_test.c` runs the same scenarios.
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_service_client::protocol::{
-    Action, ActionOutcome, BatteryFacts, BatteryFlow, Change, Device, Direction, Endpoint, Profile,
-    Service, State, SystemFacts, VolumeFacts, encode_action_outcome, encode_battery_snapshot,
-    encode_snapshot, encode_volume_action, encode_volume_snapshot,
+    Action, ActionOutcome, BatteryFacts, BatteryFlow, Change, Connection, Device, Direction,
+    Endpoint, NetworkFacts, Profile, Service, State, SystemFacts, VolumeFacts,
+    encode_action_outcome, encode_battery_snapshot, encode_network_snapshot, encode_snapshot,
+    encode_volume_action, encode_volume_snapshot,
 };
 use sophia_service_client::{
-    ActionStatus, Battery, Demand, Error, Outcome, Perform, Session, System,
+    ActionStatus, Battery, Demand, Error, Network, Outcome, Perform, Session, System,
 };
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -79,6 +80,7 @@ struct Peer {
     system: Result<Vec<u8>, u32>,
     battery: Result<Vec<u8>, u32>,
     volume: Result<Vec<u8>, u32>,
+    network: Result<Vec<u8>, u32>,
     pinned: Vec<u8>,
     /// Leaves reads of `system` unanswered.
     stalled: Option<(u16, usize, usize)>,
@@ -114,6 +116,7 @@ impl Peer {
             system: Err(11),
             battery: Err(11),
             volume: Err(11),
+            network: Err(11),
             pinned: vec![],
             stalled: None,
             stall: false,
@@ -163,6 +166,12 @@ impl Peer {
         snapshot[56..64].copy_from_slice(&target.to_le_bytes());
         self.volume = Ok(record(4, 0, &snapshot[32..]));
         self.event(19, &words(&[4, generation, 290 + generation]));
+    }
+
+    fn publish_network(&mut self, generation: u64, state: State<NetworkFacts>) {
+        let snapshot = encode_network_snapshot(7, 1, generation, state).unwrap();
+        self.network = Ok(record(5, 0, &snapshot[32..]));
+        self.event(19, &words(&[5, generation, 390 + generation]));
     }
 
     fn slice(&mut self, tag: u16, bytes: &[u8], offset: usize, count: usize) {
@@ -251,12 +260,13 @@ impl Peer {
                 if name == "transaction" {
                     self.staged.clear();
                 }
-                if matches!(name.as_str(), "system" | "battery" | "volume") {
+                if matches!(name.as_str(), "system" | "battery" | "volume" | "network") {
                     self.opens += 1;
                     let object = match name.as_str() {
                         "system" => &self.system,
                         "battery" => &self.battery,
-                        _ => &self.volume,
+                        "volume" => &self.volume,
+                        _ => &self.network,
                     };
                     match object.clone() {
                         Ok(bytes) => self.pinned = bytes,
@@ -277,10 +287,10 @@ impl Peer {
                         assert!(self.reading.replace((tag, offset, count)).is_none());
                         self.wake();
                     }
-                    "system" | "battery" | "volume" if self.stall => {
+                    "system" | "battery" | "volume" | "network" if self.stall => {
                         self.stalled = Some((tag, offset, count))
                     }
-                    "system" | "battery" | "volume" => {
+                    "system" | "battery" | "volume" | "network" => {
                         let pinned = self.pinned.clone();
                         self.slice(tag, &pinned, offset, count);
                     }
@@ -720,6 +730,46 @@ fn a_reader_follows_two_services_separately() {
     rig.peer.publish_battery(2, charge(802));
     assert_eq!(rig.settle(), Err(Error::Protocol));
     assert_eq!(rig.session.battery(), None);
+}
+
+#[test]
+fn network_facts_go_from_a_provider_to_a_reader() {
+    const NETWORK: Profile = Profile::Provider(Service::Network);
+    let state = State::Available(NetworkFacts {
+        connection: Connection::Wired,
+        received_bytes_per_second: Some(2048),
+        sent_bytes_per_second: None,
+    });
+    let mut rig = Rig::new(NETWORK, |peer| peer.answer.1 = [4, 0, 1, 0, 4, 0, 0, 0]);
+    rig.settle().unwrap();
+    rig.peer.demand(1, 1);
+    rig.settle().unwrap();
+    assert_eq!(rig.publish(1, busy(1)), Err(Error::Invalid));
+    rig.session.publish_network(1, state, START).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(rig.session.outcome(), Some(Outcome::Accepted));
+    assert_eq!(
+        rig.peer.submitted[1],
+        encode_network_snapshot(7, 2, 1, state).unwrap()
+    );
+    assert_eq!(rig.session.publish_at(), Some(START + 1001));
+
+    let mut rig = Rig::new(Profile::Reader, |peer| {
+        peer.answer.1 = [4, 0, 2, 0, 0, 0, 0, 0];
+    });
+    rig.settle().unwrap();
+    rig.peer.publish_network(1, state);
+    rig.settle().unwrap();
+    let network = |generation, state| Some(Network { generation, state });
+    assert_eq!(rig.session.network(), network(1, state));
+    rig.peer.publish_network(2, State::Waiting);
+    rig.settle().unwrap();
+    assert_eq!(rig.session.network(), network(2, State::Waiting));
+    // A lock hides it.
+    rig.peer.network = Err(11);
+    rig.peer.event(19, &words(&[5, 3, 393]));
+    rig.settle().unwrap();
+    assert_eq!(rig.session.network(), None);
 }
 
 #[test]

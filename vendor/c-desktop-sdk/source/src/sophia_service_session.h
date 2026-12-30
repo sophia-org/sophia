@@ -84,12 +84,13 @@ struct sophia_service_session {
   /* What the caller can ask for. */
   unsigned negotiated, ready, demand_active;
   uint64_t demand, interval_end;
-  struct sophia_service_progress progress[3]; /* In the order of the ids. */
+  struct sophia_service_progress progress[4]; /* In the order of the ids. */
   enum sophia_service_outcome outcome;
   struct sophia_service_facts system;
   struct sophia_service_battery_facts battery;
   struct sophia_service_volume_facts volume;
   uint64_t volume_target;
+  struct sophia_service_network_facts network;
   unsigned revision, sending;
   /* A reader's last action. */
   uint64_t action;
@@ -144,6 +145,10 @@ int sophia_service_battery(const struct sophia_service_session *,
 int sophia_service_volume(const struct sophia_service_session *,
                           uint64_t *generation, uint64_t *target,
                           struct sophia_service_volume_facts *);
+/* The same for `network`, from revision 4. */
+int sophia_service_network(const struct sophia_service_session *,
+                           uint64_t *generation,
+                           struct sophia_service_network_facts *);
 
 /* Sends one `system` candidate for the demand it was sampled under. An error
  * leaves the session usable unless `error` is set. A candidate is never
@@ -161,6 +166,11 @@ int sophia_service_publish_volume(struct sophia_service_session *,
                                   uint64_t demand,
                                   const struct sophia_service_volume_facts *,
                                   uint64_t now);
+/* The same for a provider of `network`. */
+int sophia_service_publish_network(struct sophia_service_session *,
+                                   uint64_t demand,
+                                   const struct sophia_service_network_facts *,
+                                   uint64_t now);
 /* The action a provider must perform and then answer. Session waits two seconds
  * for the answer. Check that the device still exists. */
 int sophia_service_perform(const struct sophia_service_session *, uint64_t *id,

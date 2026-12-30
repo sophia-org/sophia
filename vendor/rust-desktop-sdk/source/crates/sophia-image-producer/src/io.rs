@@ -1,15 +1,18 @@
+#[cfg(not(target_os = "macos"))]
 use std::ffi::CString;
 use std::io::IoSlice;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+#[cfg(not(target_os = "macos"))]
+use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::path::Path;
 
+#[cfg(not(target_os = "macos"))]
 use rustix::fs::{FileType, Mode, OFlags, fcntl_get_seals, fstat, open};
 #[cfg(not(target_os = "macos"))]
-use rustix::net::{AddressFamily, SocketFlags, socket_with};
 use rustix::net::{
-    RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketAddrUnix, SocketType,
-    connect as net_connect, recv, sendmsg,
+    AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect as net_connect, socket_with,
 };
+use rustix::net::{RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, recv, sendmsg};
 
 use crate::ProducerError;
 
@@ -30,7 +33,8 @@ pub(crate) enum Peek {
 /// socket name inside `endpoint_dir`. The node is verified to be a
 /// socket and reached through `/proc/self/fd`, so a swapped path
 /// cannot redirect the connection. A full listener backlog is
-/// `Again`; the caller retries within its startup deadline.
+/// `Again`; the caller retries within its startup deadline. macOS has no
+/// SEQPACKET Unix sockets, so every valid name is `Refused` there.
 pub fn connect(endpoint_dir: &Path, endpoint: &str) -> Result<OwnedFd, ProducerError> {
     if endpoint.is_empty()
         || endpoint.len() > 64
@@ -40,8 +44,18 @@ pub fn connect(endpoint_dir: &Path, endpoint: &str) -> Result<OwnedFd, ProducerE
     {
         return Err(ProducerError::Argument);
     }
+    connect_node(&endpoint_dir.join(endpoint))
+}
+
+#[cfg(target_os = "macos")]
+fn connect_node(_node: &Path) -> Result<OwnedFd, ProducerError> {
+    Err(ProducerError::Refused)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn connect_node(node: &Path) -> Result<OwnedFd, ProducerError> {
     let node = open(
-        endpoint_dir.join(endpoint),
+        node,
         OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )
@@ -52,10 +66,6 @@ pub fn connect(endpoint_dir: &Path, endpoint: &str) -> Result<OwnedFd, ProducerE
     }
     let address = SocketAddrUnix::new(format!("/proc/self/fd/{}", node.as_fd().as_raw_fd()))
         .map_err(|_| ProducerError::Refused)?;
-    #[cfg(target_os = "macos")]
-    let sock = crate::darwin_socket::unix_socket(SocketType::SEQPACKET)
-        .map_err(|_| ProducerError::Refused)?;
-    #[cfg(not(target_os = "macos"))]
     let sock = socket_with(
         AddressFamily::UNIX,
         SocketType::SEQPACKET,
@@ -69,6 +79,12 @@ pub fn connect(endpoint_dir: &Path, endpoint: &str) -> Result<OwnedFd, ProducerE
         Err(_) => Err(ProducerError::Refused),
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+const SEND_FLAGS: SendFlags = SendFlags::NOSIGNAL.union(SendFlags::DONTWAIT);
+// macOS has no per-send flag, and no channel gets this far there.
+#[cfg(target_os = "macos")]
+const SEND_FLAGS: SendFlags = SendFlags::DONTWAIT;
 
 pub(crate) fn send_packet(
     channel: BorrowedFd<'_>,
@@ -84,12 +100,7 @@ pub(crate) fn send_packet(
     // EINTR retries the same packet, as in the C producer: the send
     // did not happen, so this is not an ambiguous outcome.
     loop {
-        match sendmsg(
-            channel,
-            &[IoSlice::new(bytes)],
-            &mut ancillary,
-            SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
-        ) {
+        match sendmsg(channel, &[IoSlice::new(bytes)], &mut ancillary, SEND_FLAGS) {
             Ok(sent) if sent == bytes.len() => return SendOutcome::Sent,
             Ok(_) => return SendOutcome::Failed(false),
             Err(error) if error == rustix::io::Errno::INTR => continue,
@@ -119,6 +130,15 @@ pub(crate) fn peek_disconnect(channel: BorrowedFd<'_>) -> Peek {
 
 /// A regular file of exactly the declared bytes, sealed against
 /// every change. A read-only mapping alone would prove nothing.
+/// macOS descriptors cannot be sealed, so none qualifies.
+#[cfg(target_os = "macos")]
+pub(crate) fn sealed_source(_fd: BorrowedFd<'_>, _bytes: u64) -> bool {
+    false
+}
+
+/// A regular file of exactly the declared bytes, sealed against
+/// every change. A read-only mapping alone would prove nothing.
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn sealed_source(fd: BorrowedFd<'_>, bytes: u64) -> bool {
     use rustix::fs::SealFlags;
     let required = SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL;
@@ -136,6 +156,7 @@ pub(crate) fn sealed_source(fd: BorrowedFd<'_>, bytes: u64) -> bool {
         && stat.st_size as u64 == bytes
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn c_name(text: &str) -> Result<CString, ProducerError> {
     CString::new(text).map_err(|_| ProducerError::Argument)
 }

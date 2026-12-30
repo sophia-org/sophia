@@ -4,34 +4,40 @@
 //! Only what a client needs is here: it decodes objects and events, and
 //! encodes candidates and controls.
 
+mod network;
 mod volume;
+pub use network::*;
 pub use volume::*;
 
 /// The largest record the contract allows.
 pub const MAX_RECORD_BYTES: usize = 1024;
-/// The least time between two accepted `system` or `battery` snapshots.
+/// The least time between two accepted `system`, `battery` or `network`
+/// snapshots.
 pub const INTERVAL_MS: u64 = 1000;
-/// How long a `system` value may go without a replacement before Session
+/// How long a `system` or `network` value may go without a replacement before Session
 /// withdraws it.
 pub const SILENCE_MS: u64 = 3000;
 /// The same for `battery`.
 pub const BATTERY_SILENCE_MS: u64 = 30_000;
 /// The longest a `battery` provider may wait before it submits again.
 pub const BATTERY_REFRESH_MS: u64 = 10_000;
-/// The newest revision. Battery needs revision 2, and volume revision 3.
-pub const REVISION: u16 = 3;
+/// The newest revision. Battery needs revision 2, volume revision 3 and network
+/// revision 4.
+pub const REVISION: u16 = 4;
 
 const HEADER: usize = 32;
 const LIMITS: u64 = 1;
 const SYSTEM: u64 = 2;
 const BATTERY: u64 = 3;
 const VOLUME: u64 = 4;
+const NETWORK: u64 = 5;
 const NEGOTIATE: u64 = 256;
 const SNAPSHOT: u64 = 257;
 const BATTERY_SNAPSHOT: u64 = 258;
 const VOLUME_SNAPSHOT: u64 = 259;
 const VOLUME_ACTION: u64 = 260;
 const ACTION_OUTCOME: u64 = 261;
+const NETWORK_SNAPSHOT: u64 = 262;
 
 const CPU_BUSY: u64 = 1;
 const LOGICAL_CPUS: u64 = 2;
@@ -75,6 +81,7 @@ pub enum Service {
     System,
     Battery,
     Volume,
+    Network,
 }
 
 /// What Session fixed for this connection before launch.
@@ -246,6 +253,7 @@ fn open(bytes: &[u8], epoch: u64) -> Result<(u64, u64, &[u8]), Invalid> {
         LIMITS | BATTERY => 32,
         SYSTEM => 56,
         VOLUME => volume::BODY,
+        NETWORK => network::BODY,
         _ => return Err(Invalid),
     };
     check(
@@ -362,6 +370,7 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
                 (1, 1) => Profile::Provider(Service::System),
                 (1, 2) if revision >= 2 => Profile::Provider(Service::Battery),
                 (1, 3) if revision >= 3 => Profile::Provider(Service::Volume),
+                (1, 4) if revision >= 4 => Profile::Provider(Service::Network),
                 (2, 0) => Profile::Reader,
                 _ => return Err(Invalid),
             };
@@ -373,7 +382,7 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
         }
         18 => {
             let (submission, kind) = (get(body, 0, 8), get(body, 8, 8));
-            check(submission != 0 && (NEGOTIATE..=ACTION_OUTCOME).contains(&kind))?;
+            check(submission != 0 && (NEGOTIATE..=NETWORK_SNAPSHOT).contains(&kind))?;
             Event::Submitted {
                 submission,
                 candidate_kind: kind as u16,
@@ -386,6 +395,7 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
                 SYSTEM => Service::System,
                 BATTERY => Service::Battery,
                 VOLUME => Service::Volume,
+                NETWORK => Service::Network,
                 _ => return Err(Invalid),
             };
             Event::ObjectPublished {

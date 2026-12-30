@@ -20,7 +20,7 @@
   "lock_file_api": 1,
   "admin_files": true,
   "service_files": true,
-  "service_file_api": 3,
+  "service_file_api": 4,
   "tested_platforms": ["linux"],
   "next_qualification_target": "freebsd",
   "contract_digests": "spec/SHA256SUMS",

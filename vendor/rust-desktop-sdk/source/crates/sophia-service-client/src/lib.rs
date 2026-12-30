@@ -8,11 +8,12 @@
 pub use sophia_service_protocol as protocol;
 
 use protocol::{
-    Action, ActionOutcome, BatteryFacts, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES, Profile,
-    SILENCE_MS, Service, State, SystemFacts, VOLUME_INTERVAL_MS, Volume, VolumeFacts, decode_api,
-    decode_battery, decode_event, decode_limits, decode_system, decode_volume, encode_ack,
-    encode_action_outcome, encode_battery_snapshot, encode_negotiate, encode_snapshot,
-    encode_submit, encode_volume_action, encode_volume_snapshot,
+    Action, ActionOutcome, BatteryFacts, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES,
+    NetworkFacts, Profile, SILENCE_MS, Service, State, SystemFacts, VOLUME_INTERVAL_MS, Volume,
+    VolumeFacts, decode_api, decode_battery, decode_event, decode_limits, decode_network,
+    decode_system, decode_volume, encode_ack, encode_action_outcome, encode_battery_snapshot,
+    encode_negotiate, encode_network_snapshot, encode_snapshot, encode_submit,
+    encode_volume_action, encode_volume_snapshot,
 };
 use sophia_9p_client::pipeline::{IoBudget, IoInterest, Pipeline, PipelineError, Reply};
 use sophia_9p_records::{Fid, QidKind, Tag};
@@ -100,6 +101,7 @@ pub struct Object<T> {
 
 pub type System = Object<SystemFacts>;
 pub type Battery = Object<BatteryFacts>;
+pub type Network = Object<NetworkFacts>;
 
 /// How far a reader has got with one service.
 #[derive(Default)]
@@ -175,6 +177,7 @@ impl File {
             Self::Service(Service::System) => b"system",
             Self::Service(Service::Battery) => b"battery",
             Self::Service(Service::Volume) => b"volume",
+            Self::Service(Service::Network) => b"network",
         }
     }
 
@@ -248,10 +251,11 @@ pub struct Session {
     interval_end: u64,
     outcome: Option<Outcome>,
     /// In the order of [`SERVICES`].
-    progress: [Progress; 3],
+    progress: [Progress; 4],
     system: Option<System>,
     battery: Option<Battery>,
     volume: Option<Volume>,
+    network: Option<Network>,
     revision: u16,
     /// What the candidate being sent is.
     sending: Sending,
@@ -269,7 +273,12 @@ enum Sending {
     Answer,
 }
 
-const SERVICES: [Service; 3] = [Service::System, Service::Battery, Service::Volume];
+const SERVICES: [Service; 4] = [
+    Service::System,
+    Service::Battery,
+    Service::Volume,
+    Service::Network,
+];
 
 impl Session {
     /// Takes over an authenticated connection whose only fid is `root`.
@@ -337,6 +346,7 @@ impl Session {
             system: None,
             battery: None,
             volume: None,
+            network: None,
             revision: 0,
             sending: Sending::Offer,
             action: 0,
@@ -433,6 +443,18 @@ impl Session {
     ) -> Result<(), Error> {
         self.offer(Service::Volume, demand, now, |epoch, submission| {
             encode_volume_snapshot(epoch, submission, demand, state).map(Vec::from)
+        })
+    }
+
+    /// As [`Self::publish`], for a provider of `network`.
+    pub fn publish_network(
+        &mut self,
+        demand: u64,
+        state: State<NetworkFacts>,
+        now: u64,
+    ) -> Result<(), Error> {
+        self.offer(Service::Network, demand, now, |epoch, submission| {
+            encode_network_snapshot(epoch, submission, demand, state).map(Vec::from)
         })
     }
 
@@ -540,6 +562,11 @@ impl Session {
     /// The same for `volume`. Always `None` before revision 3.
     pub fn volume(&self) -> Option<&Volume> {
         self.volume.as_ref().filter(|_| self.error.is_none())
+    }
+
+    /// The same for `network`. Always `None` before revision 4.
+    pub fn network(&self) -> Option<Network> {
+        self.network.filter(|_| self.error.is_none())
     }
 
     /// Does the I/O that is ready, within one byte budget and 32 replies. It
@@ -791,6 +818,7 @@ impl Session {
                         Service::System => self.system = None,
                         Service::Battery => self.battery = None,
                         Service::Volume => self.volume = None,
+                        Service::Network => self.network = None,
                     }
                     let progress = &mut self.progress[service as usize];
                     // One announced since then ends the wait at once.
@@ -869,6 +897,11 @@ impl Session {
                         let volume = decode_volume(&self.buffer, self.epoch)?;
                         let generation = volume.generation;
                         self.volume = Some(volume);
+                        generation
+                    }
+                    Service::Network => {
+                        let (generation, state) = decode_network(&self.buffer, self.epoch)?;
+                        self.network = Some(Object { generation, state });
                         generation
                     }
                 };

@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 use rustix::fs::{
     FallocateFlags, SealFlags, fallocate, fcntl_add_seals, fcntl_get_seals, fstat, ftruncate,
 };

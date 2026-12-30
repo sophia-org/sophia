@@ -1,7 +1,7 @@
 # Host services session
 
 This session reads host facts, or supplies them. The services are `system`, for
-processor and memory use, `battery` and `volume`. Sophia fixes which of the two a program may do before it starts.
+processor and memory use, `battery`, `volume` and `network`. Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
 
@@ -37,7 +37,7 @@ caller owns the clock. The session owns the connection.
 
 ## Read
 
-Call `system`, `battery` and `volume`, as you need them, after each dispatch. Show nothing for a call
+Call `system`, `battery`, `volume` and `network`, as you need them, after each dispatch. Show nothing for a call
 that returns `None`. Show facts only for `State::Available`, and only those that are `Some`. `None` is a
 fact the host could not measure, not zero.
 
@@ -47,7 +47,7 @@ sample.
 ## Provide
 
 Wait until `publish_at` gives a time, and sample then. Pass `publish`,
-`publish_battery` or `publish_volume` the demand generation you sampled under. Stop sampling when `demand` is inactive,
+`publish_battery`, `publish_volume` or `publish_network` the demand generation you sampled under. Stop sampling when `demand` is inactive,
 and discard earlier readings whenever its generation changes. Send
 `State::Waiting` when there is nothing current to report, and
 `State::Unsupported` when this host can never supply the service.
@@ -57,6 +57,13 @@ A `battery` provider submits at least every ten seconds while demand is active
 host's power sources, it does not know that the host has no battery: send
 `State::Waiting`, not `State::Unsupported`. The same holds for `volume`, which
 may submit every tenth of a second.
+
+A `network` provider describes the main connection only. A speed needs two
+readings of one connection, so leave it out of the first snapshot and after the
+connection changes. If the provider cannot read the interfaces, it does not know
+that the host is disconnected: send `State::Waiting`, never `Connection::Disconnected`.
+Its speeds can suggest what the user is doing. A default route does not prove
+that the internet is reachable, so a reader must not say so.
 
 `outcome` says what became of the last candidate. Sample again after `TooSoon`
 or `Stale`. Do not send the old values.

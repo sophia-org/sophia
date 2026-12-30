@@ -7,7 +7,7 @@ use std::os::fd::BorrowedFd;
 use std::ptr::NonNull;
 
 use rustix::io::Errno;
-use rustix::mm::{Advice, MapFlags, ProtFlags, madvise, mmap, munmap};
+use rustix::mm::{MapFlags, ProtFlags, mmap, munmap};
 
 pub(crate) struct Mapping {
     ptr: NonNull<u8>,
@@ -45,7 +45,7 @@ impl Mapping {
         // A forked child would otherwise inherit a writable alias. On error
         // `mapping` drops and unmaps.
         // SAFETY: the range is exactly the mapping just created.
-        unsafe { madvise(mapping.raw(), len, Advice::LinuxDontFork)? };
+        unsafe { crate::storage::exclude_from_fork(mapping.raw(), len)? };
         Ok(mapping)
     }
 

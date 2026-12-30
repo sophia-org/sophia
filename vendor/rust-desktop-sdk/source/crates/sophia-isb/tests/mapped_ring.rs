@@ -1,4 +1,5 @@
 //! MappedRing custody checks against the public builder only.
+#![cfg(target_os = "linux")]
 use sophia_isb::MappedRing;
 
 #[test]

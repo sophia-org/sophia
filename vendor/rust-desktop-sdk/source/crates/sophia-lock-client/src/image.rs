@@ -167,7 +167,7 @@ impl LockImageAdapter {
             )];
             rustix::event::poll(&mut poll, Some(&rustix::event::Timespec::default()))
                 .map_err(|_| ImageError::Protocol)?;
-            ReadyEvents(poll[0].revents().bits())
+            ReadyEvents(poll[0].revents().bits() as _)
         } else {
             ReadyEvents::NONE
         };

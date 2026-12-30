@@ -1,7 +1,7 @@
 # Host services session
 
 This session reads host facts, or supplies them. The services are `system`, for
-processor and memory use, `battery` and `volume`. Sophia fixes which of the two a program may do before it starts.
+processor and memory use, `battery`, `volume` and `network`. Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
 
@@ -40,8 +40,8 @@ session's storage, and must not move the storage.
 
 ## Read
 
-Call `sophia_service_system`, `sophia_service_battery` and
-`sophia_service_volume`, as you need them, after each dispatch. Show nothing for a call that returns zero. Show facts only in the
+Call `sophia_service_system`, `sophia_service_battery`, `sophia_service_volume`
+and `sophia_service_network`, as you need them, after each dispatch. Show nothing for a call that returns zero. Show facts only in the
 `SOPHIA_SERVICE_AVAILABLE` state, and only those whose `present` bit is set. A
 clear bit is a fact the host could not measure, not zero.
 
@@ -51,8 +51,8 @@ sample.
 ## Provide
 
 Wait until `sophia_service_publish_at` gives a time, and sample then. Pass
-`sophia_service_publish`, `sophia_service_publish_battery` or
-`sophia_service_publish_volume` the demand generation you sampled under. Stop sampling when `sophia_service_demand` is
+`sophia_service_publish`, `sophia_service_publish_battery`,
+`sophia_service_publish_volume` or `sophia_service_publish_network` the demand generation you sampled under. Stop sampling when `sophia_service_demand` is
 inactive, and discard earlier readings whenever its generation changes. Send
 `SOPHIA_SERVICE_WAITING` when there is nothing current to report, and
 `SOPHIA_SERVICE_UNSUPPORTED` when this host can never supply the service.
@@ -62,6 +62,13 @@ A `battery` provider submits at least every ten seconds while demand is active
 cannot read the host's power sources, it does not know that the host has no
 battery: send `SOPHIA_SERVICE_WAITING`, not `SOPHIA_SERVICE_UNSUPPORTED`. The
 same holds for `volume`, which may submit every tenth of a second.
+
+A `network` provider describes the main connection only. A speed needs two
+readings of one connection, so leave it out of the first snapshot and after the
+connection changes. If the provider cannot read the interfaces, it does not know
+that the host is disconnected: send `SOPHIA_SERVICE_WAITING`, never `SOPHIA_SERVICE_DISCONNECTED`.
+Its speeds can suggest what the user is doing. A default route does not prove
+that the internet is reachable, so a reader must not say so.
 
 `sophia_service_outcome` says what became of the last candidate. Sample again
 after `SOPHIA_SERVICE_TOO_SOON` or `SOPHIA_SERVICE_STALE_DEMAND`. Do not send

@@ -32,19 +32,26 @@
 //! may run only async-signal-safe code until `exec`; this builder adds no
 //! safe way to reach either state.
 //!
+//! # Other systems
+//!
+//! Only Linux has storage here. Elsewhere the crate builds, and creating a
+//! buffer or ring returns [`IsbError::Refused`] with `NOTSUP`, so a producer
+//! must use a transport that needs neither.
+//!
 //! This is the only SDK crate that permits `unsafe`, and only in its private
-//! mapping module.
+//! modules.
 #![deny(unsafe_code)]
 
 mod mapping;
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(not(target_os = "linux"), path = "refused.rs")]
+mod storage;
 
 use std::os::fd::{AsFd, OwnedFd};
 
-use rustix::fs::{
-    FallocateFlags, MemfdFlags, SealFlags, fallocate, fcntl_add_seals, fcntl_get_seals,
-    memfd_create,
-};
 use rustix::io::Errno;
+pub use storage::SealFlags;
+use storage::{fcntl_add_seals, fcntl_get_seals, sealable};
 
 /// The seals a finished buffer carries.
 pub const SEALS: SealFlags = SealFlags::WRITE
@@ -83,13 +90,7 @@ impl MappedIsb {
             .filter(|bytes| *bytes <= max_resource_bytes)
             .ok_or(IsbError::Argument)?;
         let len = usize::try_from(bytes).map_err(|_| IsbError::Argument)?;
-        let fd = memfd_create(
-            c"sophia-image",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )
-        .map_err(IsbError::Refused)?;
-        // Mode 0 sets the size and allocates every page now.
-        fallocate(&fd, FallocateFlags::empty(), 0, bytes).map_err(IsbError::Refused)?;
+        let fd = sealable(c"sophia-image", bytes).map_err(IsbError::Refused)?;
         fcntl_add_seals(&fd, SealFlags::GROW | SealFlags::SHRINK).map_err(IsbError::Refused)?;
         let mapping = mapping::Mapping::new(fd.as_fd(), len).map_err(IsbError::Refused)?;
         Ok(Self {
@@ -184,12 +185,7 @@ impl MappedRing {
             return Err(IsbError::Argument);
         }
         let len = usize::try_from(source_bytes).map_err(|_| IsbError::Argument)?;
-        let fd = memfd_create(
-            c"sophia-ring",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )
-        .map_err(IsbError::Refused)?;
-        fallocate(&fd, FallocateFlags::empty(), 0, source_bytes).map_err(IsbError::Refused)?;
+        let fd = sealable(c"sophia-ring", source_bytes).map_err(IsbError::Refused)?;
         fcntl_add_seals(&fd, SealFlags::GROW | SealFlags::SHRINK).map_err(IsbError::Refused)?;
         let mapping = mapping::Mapping::new(fd.as_fd(), len).map_err(IsbError::Refused)?;
         // The existing mapping stays writable; no new writable mapping,

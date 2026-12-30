@@ -6,6 +6,7 @@ enum {
   SYSTEM = 2,
   BATTERY = 3,
   VOLUME = 4,
+  NETWORK = 5,
   ALL_FACTS = 15,
   VOLUME_FACTS = 7,
   ROWS = 48,
@@ -78,6 +79,9 @@ static const unsigned char *body(const void *bytes, size_t size, uint64_t epoch,
   case LIMITS:
   case BATTERY:
     length = 32;
+    break;
+  case NETWORK:
+    length = 40;
     break;
   case SYSTEM:
     length = 56;
@@ -322,6 +326,40 @@ int sophia_service_decode_volume(const void *bytes, size_t size, uint64_t epoch,
   *out = f;
   return 0;
 }
+static int network_valid(const struct sophia_service_network_facts *f) {
+  uint32_t has = f->present;
+  if (f->state < SOPHIA_SERVICE_AVAILABLE ||
+      f->state > SOPHIA_SERVICE_UNSUPPORTED ||
+      f->connection > SOPHIA_SERVICE_OTHER ||
+      (f->state == SOPHIA_SERVICE_AVAILABLE) != (f->connection != 0) ||
+      has > (SOPHIA_SERVICE_RECEIVED | SOPHIA_SERVICE_SENT))
+    return 0;
+  /* Without a connection there is no speed, not even zero. */
+  if (f->connection <= SOPHIA_SERVICE_DISCONNECTED && has)
+    return 0;
+  return (has & SOPHIA_SERVICE_RECEIVED || !f->received_bytes_per_second) &&
+         (has & SOPHIA_SERVICE_SENT || !f->sent_bytes_per_second);
+}
+int sophia_service_decode_network(const void *bytes, size_t size,
+                                  uint64_t epoch, uint64_t *generation,
+                                  struct sophia_service_network_facts *out) {
+  struct sophia_service_network_facts f;
+  unsigned kind;
+  const unsigned char *p = body(bytes, size, epoch, &kind);
+  if (!p || !generation || !out || kind != NETWORK || !get(p, 8) ||
+      get(p + 12, 4) || get(p + 20, 4))
+    return -1;
+  f.state = (uint16_t)get(p + 8, 2);
+  f.connection = (uint16_t)get(p + 10, 2);
+  f.present = (uint32_t)get(p + 16, 4);
+  f.received_bytes_per_second = get(p + 24, 8);
+  f.sent_bytes_per_second = get(p + 32, 8);
+  if (!network_valid(&f))
+    return -1;
+  *generation = get(p, 8);
+  *out = f;
+  return 0;
+}
 static int action_valid(const struct sophia_service_action *a) {
   static const uint16_t most[4] = {0, 1000, 1, 0};
   return a->change >= SOPHIA_SERVICE_SET_LEVEL &&
@@ -363,13 +401,13 @@ int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
     e.candidate_kind = (uint16_t)get(p + 8, 2);
     if (!e.submission || get(p + 10, 6) ||
         e.candidate_kind < SOPHIA_SERVICE_NEGOTIATE ||
-        e.candidate_kind > SOPHIA_SERVICE_ACTION_OUTCOME)
+        e.candidate_kind > SOPHIA_SERVICE_NETWORK_SNAPSHOT)
       return -1;
     break;
   case SOPHIA_SERVICE_OBJECT_PUBLISHED:
     e.generation = get(p + 8, 8);
     e.qid_path = get(p + 16, 8);
-    if (get(p, 8) < SYSTEM || get(p, 8) > VOLUME || !e.generation ||
+    if (get(p, 8) < SYSTEM || get(p, 8) > NETWORK || !e.generation ||
         !e.qid_path)
       return -1;
     /* Objects are numbered in the order of their services. */
@@ -494,6 +532,24 @@ int sophia_service_encode_volume_snapshot(
   put(p + 20, facts->output.can_change | facts->input.can_change << 3, 4);
   put_endpoint(p, 0, &facts->output);
   put_endpoint(p, 1, &facts->input);
+  return 0;
+}
+int sophia_service_encode_network_snapshot(
+    uint64_t epoch, uint64_t submission, uint64_t demand,
+    const struct sophia_service_network_facts *facts, unsigned char out[72]) {
+  unsigned char *p;
+  if (!epoch || !submission || !demand || !facts || !out ||
+      !network_valid(facts))
+    return -1;
+  header(out, SOPHIA_SERVICE_NETWORK_SNAPSHOT_BYTES,
+         SOPHIA_SERVICE_NETWORK_SNAPSHOT, epoch, submission);
+  p = out + HEADER;
+  put(p, demand, 8);
+  put(p + 8, facts->state, 2);
+  put(p + 10, facts->connection, 2);
+  put(p + 16, facts->present, 4);
+  put(p + 24, facts->received_bytes_per_second, 8);
+  put(p + 32, facts->sent_bytes_per_second, 8);
   return 0;
 }
 int sophia_service_encode_action(uint64_t epoch, uint64_t submission,

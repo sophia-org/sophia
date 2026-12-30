@@ -45,6 +45,10 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
         "volume_available" | "volume_linked" | "volume_waiting" => {
             decode_volume(bytes, EPOCH).is_ok()
         }
+        "network_available"
+        | "network_disconnected"
+        | "network_waiting"
+        | "network_unsupported" => decode_network(bytes, EPOCH).is_ok(),
         _ => decode_event(bytes, EPOCH).is_ok(),
     }
 }
@@ -52,7 +56,7 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
 #[test]
 fn golden_records_match() {
     let golden = golden();
-    assert_eq!(golden.len(), 42, "a new record needs a check here");
+    assert_eq!(golden.len(), 51, "a new record needs a check here");
     assert_eq!(
         decode_limits(&golden["limits"], EPOCH),
         Ok(Limits {
@@ -144,9 +148,9 @@ fn golden_records_match() {
     ] {
         assert_eq!(decode_event(&golden[name], EPOCH), Ok((13, event)));
     }
-    // The same record as the golden `negotiate_2`, offering one revision more.
+    // The same record as the golden `negotiate_2`, offering two revisions more.
     let mut offer = golden["negotiate_2"].clone();
-    offer[34] = 3;
+    offer[34] = 4;
     assert_eq!(encode_negotiate(EPOCH, 11).unwrap()[..], offer);
     let first = SystemFacts {
         cpu_busy_permille: None,
@@ -252,7 +256,7 @@ fn changed_and_shortened_records_are_refused() {
         assert!(!accepted(name, &bytes), "{line}");
         cases += 1;
     }
-    assert_eq!(cases, 125);
+    assert_eq!(cases, 147);
     for (name, bytes) in &golden {
         for length in 0..bytes.len() {
             assert!(!accepted(name, &bytes[..length]), "{name} at {length}");
@@ -464,4 +468,68 @@ fn volume_values_outside_the_contract_are_not_encoded() {
     assert!(act(5, Change::Level(1000)).is_ok());
     assert!(act(5, Change::Level(1001)).is_err() && act(0, Change::Default).is_err());
     assert!(encode_action_outcome(7, 1, 1, ActionOutcome::Unknown).is_err());
+}
+
+#[test]
+fn network_records_match() {
+    let golden = golden();
+    let moving = NetworkFacts {
+        connection: Connection::Wifi,
+        received_bytes_per_second: Some(5 << 20),
+        sent_bytes_per_second: Some(0),
+    };
+    let unknown = |connection| NetworkFacts {
+        connection,
+        received_bytes_per_second: None,
+        sent_bytes_per_second: None,
+    };
+    for (name, state) in [
+        ("network_available", State::Available(moving)),
+        (
+            "network_disconnected",
+            State::Available(unknown(Connection::Disconnected)),
+        ),
+        ("network_waiting", State::Waiting),
+        ("network_unsupported", State::Unsupported),
+    ] {
+        assert_eq!(decode_network(&golden[name], EPOCH), Ok((6, state)));
+    }
+    for (name, state) in [
+        ("network_snapshot", State::Available(moving)),
+        (
+            "network_snapshot_first",
+            State::Available(unknown(Connection::Wired)),
+        ),
+        ("network_snapshot_waiting", State::Waiting),
+    ] {
+        let bytes = encode_network_snapshot(EPOCH, 11, 3, state).unwrap();
+        assert_eq!(bytes[..], golden[name]);
+    }
+    for (name, event) in [
+        (
+            "negotiated_network_provider",
+            Event::Negotiated {
+                revision: 4,
+                profile: Profile::Provider(Service::Network),
+            },
+        ),
+        (
+            "network_published",
+            Event::ObjectPublished {
+                service: Service::Network,
+                generation: 6,
+                qid_path: 93,
+            },
+        ),
+    ] {
+        assert_eq!(decode_event(&golden[name], EPOCH), Ok((13, event)));
+    }
+    // Without a connection nothing moves, not even at zero.
+    let still = NetworkFacts {
+        sent_bytes_per_second: Some(0),
+        ..unknown(Connection::Disconnected)
+    };
+    let encode = |demand, facts| encode_network_snapshot(EPOCH, 1, demand, State::Available(facts));
+    assert_eq!(encode(1, still), Err(Invalid));
+    assert_eq!(encode(0, moving), Err(Invalid));
 }

@@ -55,9 +55,9 @@ struct peer {
   uint32_t refusals[16];
   unsigned refusal_count, refused;
   /* `system`: its bytes, or the error an open gets. */
-  unsigned char system[88], battery[64], volume[976], pinned[976];
+  unsigned char system[88], battery[64], volume[976], network[72], pinned[976];
   size_t pinned_size;
-  uint32_t system_error, battery_error, volume_error;
+  uint32_t system_error, battery_error, volume_error, network_error;
   struct reading stalled;
   unsigned stall, opens;
   uint64_t acknowledged;
@@ -219,10 +219,11 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
     if (!strcmp(name, "transaction"))
       p->staged_size = 0;
     if (!strcmp(name, "system") || !strcmp(name, "battery") ||
-        !strcmp(name, "volume")) {
-      int battery = *name == 'b', volume = *name == 'v';
+        !strcmp(name, "volume") || !strcmp(name, "network")) {
+      int battery = *name == 'b', volume = *name == 'v', network = *name == 'n';
       uint32_t error = volume    ? p->volume_error
                        : battery ? p->battery_error
+                       : network ? p->network_error
                                  : p->system_error;
       ++p->opens;
       if (error) {
@@ -231,10 +232,12 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
       }
       p->pinned_size = volume    ? sizeof p->volume
                        : battery ? sizeof p->battery
+                       : network ? sizeof p->network
                                  : sizeof p->system;
       memcpy(p->pinned,
              volume    ? p->volume
              : battery ? p->battery
+             : network ? p->network
                        : p->system,
              p->pinned_size);
     }
@@ -248,7 +251,7 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
       p->reading = r;
       wake(p);
     } else if (!strcmp(name, "system") || !strcmp(name, "battery") ||
-               !strcmp(name, "volume")) {
+               !strcmp(name, "volume") || !strcmp(name, "network")) {
       if (p->stall)
         p->stalled = r;
       else
@@ -349,7 +352,8 @@ static void setup(unsigned profile) {
   assert(!fcntl(fds[1], F_SETFL, O_NONBLOCK));
   R.fd = fds[0];
   R.peer.fd = fds[1];
-  R.peer.system_error = R.peer.battery_error = R.peer.volume_error = 11;
+  R.peer.system_error = R.peer.battery_error = R.peer.volume_error =
+      R.peer.network_error = 11;
   R.peer.ack_count = 16;
   R.peer.answer_kind = 16;
   R.peer.answer =
@@ -752,6 +756,64 @@ static void a_reader_follows_two_services_separately(void) {
   faulted(SOPHIA_SERVICE_PROTOCOL);
   assert(!sophia_service_battery(&R.session, &g, &f));
 }
+static struct sophia_service_network_facts wired(void) {
+  struct sophia_service_network_facts f;
+  memset(&f, 0, sizeof f);
+  f.state = SOPHIA_SERVICE_AVAILABLE;
+  f.connection = SOPHIA_SERVICE_WIRED;
+  f.present = SOPHIA_SERVICE_RECEIVED;
+  f.received_bytes_per_second = 2048;
+  return f;
+}
+static void set_network(uint64_t generation,
+                        struct sophia_service_network_facts f) {
+  assert(!sophia_service_encode_network_snapshot(7, 1, generation, &f,
+                                                 R.peer.network));
+  put(R.peer.network + 6, 5, 2);
+  put(R.peer.network + 16, 0, 8);
+  R.peer.network_error = 0;
+  event(&R.peer, 19, 5, generation, 390 + generation, 3);
+}
+static void network_facts_go_from_a_provider_to_a_reader(void) {
+  struct sophia_service_network_facts f = wired(), got;
+  unsigned char want[72];
+  uint64_t g, when;
+  setup(PROVIDER);
+  R.peer.answer = (uint64_t)4 << 32 | 1u << 16 | 4;
+  start_as(PROVIDER, SOPHIA_SERVICE_NETWORK);
+  assert(!settle());
+  demand(1, 1);
+  assert(!settle());
+  assert(publish(1, busy(1)) == SOPHIA_SERVICE_INVALID);
+  assert(!sophia_service_publish_network(&R.session, 1, &f, START));
+  assert(!settle());
+  assert(sophia_service_outcome(&R.session) == SOPHIA_SERVICE_ACCEPTED);
+  assert(!sophia_service_encode_network_snapshot(7, 2, 1, &f, want));
+  assert(!memcmp(R.peer.submitted[1], want, sizeof want));
+  assert(sophia_service_publish_at(&R.session, &when) && when == START + 1001);
+
+  setup(READER);
+  R.peer.answer = 2u << 16 | 4;
+  start(READER);
+  assert(!settle());
+  set_network(1, f);
+  assert(!settle());
+  assert(sophia_service_network(&R.session, &g, &got) && g == 1 &&
+         got.connection == SOPHIA_SERVICE_WIRED &&
+         got.present == SOPHIA_SERVICE_RECEIVED &&
+         got.received_bytes_per_second == 2048);
+  memset(&f, 0, sizeof f);
+  f.state = SOPHIA_SERVICE_WAITING;
+  set_network(2, f);
+  assert(!settle());
+  assert(sophia_service_network(&R.session, &g, &got) && g == 2 &&
+         got.state == SOPHIA_SERVICE_WAITING);
+  /* A lock hides it. */
+  set_network(3, wired());
+  R.peer.network_error = 11;
+  assert(!settle());
+  assert(!sophia_service_network(&R.session, &g, &got));
+}
 static void
 an_announcement_while_a_lock_refuses_the_read_is_not_delayed(void) {
   ready(READER);
@@ -958,6 +1020,7 @@ int main(void) {
   a_broken_or_unsupported_owner_ends_the_session();
   a_battery_provider_publishes_only_its_own_service();
   a_reader_follows_two_services_separately();
+  network_facts_go_from_a_provider_to_a_reader();
   an_announcement_while_a_lock_refuses_the_read_is_not_delayed();
   silence_from_the_owner_is_bounded();
   a_volume_provider_performs_each_action_once();

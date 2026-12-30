@@ -206,6 +206,12 @@ use sophia_9p_records::{Errno, Fid, QidKind, Tag};
 use super::{FileWire, O_RDONLY};
 use crate::ShellClientError;
 
+#[cfg(not(target_os = "macos"))]
+const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::NOSIGNAL;
+// macOS has no per-send flag. Its image channel is refused at connect.
+#[cfg(target_os = "macos")]
+const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::empty();
+
 impl crate::ShellConnection {
     /// Enable ISB discovery on this already negotiated content connection.
     /// Callers may first consume `ContentLimits` and use those bounds and the
@@ -1005,8 +1011,7 @@ impl ImageAdapter {
                     .encode()
                     .map_err(|_| CloseCause::Fault)
                     .and_then(|bytes| {
-                        rustix::net::send(&fd, &bytes, rustix::net::SendFlags::NOSIGNAL)
-                            .map_err(|_| CloseCause::Fault)
+                        rustix::net::send(&fd, &bytes, SEND_FLAGS).map_err(|_| CloseCause::Fault)
                     });
                 match sent {
                     Ok(_) => {
@@ -1091,7 +1096,7 @@ impl ImageAdapter {
             socket.as_fd(),
             &[std::io::IoSlice::new(&bytes)],
             &mut control,
-            rustix::net::SendFlags::NOSIGNAL,
+            SEND_FLAGS,
         ) {
             Ok(_) => {
                 let _ = ring.source_sent();

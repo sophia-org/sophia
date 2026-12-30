@@ -1,7 +1,18 @@
 #include "../sophia_service_session.h"
 #include <string.h>
-enum { API, LIMITS, EVENTS, ACK, SUBMIT, TRANSACTION, SYSTEM, BATTERY, VOLUME };
-enum { SERVICES = 3 };
+enum {
+  API,
+  LIMITS,
+  EVENTS,
+  ACK,
+  SUBMIT,
+  TRANSACTION,
+  SYSTEM,
+  BATTERY,
+  VOLUME,
+  NETWORK
+};
+enum { SERVICES = 4 };
 /* What the candidate being sent is. */
 enum { OFFER, SNAPSHOT, ACTION, ANSWER };
 /* RECEIPT waits for the receipt and for its acknowledgement to be accepted. */
@@ -17,7 +28,8 @@ enum { IDLE, WALK, OPEN, READ, WRITE, COMMIT, RECEIPT, CLUNK };
 #define WIRE_EINVAL 22u
 static const char *const names[] = {"api",    "limits",      "events",
                                     "ack",    "submit",      "transaction",
-                                    "system", "battery",     "volume"};
+                                    "system", "battery",     "volume",
+                                    "network"};
 
 static uint64_t after(const struct sophia_service_session *s, uint64_t delay) {
   return s->now > NEVER - delay ? NEVER : s->now + delay;
@@ -317,9 +329,12 @@ static int finish_read(struct sophia_service_session *s) {
         : s->file == BATTERY
             ? sophia_service_decode_battery(s->buffer, s->length, s->epoch,
                                             &generation, &s->battery)
-            : sophia_service_decode_volume(s->buffer, s->length, s->epoch,
+        : s->file == VOLUME
+            ? sophia_service_decode_volume(s->buffer, s->length, s->epoch,
                                            &generation, &s->volume_target,
-                                           &s->volume);
+                                           &s->volume)
+            : sophia_service_decode_network(s->buffer, s->length, s->epoch,
+                                            &generation, &s->network);
     /* It may be newer than the announcement that prompted the read, never
      * older. One made since then prompts another read. */
     if (!e && generation < progress_of(s)->expected)
@@ -484,7 +499,7 @@ int sophia_service_init(struct sophia_service_session *s,
       wire->capacity > SOPHIA_9P_REQUESTS || wire->fid_limit < 5 ||
       wire->msize < 512 || wire->msize > 65536 ||
       (profile == SOPHIA_SERVICE_PROVIDER
-           ? service < SOPHIA_SERVICE_SYSTEM || service > SOPHIA_SERVICE_VOLUME
+           ? service < SOPHIA_SERVICE_SYSTEM || service > SOPHIA_SERVICE_NETWORK
            : profile != SOPHIA_SERVICE_READER || service))
     return SOPHIA_SERVICE_INVALID;
   bytes = sophia_9p_storage_bytes(wire->offered, wire->capacity);
@@ -611,6 +626,15 @@ int sophia_service_volume(const struct sophia_service_session *s,
   *out = s->volume;
   return 1;
 }
+int sophia_service_network(const struct sophia_service_session *s,
+                           uint64_t *generation,
+                           struct sophia_service_network_facts *out) {
+  if (!s || !generation || !out || s->error || !s->progress[3].has)
+    return 0;
+  *generation = s->progress[3].fetched;
+  *out = s->network;
+  return 1;
+}
 /* Whether a candidate for `service` may be sent now. */
 static int admit(struct sophia_service_session *s, unsigned service,
                  uint64_t demand, uint64_t now) {
@@ -672,6 +696,17 @@ int sophia_service_publish_volume(
                                             facts, s->buffer))
     return SOPHIA_SERVICE_INVALID;
   return offer(s, demand, SOPHIA_SERVICE_VOLUME_SNAPSHOT_BYTES);
+}
+int sophia_service_publish_network(
+    struct sophia_service_session *s, uint64_t demand,
+    const struct sophia_service_network_facts *facts, uint64_t now) {
+  int e = admit(s, SOPHIA_SERVICE_NETWORK, demand, now);
+  if (e)
+    return e;
+  if (sophia_service_encode_network_snapshot(s->epoch, s->submission + 1,
+                                             demand, facts, s->buffer))
+    return SOPHIA_SERVICE_INVALID;
+  return offer(s, demand, SOPHIA_SERVICE_NETWORK_SNAPSHOT_BYTES);
 }
 int sophia_service_perform(const struct sophia_service_session *s, uint64_t *id,
                            struct sophia_service_action *out) {

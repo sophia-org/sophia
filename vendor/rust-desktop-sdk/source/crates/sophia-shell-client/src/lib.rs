@@ -565,7 +565,7 @@ impl ShellConnection {
             let session_fd = self.wire.as_fd();
             let mut fds = [
                 PollFd::new(&session_fd, flags),
-                PollFd::new(&image_fd, PollFlags::from_bits_retain(image_events.0)),
+                PollFd::new(&image_fd, PollFlags::from_bits_retain(image_events.0 as _)),
             ];
             let timeout =
                 rustix::event::Timespec::try_from(maximum).unwrap_or(rustix::event::Timespec {
