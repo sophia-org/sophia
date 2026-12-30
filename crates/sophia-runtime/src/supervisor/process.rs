@@ -5,6 +5,8 @@ use std::sync::{
 };
 use std::time::Instant;
 
+mod termination;
+
 fn configure_host_options(command: &mut Command, spec: &ProcessLaunchSpec) {
     for key in &spec.removed_environment {
         command.env_remove(key);
@@ -719,71 +721,6 @@ impl ProcessSupervisor {
                 Ordering::Acquire,
             );
         }
-    }
-
-    /// Signal once without sleeping or transferring the child out of custody.
-    pub fn request_termination(&mut self) -> Result<(), ProcessSupervisorError> {
-        self.request_end(false)
-    }
-
-    /// After revoking a confined role, stop its pinned inner process and
-    /// leave the wrapper available to reap it. The ordinary deadline still
-    /// applies to a wrapper which fails to exit.
-    #[cfg(all(
-        feature = "native-pixel-pull",
-        target_os = "linux",
-        target_arch = "x86_64"
-    ))]
-    pub fn request_confined_termination(&mut self) -> Result<(), ProcessSupervisorError> {
-        self.request_end(true)
-    }
-
-    fn request_end(&mut self, inner_first: bool) -> Result<(), ProcessSupervisorError> {
-        if self.termination_deadline.is_some() || self.child.is_none() {
-            return Ok(());
-        }
-        self.termination_deadline = Some(Instant::now() + TERMINATION_LIMIT);
-        let managed = self.child.as_mut().expect("checked child");
-        managed.custody_active.store(false, Ordering::Release);
-        if managed
-            .child
-            .try_wait()
-            .map_err(|error| ProcessSupervisorError::WaitFailed {
-                process: self.process,
-                message: error.to_string(),
-            })?
-            .is_some()
-        {
-            return Ok(());
-        }
-        if inner_first && let Some(inside) = &managed.inside {
-            return inside
-                .end()
-                .map(|_| ())
-                .map_err(|error| ProcessSupervisorError::WaitFailed {
-                    process: self.process,
-                    message: error.to_string(),
-                });
-        }
-        if self.spec.process_group {
-            let pid =
-                rustix::process::Pid::from_raw(managed.child.id() as i32).ok_or_else(|| {
-                    ProcessSupervisorError::WaitFailed {
-                        process: self.process,
-                        message: "supervised process PID is invalid".into(),
-                    }
-                })?;
-            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::TERM);
-        } else {
-            managed
-                .child
-                .kill()
-                .map_err(|error| ProcessSupervisorError::WaitFailed {
-                    process: self.process,
-                    message: error.to_string(),
-                })?;
-        }
-        Ok(())
     }
 
     /// One nonblocking reap visit. A pending or failed visit retains the child

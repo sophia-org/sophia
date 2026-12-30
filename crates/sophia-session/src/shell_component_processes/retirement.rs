@@ -59,6 +59,5 @@ impl ProcessSlot {
     }
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/shell_limit_drain.rs"]
 mod tests;

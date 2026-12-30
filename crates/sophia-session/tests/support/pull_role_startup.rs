@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! A protected shell with a real panel, helper and cgroup leaf. Everything here
 //! needs the disposable guest: `/usr/bin/sophia-intake`, and a fresh tree in
 //! SOPHIA_SHELL_CGROUP_ROOT with p1 to p5.

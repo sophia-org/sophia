@@ -20,8 +20,9 @@ pub(super) enum NativeLaunches {
     /// Why none can start.
     Refused(String),
     Limited(NativeLimits),
-    /// For tests on a host without a tree.
-    #[cfg(test)]
+    /// Only ordinary fixtures may omit a tree. The pull guest must
+    /// exercise the same compulsory policy as an installed launch.
+    #[cfg(all(test, not(t461_pull)))]
     Unlimited,
 }
 
@@ -122,7 +123,7 @@ impl NamespaceLaunchService {
         self
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(t461_pull)))]
     pub(crate) fn unlimited_native(mut self) -> Self {
         self.native = NativeLaunches::Unlimited;
         self
@@ -145,12 +146,11 @@ impl NamespaceLaunchService {
                 Err("namespace client capacity exhausted".into())
             }
             NativeLaunches::Limited(limits) => limits.reserve().map(Some).map_err(|e| refused(&e)),
-            #[cfg(test)]
+            #[cfg(all(test, not(t461_pull)))]
             NativeLaunches::Unlimited => Ok(None),
         }
     }
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/native_limits.rs"]
 mod tests;

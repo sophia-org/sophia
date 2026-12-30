@@ -1,3 +1,4 @@
+#![cfg(test)]
 //! Which leaf a native launch gets, and that none starts without one. Ordinary
 //! directories stand in for groups, which `LaunchLimit` refuses. The ignored
 //! test needs the real tree of a disposable guest.

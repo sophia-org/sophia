@@ -126,6 +126,5 @@ impl Startup {
     }
 }
 
-#[cfg(test)]
 #[path = "../../../tests/support/pull_role_startup.rs"]
 mod tests;

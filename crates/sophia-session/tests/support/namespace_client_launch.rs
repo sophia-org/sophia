@@ -68,7 +68,7 @@ impl Fixture {
             .unwrap(),
         ));
         let service = NamespaceLaunchService::new(registry.clone(), root.clone());
-        #[cfg(feature = "native-pixel-pull")]
+        #[cfg(all(feature = "native-pixel-pull", not(t461_pull)))]
         let service = service.unlimited_native();
         Self {
             auth: factotum::Fixture::with_namespaces(registry),
