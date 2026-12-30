@@ -609,3 +609,7 @@ mod authentication_tests;
 #[cfg(all(test, feature = "experimental-custody-dispatch"))]
 #[path = "../../tests/support/shell_file_custody_dispatch.rs"]
 mod custody_dispatch_tests;
+
+#[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+#[path = "../../tests/support/private_launcher.rs"]
+mod private_launcher;

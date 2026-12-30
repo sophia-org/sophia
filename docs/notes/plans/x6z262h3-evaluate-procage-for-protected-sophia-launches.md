@@ -393,14 +393,19 @@ cover a disposable child. Keep the feature off in ordinary builds.
 
 ## Test the private shell
 
-The `private_shell_session` example supervises a single metadata shell
-process. Use a trusted test client that takes no arguments. It must use
-the role stream in `PROBE_ROLE_FD` and the separate launch relay in
-`SOPHIA_LAUNCH_AUTH_FD`. Authenticate as `shell` with the `launcher`
-tree. Walk to `api` on the attached root. The test export has no files.
-Keep the client alive for the owner's custody check after the walk.
+The `private_shell_session` example supervises one metadata shell at
+a time. Build two trusted headless clients that take no arguments.
+Each must use the role stream in `PROBE_ROLE_FD` and the separate launch
+relay in `SOPHIA_LAUNCH_AUTH_FD`. Authenticate as `shell` for the
+`launcher` tree, read `api` and submit one negotiation.
 
-On macOS, set `CLIENT` to the absolute canonical path of that client.
+Set `R7` and `R10` to the absolute canonical paths of the clients.
+The first requests revision 7 with capabilities `0x9a0`. Have it check
+the welcome and read the matching limits before acknowledging the
+journal. Keep it alive until the supervisor withdraws custody. The
+second requests revision 10 with `0x89a0`, including the owned ring.
+It must never retry at a lower revision.
+
 Build the guest owner separately with the [development kernel and
 compiler](#test-the-rust-launcher-in-puredarwin) and Procage fork
 `2c8188c`. Set `OUT` to an absolute temporary directory.
@@ -408,19 +413,21 @@ compiler](#test-the-rust-launcher-in-puredarwin) and Procage fork
 ```sh
 export LIBRARY_PATH="$(brew --prefix libxkbcommon)/lib"
 cargo-slot sophia-procage cargo run --locked --offline -p sophia-launch-authentication \
-  --features experimental-private-wm-test --example private_shell_session -- "$CLIENT"
+  --features experimental-private-wm-test --example private_shell_session -- "$R7" "$R10"
 cargo-slot sophia-procage bash tools/darwin/build-private-session "$PD" "$PROCAGE" "$OUT" shell
 ```
 
 Use the full guest's control hook with `development_control=True`.
-Stage `$OUT/session` as `rust-launch`, the ARM64 client as
-`channel-probe` and an empty `probe.sb`. The development owner compiles
-the fixed private-stream policy. The stock kernel cannot enforce it.
+Stage `$OUT/session` as `rust-launch` and the two ARM64 clients as
+`channel-probe` and `probe.sb`, respectively. The hook copies both
+files to the guest root. The second slot is available because the
+development owner compiles the fixed private-stream policy itself.
+The stock kernel cannot enforce it.
 
-Require two launches with distinct registrations, the expected Factotum
-principal and generation on each attach, rejection of WM custody, and
-loss of authority at termination. Reap both children and retire both
-registrations. Check that the first reservation and file factory are
-stale during the second launch. The [results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-shell-attach)
-cover the first authenticated walk. Shell negotiation and image delivery
-need their own checks.
+Require two successful revision 7 launches with distinct registrations,
+the expected Factotum principal and generation, and loss of authority at
+termination. Check that the first reservation and file factory are stale
+during the second launch. Without an image channel, require the third
+negotiation to fail with `MissingCapability`. Check for leaked content
+reservations, reap each child and verify retirement before proceeding.
+See the [results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-shell-negotiation).
