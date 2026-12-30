@@ -2,7 +2,7 @@
 id: v4nk8wtr
 date: 2026-12-30
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, services, protocol, portability]
 ---
 # Let granted bars change the volume through the services role
@@ -12,8 +12,8 @@ tags: [adr, services, protocol, portability]
 The [services role](../../sophia-service-files.md) is read-only. A volume control
 must also change the host, and the contract asks for a separate decision on who
 may act, how an action names its target, how its outcome is reported and what
-happens when a reply is lost. This record proposes those rules and `volume` as
-the first service to use them. Nothing here is built.
+happens when a reply is lost. This record sets those rules and makes `volume`
+the first service to use them. Nothing here was built when this was accepted.
 
 niltempus asked that portability lead the design, across Linux, macOS and
 FreeBSD.
@@ -46,7 +46,7 @@ What supports this table, all on 2026-12-30:
   created with mode 0666, and any user may set the default unit. The setting has
   no capability-mode flag, so Capsicum would need a helper for it. Nothing ran.
 
-## Proposal
+## Decision
 
 Add service `volume`, value 3, in **revision 3**. Clients of revisions 1 and 2
 keep working and do not see it.
@@ -175,10 +175,14 @@ fills every field, so that no host's model is assumed.
 Session work under t256. Until then its provider is tested in a FreeBSD guest
 against a test Session endpoint, without a claim of confinement.
 
-## Questions for review
+## Acceptance
 
-1. Should Linux and macOS be accepted together, with FreeBSD's provider built and
-   tested in a guest and its confined launch accepted later under t256? This
-   record recommends that. The alternative holds all three until t256 is done.
-2. Is it acceptable that a granted bar sees device names? Without them there is
-   no usable device choice.
+niltempus accepted this on 2026-12-30 and settled two questions:
+
+1. **Platforms.** Linux and macOS are accepted together. FreeBSD's provider is
+   built and tested in a guest alongside them. Its confined launch is accepted
+   later under t256.
+2. **Device names.** A bar with the read grant sees them.
+
+The [contract](../../sophia-service-files.md) stays at revision 2 until revision
+3 is written there.
