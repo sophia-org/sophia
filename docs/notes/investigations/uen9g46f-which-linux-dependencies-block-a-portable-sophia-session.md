@@ -1421,6 +1421,30 @@ accepting the next. Both returned zero. Neither had a deadline.
 The guest substituted an inert browser and used virtual input and
 software rendering.
 
+### Matched releases for the x13
+
+The [isolated installer check](https://github.com/sophia-org/niltempus/blob/d9dbea183acf86005ff27f6bbe55612d308c24fa/tools/check_wm_releases.sh)
+passed on the three builds of Niltempus `d9dbea1` with Sophia
+`ae2f4fd75`. The native and paired builds had identical copies of
+both Hagia programs, Sophia, Factotum, the PAM helper, Lom, Bemenu
+and Kleis. The fallback omitted both the private executable and
+the launcher flag.
+
+| Release | Launcher |
+| --- | --- |
+| `niltempus-1d8cf31a1169207de2b7` | Native |
+| `niltempus-9fb456da61b3921692f8` | Paired Bubblewrap |
+| `niltempus-e95d6faa09b67ca20eb0` | Ordinary Bubblewrap |
+
+The installer selected fallback, native and paired in order.
+Rollback restored native. Reinstalling fallback selected the
+ordinary release again. A separate rehearsal installed two
+comparison entries beside the native entry. It refused a duplicate
+install and stopped removal when an entry had changed. With the
+original entry restored, removal preserved the native release
+and its login entry. Both checks used private directories on
+Crunch. They exercised no physical login.
+
 ### Installed native WM on the x13
 
 The x13 imported the 101 store paths for the same release. The
