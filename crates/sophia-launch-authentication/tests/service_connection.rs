@@ -1,13 +1,11 @@
 //! A provider and a reader, each in its own sandbox, sign in through one real
-//! Factotum and pass one value between them. The children are this test binary.
+//! Factotum and pass one value between them. The children are this test binary,
+//! using the Rust SDK, or an independent peer built from the C SDK.
 #![cfg(target_os = "linux")]
 
-#[path = "support/service_peer.rs"]
-mod service_peer;
 #[path = "support/agent.rs"]
 mod shared;
 
-use service_peer::{Peer, answer, open, read};
 use sophia_9p::Errno;
 use sophia_9p_client::client::{Client, ClientError, ClientLimits};
 use sophia_launch_authentication::files::EndpointBudget;
@@ -20,8 +18,9 @@ use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
     ProtectionPath, SOPHIA_SERVICE_9P_SOCKET_ENV, SupervisedProcessKind,
 };
+use sophia_service_client as sdk;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const SAMPLE: ServiceState<SystemFacts> = ServiceState::Available(SystemFacts {
@@ -30,6 +29,23 @@ const SAMPLE: ServiceState<SystemFacts> = ServiceState::Available(SystemFacts {
     memory: None,
     swap: None,
 });
+
+/// The same value in the SDK's own types.
+const SDK_SAMPLE: sdk::protocol::State =
+    sdk::protocol::State::Available(sdk::protocol::SystemFacts {
+        cpu_busy_permille: Some(250),
+        logical_cpus: Some(8),
+        memory: None,
+        swap: None,
+    });
+
+enum Program<'a> {
+    Idle,
+    /// One of the ignored tests below.
+    Child(&'a str),
+    /// The C SDK's `service_peer`.
+    Peer(&'a Path),
+}
 
 struct Session {
     agent: shared::Agent,
@@ -75,8 +91,7 @@ impl Session {
         std::thread::sleep(Duration::from_millis(1));
     }
 
-    /// Launch `child`, one of the ignored tests below, or an idle program.
-    fn launch(&mut self, profile: ServiceProfile, child: Option<&str>) -> Launch {
+    fn launch(&mut self, profile: ServiceProfile, program: Program<'_>) -> Launch {
         let (name, role, kind) = match profile {
             ServiceProfile::Reader => (
                 "reader",
@@ -97,20 +112,24 @@ impl Session {
             self.service.clone(),
         )
         .unwrap();
-        let program = std::env::current_exe().unwrap();
+        let executable = match program {
+            Program::Peer(peer) => peer.to_owned(),
+            _ => std::env::current_exe().unwrap(),
+        };
         let domain = ProtectionDomainSpec::bubblewrap([role])
             .unwrap()
-            .path(ProtectionPath::read_only(&program))
+            .path(ProtectionPath::read_only(&executable))
             .unwrap()
             .path(ProtectionPath::read_only(self.root.join(name)))
             .unwrap();
-        let spec = match child {
-            Some(child) => ProcessLaunchSpec::new(&program)
+        let spec = match program {
+            Program::Child(child) => ProcessLaunchSpec::new(&executable)
                 .arg("--ignored")
                 .arg("--exact")
                 .arg(child)
                 .arg("--nocapture"),
-            None => ProcessLaunchSpec::new("/usr/bin/sleep").arg("30"),
+            Program::Peer(_) => ProcessLaunchSpec::new(&executable).arg(name),
+            Program::Idle => ProcessLaunchSpec::new("/usr/bin/sleep").arg("30"),
         };
         let mut supervisor = ProcessSupervisor::new(
             kind,
@@ -174,14 +193,29 @@ impl Session {
 
 #[test]
 fn a_value_crosses_two_sandboxes_and_leaves_with_its_provider() {
-    let mut session = Session::new("value");
-    let mut provider = session.launch(
-        ServiceProfile::Provider(ServiceId::System),
-        Some("provider_child"),
-    );
+    // The reader's first connection is refused, then it signs in properly.
+    let reader = Program::Child("reader_child");
+    exchange("value", Program::Child("provider_child"), reader, 2);
+}
+
+#[test]
+#[ignore = "requires SOPHIA_SERVICE_C_SDK_PEER naming the C SDK's built service_peer"]
+fn the_c_and_rust_clients_understand_each_other() {
+    let peer = PathBuf::from(std::env::var_os("SOPHIA_SERVICE_C_SDK_PEER").expect("C SDK peer"));
+    let reader = Program::Child("reader_child");
+    exchange("c-provider", Program::Peer(&peer), reader, 2);
+    let provider = Program::Child("provider_child");
+    exchange("c-reader", provider, Program::Peer(&peer), 1);
+}
+
+/// Passes `SAMPLE` from one program to the other. The reader connects
+/// `connections` times.
+fn exchange(label: &str, provider: Program<'_>, reader: Program<'_>, connections: usize) {
+    let mut session = Session::new(label);
+    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), provider);
     // This process is not the one launched, and cannot disturb it.
     let _stranger = UnixStream::connect(provider.transport.socket_path()).unwrap();
-    let mut reader = session.launch(ServiceProfile::Reader, Some("reader_child"));
+    let mut reader = session.launch(ServiceProfile::Reader, reader);
 
     let deadline = Instant::now() + Duration::from_secs(15);
     let (mut reader_ends, mut provider_ended, mut published) = (0, false, false);
@@ -191,7 +225,6 @@ fn a_value_crosses_two_sandboxes_and_leaves_with_its_provider() {
             "reader ended {reader_ends} times"
         );
         session.tick();
-        // The reader's first connection is refused, then it signs in properly.
         if reader.transport.poll(Instant::now()).unwrap() == ServiceTurn::Ended {
             reader_ends += 1;
         }
@@ -199,7 +232,7 @@ fn a_value_crosses_two_sandboxes_and_leaves_with_its_provider() {
         published |= session.service.state().current().1 == SAMPLE;
     }
     assert!(published);
-    assert_eq!(reader_ends, 2);
+    assert_eq!(reader_ends, connections);
     assert_eq!(session.service.state().readers(), 0);
     assert_eq!(session.service.state().current().1, ServiceState::Waiting);
     assert_eq!(session.service.state().demand(), None);
@@ -210,7 +243,7 @@ fn a_value_crosses_two_sandboxes_and_leaves_with_its_provider() {
 #[test]
 fn a_provider_that_never_connects_fails_after_ten_seconds() {
     let mut session = Session::new("silent");
-    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), None);
+    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), Program::Idle);
     let now = Instant::now();
     let transport = &mut provider.transport;
     assert_eq!(transport.poll(now).unwrap(), ServiceTurn::Waiting);
@@ -224,7 +257,7 @@ fn a_provider_that_never_connects_fails_after_ten_seconds() {
 #[test]
 fn an_unprotected_process_is_never_authorized() {
     let mut session = Session::new("bare");
-    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), None);
+    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), Program::Idle);
     let worker = session
         .coordinator
         .worker_authority(provider.id, &mut provider.supervisor, Instant::now())
@@ -249,14 +282,18 @@ fn an_unprotected_process_is_never_authorized() {
 #[test]
 #[ignore = "run by its parent test inside a provider sandbox"]
 fn provider_child() {
-    let mut peer = Peer::sign_in(b"provider");
-    let demand_generation = peer.demand(true);
-    peer.submit(ServiceFileCandidate::SystemSnapshot {
-        demand_generation,
-        state: SAMPLE,
+    let (start, mut session) = sign_in(sdk::protocol::Profile::Provider(
+        sdk::protocol::Service::System,
+    ));
+    drive(start, &mut session, |session, now| {
+        if session.publish_at().is_some_and(|at| now >= at) && session.outcome().is_none() {
+            let demand = session.demand().unwrap().generation;
+            session.publish(demand, SDK_SAMPLE, now).unwrap();
+        }
+        // The only reader leaves once it has the value.
+        session.outcome().is_some() && !session.demand().unwrap().active
     });
-    // The only reader leaves once it has the value.
-    assert!(peer.demand(false) > demand_generation);
+    assert_eq!(session.outcome(), Some(sdk::Outcome::Accepted));
 }
 
 #[test]
@@ -271,23 +308,48 @@ fn reader_child() {
             Err(ClientError::Remote(Errno::EACCES))
         ));
     }
-    let mut peer = Peer::sign_in(b"reader");
+    let (start, mut session) = sign_in(sdk::protocol::Profile::Reader);
+    drive(start, &mut session, |session, _| {
+        match session.system().map(|system| system.state) {
+            None | Some(sdk::protocol::State::Waiting) => false,
+            Some(state) => {
+                assert_eq!(state, SDK_SAMPLE);
+                true
+            }
+        }
+    });
+}
+
+fn sign_in(profile: sdk::protocol::Profile) -> (Instant, sdk::Session) {
+    let name: &[u8] = match profile {
+        sdk::protocol::Profile::Provider(_) => b"provider",
+        sdk::protocol::Profile::Reader => b"reader",
+    };
+    let socket = std::env::var_os(SOPHIA_SERVICE_9P_SOCKET_ENV).unwrap();
+    let role = UnixStream::connect(socket).unwrap();
+    let relay = sophia_runtime::inherited_launch_channel().unwrap();
+    let mut login = sophia_launch_client::Client::over(role, relay, b"service", name).unwrap();
+    while !login.ready() {
+        login.poll().unwrap();
+        login.wait_for_io(Duration::from_millis(10)).unwrap();
+    }
+    let login = login.into_authenticated().unwrap();
+    let session = sdk::Session::new(login.role, login.root, profile, 0, 10_000).unwrap();
+    (Instant::now(), session)
+}
+
+fn drive(
+    start: Instant,
+    session: &mut sdk::Session,
+    mut finished: impl FnMut(&mut sdk::Session, u64) -> bool,
+) {
     loop {
-        let published = peer
-            .events()
-            .iter()
-            .any(|event| matches!(event, ServiceFileEvent::SystemPublished { .. }));
-        if !published {
-            continue;
+        let now = start.elapsed().as_millis() as u64;
+        assert!(now < 10_000);
+        session.dispatch(now, 65536).unwrap();
+        if finished(session, now) {
+            return;
         }
-        let system = open(&mut peer.pipe, peer.root, b"system", 0);
-        let bytes = read(&mut peer.pipe, system, 0);
-        let tag = peer.pipe.clunk(system).unwrap();
-        answer(&mut peer.pipe, tag);
-        match decode_service_file_object(&bytes).unwrap().1 {
-            ServiceFileObject::System { state, .. } if state == SAMPLE => return,
-            ServiceFileObject::System { state, .. } => assert_eq!(state, ServiceState::Waiting),
-            other => panic!("{other:?}"),
-        }
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

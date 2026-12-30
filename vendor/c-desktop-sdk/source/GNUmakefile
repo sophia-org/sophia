@@ -12,6 +12,7 @@ CPPFLAGS += -Isrc
 NINE_P = $(sort $(wildcard src/nine_p/*.c))
 ADMIN_FILES = $(sort $(wildcard src/admin_files/*.c))
 BROKER_FILES = $(sort $(wildcard src/broker_files/*.c))
+SERVICE_FILES = $(sort $(wildcard src/service_files/*.c))
 PORTAL_FILES = $(sort $(wildcard src/portal_files/*.c))
 FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c src/text_files/*.c src/application_files/*.c)) src/desktop_connection.c src/shared_memory/pixel.c
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
@@ -32,7 +33,7 @@ $(BUILD)/src/%.o: src/%.c
 
 $(BUILD)/libsophia-9p.a: $(call objects,$(NINE_P)) GNUmakefile
 	archive_dir=$$(mktemp -d "$(@D)/archive.XXXXXX") && $(AR) rcs "$$archive_dir/library.a" $(filter %.o,$^) && mv "$$archive_dir/library.a" "$@" && rmdir "$$archive_dir"
-$(BUILD)/libsophia-desktop.a: $(call objects,$(FILES) $(ADMIN_FILES) $(PORTAL_FILES) $(BROKER_FILES)) GNUmakefile
+$(BUILD)/libsophia-desktop.a: $(call objects,$(FILES) $(ADMIN_FILES) $(PORTAL_FILES) $(BROKER_FILES) $(SERVICE_FILES)) GNUmakefile
 	archive_dir=$$(mktemp -d "$(@D)/archive.XXXXXX") && $(AR) rcs "$$archive_dir/library.a" $(filter %.o,$^) && mv "$$archive_dir/library.a" "$@" && rmdir "$$archive_dir"
 $(BUILD)/%.pc: pkgconfig/%.pc.in GNUmakefile
 	@mkdir -p $(@D)
@@ -61,6 +62,7 @@ FILE_TESTS += broker_responses_test
 FILE_TESTS += broker_controls_test
 FILE_TESTS += broker_submission_test
 FILE_TESTS += broker_journal_test broker_startup_test broker_transaction_test broker_phase_test broker_session_test
+FILE_TESTS += service_files_test service_session_test
 FILE_TESTS += admin_files_test
 FILE_TESTS += admin_invocation_test
 FILE_TESTS += admin_status_test
@@ -117,6 +119,10 @@ check-files: $(addprefix $(BUILD)/,$(FILE_TESTS))
 $(BUILD)/shell_startup_peer: src/tests/shell_startup_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 # A test owner supplies an admitted socket. Software readback only.
+# Linux supplied 9P and image socket test only. Never installed.
+$(BUILD)/application_rings_peer: src/tests/application_rings_peer.c $(LIBRARIES) $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p -lsophia-shared-memory $(LDFLAGS) $(LDLIBS) -o $@
+
 $(BUILD)/application_colour_peer: src/tests/application_colour_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 # Run only inside the native application launch fixture.
@@ -136,6 +142,10 @@ $(BUILD)/metadata_peer: src/tests/metadata_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 
 $(BUILD)/broker_peer: src/tests/broker_peer.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+
+# Launched only by Sophia's joined services test.
+$(BUILD)/service_peer: src/tests/service_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 
 $(BUILD)/requester_peer: src/tests/requester_peer.c $(LIBRARIES)
@@ -175,7 +185,7 @@ install: all
 clean:
 	rm -rf $(BUILD)
 
--include $(patsubst %.o,%.d,$(call objects,$(NINE_P) $(FILES) $(ADMIN_FILES) $(PORTAL_FILES) $(BROKER_FILES)))
+-include $(patsubst %.o,%.d,$(call objects,$(NINE_P) $(FILES) $(ADMIN_FILES) $(PORTAL_FILES) $(BROKER_FILES) $(SERVICE_FILES)))
 
 # Independent notification sender or presenter (t363) for a joined host run.
 # It starts like handoff_peer and takes one argv mode: sender or presenter.
@@ -212,14 +222,18 @@ endif
 $(BUILD)/source_reader_test: src/tests/source_reader_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(WRAPS) $(LDFLAGS) $(LDLIBS) -o $@
 
+$(BUILD)/pixel_handoff_test: src/tests/pixel_handoff_test.c $(BUILD)/libsophia-shared-memory.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
+
 $(BUILD)/pixel_producer_test: src/tests/pixel_producer_test.c $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ $(LDFLAGS) $(LDLIBS) -o $@
 
 .PHONY: check-shared-memory
-check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test $(BUILD)/pixel_producer_test
+check-shared-memory: $(BUILD)/shared_memory_test $(BUILD)/source_reader_test $(BUILD)/pixel_producer_test $(BUILD)/pixel_handoff_test
 	$< src/tests/shared_memory_layout.tsv
 	$(BUILD)/source_reader_test
 	$(BUILD)/pixel_producer_test src/tests/pixel/first-frame.tsv
+	$(BUILD)/pixel_handoff_test src/tests/pixel/handoff.tsv
 check: check-shared-memory
 
 # The desktop client uses the version 1 byte codec. Storage stays in the experimental archive.
@@ -236,7 +250,7 @@ check-pixel-codec: $(BUILD)/pixel_codec_test
 check-shared-memory: check-pixel-codec
 
 # Explicit launch only. This executable is never installed by the SDK.
-COLOUR_SRC = examples/colour/main.c examples/colour/colour.c examples/colour/window.c
+COLOUR_SRC = examples/colour/main.c examples/colour/colour.c examples/colour/window.c examples/colour/growth.c
 $(BUILD)/sophia-colour-c: $(COLOUR_SRC) examples/colour/colour.h $(LIBRARIES) $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(COLOUR_SRC) -L$(BUILD) -lsophia-desktop -lsophia-9p -lsophia-shared-memory $(LDFLAGS) $(LDLIBS) -o $@
 

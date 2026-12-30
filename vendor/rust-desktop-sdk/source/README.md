@@ -34,6 +34,7 @@ connection.
 | `sophia-output-protocol`, `sophia-output-client` | Output topology records and session. |
 | `sophia-admin-protocol`, `sophia-admin-client` | Administrative catalogs, commands and status. |
 | `sophia-broker-protocol`, `sophia-broker-client` | Metadata broker requests and responses. |
+| `sophia-service-protocol`, `sophia-service-client` | Host services: provider and reader sessions for facts such as processor and memory use. |
 | `sophia-portal-protocol`, `sophia-portal-client` | Portal recipient and requester sessions, with the clipboard, handoff, policy and notification trials. |
 | `sophia-text-protocol`, `sophia-text-client` | Native text and input-method trial. |
 | `sophia-lock-protocol`, `sophia-lock-client` | Lock provider codec and session. Experimental, against a draft contract. |

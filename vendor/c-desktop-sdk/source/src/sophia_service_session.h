@@ -1,0 +1,119 @@
+#ifndef SOPHIA_SERVICE_SESSION_H
+#define SOPHIA_SERVICE_SESSION_H
+#include "sophia_9p_client.h"
+#include "sophia_service_files.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* One host services connection, as a provider or a reader. The contract is
+ * spec/sophia-service-files.md.
+ *
+ * The caller authenticates first, then lends the connection and drives
+ * sophia_service_dispatch with its own monotonic milliseconds. The session
+ * acknowledges events itself, because an event here only announces the newest
+ * value. It never reconnects or repeats a candidate. */
+enum sophia_service_error {
+  SOPHIA_SERVICE_OK,
+  /* These four leave the session unchanged. */
+  SOPHIA_SERVICE_INVALID, /* The call or its values are not allowed. */
+  SOPHIA_SERVICE_CLOCK,   /* The caller's clock went backward. */
+  SOPHIA_SERVICE_BUSY,    /* Not yet: see sophia_service_publish_at. */
+  SOPHIA_SERVICE_STALE,   /* That demand is no longer current. */
+  /* The rest end it and stay in `error`. Then close the descriptor. */
+  SOPHIA_SERVICE_WIRE,     /* See `wire_error`. */
+  SOPHIA_SERVICE_REMOTE,   /* Session refused a request: `remote_error`. */
+  SOPHIA_SERVICE_PROTOCOL, /* Session broke the contract. */
+  SOPHIA_SERVICE_DEADLINE, /* Negotiation or a reply took too long. */
+  SOPHIA_SERVICE_UNSUPPORTED_REVISION,
+  SOPHIA_SERVICE_CLOSED
+};
+/* What became of the last candidate. Only ACCEPTED changed the service. */
+enum sophia_service_outcome {
+  SOPHIA_SERVICE_PENDING, /* None yet, or not known. */
+  SOPHIA_SERVICE_ACCEPTED,
+  SOPHIA_SERVICE_TOO_SOON,   /* Session was not ready for another one. */
+  SOPHIA_SERVICE_STALE_DEMAND /* The demand it answered had changed. */
+};
+/* Fixed caller storage and private state. Do not move or modify it while the
+ * session is in use. */
+struct sophia_service_session {
+  struct sophia_9p_client *wire;
+  uint32_t root;
+  uint16_t profile;
+  int error, wire_error;
+  uint32_t remote_error;
+  uint64_t epoch, now, deadline;
+  /* The file being worked on. */
+  unsigned file, step, active;
+  struct sophia_9p_handle tag;
+  uint32_t fid, iounit, submit;
+  unsigned char buffer[SOPHIA_SERVICE_RECORD_BYTES + 1];
+  size_t length, written;
+  uint64_t submission, receipt, answering, due, retry_at;
+  /* The event read. */
+  uint32_t events, events_iounit;
+  unsigned events_active;
+  struct sophia_9p_handle events_tag;
+  uint64_t offset, observed;
+  unsigned char journal[SOPHIA_SERVICE_RECORD_BYTES];
+  size_t journal_length;
+  /* The acknowledgement. */
+  uint32_t ack;
+  unsigned ack_active;
+  struct sophia_9p_handle ack_tag;
+  uint64_t ack_due, acking, acknowledged;
+  /* What the caller can ask for. */
+  unsigned negotiated, ready, demand_active, has_system;
+  uint64_t demand, interval_end, announced, expected, fetched;
+  enum sophia_service_outcome outcome;
+  struct sophia_service_facts system;
+};
+/* Borrows an authenticated connection whose only fid is `root`, with room for
+ * three requests and five fids. Session fixed `profile` before launch: naming
+ * another one fails. `deadline` covers discovery and negotiation. Session
+ * itself allows ten seconds from launch. */
+int sophia_service_init(struct sophia_service_session *,
+                        struct sophia_9p_client *, uint32_t root,
+                        uint16_t profile, uint64_t now, uint64_t deadline);
+/* Does the I/O that is ready, within one byte budget and 32 replies. It never
+ * waits. Poll the wire's descriptor for input, and for output while
+ * sophia_service_wants_write. */
+int sophia_service_dispatch(struct sophia_service_session *, uint64_t now,
+                            size_t budget);
+/* Negotiated, and still connected. */
+int sophia_service_ready(const struct sophia_service_session *);
+int sophia_service_wants_write(const struct sophia_service_session *);
+/* The queries below return one and fill the output when there is a value, and
+ * otherwise return zero and leave it unchanged. None reports a value after the
+ * session ends. */
+
+/* When to dispatch even if the socket stays quiet. */
+int sophia_service_next_wake(const struct sophia_service_session *,
+                             uint64_t *);
+/* A provider's newest demand. Sample only while it is active, and discard
+ * earlier readings on every new generation. */
+int sophia_service_demand(const struct sophia_service_session *,
+                          uint64_t *generation, int *active);
+/* The earliest time a publish can succeed. No value while there is no active
+ * demand or the last candidate is unfinished. */
+int sophia_service_publish_at(const struct sophia_service_session *,
+                              uint64_t *);
+/* A reader's current value. None until the first one arrives, during a lock
+ * that hid it and after the session ends. Show nothing then, and show facts
+ * only for SOPHIA_SERVICE_AVAILABLE. */
+int sophia_service_system(const struct sophia_service_session *,
+                          uint64_t *generation, struct sophia_service_facts *);
+
+/* Sends one candidate for the demand it was sampled under. An error leaves
+ * the session usable unless `error` is set. A candidate is never repeated: if
+ * the connection is lost, sign in again and sample afresh. */
+int sophia_service_publish(struct sophia_service_session *, uint64_t demand,
+                           const struct sophia_service_facts *, uint64_t now);
+enum sophia_service_outcome
+sophia_service_outcome(const struct sophia_service_session *);
+/* Stops all use of the borrowed connection. The caller closes it. */
+void sophia_service_close(struct sophia_service_session *);
+#ifdef __cplusplus
+}
+#endif
+#endif

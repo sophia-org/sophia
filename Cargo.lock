@@ -1979,6 +1979,7 @@ dependencies = [
  "sophia-portal",
  "sophia-protocol",
  "sophia-runtime",
+ "sophia-service-client",
 ]
 
 [[package]]
@@ -2143,6 +2144,19 @@ version = "0.1.0"
 dependencies = [
  "libseat",
 ]
+
+[[package]]
+name = "sophia-service-client"
+version = "0.4.0"
+dependencies = [
+ "sophia-9p-client",
+ "sophia-9p-records",
+ "sophia-service-protocol",
+]
+
+[[package]]
+name = "sophia-service-protocol"
+version = "0.4.0"
 
 [[package]]
 name = "sophia-session"

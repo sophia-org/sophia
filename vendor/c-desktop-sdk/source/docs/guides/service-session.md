@@ -1,0 +1,54 @@
+# Host services session
+
+This session reads host facts, such as processor and memory use, or supplies
+them. Sophia fixes which of the two a program may do before it starts.
+
+## Connect
+
+1. Find the endpoint. Session sets exactly one of two variables:
+   `SOPHIA_SERVICE_9P_SOCKET` names a socket to connect to, and
+   `SOPHIA_SERVICE_9P_FD` gives the number of an inherited stream. Treat
+   neither, or both, as an error.
+2. [Authenticate](namespace-and-launch.md) on the launch channel with the user
+   name `service` and the attach name `provider` or `reader`. A bar that also
+   reads services finishes one login before it starts the other, because both
+   use its one launch channel.
+3. Start the session on that root. Session allows ten seconds from launch to
+   the end of negotiation.
+
+## Drive it
+
+Call `sophia_service_dispatch` when the wire's descriptor is ready, and at
+`sophia_service_next_wake` if there is one. Poll for output only while
+`sophia_service_wants_write`. The caller owns the clock, the wire and the
+session's storage, and must not move the storage.
+
+## Read
+
+Call `sophia_service_system` after each dispatch. Show nothing when it returns
+zero. Show facts only in the `SOPHIA_SERVICE_AVAILABLE` state, and only those
+whose `present` bit is set. A clear bit is a fact the host could not measure,
+not zero.
+
+Close a reader that is not in use. Being connected is what makes the provider
+sample.
+
+## Provide
+
+Wait until `sophia_service_publish_at` gives a time, and sample then. Pass
+`sophia_service_publish` the demand generation you sampled under. Stop sampling
+when `sophia_service_demand` is inactive, and discard earlier readings whenever
+its generation changes. Send `SOPHIA_SERVICE_WAITING` when there is nothing
+current to report, and `SOPHIA_SERVICE_UNSUPPORTED` when this host can never
+supply the service.
+
+`sophia_service_outcome` says what became of the last candidate. Sample again
+after `SOPHIA_SERVICE_TOO_SOON` or `SOPHIA_SERVICE_STALE_DEMAND`. Do not send
+the old values.
+
+## After an error
+
+`SOPHIA_SERVICE_INVALID`, `_CLOCK`, `_BUSY` and `_STALE` change nothing. Any
+other error ends the session. Close the descriptor and forget the last value.
+Session starts a provider again itself. [Parity](../parity/service.md) lists
+the matching Rust calls.

@@ -1,0 +1,721 @@
+//! One host services connection, as a provider or a reader. The contract is
+//! `spec/sophia-service-files.md`.
+//!
+//! The caller authenticates first, then hands over the connection and drives
+//! [`Session::dispatch`] with its own monotonic milliseconds. The session
+//! acknowledges events itself, because an event here only announces the
+//! newest value. It never reconnects or repeats a candidate.
+pub use sophia_service_protocol as protocol;
+
+use protocol::{
+    Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES, Profile, SILENCE_MS, State, decode_api,
+    decode_event, decode_limits, decode_system, encode_ack, encode_negotiate, encode_snapshot,
+    encode_submit,
+};
+use sophia_9p_client::pipeline::{IoBudget, IoInterest, Pipeline, PipelineError, Reply};
+use sophia_9p_records::{Fid, QidKind, Tag};
+use std::os::fd::{AsFd, BorrowedFd};
+
+/// The wire's `EAGAIN` and `ESTALE`, whatever the host's own numbers are.
+const EAGAIN: u32 = 11;
+const ESTALE: u32 = 116;
+/// Between offers while an earlier provider connection has yet to end.
+const NEGOTIATE_RETRY_MS: u64 = 50;
+/// Between opens while a lock hides the object. A new announcement ends the
+/// wait at once, so this only covers one read too late to be announced again.
+const LOCKED_RETRY_MS: u64 = 10_000;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Error {
+    Wire(PipelineError),
+    /// Session refused a request with this wire error number.
+    Remote(u32),
+    /// Session broke the contract.
+    Protocol,
+    /// Negotiation or a reply took too long.
+    Deadline,
+    /// Session does not support revision 1.
+    Refused,
+    Closed,
+    /// The caller's clock went backward. The session is unchanged.
+    ClockRegression,
+    /// The call or its values are not allowed. The session is unchanged.
+    Invalid,
+    /// Not yet. [`Session::publish_at`] says when. The session is unchanged.
+    Busy,
+    /// That demand is no longer current. The session is unchanged.
+    Stale,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Wire(error) => write!(f, "service connection: {error}"),
+            Self::Remote(errno) => write!(f, "service request refused with error {errno}"),
+            Self::Protocol => f.write_str("service files broke their contract"),
+            Self::Deadline => f.write_str("service files did not answer in time"),
+            Self::Refused => f.write_str("service files do not support revision 1"),
+            Self::Closed => f.write_str("service session is closed"),
+            Self::ClockRegression => f.write_str("the supplied clock went backward"),
+            Self::Invalid => f.write_str("invalid service request"),
+            Self::Busy => f.write_str("too soon to publish"),
+            Self::Stale => f.write_str("the demand is no longer current"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<PipelineError> for Error {
+    fn from(error: PipelineError) -> Self {
+        Self::Wire(error)
+    }
+}
+
+/// Bytes from Session that do not decode.
+impl From<Invalid> for Error {
+    fn from(_: Invalid) -> Self {
+        Self::Protocol
+    }
+}
+
+/// Whether a provider should sample. Discard earlier readings on every new
+/// generation, even an active one that follows another.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Demand {
+    pub generation: u64,
+    pub active: bool,
+}
+
+/// The current `system` object.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct System {
+    pub generation: u64,
+    pub state: State,
+}
+
+/// What became of the last candidate. Only `Accepted` changed the service.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+    Accepted,
+    /// Session was not ready for another one.
+    TooSoon,
+    /// The demand it answered had changed.
+    Stale,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum File {
+    Api,
+    Limits,
+    Events,
+    Ack,
+    Submit,
+    Transaction,
+    System,
+}
+
+impl File {
+    fn name(self) -> &'static [u8] {
+        match self {
+            Self::Api => b"api",
+            Self::Limits => b"limits",
+            Self::Events => b"events",
+            Self::Ack => b"ack",
+            Self::Submit => b"submit",
+            Self::Transaction => b"transaction",
+            Self::System => b"system",
+        }
+    }
+
+    fn flags(self) -> u32 {
+        match self {
+            Self::Ack | Self::Submit => 1,
+            Self::Transaction => 2,
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Step {
+    Idle,
+    Walk,
+    Open,
+    Read,
+    Write,
+    Commit,
+    /// Waiting for the receipt and for its acknowledgement to be accepted.
+    Receipt,
+    Clunk,
+}
+
+/// Three requests at most are outstanding: the event read, an acknowledgement
+/// and one step of whatever file is being worked on. The root, `events`,
+/// `ack`, `submit` and that file take five fids.
+pub struct Session {
+    wire: Option<Pipeline>,
+    root: Fid,
+    profile: Profile,
+    epoch: u64,
+    now: u64,
+    /// Limits everything up to a finished negotiation.
+    deadline: u64,
+    error: Option<Error>,
+
+    file: File,
+    step: Step,
+    tag: Option<Tag>,
+    fid: Fid,
+    iounit: u32,
+    /// The bytes read so far, or the whole candidate being sent.
+    buffer: Vec<u8>,
+    written: usize,
+    submission: u64,
+    receipt: Option<u64>,
+    /// The demand generation of the last candidate.
+    answering: u64,
+    due: Option<u64>,
+    retry_at: Option<u64>,
+    submit: Fid,
+
+    events: Fid,
+    events_iounit: u32,
+    events_tag: Option<Tag>,
+    offset: u64,
+    journal: Vec<u8>,
+    observed: u64,
+
+    ack: Fid,
+    ack_tag: Option<Tag>,
+    ack_due: Option<u64>,
+    acking: u64,
+    acknowledged: u64,
+
+    negotiated: bool,
+    ready: bool,
+    demand: Option<Demand>,
+    interval_end: u64,
+    outcome: Option<Outcome>,
+    announced: u64,
+    /// The newest announcement when the current read began.
+    expected: u64,
+    fetched: u64,
+    system: Option<System>,
+}
+
+impl Session {
+    /// Takes over an authenticated connection whose only fid is `root`.
+    /// Session fixed `profile` before launch: naming another one fails.
+    /// `deadline` covers discovery and negotiation. Session itself allows ten
+    /// seconds from launch.
+    pub fn new(
+        wire: Pipeline,
+        root: Fid,
+        profile: Profile,
+        now: u64,
+        deadline: u64,
+    ) -> Result<Self, Error> {
+        if deadline <= now {
+            return Err(Error::Deadline);
+        }
+        let limits = wire.limits();
+        if !wire.is_quiescent()
+            || wire.fid_count() != 1
+            || !wire.owns_fid(root)
+            || limits.max_fids < 5
+            || limits.max_outstanding < 3
+            || !(512..=65536).contains(&wire.msize())
+        {
+            return Err(Error::Invalid);
+        }
+        let mut session = Self {
+            wire: Some(wire),
+            root,
+            profile,
+            epoch: 0,
+            now,
+            deadline,
+            error: None,
+            file: File::Api,
+            step: Step::Walk,
+            tag: None,
+            fid: Fid::NOFID,
+            iounit: 0,
+            buffer: Vec::with_capacity(MAX_RECORD_BYTES),
+            written: 0,
+            submission: 0,
+            receipt: None,
+            answering: 0,
+            due: None,
+            retry_at: None,
+            submit: Fid::NOFID,
+            events: Fid::NOFID,
+            events_iounit: 0,
+            events_tag: None,
+            offset: 0,
+            journal: Vec::with_capacity(MAX_RECORD_BYTES),
+            observed: 0,
+            ack: Fid::NOFID,
+            ack_tag: None,
+            ack_due: None,
+            acking: 0,
+            acknowledged: 0,
+            negotiated: false,
+            ready: false,
+            demand: None,
+            interval_end: 0,
+            outcome: None,
+            announced: 0,
+            expected: 0,
+            fetched: 0,
+            system: None,
+        };
+        session.drive()?;
+        Ok(session)
+    }
+
+    /// Negotiated, and still connected.
+    pub fn ready(&self) -> bool {
+        self.ready && self.error.is_none()
+    }
+
+    /// Why the session ended. Once set, nothing below reports a value.
+    pub fn error(&self) -> Option<&Error> {
+        self.error.as_ref()
+    }
+
+    /// Ends the session and closes the connection.
+    pub fn close(&mut self) {
+        self.fail(Error::Closed);
+    }
+
+    pub fn fd(&self) -> Option<BorrowedFd<'_>> {
+        self.wire.as_ref().map(AsFd::as_fd)
+    }
+
+    pub fn io_interest(&self) -> Result<IoInterest, Error> {
+        Ok(self.wire.as_ref().ok_or(Error::Closed)?.io_interest()?)
+    }
+
+    /// When to call [`Self::dispatch`] even if the socket stays quiet.
+    pub fn next_wake(&self) -> Option<u64> {
+        if self.error.is_some() {
+            return None;
+        }
+        [self.expiry(), self.retry_at].into_iter().flatten().min()
+    }
+
+    /// A provider's newest demand. Sample only while it is active.
+    pub fn demand(&self) -> Option<Demand> {
+        self.demand.filter(|_| self.error.is_none())
+    }
+
+    /// The earliest time [`Self::publish`] can succeed, or `None` while there
+    /// is no active demand or the last candidate is unfinished.
+    pub fn publish_at(&self) -> Option<u64> {
+        let active = self.demand.is_some_and(|demand| demand.active);
+        (self.ready() && active && self.step == Step::Idle).then_some(self.interval_end)
+    }
+
+    /// What became of the last published candidate, once known.
+    pub fn outcome(&self) -> Option<Outcome> {
+        self.outcome
+    }
+
+    /// Sends one candidate for the demand it was sampled under. Every error
+    /// here leaves the session usable, unless [`Self::error`] is set.
+    ///
+    /// A candidate is never repeated. If the connection is lost, sign in
+    /// again and sample afresh.
+    pub fn publish(&mut self, demand: u64, state: State, now: u64) -> Result<(), Error> {
+        self.advance(now)?;
+        if !matches!(self.profile, Profile::Provider(_)) {
+            return Err(Error::Invalid);
+        }
+        if !self.ready || self.step != Step::Idle {
+            return Err(Error::Busy);
+        }
+        let current = Demand {
+            generation: demand,
+            active: true,
+        };
+        if self.demand != Some(current) {
+            return Err(Error::Stale);
+        }
+        if now < self.interval_end {
+            return Err(Error::Busy);
+        }
+        let candidate = encode_snapshot(self.epoch, self.submission + 1, demand, state)
+            .map_err(|_| Error::Invalid)?;
+        self.outcome = None;
+        self.answering = demand;
+        self.stage(&candidate);
+        self.drive().map_err(|error| self.fail(error))
+    }
+
+    /// A reader's current value. `None` until the first one arrives, during a
+    /// lock that hid it and after the session ends. Show nothing then, and
+    /// show facts only for `State::Available`.
+    pub fn system(&self) -> Option<System> {
+        self.system.filter(|_| self.error.is_none())
+    }
+
+    /// Does the I/O that is ready, within one byte budget and 32 replies. It
+    /// never waits.
+    pub fn dispatch(&mut self, now: u64, bytes: usize) -> Result<(), Error> {
+        self.advance(now)?;
+        self.exchange(bytes).map_err(|error| self.fail(error))
+    }
+
+    fn exchange(&mut self, bytes: usize) -> Result<(), Error> {
+        self.drive()?;
+        let mut budget = IoBudget::new(bytes);
+        for _ in 0..32 {
+            let wire = self.wire.as_mut().ok_or(Error::Closed)?;
+            wire.poll_with_budget(&mut budget)?;
+            let Some((tag, reply)) = wire.take_reply() else {
+                break;
+            };
+            self.accept(tag, reply)?;
+            self.drive()?;
+            if budget.exhausted() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// The first error wins, and closes the connection.
+    fn fail(&mut self, error: Error) -> Error {
+        self.wire = None;
+        self.error.get_or_insert(error).clone()
+    }
+
+    fn expiry(&self) -> Option<u64> {
+        let boot = (!self.ready).then_some(self.deadline);
+        [boot, self.due, self.ack_due].into_iter().flatten().min()
+    }
+
+    fn advance(&mut self, now: u64) -> Result<(), Error> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        if now < self.now {
+            return Err(Error::ClockRegression);
+        }
+        self.now = now;
+        if self.expiry().is_some_and(|due| now >= due) {
+            return Err(self.fail(Error::Deadline));
+        }
+        Ok(())
+    }
+
+    fn begin(&mut self, file: File) {
+        self.file = file;
+        self.step = Step::Walk;
+        self.retry_at = None;
+        self.due = self.ready.then(|| self.now.saturating_add(SILENCE_MS));
+    }
+
+    fn stage(&mut self, candidate: &[u8]) {
+        self.buffer.clear();
+        self.buffer.extend_from_slice(candidate);
+        self.written = 0;
+        self.submission += 1;
+        self.receipt = None;
+        self.begin(File::Transaction);
+    }
+
+    fn finish(&mut self) {
+        self.step = Step::Idle;
+        self.due = None;
+    }
+
+    /// Queues whatever the three requests can do next.
+    fn drive(&mut self) -> Result<(), Error> {
+        let wire = self.wire.as_mut().ok_or(Error::Closed)?;
+        if self.ack != Fid::NOFID && self.ack_tag.is_none() && self.observed > self.acknowledged {
+            let bytes = encode_ack(self.epoch, self.observed)?;
+            self.ack_tag = Some(wire.write(self.ack, 0, &bytes)?);
+            self.ack_due = Some(self.now.saturating_add(SILENCE_MS));
+            self.acking = self.observed;
+        }
+        if self.events_iounit != 0 && self.events_tag.is_none() {
+            let count = (MAX_RECORD_BYTES - self.journal.len()) as u32;
+            let count = count.min(self.events_iounit);
+            self.events_tag = Some(wire.read(self.events, self.offset, count)?);
+        }
+        if self.tag.is_some() {
+            return Ok(());
+        }
+        if self.step == Step::Idle {
+            if self.announced <= self.fetched || self.retry_at.is_some_and(|at| self.now < at) {
+                return Ok(());
+            }
+            self.expected = self.announced;
+            self.begin(File::System);
+        }
+        let wire = self.wire.as_mut().ok_or(Error::Closed)?;
+        self.tag = Some(match self.step {
+            Step::Idle => return Ok(()),
+            Step::Walk => {
+                let (tag, fid) = wire.walk(self.root, &[self.file.name()])?;
+                self.fid = fid;
+                tag
+            }
+            Step::Open => wire.lopen(self.fid, self.file.flags())?,
+            Step::Read => {
+                // One byte past the limit shows a file that is too long.
+                let count = (MAX_RECORD_BYTES + 1 - self.buffer.len()) as u32;
+                let offset = self.buffer.len() as u64;
+                wire.read(self.fid, offset, count.min(self.iounit))?
+            }
+            Step::Write => {
+                let rest = &self.buffer[self.written..];
+                let part = &rest[..rest.len().min(self.iounit as usize)];
+                wire.write(self.fid, self.written as u64, part)?
+            }
+            Step::Commit => {
+                if self.retry_at.is_some_and(|at| self.now < at) {
+                    return Ok(());
+                }
+                self.retry_at = None;
+                let length = self.buffer.len() as u32;
+                let control = encode_submit(self.epoch, self.submission, length)?;
+                wire.write(self.submit, 0, &control)?
+            }
+            Step::Receipt => {
+                // Session admits no other candidate before this.
+                if !self.negotiated || self.receipt.is_none_or(|at| self.acknowledged < at) {
+                    return Ok(());
+                }
+                self.step = Step::Clunk;
+                wire.clunk(self.fid)?
+            }
+            Step::Clunk => wire.clunk(self.fid)?,
+        });
+        Ok(())
+    }
+
+    fn accept(&mut self, tag: Tag, reply: Reply) -> Result<(), Error> {
+        if self.events_tag == Some(tag) {
+            self.events_tag = None;
+            match reply {
+                Reply::Read(bytes) if !bytes.is_empty() => self.receive(&bytes),
+                Reply::Error(errno) => Err(Error::Remote(errno.0)),
+                _ => Err(Error::Protocol),
+            }
+        } else if self.ack_tag == Some(tag) {
+            self.ack_tag = None;
+            self.ack_due = None;
+            match reply {
+                Reply::Write(16) => {
+                    self.acknowledged = self.acking;
+                    Ok(())
+                }
+                Reply::Error(errno) => Err(Error::Remote(errno.0)),
+                _ => Err(Error::Protocol),
+            }
+        } else if self.tag == Some(tag) {
+            self.tag = None;
+            self.progress(reply)
+        } else {
+            Err(Error::Protocol)
+        }
+    }
+
+    /// Takes the reply to the current step of the current file.
+    fn progress(&mut self, reply: Reply) -> Result<(), Error> {
+        match (self.step, reply) {
+            (Step::Walk, Reply::Walk(qids)) if qids.len() == 1 && qids[0].kind == QidKind::File => {
+                self.step = Step::Open;
+            }
+            (Step::Open, Reply::Lopen { qid, iounit }) if qid.kind == QidKind::File => {
+                self.opened(iounit)?;
+            }
+            (Step::Read, Reply::Read(bytes)) if bytes.is_empty() => {
+                self.finish_read()?;
+                self.step = Step::Clunk;
+            }
+            (Step::Read, Reply::Read(bytes)) => {
+                self.buffer.extend_from_slice(&bytes);
+                if self.buffer.len() > MAX_RECORD_BYTES {
+                    return Err(Error::Protocol);
+                }
+            }
+            (Step::Write, Reply::Write(count)) if count != 0 => {
+                self.written += count as usize;
+                if self.written == self.buffer.len() {
+                    self.step = Step::Commit;
+                }
+            }
+            (Step::Commit, Reply::Write(24)) => self.step = Step::Receipt,
+            (Step::Commit, Reply::Error(errno)) if self.receipt.is_none() => {
+                match (self.ready, errno.0) {
+                    (false, EAGAIN) => {
+                        self.retry_at = Some(self.now.saturating_add(NEGOTIATE_RETRY_MS));
+                    }
+                    (true, EAGAIN) => {
+                        self.outcome = Some(Outcome::TooSoon);
+                        self.pause();
+                        self.step = Step::Clunk;
+                    }
+                    (true, ESTALE) => {
+                        self.outcome = Some(Outcome::Stale);
+                        // Session already ended the demand this answered. The
+                        // event that says so may still be on its way.
+                        if let Some(demand) = &mut self.demand
+                            && demand.generation == self.answering
+                        {
+                            demand.active = false;
+                        }
+                        self.step = Step::Clunk;
+                    }
+                    (_, errno) => return Err(Error::Remote(errno)),
+                }
+            }
+            (Step::Open, Reply::Error(errno)) if self.file == File::System && errno.0 == EAGAIN => {
+                self.system = None;
+                self.retry_at = Some(self.now.saturating_add(LOCKED_RETRY_MS));
+                self.step = Step::Clunk;
+            }
+            (Step::Clunk, Reply::Clunk) => match self.file {
+                File::Api => self.begin(File::Limits),
+                File::Limits => self.begin(File::Events),
+                _ => {
+                    self.ready = true;
+                    self.finish();
+                }
+            },
+            (_, Reply::Error(errno)) => return Err(Error::Remote(errno.0)),
+            _ => return Err(Error::Protocol),
+        }
+        Ok(())
+    }
+
+    fn opened(&mut self, iounit: u32) -> Result<(), Error> {
+        let msize = self.wire.as_ref().ok_or(Error::Closed)?.msize();
+        // A write carries a longer header than a read's reply.
+        let iounit = if iounit == 0 { msize } else { iounit }.min(msize - 23);
+        match self.file {
+            File::Events => {
+                self.events = self.fid;
+                self.events_iounit = iounit;
+                self.begin(File::Ack);
+            }
+            File::Ack if iounit >= 16 => {
+                self.ack = self.fid;
+                self.begin(File::Submit);
+            }
+            File::Submit if iounit >= 24 => {
+                self.submit = self.fid;
+                let offer = encode_negotiate(self.epoch, self.submission + 1)?;
+                self.stage(&offer);
+            }
+            File::Ack | File::Submit => return Err(Error::Protocol),
+            File::Transaction => {
+                self.iounit = iounit;
+                self.step = Step::Write;
+            }
+            File::Api | File::Limits | File::System => {
+                self.iounit = iounit;
+                self.buffer.clear();
+                self.step = Step::Read;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish_read(&mut self) -> Result<(), Error> {
+        match self.file {
+            File::Api => self.epoch = decode_api(&self.buffer, self.profile)?,
+            File::Limits => {
+                decode_limits(&self.buffer, self.epoch)?;
+            }
+            _ => {
+                let (generation, state) = decode_system(&self.buffer, self.epoch)?;
+                // It may be newer than the announcement that prompted the read,
+                // never older. One made since then prompts another read.
+                if generation < self.expected {
+                    return Err(Error::Protocol);
+                }
+                self.fetched = generation;
+                self.system = Some(System { generation, state });
+            }
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        self.offset += bytes.len() as u64;
+        self.journal.extend_from_slice(bytes);
+        while let Some(length) = self.journal.first_chunk::<4>() {
+            let length = u32::from_le_bytes(*length) as usize;
+            if !(32..=MAX_RECORD_BYTES).contains(&length) {
+                return Err(Error::Protocol);
+            }
+            if self.journal.len() < length {
+                break;
+            }
+            let (sequence, event) = decode_event(&self.journal[..length], self.epoch)?;
+            if sequence != self.observed + 1 {
+                return Err(Error::Protocol);
+            }
+            self.observe(sequence, event)?;
+            self.observed = sequence;
+            self.journal.drain(..length);
+        }
+        Ok(())
+    }
+
+    fn observe(&mut self, sequence: u64, event: Event) -> Result<(), Error> {
+        let provider = matches!(self.profile, Profile::Provider(_));
+        match event {
+            Event::Submitted {
+                submission,
+                candidate_kind,
+            } if self.file == File::Transaction
+                && matches!(self.step, Step::Commit | Step::Receipt)
+                && self.receipt.is_none()
+                && submission == self.submission
+                && candidate_kind == u16::from_le_bytes([self.buffer[6], self.buffer[7]]) =>
+            {
+                self.receipt = Some(sequence);
+                if self.ready {
+                    self.outcome = Some(Outcome::Accepted);
+                    self.pause();
+                }
+            }
+            Event::Negotiated(profile)
+                if !self.negotiated && self.receipt.is_some() && profile == self.profile =>
+            {
+                self.negotiated = true;
+            }
+            Event::Refused if !self.negotiated && self.receipt.is_some() => {
+                return Err(Error::Refused);
+            }
+            Event::Demand { generation, active }
+                if self.negotiated
+                    && provider
+                    && self.demand.is_none_or(|old| old.generation < generation) =>
+            {
+                self.demand = Some(Demand { generation, active });
+            }
+            Event::SystemPublished { generation, .. }
+                if self.negotiated && !provider && generation > self.announced =>
+            {
+                self.announced = generation;
+                self.retry_at = None;
+            }
+            _ => return Err(Error::Protocol),
+        }
+        Ok(())
+    }
+
+    /// Session's interval began before now. One more millisecond covers a
+    /// caller's clock that rounds down.
+    fn pause(&mut self) {
+        self.interval_end = self.now.saturating_add(INTERVAL_MS + 1);
+    }
+}

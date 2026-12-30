@@ -56,6 +56,9 @@ int sm_px_decode_version(enum sm_px_version, enum sm_px_role, enum sm_px_family,
 size_t sm_px_encode_version(enum sm_px_version, enum sm_px_role, enum sm_px_family,
                             const struct sm_px_record *, void *, size_t);
 
+/* Wire bytes at the start of each slot, independent of host page size. */
+#define SM_PX_HEADER_BYTES 4096u
+
 /* Return the source size or zero. The optional extent is set on success. */
 size_t sm_px_layout(enum sm_px_role, uint64_t slots, uint64_t capacity, size_t *extent);
 

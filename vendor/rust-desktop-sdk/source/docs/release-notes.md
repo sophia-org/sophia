@@ -9,6 +9,10 @@ claim that deployed roles require authentication.
 New public enum variants require downstream exhaustive matches to be updated.
 The profile copy describes Sophia's candidate opt-in export seam.
 
+Adds host services clients: a provider publishes facts such as processor and
+memory use, and a reader receives them (Sophia t110). See the
+[guide](guides/service-session.md).
+
 Adds `ShellFileKind::FocusedLabels` and the focused-window labels a revision 10
 bar receives with capability bit 22 (Sophia t043).
 

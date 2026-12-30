@@ -18,9 +18,9 @@ can change between 0.x releases.
 There are two static libraries. `libsophia-9p.a` is a nonblocking 9P2000.L
 client with no knowledge of any desktop role. `libsophia-desktop.a` builds on
 it and holds the record codecs and sessions for each role: window manager,
-shell, output, administration, metadata broker, portal and lock provider. It
-also holds launch authentication, namespace discovery and the image adapters
-that pass CPU pixels to Sophia in sealed shared buffers.
+shell, output, administration, metadata broker, host services, portal and
+lock provider. It also holds launch authentication, namespace discovery and
+the image adapters that pass CPU pixels to Sophia in sealed shared buffers.
 
 The draft native application client uses `sophia_application_client.h`
 and `sophia_application_files.h` for window files and input. The Linux

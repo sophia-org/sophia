@@ -1,11 +1,12 @@
-//! Fresh application rings. One producer per window. The owner
+//! Application rings. One producer per ring. The owner
 //! supplies the admitted channel records, authenticated handle or checked
 //! mapping, and deadlines.
 //! No grant, authentication or host qualification is established here.
 //! On channel loss or revocation drop the producer and stop touching its mapping.
 use sophia_shell_protocol::pixel_ring::{
-    Channel, Checked, Damage, Family, FrameOffer, OutcomeResult, PixelFormat, PresentedResult,
-    Record, RingGeometry, RingLayout, RingMapped, RingRequest, Role, SlotUse, v2,
+    Channel, Checked, Damage, Family, FrameAdmission, FrameOffer, OutcomeResult,
+    PIXEL_RING_HEADER_BYTES, PixelFormat, PresentedResult, Record, RingGeometry, RingLayout,
+    RingMapped, RingRequest, Role, SlotUse, v2,
 };
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
@@ -111,6 +112,7 @@ fn side(n: u32, scale: u32, max: u32) -> Result<u32> {
 
 pub struct Request {
     record: RequestRecord,
+    sequence: u64,
     expected: RingGeometry,
     window: u64,
     bounds: (u32, u32),
@@ -139,25 +141,51 @@ impl Configure {
     }
 }
 
+enum Sizing {
+    Exact,
+    Growth,
+    Maximum,
+}
+
 impl Grant {
     /// Prefer two to four slots. Only the grant can reduce the preference.
     pub fn request(&self, config: Configure, request: u64, slots: u32) -> Result<Request> {
-        self.build(config, request, slots, false)
+        self.build(config, request, slots, Sizing::Exact)
+    }
+
+    /// Request a fresh ring with room to grow. Round each slot including its
+    /// header to a power of two from 1 MiB up, subject to the channel's
+    /// pixel limit. This does not replace a live ring.
+    pub fn request_growth(&self, config: Configure, request: u64, slots: u32) -> Result<Request> {
+        self.build(config, request, slots, Sizing::Growth)
     }
 
     /// Reserve the slot ceiling once to accommodate later Configures.
     /// The owner can still refuse the allocation.
     pub fn request_max(&self, config: Configure, request: u64, slots: u32) -> Result<Request> {
-        self.build(config, request, slots, true)
+        self.build(config, request, slots, Sizing::Maximum)
     }
 
-    fn build(&self, config: Configure, request: u64, slots: u32, maximum: bool) -> Result<Request> {
+    fn build(
+        &self,
+        config: Configure,
+        request: u64,
+        slots: u32,
+        sizing: Sizing,
+    ) -> Result<Request> {
         let bounds = (self.0.max_width, self.0.max_height);
         let (width, height, bytes) = config.checked_size(bounds, self.0.max_slot_bytes)?;
-        let capacity = if maximum {
-            self.0.max_slot_bytes
-        } else {
-            bytes
+        let capacity = match sizing {
+            Sizing::Exact => bytes,
+            Sizing::Maximum => self.0.max_slot_bytes,
+            Sizing::Growth => {
+                // The channel limits the image plus header to at most 32 MiB.
+                // Session rounds its charge independently of this wire size.
+                let extent = (bytes + PIXEL_RING_HEADER_BYTES)
+                    .next_power_of_two()
+                    .max(1 << 20);
+                (extent - PIXEL_RING_HEADER_BYTES).min(self.0.max_slot_bytes)
+            }
         };
         let geometry = RingGeometry { slots, capacity };
         let request = RingRequest {
@@ -180,6 +208,7 @@ impl Grant {
             capacity,
         };
         Ok(Request {
+            sequence: 0,
             record,
             expected,
             bounds,
@@ -197,6 +226,64 @@ impl Request {
             RequestRecord::V1(r) => r.encode(),
             RequestRecord::V2(r) => r.encode(),
         }
+    }
+
+    /// Consume a refusal before a fresh grant. For a budget refusal only,
+    /// return a smaller request under the same Configure, with two exact
+    /// slots. The caller owns the request number and the window's event
+    /// order. Never pass a write errno, a reuse claim or a post-grant event.
+    pub fn retry_exact(mut self, refusal: &[u8], next: u64) -> Result<Option<Self>> {
+        use sophia_shell_protocol::pixel_ring::RingRefusedReason::{LimitPermanent, LimitReached};
+        let (request, refused) = match &self.record {
+            RequestRecord::V1(q) => {
+                let Record::RingRefused(r) = decode(Family::Event, refusal)? else {
+                    return Err(Error::Invalid);
+                };
+                (**q, *r)
+            }
+            RequestRecord::V2(q) => {
+                let v2::Record::RingRefused(r) =
+                    v2::Record::decode(APP, Family::Event, refusal).map_err(|_| Error::Invalid)?
+                else {
+                    return Err(Error::Invalid);
+                };
+                (**q, *r)
+            }
+        };
+        if refused.epochs != request.epochs
+            || refused.request != request.request
+            || refused.ring.is_some()
+            || refused.sequence <= self.sequence
+        {
+            return Err(Error::Stale);
+        }
+        // Width and height were checked against the grant when built.
+        let exact = RingGeometry {
+            slots: 2,
+            capacity: u64::from(self.width) * u64::from(self.height) * 4,
+        };
+        if !matches!(refused.reason, LimitReached | LimitPermanent) || self.expected == exact {
+            return Ok(None);
+        }
+        if request.request == u64::MAX {
+            return Err(Error::Exhausted);
+        }
+        if next <= request.request {
+            return Err(Error::Stale);
+        }
+        let smaller = RingRequest {
+            request: next,
+            geometry: exact,
+            ..request
+        };
+        self.record = match self.record {
+            RequestRecord::V1(_) => Checked::new(APP, smaller).map(RequestRecord::V1),
+            RequestRecord::V2(_) => v2::Checked::new(APP, smaller).map(RequestRecord::V2),
+        }
+        .map_err(|_| Error::Invalid)?;
+        self.expected = exact;
+        self.sequence = refused.sequence;
+        Ok(Some(self))
     }
 
     /// Hold an early source unopened. Match both records before mapping.
@@ -229,6 +316,7 @@ impl Request {
             }
         };
         if g.epochs != request.epochs
+            || g.sequence <= self.sequence
             || g.request != request.request
             || g.geometry != self.expected
             || g.format != request.format
@@ -309,11 +397,17 @@ impl Mapped {
             return Err(Error::Stale);
         }
         Ok(Producer {
+            phase: Phase::Ready,
+            started: false,
+            sequence: r.sequence,
             ring: self.0,
             slots: [Slot::default(); 4],
             pending: [None; 6],
             last_frame: 0,
             last_serial: 0,
+            answered: None,
+            configure_floor: 0,
+            patch_slot: None,
         })
     }
 }
@@ -321,6 +415,8 @@ impl Mapped {
 #[derive(Clone, Copy, Default)]
 struct Slot {
     generation: u64,
+    configure: u64,
+    dimensions: (u32, u32),
     frame: Option<u64>,
     outcome: Option<OutcomeResult>,
 }
@@ -334,12 +430,18 @@ pub struct SlotView<'a> {
 }
 
 pub struct Producer {
+    phase: Phase,
+    started: bool,
+    sequence: u64,
     ring: Granted,
     slots: [Slot; 4],
     // At most N + 2 presentation records, independent of the slot leases.
     pending: [Option<u64>; 6],
     last_frame: u64,
     last_serial: u64,
+    answered: Option<(u64, (u32, u32))>,
+    configure_floor: u64,
+    patch_slot: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -357,20 +459,54 @@ impl Producer {
         (self.ring.request.width, self.ring.request.height)
     }
     pub fn free(&self, slot: u32) -> bool {
-        slot < self.ring.grant.geometry.slots && self.slots[slot as usize].frame.is_none()
+        self.phase == Phase::Ready
+            && slot < self.ring.grant.geometry.slots
+            && self.slots[slot as usize].frame.is_none()
+    }
+
+    /// Last accepted and released frame when this slot is still its complete
+    /// image and the Configure is unchanged. The owner must retain the same
+    /// storage. A failed draw also invalidates the previous contents.
+    pub fn patch_base(&self, slot: u32) -> Option<u64> {
+        (self.free(slot) && self.patch_slot == Some(slot)).then_some(self.last_frame)
     }
 
     /// Use a newer Configure of the same window for future offers. Existing
     /// leases and pending presentations keep their original identities.
     pub fn reconfigure(&mut self, config: Configure) -> Result<()> {
+        if self.phase != Phase::Ready {
+            return Err(Error::Stale);
+        }
         let r = &mut self.ring.request;
-        if config.window != r.window || config.serial <= r.configure {
+        if config.window != r.window || config.serial <= r.configure.max(self.configure_floor) {
             return Err(Error::Stale);
         }
         let (width, height, _) = config.checked_size(r.bounds, r.expected.capacity)?;
         r.configure = config.serial;
+        self.patch_slot = None;
         r.width = width;
         r.height = height;
+        Ok(())
+    }
+
+    /// Resume the last accepted size known to this ring. Drain all releases
+    /// first. This never revives a skipped Configure or a damaged slot.
+    pub fn resume_answered(&mut self) -> Result<()> {
+        let (serial, (width, height)) = self.answered.ok_or(Error::Stale)?;
+        if self.phase != Phase::Ready {
+            return Err(Error::Stale);
+        }
+        if self.slots.iter().any(|s| s.frame.is_some()) {
+            return Err(Error::Busy);
+        }
+        let r = &mut self.ring.request;
+        if r.configure != serial {
+            self.configure_floor = r.configure;
+            r.configure = serial;
+            r.width = width;
+            r.height = height;
+            self.patch_slot = None;
+        }
         Ok(())
     }
 
@@ -378,7 +514,7 @@ impl Producer {
     /// took place, so no Released can follow. Never use on EAGAIN, an Outcome,
     /// a retry of an admitted Offer or transport loss. Keep the spent generation.
     pub fn not_admitted(&mut self, slot: u32, frame: u64) -> Result<()> {
-        if slot >= self.ring.grant.geometry.slots {
+        if self.phase != Phase::Ready || slot >= self.ring.grant.geometry.slots {
             return Err(Error::Invalid);
         }
         let state = &mut self.slots[slot as usize];
@@ -400,6 +536,32 @@ impl Producer {
         view: SlotView<'_>,
         fill: impl FnOnce(&mut [u8]) -> bool,
     ) -> Result<Checked<FrameOffer>> {
+        let (width, height) = self.dimensions();
+        self.draw_with_damage(
+            slot,
+            frame,
+            view,
+            Damage {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            fill,
+        )
+    }
+
+    /// Describe changes since the last admitted offer, in buffer pixels.
+    /// Leave a complete image. Partial or empty damage requires an accepted
+    /// frame for this Configure. Invalid damage never invokes the callback.
+    pub fn draw_with_damage(
+        &mut self,
+        slot: u32,
+        frame: u64,
+        view: SlotView<'_>,
+        damage: Damage,
+        fill: impl FnOnce(&mut [u8]) -> bool,
+    ) -> Result<Checked<FrameOffer>> {
         let g = self.ring.grant;
         let (width, height) = self.dimensions();
         if self
@@ -417,6 +579,17 @@ impl Producer {
         }
         let state = &mut self.slots[slot as usize];
         let generation = state.generation.checked_add(2).ok_or(Error::Exhausted)?;
+        let len = FrameAdmission {
+            capacity: g.geometry.capacity,
+            width,
+            height,
+            damage,
+            first_after_configure: self.answered.map(|v| v.0) != Some(self.ring.request.configure),
+            previous_generation: state.generation,
+            offered_generation: generation,
+        }
+        .image_bytes()
+        .map_err(|_| Error::Invalid)? as usize;
         let offer = Checked::new(
             APP,
             FrameOffer {
@@ -424,12 +597,7 @@ impl Producer {
                 configure: self.ring.request.configure,
                 width,
                 height,
-                damage: Damage {
-                    x: 0,
-                    y: 0,
-                    width,
-                    height,
-                },
+                damage,
                 source: SlotUse {
                     ring: g.ring.id as u32,
                     slot,
@@ -439,14 +607,17 @@ impl Producer {
         )
         .map_err(|_| Error::Invalid)?;
         // Reserve the generation even if drawing is abandoned or unwinds.
+        self.started = true;
+        self.patch_slot = None;
         state.generation = generation;
         view.word.store((generation - 1).to_le(), Ordering::Relaxed);
         fence(Ordering::SeqCst);
-        let len = width as usize * height as usize * 4;
         if !fill(&mut view.pixels[..len]) {
             return Err(Error::Abandoned);
         }
         view.word.store(generation.to_le(), Ordering::Release);
+        state.configure = self.ring.request.configure;
+        state.dimensions = (width, height);
         state.frame = Some(frame);
         self.last_frame = frame;
         Ok(offer)
@@ -463,6 +634,9 @@ impl Producer {
                     .find(|s| s.frame == Some(o.frame) && s.outcome.is_none())
                     .ok_or(Error::Stale)?;
                 slot.outcome = Some(o.result);
+                if o.result == OutcomeResult::Accepted {
+                    self.answered = Some((slot.configure, slot.dimensions));
+                }
                 (o.serial, Receipt::Outcome(o.frame, o.result))
             }
             Record::Released(r)
@@ -480,8 +654,14 @@ impl Producer {
                         .find(|p| p.is_none())
                         .ok_or(Error::Busy)? = Some(frame);
                 }
+                let keep = state.outcome == Some(OutcomeResult::Accepted)
+                    && frame == self.last_frame
+                    && state.configure == self.ring.request.configure;
                 state.frame = None;
                 state.outcome = None;
+                if keep && self.slots.iter().all(|s| s.frame.is_none()) {
+                    self.patch_slot = Some(r.source.slot);
+                }
                 (r.serial, Receipt::Released(r.source))
             }
             Record::Presented(p) if p.serial > self.last_serial => {
@@ -500,5 +680,11 @@ impl Producer {
     }
 }
 
+mod handoff;
+use handoff::Phase;
+pub use handoff::{Claim, Returned};
 mod writer;
 pub use writer::{BindError, PendingWriter, SessionSource, Writer};
+
+mod growth;
+pub use growth::{Change, Growth};

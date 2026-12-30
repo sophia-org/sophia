@@ -109,6 +109,7 @@ sophia-launch-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-la
 sophia-namespace-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-namespace-client" }
 sophia-lock-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-lock-protocol" }
 sophia-shared-memory = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shared-memory" }
+sophia-service-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-service-client" }
 sophia-shell-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shell-client" }
 sophia-shell-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shell-protocol" }
 sophia-text-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-text-client" }

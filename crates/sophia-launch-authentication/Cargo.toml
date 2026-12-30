@@ -28,6 +28,7 @@ sophia-runtime = { path = "../sophia-runtime" }
 sophia-9p-authority = { path = "../sophia-9p-authority" }
 sophia-9p-client = { workspace = true }
 sophia-launch-client = { workspace = true }
+sophia-service-client = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 sophia-config = { path = "../sophia-config" }

@@ -3,7 +3,7 @@
 use super::{Error, Mapped, Producer, Receipt, Request, SlotView};
 use sophia_shared_memory::{ApplicationWriter, SourceLayout, SourceRole};
 pub use sophia_shared_memory::{SessionSource, SourceError};
-use sophia_shell_protocol::pixel_ring::{Checked, FrameOffer};
+use sophia_shell_protocol::pixel_ring::{Checked, Damage, FrameOffer};
 
 #[derive(Debug)]
 pub enum BindError {
@@ -13,7 +13,7 @@ pub enum BindError {
 
 /// The received descriptor is already closed. Do not draw until RingReady.
 pub struct PendingWriter {
-    mapped: Mapped,
+    pub(super) mapped: Mapped,
     memory: ApplicationWriter,
 }
 
@@ -58,8 +58,8 @@ impl PendingWriter {
 
 /// One exclusive source for one window. Drop on channel loss or revocation.
 pub struct Writer {
-    producer: Producer,
-    memory: ApplicationWriter,
+    pub(super) producer: Producer,
+    pub(super) memory: ApplicationWriter,
 }
 
 impl Writer {
@@ -67,12 +67,20 @@ impl Writer {
     pub fn reconfigure(&mut self, config: super::Configure) -> Result<(), Error> {
         self.producer.reconfigure(config)
     }
+    /// See [Producer::resume_answered]. Read dimensions again afterwards.
+    pub fn resume_answered(&mut self) -> Result<(), Error> {
+        self.producer.resume_answered()
+    }
     /// Only for a definitive rejection. See [Producer::not_admitted].
     pub fn not_admitted(&mut self, slot: u32, frame: u64) -> Result<(), Error> {
         self.producer.not_admitted(slot, frame)
     }
     pub fn free(&self, slot: u32) -> bool {
         self.producer.free(slot)
+    }
+    /// See [Producer::patch_base]. Only the returned frame may be patched.
+    pub fn patch_base(&self, slot: u32) -> Option<u64> {
+        self.producer.patch_base(slot)
     }
     pub fn dimensions(&self) -> (u32, u32) {
         self.producer.dimensions()
@@ -87,6 +95,29 @@ impl Writer {
         frame: u64,
         fill: impl FnOnce(&mut [u8]) -> bool,
     ) -> Result<Checked<FrameOffer>, Error> {
+        let (width, height) = self.dimensions();
+        self.draw_with_damage(
+            slot,
+            frame,
+            Damage {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            fill,
+        )
+    }
+
+    /// Leave a complete image and report its change in buffer pixels.
+    /// See [Producer::draw_with_damage] for the baseline rules.
+    pub fn draw_with_damage(
+        &mut self,
+        slot: u32,
+        frame: u64,
+        damage: Damage,
+        fill: impl FnOnce(&mut [u8]) -> bool,
+    ) -> Result<Checked<FrameOffer>, Error> {
         let offset = self
             .producer
             .layout()
@@ -99,7 +130,7 @@ impl Writer {
             .memory
             .slot(slot as usize)
             .map_err(|_| Error::Invalid)?;
-        self.producer.draw(
+        self.producer.draw_with_damage(
             slot,
             frame,
             SlotView {
@@ -107,6 +138,7 @@ impl Writer {
                 word,
                 pixels,
             },
+            damage,
             fill,
         )
     }

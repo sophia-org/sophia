@@ -1,5 +1,26 @@
 # Desktop SDK qualification
 
+## Private ring replacement checks
+
+A fresh request can make one smaller attempt on a matching pre-grant
+budget refusal. Use two slots at the exact configured size only if this
+reduces capacity or the effective slot count. Continue on the old ring
+until the new Ready. Order all events for a window, even after switching
+rings. Only a confirmed return makes memory eligible for reuse on the
+same connection. Preserve the source geometry and slot generations.
+The active ring supplies the window's latest frame and receipt numbers.
+
+Use `replace_by` once the replacement is ready. Route both rings'
+records through `receipt_pair` until the earlier ring has no receipts
+left. After `Writer::finish_return`, keep the old receipt state and
+the returned mapping separately. A successful `claim` moves the mapping
+into the claim. A local validation error leaves it in the original
+token. Drop all state on channel loss.
+
+The receipt transcripts exercise the SDK's part on external storage.
+The two Linux joined tests use separate issuer and producer processes.
+They do not enable this policy in a normal launch or qualify a host.
+
 ## Native windows in the draft application client
 
 The launch owner gives `login` fresh role and relay streams. After login,
@@ -43,6 +64,70 @@ The client drops a window with its events file open. On the fresh connection
 the old name is absent and two Create requests get `NoPixelPath`.
 Both connections use test admission.
 
+### Sizing a fresh application ring
+
+`Grant::request_growth` is an optional alternative to asking for the exact
+image size or the channel maximum. It rounds the scaled image plus the
+4,096-byte slot header up to a power of two, starting at 1 MiB. It removes
+the header from the requested pixel capacity and caps the result at the
+channel limit. A Configure outside the limits is refused. Session may
+still refuse the request. The caller chooses the slot count.
+
+The native example asks for two slots. It keeps a ring as long as the
+image fits and jumps straight to the required step on growth. A pre-grant
+budget refusal allows one smaller request with a new number. If both
+requests fail, the client keeps the previous mapping and picture. With
+no earlier ring it retires the window.
+
+
+Session can close a window while the client opens its files. A walk
+that reaches only `windows/`, a stale open, or a stale label write
+makes the client wait up to five seconds for that window's `Retired`
+on `app-v1`. The client sends no new ring request. A walk that reaches
+the window but misses the file is an error. A partial walk creates no
+new fid to close.
+
+If the first size does not fit the grant or the first ring is refused,
+the client asks Session to retire the window. Policy may have closed
+it first. Whether Retire succeeds or answers `ENOENT`, the client reads
+`app-v1` once and requires `Retired` for that window. The write and
+read share a five-second deadline. Other write errors fail immediately.
+
+A late `RingMapped` can get `ESTALE` while the window is still open.
+The client reads the ring file once. A matching `RingRefused` leaves
+the old ring usable. If this was the first ring, the client reports
+the refusal and retires the window. A reply for a different ring or
+a `RingReady` after this error fails the run.
+
+If that read returns `ESTALE`, the client waits up to five seconds
+for the matching `Retired`. A wrong window or a timeout is an error.
+In the window loop, logout may close the 9P stream or image socket
+during this wait. The client reports a disconnect and exits with
+status 0 in either case. A disconnect does not count as `Retired`.
+
+Input can still change the picture after a refusal. The example waits
+for outstanding releases and calls `resume_answered` to draw at the
+last size Session accepted. A pending presentation still belongs to its
+original frame. If an intervening draw overwrote the slot, repaint the full
+image. The spent generation stays spent. If no size has been accepted,
+wait for the next Configure. A refusal alone causes no redraw.
+
+The Rust example drives `Growth` alongside input and frame replies.
+It waits for the last release before replacing the writer. On Ready it
+discards the old ring and fills the whole new image. A late Presented
+still belongs to its original frame. Discard frees no source charge on
+this host. The wire format and host permissions stay the same.
+### Reporting application damage
+
+`Producer::draw_with_damage` and `Writer::draw_with_damage`
+take a rectangle in buffer pixels. Supply a complete image on every draw.
+Include every change since the last admitted offer. If admission is
+uncertain, follow the existing custody rules. Send full damage until an
+Outcome accepts a frame for the current Configure, even when the size
+stays the same. An empty rectangle inside the image means no change.
+The original draw calls continue to report full damage. Session decides
+how much it can safely copy.
+
 ### Native colour window
 
 This Linux example asks for one 540 by 352 window. Space and a primary
@@ -61,8 +146,17 @@ the desktop session.** It selects [application pixels v2](../spec/sophia-applica
 before any pixel walk, sends Hello and waits for Ready before Create.
 Only Session may admit a reviewed installed build. There is no fallback.
 
-The client asks for three slots at the channel's maximum capacity and can
-use two. It draws a full BGRA image on the first Configure, on a colour
+If the first event is End, the client reports its cause and reads the
+matching Retired. It sends no Ack, Retire or ring request in this case.
+
+The local reply timer starts when the RingRequest write succeeds. It
+allows Session's validation interval plus one second for delivery. This
+does not extend Session's deadline. A deadline refusal (reason 3) leaves
+the existing picture and mapping intact. Only an unadmitted RingRequest
+backs off to one second. Reading Presented may free an answer place
+and lets the client try sooner.
+
+The client uses the sizing policy above. It draws a full BGRA image on the first Configure, on a colour
 change and on resize. It keeps one outstanding offer and reads input while
 waiting for receipts. It reuses the slot only after the matching Released.
 On backpressure it resends the same Offer. The local queue keeps at most
@@ -87,9 +181,10 @@ The example is a separate executable. Its Linux adapter takes ownership
 of the launch descriptor and the source supplied by Session. The SDK
 client library keeps its existing rules for unsafe code.
 
-The optional test needs a Linux host that can back a three-slot source
-of about 95 MiB. It runs a private scripted owner. The first command
-uses the Rust executable. The second uses a separately built C example.
+The optional Linux test runs a scripted owner. It checks growth through
+1080p, refusal of a larger allocation and drawing again after shrinking.
+The first command uses the Rust executable. Set `SOPHIA_COLOUR_RS_PEER`
+to select a cross-built Rust executable. The second command selects C.
 
 ```sh
 cargo test --locked --release -p sophia-colour-rs --test native -- --ignored
@@ -159,7 +254,7 @@ Feed replies from this window in order. Stop on malformed or stale input.
 
 The caller owns deadlines and cancellation. Stop writing and drop the state
 on an uncertain write, disconnect, channel close, ring refusal or revocation.
-A new connection starts from scratch. This first path has no partial damage,
+A new connection starts from scratch. The first-frame fixture covers no partial damage,
 returned storage, ring replacement or host admission. The 12 rows in
 `first-frame.tsv` cover a synthetic grant and a full frame. They do not
 establish that an image was displayed.

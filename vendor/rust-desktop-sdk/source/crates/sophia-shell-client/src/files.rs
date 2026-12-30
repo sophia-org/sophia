@@ -48,7 +48,11 @@ mod native_launcher;
 mod opening;
 mod status;
 pub use status::ShellStatus;
+#[cfg(feature = "experimental-panel-sheet")]
+mod sheet;
 mod submission;
+#[cfg(feature = "experimental-panel-transfer")]
+mod transfer;
 
 use opening::Opening;
 
@@ -254,6 +258,10 @@ fn feed_index(kind: ShellFileKind) -> Option<usize> {
 const MAX_FETCH_RESTARTS: u8 = 2;
 
 pub(crate) struct FileWire {
+    #[cfg(feature = "experimental-panel-sheet")]
+    sheet: Option<Box<sheet::Discovery>>,
+    #[cfg(feature = "experimental-panel-transfer")]
+    trial: Option<Box<transfer::Channel>>,
     pipeline: Pipeline,
     epoch: u64,
     /// The negotiated capabilities: which snapshot feeds may be announced.

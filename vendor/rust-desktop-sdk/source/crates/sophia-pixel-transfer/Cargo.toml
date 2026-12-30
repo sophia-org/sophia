@@ -1,0 +1,13 @@
+[package]
+name = "sophia-pixel-transfer"
+description = "Private trial of Session-owned image transfer for the Sophia clients."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true

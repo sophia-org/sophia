@@ -1,0 +1,50 @@
+# Host services session
+
+This session reads host facts, such as processor and memory use, or supplies
+them. Sophia fixes which of the two a program may do before it starts.
+
+## Connect
+
+1. Find the endpoint. Session sets exactly one of two variables:
+   `SOPHIA_SERVICE_9P_SOCKET` names a socket to connect to, and
+   `SOPHIA_SERVICE_9P_FD` gives the number of an inherited stream. Treat
+   neither, or both, as an error.
+2. [Authenticate](namespace-and-launch.md) on the launch channel with the user
+   name `service` and the attach name `provider` or `reader`. A bar that also
+   reads services finishes one login before it starts the other, because both
+   use its one launch channel.
+3. Start the session on that root. Session allows ten seconds from launch to
+   the end of negotiation.
+
+## Drive it
+
+Call `dispatch` when `fd` is ready, and at `next_wake` if there is one.
+`io_interest` says whether to wait for input, for output or not at all. The
+caller owns the clock. The session owns the connection.
+
+## Read
+
+Call `system` after each dispatch. Show nothing when it returns `None`. Show
+facts only for `State::Available`, and only those that are `Some`. `None` is a
+fact the host could not measure, not zero.
+
+Drop a reader that is not in use. Being connected is what makes the provider
+sample.
+
+## Provide
+
+Wait until `publish_at` gives a time, and sample then. Pass `publish` the
+demand generation you sampled under. Stop sampling when `demand` is inactive,
+and discard earlier readings whenever its generation changes. Send
+`State::Waiting` when there is nothing current to report, and
+`State::Unsupported` when this host can never supply the service.
+
+`outcome` says what became of the last candidate. Sample again after `TooSoon`
+or `Stale`. Do not send the old values.
+
+## After an error
+
+`Invalid`, `ClockRegression`, `Busy` and `Stale` change nothing. Any other
+error ends the session and closes the connection. Forget the last value.
+Session starts a provider again itself. [Parity](../parity/service.md) lists
+the matching C calls.

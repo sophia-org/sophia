@@ -1,27 +1,14 @@
-tree bb63f753a77f32104e1abe3703aae971ee6cfd08
-parent 49c8c1a632ef0cebfbd9729de792df672d651571
-author Mason Austin Green <mason@greenm01.net> 1798351528 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798353270 -0500
+tree 6d9b8d3bd881e44ffc6bc2a134b28a4d8e3e8836
+parent 6a700d2cdc2611a73d24735bbcd2ed6fc861f589
+author Mason Austin Green <mason@greenm01.net> 1798601726 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798601768 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazCxdxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJOOQEA9QWKh5R9JOgIZzCQNEJ2
- 1P45hiXdVeKsPcBcJsC/jI0BAIku6TnTDjgIcnn58rTNQUO80DS505M52tHAcuoi
- F8QL
- =EouX
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazR8KRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLCiwEAtOVO/ZJT0OwHPeDRqY4P
+ c2cSoRBu0003Uv4anMlPNfIA+wao9GLqOBH7MPALvr823HpVA+4hUY2A9+mi19CL
+ 4qMC
+ =7qpa
  -----END PGP SIGNATURE-----
 
-Add native application files, opt-in pixels v2 and a colour window (t379, t469)
-
-Add the protocol and client crates and a separate colour executable.
-An explicit Linux test can check either SDK against the same scripted
-launch and read back every pixel of the offered source.
-
-Keep v2 off on each new connection. Require a choice covering a
-desktop stall and the end of the desktop session. Preserve the raw
-guarantee word and keep admission separate. Version 1 stays strict.
-
-Use the launch relay and pinned namespace, send Hello before Create,
-and draw through one full-capacity ring. Close on an oversized resize.
-Keep the admitted-stream and reconnect fixtures separate. No installed
-build is authorized here.
+Refresh the service contract copy and its provenance (t110)
