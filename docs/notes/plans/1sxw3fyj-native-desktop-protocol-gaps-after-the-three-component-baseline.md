@@ -161,6 +161,19 @@ niltempus accepted the [battery decision](../decisions/b7qx2mva-add-battery-as-t
 
 Stages 2 and 3 are accepted together.
 
+Stage 1 is built. Session runs one provider for each configured service, and
+both SDKs read and publish `battery`. A battery value has passed between two
+sandboxed SDK programs through the real endpoint. No provider reads a real
+battery yet.
+
+Stage 3 needs one Procage rule, for battery providers only: a `mach-lookup` of
+`com.apple.PowerManagement.control`. That name reaches more of `powerd` than
+one reading, so the `system` provider must not get it. macOS returns an empty
+list both when the lookup is refused and when there is no battery, so the
+provider has to tell the two apart before it reports `unsupported`. This comes
+from Apple's published source and a check on the Mac mini. The MacBook Air has not
+been tested.
+
 Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
