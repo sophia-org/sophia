@@ -158,14 +158,24 @@ fn private_policy(
     let mut policy = Policy::default();
     policy.base = Base::Runtime;
     policy.process.exec = Exec::Program;
-    if domain.backend == ProtectionBackendKind::ProcageProvider(ServiceId::Battery) {
-        // This port also exposes other power management operations.
-        // Never add it to the common runtime or the system provider.
+    // Each port reaches further than its one service needs: the first to other
+    // power management operations, the second as far as recording. Never add
+    // either to the common runtime or to another provider.
+    let port = match domain.backend {
+        ProtectionBackendKind::ProcageProvider(ServiceId::Battery) => {
+            Some("com.apple.PowerManagement.control")
+        }
+        ProtectionBackendKind::ProcageProvider(ServiceId::Volume) => {
+            Some("com.apple.audio.audiohald")
+        }
+        _ => None,
+    };
+    if let Some(port) = port {
         use procage::policy::{
             name::Name,
             seatbelt::{Effect, Filter, Layer, Operation, Rule},
         };
-        let name = Name::new("com.apple.PowerManagement.control").map_err(failed)?;
+        let name = Name::new(port).map_err(failed)?;
         policy.seatbelt = Some(Layer::new(vec![Rule::new(
             Effect::Allow,
             vec![Operation::MachLookup],
