@@ -35,7 +35,7 @@ fn wait_ok(
 /// Walks one fixed root name and opens it, blocking within `deadline`. Used
 /// only during `connect`, before the pipeline switches to the nonblocking
 /// per-round state machines `poll_io` drives.
-fn open_fixed(
+pub(super) fn open_fixed(
     pipeline: &mut Pipeline,
     root: Fid,
     name: &'static [u8],
@@ -129,6 +129,14 @@ impl FileWire {
         path: &Path,
         options: &ShellClientOptions,
     ) -> Result<(Self, ShellV1ServerWelcome, VecDeque<Inbound>), ShellClientError> {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if options.required_capabilities & (1 << 28) != 0 {
+            return Err(ShellClientError::MissingCapability);
+        }
         let deadline = Instant::now()
             .checked_add(options.handshake_timeout)
             .ok_or(ShellClientError::Protocol("handshake deadline overflow"))?;
@@ -393,10 +401,21 @@ impl FileWire {
             None
         };
         let wire = FileWire {
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-panel-pull"
+            ))]
+            pull: None,
             pipeline,
             epoch: connection_epoch,
             capabilities: welcome.capabilities,
-            revision: welcome.selected_revision,
+            // SP1 changes the source only. Keep the actual welcome on the connection.
+            revision: if welcome.selected_revision == 19 && welcome.capabilities == 0x1004_0783 {
+                SHELL_FRAME_REVISION
+            } else {
+                welcome.selected_revision
+            },
             #[cfg(feature = "experimental-panel-sheet")]
             sheet: super::sheet::Discovery::new(welcome, &inbox),
             #[cfg(feature = "experimental-panel-transfer")]

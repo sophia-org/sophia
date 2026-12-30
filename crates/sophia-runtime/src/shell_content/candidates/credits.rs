@@ -391,6 +391,8 @@ impl ContentCandidateStore {
         now: u64,
         publish: impl FnOnce(&ContentCandidateEvent) -> Result<(), ContentCandidateError>,
     ) -> Result<bool, ContentCandidateError> {
+        #[cfg(feature = "experimental-panel-transfer")]
+        self.check_panel_pair(resources)?;
         let Some(mut event) = self.events.front().cloned() else {
             return Ok(false);
         };

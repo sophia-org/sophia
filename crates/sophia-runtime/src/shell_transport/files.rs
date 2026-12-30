@@ -26,6 +26,8 @@ mod control;
 mod custody_dispatch;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(all(test, target_os = "linux", feature = "experimental-panel-transfer"))]
+pub(in crate::shell_transport) use panel::listener::Listening;
 #[cfg(feature = "experimental-panel-transfer")]
 pub use panel::{PanelChannel, PanelFault, PanelOutput, PanelStop};
 mod export;
@@ -260,7 +262,7 @@ impl ShellFileWire {
         if let Some((fd, _)) = self.export().transfer_interest() {
             visit(
                 ShellPollRole::ImageSocket,
-                rustix::event::PollFd::new(fd, rustix::event::PollFlags::IN),
+                rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN),
             );
         }
         #[cfg(feature = "experimental-panel-transfer")]

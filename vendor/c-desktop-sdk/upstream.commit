@@ -1,14 +1,15 @@
-tree 01ca02a4c9a3d494eb858fe31f43cd0f7953073b
-parent 43d3c2a899e6a97d614e32e5ed02bc2ed9c05699
-author Mason Austin Green <mason@greenm01.net> 1798654123 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798654123 -0500
+tree 640db1d54cc303d7d9832d49abaf329f4ea5fae7
+parent e69b067f97b9261c3da0fe821fe23db29ca8aed2
+parent b9d57f4e9116a8a26e9424a74a73092d965a0861
+author Mason Austin Green <mason@greenm01.net> 1798657178 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798657178 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazVIrBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGKh+AD/a5+KLpVSoqcgVi0RRoWo
- dWhOBhLQ/gSD8GtlkeNq4rEBAJqZTWZx3g6AE7O8ijRMbrRC8ltBS1CcoOblZBiW
- PdUJ
- =XUgI
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazVUmxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIs6gEAk3O1bullXUH7DQsqXaxF
+ ht6RMt/rYiipvSd7XiJdX5wA/Aj7JeYkCSC6e3u14GaLARgelFeqEZVRsuS26DSk
+ wA8O
+ =B4eD
  -----END PGP SIGNATURE-----
 
-Add the network service in contract revision 4 (t110)
+Merge the shared 9P pixel path alongside application ring growth (t461).

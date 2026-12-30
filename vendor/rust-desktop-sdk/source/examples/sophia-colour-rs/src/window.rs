@@ -507,7 +507,7 @@ impl WindowLoop {
                 }
                 Ok(_) if receiving && fds[1].revents() == PollFlags::IN => {
                     let end = self.growth.wake().ok_or("missing validation deadline")?;
-                    let (source, handle) = receive_source(&self.active.channel, end)?;
+                    let (source, handle) = receive_source::<72>(&self.active.channel, end)?;
                     self.growth
                         .source(&mut self.active.files.client, &source, handle)
                         .map_err(|e| format!("replacement source: {e:?}"))?;

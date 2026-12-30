@@ -246,7 +246,7 @@ pub(super) struct WindowPixels {
 }
 
 impl WindowPixels {
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "native-pixel-pull"))]
     pub(super) fn requested_ring(&self) -> bool {
         self.last_request != 0
     }

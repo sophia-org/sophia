@@ -1,4 +1,44 @@
 # Extraction and contract provenance
+## Cancellation before a copy request, 2026-12-30
+
+Signed Sophia commit `02eed2f3ee538e98479a33cb91deff9e76241b64` supplies
+the updated private pixel pull contract, layout and window cancellation
+fixture. A waiting offer can be cancelled before a copy request. The client
+must match the zero-byte cancellation status and the source return to the
+same loan and confirm the offer write before reusing the source. A timeout
+or transport error cannot authorize reuse. The Colour example coalesces
+redraws and waits 500 ms after cancellation before offering a new frame.
+
+## Matched native 9P intake, 2026-12-30
+
+Signed Sophia commit `ca07db0c4d87b79c17188c9fb5181b26fa77c8b5` supplies
+`docs/sophia-pixel-pull-v1.md`, `docs/sophia-shell-pull-v1.md`, their
+matching layouts under `protocol/`, and the shell and window pull
+fixtures under `protocol/golden/`. The byte-for-byte copies in `spec/`
+and `spec/golden/` are pinned in `spec/SHA256SUMS`.
+
+The matched Linux profile selects revision 19 for native windows,
+the bar and the launcher. The launch owner supplies a fixed source.
+Each producer must wait for the matching return before writing it
+again. Resource acceptance and source return do not prove presentation.
+The bar uses retained frame transactions. The launcher keeps its
+allocation, focus and catalog rules across the new transport.
+
+## Retained shell transfer frames, 2026-12-29
+
+Signed Sophia commit `fe8664e383cab950f199212535ed4488cb630150` supplies
+`docs/sophia-shell-transfer-frames-v1.md`,
+`protocol/sophia-shell-transfer-frames-v1.kdl` and
+`protocol/golden/sophia-shell-transfer-frames-v1.tsv`. The copies under
+`spec/` and `spec/golden/` are unchanged and pinned in `spec/SHA256SUMS`.
+
+## Shell transfers v1, 2026-12-29
+
+Signed Sophia commit `d888030ccdf443dffd9d3d8b29843229cb7b08c3` supplies
+`docs/sophia-shell-transfer-v1.md`, `protocol/sophia-shell-transfer-v1.kdl`
+and `protocol/golden/sophia-shell-transfer-v1.tsv`. The copies in `spec/`
+and `spec/golden/` are unchanged. The hashes are in `spec/SHA256SUMS`.
+The opt-in revision 18 peer checks the four single-target examples.
 
 ## Host services files v1, revision 4, 2026-12-30
 

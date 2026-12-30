@@ -123,6 +123,35 @@ impl WindowImages {
         })
     }
 
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn reserve_intake(
+        &self,
+        capacity: usize,
+        allowance: usize,
+        ticket: disposal::Ticket,
+        charge: Box<dyn Send + Sync>,
+    ) -> Result<WindowImageStorage, crate::private_transfer::Failure> {
+        let place = self
+            .claim()
+            .ok_or(crate::private_transfer::Failure::Budget)?;
+        let reservation = Reservation {
+            _charge: charge,
+            place,
+        };
+        let pixels = disposal::Locked::reserve(reservation, ticket, || {
+            sophia_linux_peer::ResidentPixels::reserve_intake(capacity, allowance)
+        })?;
+        Ok(WindowImageStorage {
+            pixels: 0..capacity,
+            bytes: ImageBytes::Locked(pixels),
+            holds: None,
+        })
+    }
+
     /// Whether `count` more images fit, for a ring that needs all of them.
     pub fn room_for(&self, count: usize) -> bool {
         count <= MAX_WINDOW_IMAGES - self.outstanding()
@@ -229,6 +258,28 @@ impl WindowImageStorage {
             ImageBytes::Locked(locked) if self.holds.is_none() => Some(locked.pixels_mut()),
             _ => None,
         }
+    }
+
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn protect_intake(&mut self, quarantine: disposal::Quarantine) {
+        let ImageBytes::Locked(held) = &mut self.bytes else {
+            unreachable!("intake uses locked storage")
+        };
+        held.protect(quarantine);
+    }
+
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn intake_mapping(&mut self) -> Option<&mut sophia_linux_peer::ResidentPixels> {
+        self.holds = None;
+        self.unfilled_mapping()
     }
 
     pub fn capacity(&self) -> usize {

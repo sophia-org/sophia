@@ -21,3 +21,9 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix = { workspace = true, features = ["std"] }
+
+[features]
+experimental-pixel-pull = ["sophia-shared-memory/experimental-pixel-pull", "sophia-shell-protocol/experimental-pixel-records", "dep:sophia-ring-transport"]
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies]
+sophia-ring-transport = { path = "../sophia-ring-transport", optional = true }

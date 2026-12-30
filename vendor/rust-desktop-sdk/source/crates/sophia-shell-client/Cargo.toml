@@ -25,3 +25,9 @@ rustix = { workspace = true, features = ["net", "fs"] }
 [features]
 experimental-panel-sheet = []
 experimental-panel-transfer = ["dep:sophia-pixel-transfer"]
+experimental-panel-st1 = ["sophia-shell-protocol/experimental-pixel-records", "rustix/net", "rustix/process"]
+experimental-panel-pull = ["experimental-panel-st1", "sophia-image-producer/experimental-panel-pull"]
+
+[[example]]
+name = "private-panel-st1"
+required-features = ["experimental-panel-st1"]

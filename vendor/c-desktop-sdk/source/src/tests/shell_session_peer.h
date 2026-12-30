@@ -16,7 +16,7 @@
 enum { F_NONE, F_ROOT, F_API, F_EVENTS, F_TX, F_SUBMIT, F_ACK, F_LIMITS, F_OUTPUTS, F_UPLOAD,
        F_CATALOG, F_INDICATORS, F_DESCRIPTORS, F_TABS, F_SHORTCUTS, F_IMAGE_CHANNEL,
        F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_STATUS, F_OWNED_RING, F_FRAME_SUBMIT, F_CONTROL_RING,
-       F_FOCUSED_LABELS };
+       F_FOCUSED_LABELS, F_PIXEL_PULL };
 /* ACCEPT: Rwrite then Submitted. SILENT: Rwrite only. HOLD: no reply.
  * ERROR: Rlerror. CUSTODY: Submitted journaled while the Rwrite is held. */
 enum { P_ACCEPT, P_SILENT, P_HOLD, P_ERROR, P_CUSTODY };
@@ -25,6 +25,7 @@ enum { P_ACCEPT, P_SILENT, P_HOLD, P_ERROR, P_CUSTODY };
 struct peer {
     int fd;
     struct sophia_9p_ring *prepared_ring, *mapped_ring;
+    const uint8_t *discovery;
     unsigned control_clunks, control_mode;
     int attached_only;
     uint8_t in[16384];
@@ -359,7 +360,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
                                         "catalog", "indicators", "descriptors", "tabs", "shortcuts",
                                         "image-channel", "image-limits", "image-formats", "status",
                                         "owned-ring-v1", "frame-submit", "control-ring-v1",
-                                        "focused-labels"};
+                                        "focused-labels", "pixel-pull-v1"};
     uint8_t type = m[4], b[16384], file;
     uint16_t tag = (uint16_t)peer_get(m + 5, 2);
     const uint8_t *body = m + 7;
@@ -462,6 +463,8 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             return;
         }
         file = peer_file(p, (uint32_t)peer_get(body, 4));
+        if (file == F_PIXEL_PULL)
+            assert(p->discovery && peer_get(body + 4, 4) == 2);
         if (file == F_OWNED_RING && p->ring_open_error) {
             peer_error(p, tag, p->ring_open_error);
             return;
@@ -514,6 +517,14 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
                 p->mapped_ring = p->prepared_ring;
                 if (p->control_mode == 3) shutdown(p->fd, SHUT_RDWR);
             }
+            return;
+        }
+        if (file == F_PIXEL_PULL) {
+            assert(p->discovery && !offset && count == 88);
+            peer_put(b, 88, 4);
+            memcpy(b + 4, p->discovery, 88);
+            p->discovery = NULL;
+            peer_send(p, 117, tag, b, 92);
             return;
         }
         if (file == F_EVENTS) {
@@ -596,8 +607,10 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             }
             p->upload_bytes += count;
             peer_count(p, tag, count);
-        } else if (file == F_OWNED_RING) {
+        } else if (file == F_OWNED_RING || file == F_PIXEL_PULL) {
             unsigned i = p->ring_writes++;
+            if (file == F_PIXEL_PULL)
+                assert(!p->discovery && count == 128 && !memcmp(body + 16, "SP1O", 4));
             assert(i < 16 && offset == 0 && count <= sizeof(p->ring_bytes[0]));
             memcpy(p->ring_bytes[i], body + 16, count);
             p->ring_used[i] = count;

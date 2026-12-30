@@ -1,5 +1,5 @@
-//! The SDK's only unsafe code: one shared writable mapping of a private
-//! memfd, owned exclusively by its [`MappedIsb`](crate::MappedIsb).
+//! Private mappings for the exclusive ISB builder and the opt-in launch source.
+//! Only the ISB builder may borrow mapped slices.
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
@@ -21,8 +21,9 @@ unsafe impl Sync for Mapping {}
 
 impl Mapping {
     /// Map all `len` bytes of `fd` shared and writable, then exclude the
-    /// range from `fork`. `fd` must be a private, size-sealed memfd of
-    /// exactly `len` nonzero bytes that no other code can reach.
+    /// range from `fork`. `fd` must be a size-sealed memfd of
+    /// exactly `len` nonzero bytes. Only an exclusive builder may lend slices.
+    /// The experimental launch source uses raw stores only.
     pub(crate) fn new(fd: BorrowedFd<'_>, len: usize) -> Result<Self, Errno> {
         // SAFETY: a new mapping at a kernel-chosen address aliases no
         // existing Rust memory.
@@ -77,5 +78,39 @@ impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: as `unmap`.
         let _ = unsafe { munmap(self.raw(), self.len) };
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+impl Mapping {
+    pub(crate) fn paint(&mut self, mut pixel: impl FnMut(usize) -> [u8; 4]) {
+        for i in 0..self.len / 4 {
+            let value = pixel(i);
+            // SAFETY: each four-byte store is wholly inside the size-sealed
+            // mapping. Alignment of [u8; 4] is one. No borrow of shared bytes
+            // escapes or overlaps the supervisor's later positioned reads.
+            unsafe { self.ptr.as_ptr().add(i * 4).cast::<[u8; 4]>().write(value) };
+        }
+    }
+}
+
+/// A single, non-cloneable protected bar source. No ring metadata.
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+pub struct ExclusivePanel(Mapping);
+
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+impl ExclusivePanel {
+    pub const CAPACITY: usize = 4 << 20;
+
+    /// # Safety
+    /// The launcher transfers the sole writer before threads start. It must
+    /// never access the mapping during a fill. Keep the inherited descriptor
+    /// stable, never map it twice and never use the mapping after fork.
+    pub unsafe fn inherit(fd: i32) -> std::io::Result<Self> {
+        Ok(Self(crate::PullSource::fixed(fd, Self::CAPACITY)?.0))
+    }
+
+    pub fn pixels_mut(&mut self) -> &mut [u8] {
+        self.0.bytes_mut()
     }
 }

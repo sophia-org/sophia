@@ -274,7 +274,7 @@ fn four_slots_share_one_table_across_out_of_order_returns() {
     let budget = ImageBudget::new(2 << 20);
     let mut second = grant;
     second.scope.target = Target::Component(SurfaceId::new(2, 1));
-    let pair = Funding::resident([grant, second], &budget).unwrap();
+    let pair = Funding::resident([grant, second], &budget, None).unwrap();
     let mut receivers = pair.map(|funds| Receiver::resident_on(payload(), funds, || {}).unwrap());
     Receiver::pin_panel(receivers.iter_mut()).unwrap();
     assert_eq!(counters(), (4 * n, 4 * n, 1));
@@ -290,4 +290,69 @@ fn four_slots_share_one_table_across_out_of_order_returns() {
     budget.check_disposals();
     assert_eq!(counters(), (0, 0, 0));
     assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn window_registration_rejects_a_component_before_reserving_any_pages() {
+    let (grant, _) = picture();
+    let budget = ImageBudget::new(0);
+    assert!(matches!(
+        Receiver::resident_window(payload(), grant, &budget, || {}),
+        Err(Failure::Invalid)
+    ));
+    assert!(!budget.disposal_started());
+}
+
+// Count all four mappings before disclosing the replacement. Retire the
+// original producer while an independent reader still holds its last image.
+#[test]
+#[ignore = "isolated Linux process with room to lock and register both panel sizes"]
+fn replacement_keeps_the_prior_reader_pinned_and_charged() {
+    let (small, pixels) = picture();
+    let mut large = small;
+    large.scope.channel += 1;
+    large.capacity = 1920 * 512 * 4;
+    large.max_height = 512;
+    let extent = |grant: Grant| ResidentPixels::extent(grant.capacity).unwrap() as u64;
+    let small_bytes = extent(small);
+    let large_bytes = extent(large);
+    let small_cost = image_charge(small.capacity, small_bytes as usize);
+    let large_cost = image_charge(large.capacity, large_bytes as usize);
+    let peak = 2 * (small_bytes + large_bytes);
+    let charge = 2 * (small_cost + large_cost) + small.queue_bytes + large.queue_bytes;
+    let parent = ImageBudget::new(charge);
+    assert_eq!(counters(), (0, 0, 0));
+    let mut old = prepare(&parent);
+    Receiver::pin_panel(std::iter::once(&mut old)).unwrap();
+    let reader = publish(&mut old);
+    let last_byte = parent.reserve(1).unwrap();
+    let fresh = || Receiver::resident(Payload(Cursor::new(Vec::new())), large, &parent, || {});
+    assert!(matches!(fresh(), Err(Failure::Budget)));
+    assert_eq!(counters(), (2 * small_bytes, 2 * small_bytes, 1));
+    drop(last_byte);
+    let mut next = fresh().unwrap();
+    Receiver::pin_panel(std::iter::once(&mut next)).unwrap();
+    assert_eq!(counters(), (peak, peak, 2));
+    assert_eq!(parent.used(), charge);
+    drop(old);
+    parent.check_disposals();
+    let held = small_bytes + 2 * large_bytes;
+    assert_eq!(counters(), (held, held, 2));
+    assert_eq!(
+        parent.used(),
+        small_cost + 2 * large_cost + large.queue_bytes
+    );
+    drop(next);
+    parent.check_disposals();
+    assert_eq!(parent.used(), small_cost);
+    assert_eq!(counters(), (small_bytes, small_bytes, 1));
+    assert_eq!(reader.bytes(), pixels);
+    drop(reader);
+    parent.check_disposals();
+    assert_eq!(parent.take_disposal_fault(), None);
+    assert_eq!(parent.used(), 0);
+    assert_eq!(counters(), (0, 0, 0));
+    eprintln!(
+        "replacement locked={peak} pinned={peak} peak_charge={charge} last_reader={small_bytes} final=0"
+    );
 }

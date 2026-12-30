@@ -447,7 +447,7 @@ pub(crate) fn spawn_protected_with_io(
     if launch
         .environment
         .iter()
-        .any(|(key, _)| key == GRANT_ISSUER_FD_ENV)
+        .any(|(key, _)| key == GRANT_ISSUER_FD_ENV || key == "SOPHIA_PIXEL_SOURCE_FD")
     {
         return Err(ProtectionDomainLaunchError::ReservedEnvironment);
     }
@@ -473,6 +473,25 @@ pub(crate) fn spawn_protected_with_io(
             configured = configured.env(GRANT_ISSUER_FD_ENV, issuer.as_raw_fd().to_string());
         }
         let extra = channel.issuer;
+        // A source belongs solely to one protected shell. It never has
+        // issuer authority or an issuer environment variable.
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-resident-transfer"
+        ))]
+        let extra = if let Some(source) = channel.panel_source {
+            if process != SupervisedProcessKind::Shell || extra.is_some() {
+                return Err(ProtectionDomainLaunchError::RoleMismatch {
+                    process,
+                    required: ProtectionDomainRole::MetadataShell,
+                });
+            }
+            configured = configured.env("SOPHIA_PIXEL_SOURCE_FD", source.as_raw_fd().to_string());
+            Some(source)
+        } else {
+            extra
+        };
         #[cfg(all(
             target_os = "linux",
             any(feature = "test-support", feature = "experimental-linux-wm")

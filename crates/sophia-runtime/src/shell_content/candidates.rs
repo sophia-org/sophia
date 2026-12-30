@@ -210,6 +210,11 @@ pub struct ContentCandidateStore {
     last_candidate_generation: u64,
     last_demand_id: u64,
     last_permit_id: u64,
+    #[cfg(all(
+        feature = "experimental-panel-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub(super) panel_pair: Option<std::sync::Arc<()>>,
     last_now: u64,
     revoked: bool,
 }
@@ -272,6 +277,11 @@ impl ContentCandidateStore {
             last_candidate_generation: 0,
             last_demand_id: 0,
             last_permit_id: 0,
+            #[cfg(all(
+                feature = "experimental-panel-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            panel_pair: None,
             last_now: 0,
             revoked: false,
         })

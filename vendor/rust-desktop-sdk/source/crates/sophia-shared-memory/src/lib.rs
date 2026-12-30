@@ -135,3 +135,10 @@ pub fn notification_pair() -> Result<(
     rx.set_nonblocking(true)?;
     Ok((tx, rx))
 }
+
+#[cfg(all(
+    target_os = "linux",
+    target_has_atomic = "64",
+    feature = "experimental-pixel-pull"
+))]
+pub use application::PullMap;

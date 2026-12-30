@@ -25,6 +25,8 @@ pub fn meets_minimum(reported: u64, required: u64) -> bool {
 enum Version {
     V1 = 1,
     AcceptStallAndSessionLossV2 = 2,
+    #[cfg(feature = "experimental-pixel-pull")]
+    Pull = 19,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -197,6 +199,8 @@ impl Grant {
             returned: None,
         };
         let record = match self.1 {
+            #[cfg(feature = "experimental-pixel-pull")]
+            Version::Pull => return Err(Error::Invalid),
             Version::V1 => Checked::new(APP, request).map(RequestRecord::V1),
             Version::AcceptStallAndSessionLossV2 => {
                 v2::Checked::new(APP, request).map(RequestRecord::V2)
@@ -688,3 +692,9 @@ pub use writer::{BindError, PendingWriter, SessionSource, Writer};
 
 mod growth;
 pub use growth::{Change, Growth};
+#[cfg(all(
+    feature = "experimental-pixel-pull",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub mod pull;

@@ -64,3 +64,18 @@ impl ApplicationWriter {
         }
     }
 }
+
+/// Headerless application source. Keep the exclusive writer through revocation.
+#[cfg(all(target_os = "linux", feature = "experimental-pixel-pull"))]
+pub struct PullMap(crate::platform::ApplicationMap);
+
+#[cfg(all(target_os = "linux", feature = "experimental-pixel-pull"))]
+impl PullMap {
+    pub fn bind(source: SessionSource, bytes: usize) -> Result<Self, SourceError> {
+        crate::platform::ApplicationMap::pull(source.0, bytes).map(Self)
+    }
+
+    pub fn pixels(&mut self) -> &mut [u8] {
+        self.0.pixels()
+    }
+}

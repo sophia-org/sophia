@@ -337,6 +337,16 @@ impl FileWire {
         }
         let progressed = read || !replies.is_empty();
         for (tag, reply) in replies.drain(..) {
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-panel-pull"
+            ))]
+            if let Some(p) = &mut self.pull
+                && p.wrote(tag, &reply)?
+            {
+                continue;
+            }
             if self.forgettable.remove(&tag) {
                 continue;
             }

@@ -42,6 +42,12 @@ pub struct LaunchChannel {
         )
     ))]
     pub(super) role_stream: Option<UnixStream>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    pub(crate) panel_source: Option<OwnedFd>,
     pub(super) reservation: LaunchReservation,
 }
 
@@ -95,6 +101,12 @@ impl LaunchChannel {
                     )
                 ))]
                 role_stream: None,
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-resident-transfer"
+                ))]
+                panel_source: None,
                 reservation,
             },
         ))

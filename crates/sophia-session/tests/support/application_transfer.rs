@@ -30,6 +30,18 @@ struct Lane {
 
 impl Owner {
     fn connect(name: &str) -> (Self, Application) {
+        Self::connect_with(
+            name,
+            &ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
+            Arc::new(|| {}),
+        )
+    }
+
+    fn connect_with(
+        name: &str,
+        account: &ImageBudget,
+        released: Arc<dyn Fn() + Send + Sync>,
+    ) -> (Self, Application) {
         let directory = Directory::new(name);
         let endpoint = socket();
         let address = rustix::net::SocketAddrUnix::new(directory.0.join("image.sock")).unwrap();
@@ -45,13 +57,13 @@ impl Owner {
         let mut next = 0;
         let images = ApplicationImages::new(
             grant(),
-            &ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
+            account,
             engine,
             Box::new(move || {
                 next += 1;
                 SurfaceId::new(next, 1)
             }),
-            Arc::new(|| {}),
+            released,
         );
         let mut owner = Self {
             wire: Connection::new(ID, None, Limits::default()),
@@ -135,18 +147,26 @@ impl Owner {
     }
 
     fn bind(&mut self, app: &Application) -> Lane {
+        self.bind_with(app, receiver::Backing::Supplied).unwrap()
+    }
+
+    fn bind_with(
+        &mut self,
+        app: &Application,
+        backing: receiver::Backing,
+    ) -> Result<Lane, Failure> {
         let window = app.window;
         let (serial, (width, height)) = app.configured;
         let capacity = width as usize * height as usize * 4;
         let (input, sender) = UnixStream::pair().unwrap();
         sender.set_nonblocking(true).unwrap();
-        self.transfer_bind(window, serial, input, capacity).unwrap();
-        Lane {
+        self.transfer_bind(window, serial, input, capacity, backing)?;
+        Ok(Lane {
             window,
             surface: self.images.windows[&window].surface,
             serial,
             sender,
-        }
+        })
     }
 }
 
@@ -388,6 +408,77 @@ fn final_reader_prevents_reuse_and_survives_owner_shutdown() {
     assert_eq!(budget.used(), 0);
 }
 
+#[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+#[test]
+#[ignore = "isolated Linux registration and last-reader wake"]
+fn resident_window_holds_its_launch_debit_and_wakes_only_on_final_release() {
+    use receiver::Backing::Resident;
+    let wake = sophia_wake::Wake::new().unwrap();
+    let notify = wake.notifier();
+    let launch = ImageBudget::new(LAUNCH_ACCOUNT_BYTES);
+    let (mut owner, app) =
+        Owner::connect_with("resident-first", &launch, Arc::new(move || notify.notify()));
+    let mut lane = owner.bind_with(&app, Resident).unwrap();
+    let charge = launch.used();
+    assert_eq!(owner.images.budget.used(), charge);
+    let spare = launch.reserve(LAUNCH_ACCOUNT_BYTES - charge).unwrap();
+    let now = Instant::now();
+    lane.show(&mut owner, 1, now, &picture(1));
+    let first = owner.queue.current(lane.surface).unwrap().clone();
+    let other = first.clone();
+    lane.show(&mut owner, 2, now, &picture(2));
+    wake.clear().unwrap();
+    drop(first);
+    assert_eq!(lane.begin(&mut owner, 3, now), Err(Failure::Busy));
+    assert!(!wake.wait(Some(Instant::now())).unwrap());
+    std::thread::spawn(move || {
+        assert_eq!(other.bytes(), picture(1));
+        drop(other);
+    })
+    .join()
+    .unwrap();
+    assert!(
+        wake.wait(Some(Instant::now() + Duration::from_secs(2)))
+            .unwrap()
+    );
+    wake.clear().unwrap();
+    lane.show(&mut owner, 3, now, &picture(3));
+    let reader = owner.queue.current(lane.surface).unwrap().clone();
+    let grant = owner.images.budget.clone();
+    drop(owner);
+    launch.check_disposals();
+    let extent = sophia_linux_peer::ResidentPixels::extent(BYTES).unwrap() as u64;
+    let one_image = extent.max((BYTES as u64).next_multiple_of(4096) + 4096);
+    assert_eq!(grant.used(), one_image);
+    assert_eq!(launch.used(), LAUNCH_ACCOUNT_BYTES - charge + grant.used());
+
+    let (mut next, replacement) = Owner::connect_with("resident-next", &launch, Arc::new(|| {}));
+    assert!(matches!(
+        next.bind_with(&replacement, Resident),
+        Err(Failure::Budget)
+    ));
+    assert_eq!(next.images.budget.used(), 0);
+    assert_eq!(reader.bytes(), picture(3));
+    drop(reader);
+    launch.check_disposals();
+    assert_eq!(grant.used(), 0);
+    // Leave the new grant one byte short, then admit it with exactly enough.
+    let last = launch.reserve(1).unwrap();
+    assert!(matches!(
+        next.bind_with(&replacement, Resident),
+        Err(Failure::Budget)
+    ));
+    drop(last);
+    let mut resumed = next.bind_with(&replacement, Resident).unwrap();
+    assert_eq!(launch.used(), LAUNCH_ACCOUNT_BYTES);
+    resumed.show(&mut next, 1, now, &picture(4));
+    drop(next);
+    drop(spare);
+    launch.check_disposals();
+    assert_eq!(launch.take_disposal_fault(), None);
+    assert_eq!(launch.used(), 0);
+}
+
 #[test]
 fn revocation_between_complete_and_publish_denies_the_frame() {
     let (mut owner, app) = Owner::connect("revoked");
@@ -455,4 +546,81 @@ fn retiring_a_configure_after_receipt_rejects_even_an_identically_sized_frame() 
     );
     assert!(matches!(lane.publish(&mut owner), Err(Failure::Stale)));
     assert!(owner.queue.current(lane.surface).is_none());
+}
+
+// The compound Session test owns the clock, never the window's grant
+// or image. Keep the real application connection open until teardown.
+#[cfg(feature = "experimental-panel-transfer")]
+pub(crate) struct WindowPeer {
+    owner: Owner,
+    lane: Lane,
+    _app: Application,
+    now: Instant,
+}
+
+#[cfg(feature = "experimental-panel-transfer")]
+impl WindowPeer {
+    pub(crate) fn open(name: &str) -> Self {
+        let (mut owner, app) = Owner::connect(name);
+        #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+        let lane = owner.bind_with(&app, receiver::Backing::Resident).unwrap();
+        #[cfg(not(all(feature = "experimental-resident-transfer", target_os = "linux")))]
+        let lane = owner.bind(&app);
+        Self {
+            owner,
+            lane,
+            _app: app,
+            now: Instant::now(),
+        }
+    }
+
+    pub(crate) fn draw(&mut self, n: u64) {
+        self.lane
+            .show(&mut self.owner, n, self.now, &picture(n as u8));
+    }
+
+    pub(crate) fn withhold_suffix(&mut self, n: u64) {
+        let request = self.lane.begin(&mut self.owner, n, self.now).unwrap();
+        self.lane.send(request, &picture(n as u8)[..BYTES - 1]);
+        assert_eq!(
+            self.lane.turn(&mut self.owner, self.now),
+            Ok(Step::Progress)
+        );
+        assert_eq!(self.lane.turn(&mut self.owner, self.now), Ok(Step::Waiting));
+        assert!(matches!(
+            self.lane.publish(&mut self.owner),
+            Err(Failure::Incomplete)
+        ));
+        self.retained(n - 1);
+    }
+
+    pub(crate) fn retained(&mut self, n: u64) {
+        assert!(self.owner.queue.use_next(self.lane.surface, true).is_none());
+        let current = self.owner.queue.current(self.lane.surface).unwrap();
+        assert_eq!(current.id().frame, n);
+        assert_eq!(current.bytes(), picture(n as u8));
+    }
+
+    pub(crate) fn expire(mut self, n: u64) {
+        let due = offer(n, self.now).deadline;
+        assert_eq!(
+            self.lane
+                .turn(&mut self.owner, due - Duration::from_nanos(1)),
+            Ok(Step::Waiting)
+        );
+        assert_eq!(self.lane.turn(&mut self.owner, due), Err(Failure::Deadline));
+        assert!(matches!(
+            self.lane.publish(&mut self.owner),
+            Err(Failure::Closed)
+        ));
+        self.retained(n - 1);
+        let budget = self.owner.images.budget.clone();
+        drop(self);
+        #[cfg(feature = "experimental-resident-transfer")]
+        {
+            budget.check_disposals();
+            assert_eq!(budget.take_disposal_fault(), None);
+        }
+        assert_eq!(budget.used(), 0);
+    }
 }

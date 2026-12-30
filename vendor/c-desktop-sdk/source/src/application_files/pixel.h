@@ -10,6 +10,10 @@ static inline uint32_t app_pixel_bytes(enum sophia_app_file file)
         return 160;
     case SOPHIA_APP_PIXEL_RING:
         return 120;
+#ifdef SOPHIA_APPLICATION_PULL
+    case SOPHIA_APP_PULL:
+        return 128;
+#endif
     case SOPHIA_APP_FRAMES:
         return 80;
     default:

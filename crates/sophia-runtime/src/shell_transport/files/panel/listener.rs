@@ -5,23 +5,49 @@ use super::*;
 #[cfg(feature = "experimental-resident-transfer")]
 use crate::private_transfer::{Failure, PanelPlan, PanelSetup};
 use crate::{PolicyPeerIdentity, ShellComponentTransport};
+use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+#[cfg(feature = "experimental-resident-transfer")]
+use std::os::fd::AsFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 
 pub(in crate::shell_transport::files) struct Pending {
-    path: PathBuf,
-    listener: UnixListener,
+    listening: Binding,
     expected: PolicyPeerIdentity,
     #[cfg(feature = "experimental-resident-transfer")]
     observation: Option<(PanelSetup, bool)>,
     grant: ContentGrant,
-    budget: ImageBudget,
+    budget: PanelBudget,
     report: SyncSender<PanelFault>,
 }
 
-impl Drop for Pending {
+enum Binding {
+    Stream(Listening),
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    Pull(Box<crate::private_transfer::PullPanel>),
+}
+
+pub(in crate::shell_transport) struct Listening {
+    path: PathBuf,
+    pub(in crate::shell_transport) listener: UnixListener,
+    queue: Arc<crate::private_transfer::QueueCharge>,
+}
+
+// Drop the accepted socket before returning its allowance on any
+// credential, grant or allocation error.
+pub(in crate::shell_transport) struct Accepted {
+    socket: UnixStream,
+    queue: Arc<crate::private_transfer::QueueCharge>,
+}
+
+impl Drop for Listening {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
@@ -31,13 +57,71 @@ fn io(error: std::io::Error) -> ShellTransportError {
     ShellTransportError::Io(format!("private panel channel: {error}"))
 }
 
+impl Listening {
+    pub(in crate::shell_transport) fn bind(
+        path: PathBuf,
+        bytes: &crate::image_budget::ImageBudget,
+    ) -> Result<Self, ShellTransportError> {
+        let fd = net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .map_err(|err| io(err.into()))?;
+        #[cfg(feature = "experimental-resident-transfer")]
+        sophia_linux_peer::byte_stream::restrict(fd.as_fd()).map_err(io)?;
+        #[cfg(feature = "experimental-resident-transfer")]
+        let allowance =
+            PanelPlan::queue(&fd).map_err(|_| ShellTransportError::WrongContentGrant)?;
+        #[cfg(not(feature = "experimental-resident-transfer"))]
+        let allowance = crate::shell_transport::files::export::transfer::SUPPLIED_QUEUE;
+        let queue = crate::private_transfer::QueueCharge::local(
+            bytes
+                .reserve(allowance)
+                .map_err(|_| ShellTransportError::ContentQueueSaturated)?,
+        );
+        let address = SocketAddrUnix::new(&path).map_err(|err| io(err.into()))?;
+        net::bind(&fd, &address).map_err(|err| io(err.into()))?;
+        let listening = Listening {
+            path,
+            listener: UnixListener::from(fd),
+            queue,
+        };
+        std::fs::set_permissions(&listening.path, std::fs::Permissions::from_mode(0o600))
+            .map_err(io)?;
+        // Linux admits one pending connection at backlog zero. This limits
+        // pending peers, not the memory a sender can put in the queue.
+        net::listen(&listening.listener, 0).map_err(|err| io(err.into()))?;
+        #[cfg(feature = "experimental-resident-transfer")]
+        sophia_linux_peer::byte_stream::verify(listening.listener.as_fd()).map_err(io)?;
+        Ok(listening)
+    }
+
+    pub(in crate::shell_transport) fn accept(self) -> Result<Accepted, ShellTransportError> {
+        let queue = self.queue.clone();
+        let (socket, _) = self.listener.accept().map_err(io)?;
+        drop(self);
+        socket.set_nonblocking(true).map_err(io)?;
+        // No request has been issued. Refuse EOF or any bytes already
+        // observable here. Later reads still require a matching request.
+        if !matches!(
+            net::recv(&socket, &mut [0u8; 1][..], net::RecvFlags::PEEK),
+            Err(rustix::io::Errno::AGAIN)
+        ) {
+            return Err(ShellTransportError::WrongContentGrant);
+        }
+        Ok(Accepted { socket, queue })
+    }
+}
+
 impl ShellComponentTransport {
     /// Collect one local setup receipt. The optional refusal control only
     /// reduces this attempt's own allowance, never the host's limit.
     #[cfg(feature = "experimental-resident-transfer")]
     pub fn arm_resident_panel_stream(
         &mut self,
-        budget: ImageBudget,
+        budget: PanelBudget,
         report: SyncSender<PanelFault>,
         short: bool,
     ) -> Result<PanelSetup, ShellTransportError> {
@@ -52,15 +136,57 @@ impl ShellComponentTransport {
         Ok(setup)
     }
 
+    /// Bind only the pre-launched source. No producer-facing pixel socket.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    pub fn arm_panel_pull(
+        &mut self,
+        budget: PanelBudget,
+        report: SyncSender<PanelFault>,
+        lane: crate::private_transfer::PullPanel,
+    ) -> Result<(), ShellTransportError> {
+        let refused = || ShellTransportError::WrongContentGrant;
+        let grant = self.content_grant().ok_or_else(refused)?;
+        if !crate::shell_transport::negotiation_panel::pull_profile(self.capabilities)
+            || !self.authentication_required
+            || self.peer_closed
+            || lane.grant.scope.connection != grant.connection_epoch
+            || lane.grant.scope.grant != grant.content_grant_epoch
+        {
+            return Err(refused());
+        }
+        let expected = self.endpoint.active_peer().ok_or_else(refused)?;
+        if !lane.matches(expected.pid, &budget) {
+            return Err(refused());
+        }
+        let wire = self.wire.as_mut().ok_or_else(refused)?;
+        if wire.image.is_some() || wire.panel.is_some() || wire.listener.is_some() {
+            return Err(refused());
+        }
+        wire.listener = Some(Pending {
+            listening: Binding::Pull(Box::new(lane)),
+            expected,
+            observation: None,
+            grant,
+            budget,
+            report,
+        });
+        Ok(())
+    }
+
     /// Arm the selected, authenticated connection before publishing output
     /// facts. A normal welcome cannot open a second socket.
     pub fn arm_panel_stream(
         &mut self,
-        budget: ImageBudget,
+        budget: PanelBudget,
         report: SyncSender<PanelFault>,
     ) -> Result<(), ShellTransportError> {
         let refused = || ShellTransportError::WrongContentGrant;
-        if self.capabilities != crate::shell_transport::negotiation_panel::WELCOME
+        if !crate::shell_transport::negotiation_panel::transfer_profile(self.capabilities)
+            || crate::shell_transport::negotiation_panel::pull_profile(self.capabilities)
             || !self.authentication_required
             || self.peer_closed
         {
@@ -68,18 +194,20 @@ impl ShellComponentTransport {
         }
         let grant = self.content_grant().ok_or_else(refused)?;
         let expected = self.endpoint.active_peer().ok_or_else(refused)?;
-        let path = self.socket_path().with_file_name("t533.sock");
+        let path = self.socket_path().with_file_name("pixel-v1.sock");
         let wire = self.wire.as_mut().ok_or_else(refused)?;
         if wire.image.is_some() || wire.panel.is_some() || wire.listener.is_some() {
             return Err(refused());
         }
-        #[cfg(feature = "experimental-resident-transfer")]
-        let listener = crate::role_endpoint::byte_listener(&path).map_err(io)?;
-        #[cfg(not(feature = "experimental-resident-transfer"))]
-        let listener = UnixListener::bind(&path).map_err(io)?;
+        let budget = PanelBudget {
+            // Attribute this stream and its images even while other grants
+            // spend from the same parent.
+            bytes: budget.bytes.within(u64::MAX),
+            sources: budget.sources,
+        };
+        let listening = Listening::bind(path, &budget.bytes)?;
         let pending = Pending {
-            path,
-            listener,
+            listening: Binding::Stream(listening),
             expected,
             #[cfg(feature = "experimental-resident-transfer")]
             observation: None,
@@ -87,9 +215,6 @@ impl ShellComponentTransport {
             budget,
             report,
         };
-        std::fs::set_permissions(&pending.path, std::fs::Permissions::from_mode(0o600))
-            .map_err(io)?;
-        pending.listener.set_nonblocking(true).map_err(io)?;
         wire.listener = Some(pending);
         Ok(())
     }
@@ -103,6 +228,14 @@ impl ShellFileWire {
         epochs: &ContentEpochRegistry,
     ) -> Result<(), ShellTransportError> {
         let Some(pending) = self.listener.as_ref() else {
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            if self.export().parked() {
+                return self.reopen_launcher(epochs);
+            }
             return Ok(());
         };
         let refused = || ShellTransportError::WrongContentGrant;
@@ -116,16 +249,55 @@ impl ShellFileWire {
             return Ok(());
         }
         let pending = self.listener.take().ok_or_else(refused)?;
-        let (socket, _) = pending.listener.accept().map_err(io)?;
+        let listening = match pending.listening {
+            Binding::Stream(listening) => listening,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer"
+            ))]
+            Binding::Pull(pull) => {
+                if !pull.matches(pending.expected.pid, &pending.budget) {
+                    return Err(refused());
+                }
+                let [p] = panels.as_slice() else {
+                    return Err(refused());
+                };
+                let admission = self
+                    .server
+                    .export()
+                    .admission_context()
+                    .ok_or_else(refused)?;
+                let config = PanelChannel {
+                    grant: pending.grant,
+                    admission,
+                    channel: pending.grant.content_grant_epoch,
+                    topology: store.facts_generation(),
+                    outputs: vec![PanelOutput {
+                        output: p.output,
+                        allocation: p.allocation,
+                        target: SurfaceId::new(0, 1),
+                    }],
+                    engine: EngineInstance::next().ok_or_else(refused)?,
+                    budget: pending.budget,
+                    report: pending.report,
+                    socket: super::super::export::transfer::Feed::Pull(pull),
+                };
+                return self
+                    .start_panel(epochs, config, Instant::now(), None)
+                    .map_err(|_| refused());
+            }
+        };
+        let accepted = listening.accept()?;
         #[cfg(feature = "experimental-resident-transfer")]
-        sophia_linux_peer::byte_stream::verify(std::os::fd::AsFd::as_fd(&socket)).map_err(io)?;
-        let cred = rustix::net::sockopt::socket_peercred(&socket).map_err(|_| refused())?;
+        sophia_linux_peer::byte_stream::verify(accepted.socket.as_fd()).map_err(io)?;
+        let cred =
+            rustix::net::sockopt::socket_peercred(&accepted.socket).map_err(|_| refused())?;
         if cred.uid.as_raw() != pending.expected.uid
             || cred.pid.as_raw_pid() as u32 != pending.expected.pid
         {
             return Err(refused());
         }
-        socket.set_nonblocking(true).map_err(io)?;
         let admission = self
             .server
             .export()
@@ -145,19 +317,21 @@ impl ShellFileWire {
         #[cfg(feature = "experimental-resident-transfer")]
         let plan = PanelPlan::new(
             panels.iter().map(|p| (p.pixel.width, p.pixel.height)),
-            PanelPlan::queue(&socket).map_err(|_| refused())?,
+            PanelPlan::queue(&accepted.socket).map_err(|_| refused())?,
         )
         .map_err(|_| refused())?;
         #[cfg(feature = "experimental-resident-transfer")]
-        let budget = pending
-            .budget
-            .within(if matches!(pending.observation, Some((_, true))) {
-                plan.charge - 1
-            } else {
-                plan.charge
-            });
+        let bytes =
+            pending
+                .budget
+                .bytes
+                .within(if matches!(pending.observation, Some((_, true))) {
+                    plan.charge - plan.queue - 1
+                } else {
+                    plan.charge - plan.queue
+                });
         #[cfg(not(feature = "experimental-resident-transfer"))]
-        let budget = &pending.budget;
+        let bytes = pending.budget.bytes.clone();
         let config = PanelChannel {
             grant: pending.grant,
             admission,
@@ -165,14 +339,18 @@ impl ShellFileWire {
             topology: store.facts_generation(),
             outputs,
             engine: EngineInstance::next().ok_or_else(refused)?,
-            budget: budget.clone(),
-            report: pending.report.clone(),
-            socket,
+            budget: PanelBudget {
+                bytes,
+                sources: pending.budget.sources,
+            },
+            report: pending.report,
+            socket: accepted.socket,
         };
-        let result = self.start_panel(epochs, config, Instant::now());
+        let result = self.start_panel(epochs, config, Instant::now(), Some(accepted.queue.clone()));
+        drop(accepted.queue);
         #[cfg(feature = "experimental-resident-transfer")]
         if let Some((evidence, _)) = &pending.observation {
-            let charged = budget.used();
+            let charged = pending.budget.bytes.used();
             let receipt = match result {
                 Ok(()) if charged == plan.charge => Ok(()),
                 Ok(()) => Err(Failure::Budget),

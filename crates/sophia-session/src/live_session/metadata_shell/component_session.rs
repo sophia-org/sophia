@@ -228,6 +228,30 @@ impl ShellComponentSession {
         launches: &crate::launch_authentication::LaunchCoordinator,
         namespaces: &mut sophia_runtime::NamespaceRegistry,
     ) -> Result<()> {
+        // Preparing endpoints alone grants no content. Bind the login budget
+        // before the first authenticated role can acquire launch authority.
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        if !cfg!(test) {
+            if self.plans.iter().any(|plan| {
+                let component = plan.selection();
+                component.gpu != ShellGpuMode::Denied
+                    || !matches!(
+                        component.role,
+                        ShellComponentRole::Bar | ShellComponentRole::ApplicationLauncher
+                    )
+            }) {
+                return Err("the protected pixel profile requires a CPU bar or launcher".into());
+            }
+            self.processes.select_native_pixels(
+                crate::namespace_launch::NativeLimits::from_environment(
+                    "SOPHIA_SHELL_CGROUP_ROOT",
+                )?,
+            )?;
+        }
         for (slot, plan) in self.plans.iter().enumerate() {
             let (principal, role) = component_launch_identity(plan.selection().role)
                 .ok_or("descriptor has a separate owner")?;

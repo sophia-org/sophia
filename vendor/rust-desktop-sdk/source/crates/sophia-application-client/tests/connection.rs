@@ -561,3 +561,25 @@ fn clunk_ends_v2_before_the_reply_and_a_new_connection_starts_in_v1() {
     let (mut c, mut p) = Peer::pair();
     p.open(&mut c, channel, &["pixel-channel-v1"], 0);
 }
+
+#[cfg(feature = "experimental-pixel-pull")]
+#[test]
+fn pull_is_one_selection_and_never_exposes_rings_or_frames() {
+    let (mut c, mut p) = Peer::pair();
+    c.select_pull().unwrap();
+    assert_eq!(c.select_pull(), Err(Error::Invalid));
+    assert_eq!(c.accept_stall_and_session_loss_v2(), Err(Error::Invalid));
+    p.open(&mut c, File::Main, &["app-v1"], 2);
+    assert_eq!(c.create(1, 540, 352), Err(Error::Invalid));
+    p.open(&mut c, File::PixelChannel, &["pixel-channel-pull-v1"], 0);
+    read_channel(&mut p, &mut c, "settings");
+    assert_eq!(c.create(1, 540, 352), Err(Error::Invalid));
+    read_channel(&mut p, &mut c, "ready");
+    assert_eq!(c.open(File::Frames(1)), Err(Error::Invalid));
+    assert_eq!(c.open(File::PixelRing(1)), Err(Error::Invalid));
+    assert_eq!(c.open(File::PixelPull(1)), Err(Error::Invalid));
+    assert_eq!(c.clunk(File::PixelChannel), Err(Error::Invalid));
+    let (mut c, mut p) = Peer::pair();
+    p.open(&mut c, File::PixelChannel, &["pixel-channel-v1"], 0);
+    assert_eq!(c.select_pull(), Err(Error::Invalid));
+}

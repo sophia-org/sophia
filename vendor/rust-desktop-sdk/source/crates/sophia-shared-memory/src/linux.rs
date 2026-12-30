@@ -258,3 +258,31 @@ impl ApplicationMap {
         }
     }
 }
+
+#[cfg(all(feature = "experimental-pixel-pull", target_has_atomic = "64"))]
+impl ApplicationMap {
+    pub(super) fn pull(fd: OwnedFd, len: usize) -> std::result::Result<Self, SourceError> {
+        if !(4..=crate::MAX_BYTES).contains(&len) || !len.is_multiple_of(4) {
+            return Err(SourceError::Invalid);
+        }
+        let fixed = SIZE | libc::F_SEAL_SEAL;
+        check_seals(&fd, fixed)?;
+        // SAFETY: both operations borrow the live descriptor without an argument.
+        let (flags, seals) = unsafe {
+            (
+                libc::fcntl(fd.as_raw_fd(), libc::F_GETFL),
+                libc::fcntl(fd.as_raw_fd(), libc::F_GET_SEALS),
+            )
+        };
+        if flags < 0 || flags & libc::O_ACCMODE != libc::O_RDWR || seals != fixed {
+            return Err(SourceError::Invalid);
+        }
+        Self::new(checked_file(fd, len)?.into(), len)
+    }
+
+    pub(super) fn pixels(&mut self) -> &mut [u8] {
+        // SAFETY: authenticated SessionSource guarantees one writer and
+        // exclusive access during paint. Fixed length and seals checked above.
+        unsafe { std::slice::from_raw_parts_mut(self.0.addr.as_ptr(), self.0.len) }
+    }
+}

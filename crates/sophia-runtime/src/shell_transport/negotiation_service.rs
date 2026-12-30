@@ -382,7 +382,11 @@ impl ShellComponentTransport {
                     })
                     .transpose()?;
                 let body = super::files::encode_negotiated(welcome, limits.is_some())?;
-                let completed = if owned_image {
+                let selected_profile = owned_image;
+                #[cfg(feature = "experimental-panel-transfer")]
+                let selected_profile = selected_profile
+                    || super::negotiation_panel::transfer_revision(welcome.selected_revision);
+                let completed = if selected_profile {
                     wire.export_mut().complete_negotiation_with_image_revision(
                         limits_object,
                         welcome.capabilities,

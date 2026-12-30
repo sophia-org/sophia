@@ -67,14 +67,17 @@ impl Fixture {
             )
             .unwrap(),
         ));
+        let service = NamespaceLaunchService::new(registry.clone(), root.clone());
+        #[cfg(all(feature = "native-pixel-pull", not(t461_pull)))]
+        let service = service.unlimited_native();
         Self {
-            auth: factotum::Fixture::with_namespaces(registry.clone()),
-            service: NamespaceLaunchService::new(registry, root.clone()),
+            auth: factotum::Fixture::with_namespaces(registry),
+            service,
             root,
             wake: sophia_wake::Wake::new().unwrap(),
         }
     }
-    fn request(&self) -> ClientLaunchRequest {
+    pub(super) fn request(&self) -> ClientLaunchRequest {
         ClientLaunchRequest {
             x11_target: None,
             diagnostic: None,

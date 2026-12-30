@@ -4,12 +4,16 @@ Sophia is a display server inspired by Plan 9, with atomic display transactions,
 
 Window managers and shells talk to Sophia through small file trees served by one shared 9P2000.L core. Each role keeps its own endpoint and its own permissions. You can write one in whatever language you like without touching the compositor.
 
-CPU images use [Immutable Shared Buffers (ISB)](docs/sophia-image-channel.md):
-the client prepares immutable pixels and passes a handle over a local image
-channel, while 9P carries control and lifetime events. The Linux implementation
-uses sealed memfds. The older shell and lock byte-upload paths have been removed.
-Sharing the backing avoids a separate resource copy in Sophia,
-but pixel preparation and rendering can still involve copies.
+The default Linux x86-64 Nix package uses [one 9P pixel file](docs/sophia-pixel-pull-v1.md)
+for native application windows and shell components. The client draws into
+a launch-bound source. Session's intake helper copies the agreed region
+into private storage before publication. Pixel bytes stay off 9P.
+
+Deploy this package with matching revision 19 clients and the protected
+login's memory-lock allowance and cgroup limits. Missing prerequisites
+refuse the launch. The explicit `sophia` package remains available for
+older desktop pins using the [earlier image channel](docs/sophia-image-channel.md).
+There is no runtime fallback.
 
 X11 is a full frontend, not a compatibility layer. Sophia's X server owns X11 resources and delivery rules, while Engine only ever sees surfaces, buffers and layout transactions.
 

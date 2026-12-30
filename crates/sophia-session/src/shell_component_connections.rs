@@ -21,6 +21,8 @@ mod limits;
 mod negotiation;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(all(test, t461_pull))]
+pub(crate) use panel::tests::progress::peers::draw_during_window_stall;
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_os = "linux",
@@ -91,13 +93,14 @@ impl std::fmt::Display for ComponentConnectionError {
 impl std::error::Error for ComponentConnectionError {}
 
 struct Connection {
+    // The slot lasts through revocation and re-negotiation.
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+    panel_budget: sophia_runtime::private_transfer::PanelBudget,
     #[cfg(feature = "experimental-panel-transfer")]
     trial: Option<panel::Trial>,
     // Keep one cause through replacement. A successor never inherits it.
     #[cfg(feature = "experimental-panel-transfer")]
     ended_trial: Option<(ContentGrant, &'static str)>,
-    #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-    release_monitor: Option<panel::ReleaseMonitor>,
     #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
@@ -211,6 +214,8 @@ impl ComponentWait<'_> {
 pub struct ShellComponentConnections {
     connections: Vec<Connection>,
     epochs: ContentEpochRegistry,
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+    panel_accounts: panel::Accounts,
     next_connection: u64,
     next_content: u64,
     cursor: usize,
@@ -245,6 +250,8 @@ impl ShellComponentConnections {
 
     pub fn new() -> Result<Self, ComponentConnectionError> {
         Ok(Self {
+            #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+            panel_accounts: panel::Accounts::new(),
             connections: Vec::with_capacity(MAX_SHELL_COMPONENTS),
             epochs: ContentEpochRegistry::with_active_capacity(64 * MIB, MAX_SHELL_COMPONENTS)?,
             next_connection: 1,
@@ -347,6 +354,8 @@ impl ShellComponentConnections {
         let slot = self.connections.len();
         self.connections_have_dock |= role == ShellComponentRole::Dock;
         self.connections.push(Connection {
+            #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+            panel_budget: self.panel_accounts.for_slot(),
             id: id.into(),
             role,
             transport,
@@ -366,8 +375,6 @@ impl ShellComponentConnections {
             trial: None,
             #[cfg(feature = "experimental-panel-transfer")]
             ended_trial: None,
-            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-            release_monitor: None,
             #[cfg(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",
@@ -669,6 +676,8 @@ impl ShellComponentConnections {
             &mut ContentEpochRegistry,
         ) -> Result<(), ShellTransportError>,
     ) -> [Option<(ComponentConnectionKey, ShellTransportError)>; MAX_SHELL_COMPONENTS] {
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+        self.panel_accounts.report();
         let mut failures = std::array::from_fn(|_| None);
         for (slot, (connection, failure)) in self
             .connections
@@ -676,10 +685,6 @@ impl ShellComponentConnections {
             .zip(failures.iter_mut())
             .enumerate()
         {
-            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-            if let Some(monitor) = &connection.release_monitor {
-                monitor.report();
-            }
             let readiness = connection.readiness.take();
             let Some((grant, phase)) = connection.attempt else {
                 continue;
@@ -778,6 +783,14 @@ impl ShellComponentConnections {
         }
         #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
         if let Some(trial) = &mut connection.trial {
+            #[cfg(all(
+                any(test, feature = "native-pixel-pull"),
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            drop(trial.pull.take());
             trial.observe_backing(key);
         }
         #[cfg(feature = "experimental-panel-transfer")]

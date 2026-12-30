@@ -13,3 +13,7 @@ pub mod shell_files;
 
 pub use shell::*;
 pub use sophia_desktop_ids::{OutputId, TransactionId};
+
+#[cfg(feature = "experimental-pixel-records")]
+#[doc(hidden)]
+pub mod pixel_records;

@@ -194,6 +194,7 @@ dependencies = [
  "sophia-application-protocol",
  "sophia-launch-client",
  "sophia-namespace-client",
+ "sophia-ring-transport",
  "sophia-shared-memory",
  "sophia-shell-protocol",
 ]

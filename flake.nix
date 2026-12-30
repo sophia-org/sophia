@@ -20,7 +20,10 @@
         overlays = [ rust-overlay.overlays.default ];
       };
       lib = pkgs.lib;
-      toolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      # Keep the pinned compiler, targets and tools without unpacking the
+      # full offline documentation tree for every new compiler on the builder.
+      rust = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain;
+      toolchain = pkgs.rust-bin.fromRustupToolchain (rust // { profile = "minimal"; });
       craneLib = (crane.mkLib pkgs).overrideToolchain toolchain;
 
       # The tracked tree without the flake files, so editing them does not
@@ -107,6 +110,23 @@
 
       sophia = buildSophia "";
 
+      # Only the matched Linux profile uses the fixed, isolated copy process.
+      # Reference the store path from Session so it remains in the closure.
+      intake = pkgs.stdenv.mkDerivation {
+        name = "sophia-intake";
+        dontUnpack = true;
+        strictDeps = true;
+        buildInputs = [ pkgs.glibc.static ];
+        buildPhase = ''
+          $CC -std=c11 -static -O2 -Wall -Wextra -Werror \
+            ${./tools/probes/t461/linux/pull/intake.c} -o sophia-intake
+        '';
+        installPhase = "install -Dm755 sophia-intake $out/bin/sophia-intake";
+      };
+      pull = (buildSophia " --features sophia-cli/native-pixel-pull").overrideAttrs (_: {
+        SOPHIA_INTAKE_PROGRAM = "${intake}/bin/sophia-intake";
+      });
+
       # Every workspace crate and feature, as the gate builds them.
       workspaceCommon = common // {
         pname = "sophia-workspace";
@@ -123,8 +143,12 @@
     in
     {
       packages.${system} = {
+        default = pull;
+        # Older desktop pins select this output explicitly. They lack the
+        # matching clients and login limits required by the default package.
         inherit sophia;
-        default = sophia;
+        sophia-intake = intake;
+        sophia-pull = pull;
         sophia-review = buildSophia " --features sophia-cli/experimental-native-frame-readback,sophia-session/experimental-panel-loan";
         sophia-readback = buildSophia " --features sophia-cli/experimental-native-frame-readback";
         # Sophia's scoped GPU stack, exported for inspection and host checks.

@@ -1,4 +1,4 @@
-//! Open the files and bind one fresh ring before any drawing.
+//! Open the files and bind one fresh source before any drawing.
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     net::{self, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, SendFlags},
@@ -6,10 +6,15 @@ use rustix::{
 use sophia_9p_client::pipeline::IoBudget;
 use sophia_application_client::{
     Client, File, Operation, ResultData,
-    pixels::{Configure, Grant, SessionSource, Settings, Writer},
+    pixels::{Configure, SessionSource, Settings},
     protocol::{Body, Event, Record},
 };
 
+#[cfg(feature = "experimental-pixel-pull")]
+use sophia_application_client::pixels::pull::Writer;
+#[cfg(not(feature = "experimental-pixel-pull"))]
+use sophia_application_client::pixels::{Grant, Writer};
+#[cfg(not(feature = "experimental-pixel-pull"))]
 use sophia_shell_protocol::pixel_ring::{Family, Role, v2};
 use std::{
     error::Error,
@@ -109,6 +114,7 @@ impl RoleFiles {
     }
 
     // Startup has no event loop yet. ESTALE on the read can precede End.
+    #[cfg(not(feature = "experimental-pixel-pull"))]
     fn first_answer(&mut self, window: u64) -> Result<Option<Vec<u8>>> {
         match self.read(File::PixelRing(window))? {
             ResultData::Pixel(bytes) => Ok(Some(bytes)),
@@ -119,6 +125,7 @@ impl RoleFiles {
 
     // A stale write still needs one read to distinguish an expired grant
     // from a closed window. It never authorizes a new mapping or a frame.
+    #[cfg(not(feature = "experimental-pixel-pull"))]
     fn first_write(&mut self, file: File, data: &[u8]) -> Result<bool> {
         self.client
             .write_pixel(file, data)
@@ -204,6 +211,7 @@ impl RoleFiles {
         }))
     }
 
+    #[cfg(not(feature = "experimental-pixel-pull"))]
     fn retire(&mut self, window: u64) -> Result<()> {
         self.deadline = Instant::now() + Duration::from_secs(5);
         self.client.retire(window).map_err(|_| "Retire failed")?;
@@ -237,17 +245,17 @@ impl RoleFiles {
     }
 }
 
-// Never reset the ring's deadline when switching from one channel to the other.
-pub(super) fn receive_source(
+// Never reset the validation deadline when switching from one channel to the other.
+pub(super) fn receive_source<const N: usize>(
     channel: &OwnedFd,
     deadline: Instant,
-) -> Result<([u8; 72], SessionSource)> {
+) -> Result<([u8; N], SessionSource)> {
     let mut fds = [PollFd::new(channel, PollFlags::IN)];
     let until = Timespec::try_from(remaining(deadline)?)?;
     if poll(&mut fds, Some(&until))? != 1 || fds[0].revents() != PollFlags::IN {
         return Err("image source unavailable".into());
     }
-    let mut packet = [0u8; 72];
+    let mut packet = [0u8; N];
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut control = RecvAncillaryBuffer::new(&mut space);
     let received = net::recvmsg(
@@ -280,6 +288,7 @@ pub(super) fn receive_source(
     Ok((packet, source))
 }
 
+#[cfg(not(feature = "experimental-pixel-pull"))]
 pub(super) const SLOTS: u32 = if cfg!(feature = "compare-three-slots") {
     3
 } else {
@@ -290,6 +299,7 @@ pub(super) struct Active {
     pub files: RoleFiles,
     pub window: u64,
     pub initial: Configure,
+    #[cfg(not(feature = "experimental-pixel-pull"))]
     pub grant: Grant,
     pub writer: Writer,
     pub channel: OwnedFd,
@@ -300,12 +310,21 @@ pub(super) fn prepare(
     names: &sophia_namespace_client::Namespace,
 ) -> Result<Option<Active>> {
     let stop = files.deadline;
+    #[cfg(feature = "experimental-pixel-pull")]
+    files
+        .client
+        .select_pull()
+        .map_err(|_| "pull choice refused")?;
+    #[cfg(not(feature = "experimental-pixel-pull"))]
     files
         .client
         .accept_stall_and_session_loss_v2()
         .map_err(|_| "v2 choice refused")?;
     files.open(File::PixelChannel)?;
     let record = files.pixel(File::PixelChannel)?;
+    #[cfg(feature = "experimental-pixel-pull")]
+    let settings = Settings::pull(&record).map_err(|_| "invalid channel")?;
+    #[cfg(not(feature = "experimental-pixel-pull"))]
     let settings =
         Settings::accept_stall_and_session_loss_v2(&record).map_err(|_| "invalid channel")?;
     let c = settings.channel();
@@ -313,6 +332,11 @@ pub(super) fn prepare(
     let validation = Duration::from_millis(c.validation_timeout_ms.into());
     files.deadline = stop.min(Instant::now() + Duration::from_millis(c.hello_timeout_ms.into()));
     let channel = names.image_channel(sophia_application_client::PATH, endpoint)?;
+    #[cfg(feature = "experimental-pixel-pull")]
+    let hello = settings
+        .pull_hello(&files.client, std::os::fd::AsFd::as_fd(&channel))
+        .map_err(|_| "wrong image peer")?;
+    #[cfg(not(feature = "experimental-pixel-pull"))]
     let hello = settings.hello();
     if net::send(&channel, &hello, SendFlags::NOSIGNAL | SendFlags::DONTWAIT)? != hello.len() {
         return Err("incomplete Hello".into());
@@ -327,105 +351,123 @@ pub(super) fn prepare(
     };
     log_configure(config);
     let window = config.window;
-    let Ok(mut request) = grant.request_growth(config, 7, SLOTS) else {
-        event!("COLOUR close reason=outside_grant");
-        files.retire(window)?;
-        return Ok(None);
-    };
-    let ring = File::PixelRing(window);
-    let frames = File::Frames(window);
-    if !files.open_window_file(ring)? || !files.open_window_file(frames)? {
-        return files.confirm_end(window, None);
-    }
-    let started = Instant::now();
-    let granted = loop {
-        let geometry = request.geometry();
-        {
-            event!(
-                "COLOUR request slots={} capacity={} timeout_ms={}",
-                geometry.slots,
-                geometry.capacity,
-                validation.as_millis()
-            );
-        }
+    #[cfg(feature = "experimental-pixel-pull")]
+    let writer = {
+        files.deadline = stop.min(Instant::now() + validation);
+        let (packet, source) = receive_source::<88>(&channel, files.deadline)?;
+        let file = File::PixelPull(window);
+        files.open(file)?;
+        let discovery = files.pixel(file)?;
+        let writer = grant
+            .bind_pull(&files.client, config, &packet, &discovery, source)
+            .map_err(|e| format!("pull bind: {e:?}"))?;
         files.deadline = stop;
-        let stale = files.first_write(ring, &request.encode())?;
-        files.deadline = stop.min(Instant::now() + grant.ring_reply_timeout());
-        let Some(reply) = files.first_answer(window)? else {
+        writer
+    };
+    #[cfg(not(feature = "experimental-pixel-pull"))]
+    let writer = {
+        let Ok(mut request) = grant.request_growth(config, 7, SLOTS) else {
+            event!("COLOUR close reason=outside_grant");
+            files.retire(window)?;
             return Ok(None);
         };
-        if stale {
-            return Err("unexpected answer to stale RingRequest".into());
+        let ring = File::PixelRing(window);
+        let frames = File::Frames(window);
+        if !files.open_window_file(ring)? || !files.open_window_file(frames)? {
+            return files.confirm_end(window, None);
         }
-        if matches!(
-            v2::Record::decode(Role::Application, Family::Event, &reply),
-            Ok(v2::Record::RingRefused(_))
-        ) {
-            match request
-                .retry_exact(&reply, 8)
-                .map_err(|_| "invalid initial refusal")?
+        let started = Instant::now();
+        let granted = loop {
+            let geometry = request.geometry();
             {
-                Some(q) => {
-                    request = q;
-                    continue;
-                }
-                None => {
-                    event!("COLOUR close reason=ring_refused");
-                    files.retire(window)?;
-                    return Ok(None);
+                event!(
+                    "COLOUR request slots={} capacity={} timeout_ms={}",
+                    geometry.slots,
+                    geometry.capacity,
+                    validation.as_millis()
+                );
+            }
+            files.deadline = stop;
+            let stale = files.first_write(ring, &request.encode())?;
+            files.deadline = stop.min(Instant::now() + grant.ring_reply_timeout());
+            let Some(reply) = files.first_answer(window)? else {
+                return Ok(None);
+            };
+            if stale {
+                return Err("unexpected answer to stale RingRequest".into());
+            }
+            if matches!(
+                v2::Record::decode(Role::Application, Family::Event, &reply),
+                Ok(v2::Record::RingRefused(_))
+            ) {
+                match request
+                    .retry_exact(&reply, 8)
+                    .map_err(|_| "invalid initial refusal")?
+                {
+                    Some(q) => {
+                        request = q;
+                        continue;
+                    }
+                    None => {
+                        event!("COLOUR close reason=ring_refused");
+                        files.retire(window)?;
+                        return Ok(None);
+                    }
                 }
             }
-        }
-        break reply;
-    };
-    let capacity = request.geometry().capacity;
-    if !matches!(
-        v2::Record::decode(Role::Application, Family::Event, &granted),
-        Ok(v2::Record::RingGranted(_))
-    ) {
-        return Err("ring grant refused".into());
-    }
-    let (record, source) = receive_source(&channel, files.deadline)?;
-    let (pending, mapped) = request
-        .bind_source(&granted, &record, source)
-        .map_err(|e| format!("bind: {e:?}"))?;
-    let stale = files.first_write(ring, &mapped)?;
-    let Some(answer) = files.first_answer(window)? else {
-        return Ok(None);
-    };
-    if let Ok(v2::Record::RingRefused(r)) =
-        v2::Record::decode(Role::Application, Family::Event, &answer)
-    {
-        let Ok(v2::Record::RingGranted(g)) =
-            v2::Record::decode(Role::Application, Family::Event, &granted)
-        else {
-            return Err("missing initial grant".into());
+            break reply;
         };
-        if r.ring != Some(g.ring)
-            || r.request != g.request
-            || r.epochs != g.epochs
-            || r.sequence <= g.sequence
-        {
-            return Err("mismatched initial refusal".into());
+        let capacity = request.geometry().capacity;
+        if !matches!(
+            v2::Record::decode(Role::Application, Family::Event, &granted),
+            Ok(v2::Record::RingGranted(_))
+        ) {
+            return Err("ring grant refused".into());
         }
-        event!("COLOUR close reason=ring_refused");
-        files.retire(window)?;
-        return Ok(None);
-    }
-    if stale {
-        return Err("expected refusal after stale RingMapped".into());
-    }
-    let writer = pending.ready(&answer).map_err(|_| "ring not ready")?;
-    files.deadline = stop;
+        let (record, source) = receive_source::<72>(&channel, files.deadline)?;
+        let (pending, mapped) = request
+            .bind_source(&granted, &record, source)
+            .map_err(|e| format!("bind: {e:?}"))?;
+        let stale = files.first_write(ring, &mapped)?;
+        let Some(answer) = files.first_answer(window)? else {
+            return Ok(None);
+        };
+        if let Ok(v2::Record::RingRefused(r)) =
+            v2::Record::decode(Role::Application, Family::Event, &answer)
+        {
+            let Ok(v2::Record::RingGranted(g)) =
+                v2::Record::decode(Role::Application, Family::Event, &granted)
+            else {
+                return Err("missing initial grant".into());
+            };
+            if r.ring != Some(g.ring)
+                || r.request != g.request
+                || r.epochs != g.epochs
+                || r.sequence <= g.sequence
+            {
+                return Err("mismatched initial refusal".into());
+            }
+            event!("COLOUR close reason=ring_refused");
+            files.retire(window)?;
+            return Ok(None);
+        }
+        if stale {
+            return Err("expected refusal after stale RingMapped".into());
+        }
+        let writer = pending.ready(&answer).map_err(|_| "ring not ready")?;
+        files.deadline = stop;
 
-    event!(
-        "COLOUR ring ready_usec={} capacity={capacity}",
-        started.elapsed().as_micros()
-    );
+        event!(
+            "COLOUR ring ready_usec={} capacity={capacity}",
+            started.elapsed().as_micros()
+        );
+        writer
+    };
     Ok(Some(Active {
         files,
         window,
         initial: config,
+        #[cfg(not(feature = "experimental-pixel-pull"))]
         grant,
         writer,
         channel,

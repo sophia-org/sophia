@@ -7,8 +7,12 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-# For the tests of other crates only: windows without a login.
-test-support = []
+# The pull file instead of rings and frames. Without `test-support` a ring grant
+# is refused: a build for an installed desktop has one native pixel protocol.
+native-pixel-pull = []
+# For the tests of other crates only: windows without a login, and both the pull
+# file and rings, for comparison.
+test-support = ["native-pixel-pull"]
 
 [dependencies]
 rustix = { workspace = true, features = ["event", "time"] }

@@ -95,6 +95,8 @@ impl Producer {
             ring: g.ring,
         };
         let bytes = match self.ring.request.version() {
+            #[cfg(feature = "experimental-pixel-pull")]
+            Version::Pull => return Err(Error::Invalid),
             Version::V1 => Checked::new(APP, control).map(|r| r.encode()),
             Version::AcceptStallAndSessionLossV2 => {
                 v2::Checked::new(APP, control).map(|r| r.encode())
@@ -114,6 +116,8 @@ impl Producer {
     fn finish<M>(&mut self, bytes: &[u8], memory: M) -> Result<Returned<M>> {
         let version = self.ring.request.version();
         let close = match version {
+            #[cfg(feature = "experimental-pixel-pull")]
+            Version::Pull => return Err(Error::Invalid),
             Version::V1 => {
                 let Record::RingClosed(r) = decode(Family::Event, bytes)? else {
                     return Err(Error::Invalid);
@@ -183,6 +187,8 @@ pub struct Claim<M = ()> {
 fn discard(version: Version, epochs: Epochs, ring: RingRef) -> Result<Vec<u8>> {
     let record = sophia_shell_protocol::pixel_ring::RingDiscard { epochs, ring };
     match version {
+        #[cfg(feature = "experimental-pixel-pull")]
+        Version::Pull => return Err(Error::Invalid),
         Version::V1 => Checked::new(APP, record).map(|r| r.encode()),
         Version::AcceptStallAndSessionLossV2 => v2::Checked::new(APP, record).map(|r| r.encode()),
     }
@@ -240,6 +246,8 @@ impl<M> Returned<M> {
             returned: Some(self.ring),
         };
         request.record = match self.version {
+            #[cfg(feature = "experimental-pixel-pull")]
+            Version::Pull => return Err(Error::Invalid),
             Version::V1 => Checked::new(APP, wire).map(RequestRecord::V1),
             Version::AcceptStallAndSessionLossV2 => {
                 v2::Checked::new(APP, wire).map(RequestRecord::V2)
@@ -283,6 +291,8 @@ impl<M> Claim<M> {
 
     pub fn granted(&mut self, bytes: &[u8]) -> Result<()> {
         let g = match self.kept.version {
+            #[cfg(feature = "experimental-pixel-pull")]
+            Version::Pull => return Err(Error::Invalid),
             Version::V1 => {
                 let Record::RingGranted(r) = decode(Family::Event, bytes)? else {
                     return Err(Error::Invalid);
@@ -321,6 +331,8 @@ impl<M> Claim<M> {
     /// cancellation destroys the token. No identity is minted on failure.
     pub fn refused(self, bytes: &[u8]) -> Result<Option<Returned<M>>> {
         let r = match self.kept.version {
+            #[cfg(feature = "experimental-pixel-pull")]
+            Version::Pull => return Err(Error::Invalid),
             Version::V1 => {
                 let Record::RingRefused(r) = decode(Family::Event, bytes)? else {
                     return Err(Error::Invalid);

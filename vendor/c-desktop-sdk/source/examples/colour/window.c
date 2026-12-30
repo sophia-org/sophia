@@ -3,6 +3,60 @@
 #include <string.h>
 
 #ifdef __linux__
+#ifdef SOPHIA_APPLICATION_PULL
+struct window {
+    struct session *session;
+    struct controls controls;
+    struct sm_px_configure latest;
+    int dirty, ack, retiring;
+    uint64_t closing, loan_deadline, retry_at;
+};
+
+static void redraw(struct window *w)
+{
+    w->dirty = 1;
+}
+
+static int draw(struct window *w)
+{
+    struct sophia_pull *p = &w->session->producer;
+    if (w->closing || w->ack || !w->dirty || p->loan.state.phase != AVAILABLE ||
+        (w->retry_at && now_ms() < w->retry_at))
+        return 0;
+    if (sophia_pull_draw(p, w->latest, paint, &w->controls.colour))
+        return -1;
+    w->dirty = 0;
+    w->retry_at = 0;
+    w->loan_deadline = now_ms() + 5000;
+    report("COLOUR frame frame=%" PRIu64 " configure=%" PRIu64 " width=%u height=%u colour=%u",
+           p->loan.state.frame, p->loan.serial, p->loan.width, p->loan.height, w->controls.colour);
+    return 0;
+}
+
+static int receipt(struct window *w, const struct sophia_app_result *r)
+{
+    struct sophia_pull *p = &w->session->producer;
+    if (r->op == SOPHIA_APP_READ) {
+        if (sophia_pull_event(p, r))
+            return -1;
+        if (p->loan.state.phase == RELEASE)
+            report("COLOUR outcome frame=%" PRIu64 " result=%s", p->loan.state.frame,
+                   p->loan.reason ? "Superseded" : "Accepted");
+        if (p->loan.state.phase == AVAILABLE) {
+            w->loan_deadline = 0;
+            if (p->loan.reason) {
+                redraw(w);
+                w->retry_at = now_ms() + 500;
+            }
+            report("COLOUR released frame=%" PRIu64 " slot=1 generation=%" PRIu64,
+                   p->loan.state.frame, p->loan.state.frame);
+            return 0;
+        }
+    } else if (r->op != SOPHIA_APP_WRITE || p->loan.state.phase != REQUEST)
+        return -1;
+    return sophia_app_read_pixel(p->app, SOPHIA_APP_PULL, p->loan.name);
+}
+#else
 enum { SLOT = 1, QUEUE = 16 };
 struct view {
     struct sm_px_configure size;
@@ -121,6 +175,7 @@ static int fits(const struct sm_px_producer *p, const struct sm_px_configure *si
     return x <= limits[PX_MAX_WIDTH] && y <= limits[PX_MAX_HEIGHT] &&
            sm_px_image_bytes(capacity, x ? x : 1, y ? y : 1);
 }
+#endif
 
 /* A pending pixel operation or Ack can return ESTALE before End.
  * Require Retired for this window on app-v1. Read it only once. */
@@ -147,8 +202,11 @@ static int event(struct window *w, const struct sophia_app_record *e)
         w->latest = (struct sm_px_configure){id, e->serial, e->width, e->height, e->scale};
         report("COLOUR configure serial=%" PRIu64 " width=%u height=%u scale=%u",
                e->serial, e->width, e->height, e->scale);
-        action = fits(w->growth.active, &w->latest,
-                      w->growth.active->channel.value[PX_MAX_SLOT_BYTES]) ? REDRAW : CLOSE;
+#ifdef SOPHIA_APPLICATION_PULL
+        action = sophia_pull_fits(&w->session->producer, w->latest) ? REDRAW : CLOSE_WINDOW;
+#else
+        action = fits(w->growth.active, &w->latest, w->growth.active->channel.value[PX_MAX_SLOT_BYTES]) ? REDRAW : CLOSE_WINDOW;
+#endif
     } else {
         action = input(&w->controls, e);
         if (e->kind == SOPHIA_APP_FOCUS)
@@ -165,17 +223,22 @@ static int event(struct window *w, const struct sophia_app_record *e)
     }
     if (action == REDRAW)
         redraw(w);
-    if (action == CLOSE) {
+    if (action == CLOSE_WINDOW) {
         const char *reason = e->kind == SOPHIA_APP_CONFIGURE ? "outside_grant" :
                              e->kind == SOPHIA_APP_CLOSE_REQUESTED ? "CloseRequested" : "Escape";
         report("COLOUR close serial=%" PRIu64 " reason=%s", e->serial, reason);
         w->closing = now_ms() + 5000;
     }
-    if (sophia_app_needs_ack(e))
+    if (sophia_app_needs_ack(e)) {
+#ifdef SOPHIA_APPLICATION_PULL
+        w->ack = 1;
+#endif
         return sophia_app_ack(app, id, e->serial);
+    }
     return sophia_app_read(app, id);
 }
 
+#ifndef SOPHIA_APPLICATION_PULL
 static int refused(struct window *w, uint32_t error)
 {
     if (!w->pending_write || w->retry)
@@ -199,11 +262,19 @@ static int refused(struct window *w, uint32_t error)
     return 0;
 }
 
+#endif
+
 static int dispatch(struct window *w, const struct sophia_app_result *r, int status, int *done)
 {
     struct sophia_app_client *app = &w->session->app;
     uint64_t id = w->latest.window;
     /* Retire makes window files stale while app-v1 still owes Retired. */
+#ifdef SOPHIA_APPLICATION_PULL
+    if (r->file == SOPHIA_APP_PULL)
+        return w->closing ? 0 : status ? -1 : receipt(w, r);
+    if (status)
+        return -1;
+#else
     if (r->file == SOPHIA_APP_PIXEL_RING) {
         if (w->closing)
             return 0;
@@ -225,17 +296,22 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
             return refused(w, r->remote_error);
         return -1;
     }
+#endif
     if (r->file == SOPHIA_APP_EVENTS) {
         if (r->op == SOPHIA_APP_READ)
             return event(w, &r->record);
         if (r->op == SOPHIA_APP_WRITE && w->retiring)
             return 0;
+#ifdef SOPHIA_APPLICATION_PULL
+        w->ack = 0;
+#endif
         if (r->op == SOPHIA_APP_WRITE && !w->closing)
             return sophia_app_read(app, id);
         if (r->op == SOPHIA_APP_WRITE && !w->retiring) {
             w->retiring = 1;
             return sophia_app_retire(app, id);
         }
+#ifndef SOPHIA_APPLICATION_PULL
     } else if (r->file == SOPHIA_APP_FRAMES) {
         if (r->op == SOPHIA_APP_READ)
             return receipt(w, r);
@@ -243,6 +319,7 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
             w->pending_write = 0;
             return 0;
         }
+#endif
     } else if (r->file == SOPHIA_APP_MAIN && w->retiring) {
         if (r->op == SOPHIA_APP_WRITE)
             return sophia_app_read(app, 0);
@@ -262,13 +339,20 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
 
 int run_window(struct session *s)
 {
+#ifdef SOPHIA_APPLICATION_PULL
+    struct window w = {.session = s, .latest = s->first};
+#else
     struct window w = {.session = s, .latest = s->first, .frame = 12};
     w.growth = (struct growth){.session = s, .active = &s->producer,
                                .other = &s->spare, .number = s->producer.request};
+#endif
     uint64_t id = w.latest.window;
     struct sophia_app_client *app = &s->app;
     redraw(&w);
-    if (draw(&w) || sophia_app_read_pixel(app, SOPHIA_APP_FRAMES, id) ||
+    if (draw(&w) ||
+#ifndef SOPHIA_APPLICATION_PULL
+        sophia_app_read_pixel(app, SOPHIA_APP_FRAMES, id) ||
+#endif
         sophia_app_read(app, id) || sophia_app_read_pixel(app, SOPHIA_APP_PIXEL_CHANNEL, 0))
         return -1;
     for (;;) {
@@ -287,8 +371,21 @@ int run_window(struct session *s)
             if (done)
                 return 0;
         }
-        if ((!w.closing && growth_tick(&w.growth)) || draw(&w) || (w.closing && now_ms() >= w.closing))
+#ifndef SOPHIA_APPLICATION_PULL
+        if (!w.closing && growth_tick(&w.growth))
             return -1;
+#endif
+        if (draw(&w) || (w.closing && now_ms() >= w.closing))
+            return -1;
+#ifdef SOPHIA_APPLICATION_PULL
+        uint64_t end = w.closing ? w.closing : w.loan_deadline;
+        if (end && now_ms() >= end)
+            return -1;
+        if (!end && !w.ack)
+            end = w.retry_at;
+        struct pollfd p[] = {interest(app->wire), {s->image, POLLIN, 0}};
+        if (wait_until(p, 2, end) < 0)
+#else
         if (!w.closing && w.retry && now_ms() >= w.retry && submit(&w))
             return -1;
         int receiving = !w.closing && w.growth.stage == SOURCE;
@@ -299,12 +396,17 @@ int run_window(struct session *s)
         if (!w.closing && w.growth.retry && (!wake || w.growth.retry < wake))
             wake = w.growth.retry;
         if (wait_until(p, 2, wake) < 0)
+#endif
             return -1;
         if (p[1].revents & POLLHUP) {
             report("COLOUR disconnected");
             return 0;
         }
+#ifdef SOPHIA_APPLICATION_PULL
+        if (p[1].revents)
+#else
         if (p[1].revents && (!receiving || p[1].revents != POLLIN || growth_source(&w.growth)))
+#endif
             return -1;
     }
 }

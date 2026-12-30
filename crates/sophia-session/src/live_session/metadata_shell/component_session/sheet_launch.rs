@@ -112,7 +112,11 @@ impl Startup {
         roles: &[ShellComponentConfig],
         policy: ShellContentAdmissionPolicy,
     ) -> Self {
-        let release = installed();
+        let release = if cfg!(feature = "native-pixel-pull") {
+            None
+        } else {
+            installed()
+        };
         let owner = release.as_ref().and_then(|_| {
             connect_owner()
                 .map_err(|_| {

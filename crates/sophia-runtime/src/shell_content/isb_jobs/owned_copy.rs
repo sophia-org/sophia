@@ -126,14 +126,13 @@ impl OwnedCopyImageJobs {
     ) -> Result<crate::ContentFrameAdmission, crate::ContentCandidateError> {
         let slot = self.pending.iter_mut().find(|slot| slot.is_none());
         let (decision, admission) = registry.reserve_frame_commit(
-            worker,
+            Some((worker, deadline)),
             ring,
             input,
             response_room,
             slot.is_some(),
             source_error,
             now,
-            deadline,
             #[cfg(any(test, feature = "experimental-combined-frame-job"))]
             combined,
         )?;

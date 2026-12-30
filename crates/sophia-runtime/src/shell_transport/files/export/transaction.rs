@@ -21,7 +21,7 @@ impl ShellFiles {
         let id = self.reuse_writer.as_ref().ok_or(Errno::ESTALE)?.id;
         // Expire and validate the existing token even for an accepted retry.
         self.read_reusable_transaction(id, 0, 0)?;
-        if self.submission_revision() != SHELL_FRAME_REVISION {
+        if self.submission_revision() != SHELL_FRAME_REVISION || self.retained_frames() {
             return Err(Errno::EACCES);
         }
         let record = decode_shell_file_record_at_revision(

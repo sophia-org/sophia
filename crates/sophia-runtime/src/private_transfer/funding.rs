@@ -1,11 +1,14 @@
 //! A transfer owns one queue and two destinations per target. Reserve
 //! the set once, then give each image its own debit and return place.
-use super::{Failure, Grant, ImageBudget, ImageCharge, SurfaceId, Target, image_charge};
+use super::{
+    Failure, Grant, ImageBudget, ImageCharge, QueueCharge, SurfaceId, Target, image_charge,
+};
 use std::sync::Arc;
 
 pub(crate) struct Funding<T> {
     pub(crate) grant: Grant,
-    pub(crate) queue: Arc<ImageCharge>,
+    pub(crate) queue: Arc<QueueCharge>,
+    pub(crate) source: Option<ImageCharge>,
     pub(super) surface: SurfaceId,
     pub(super) allowance: usize,
     pub(super) destinations: [(ImageCharge, T); 2],
@@ -15,8 +18,9 @@ impl Funding<()> {
     pub(crate) fn supplied<const N: usize>(
         grants: [Grant; N],
         budget: &ImageBudget,
+        prepaid: Option<&Arc<QueueCharge>>,
     ) -> Result<[Self; N], Failure> {
-        Self::reserve(grants, budget, |_| Ok(0), || Ok(()))
+        Self::reserve(grants, budget, prepaid, |_| Ok(0), || Ok(()))
     }
 }
 
@@ -25,10 +29,12 @@ impl Funding<crate::window_image::disposal::Ticket> {
     pub(crate) fn resident<const N: usize>(
         grants: [Grant; N],
         budget: &ImageBudget,
+        prepaid: Option<&Arc<QueueCharge>>,
     ) -> Result<[Self; N], Failure> {
         Self::reserve(
             grants,
             budget,
+            prepaid,
             |capacity| {
                 sophia_linux_peer::ResidentPixels::extent(capacity).map_err(|err| {
                     match err.kind() {
@@ -46,11 +52,16 @@ impl<T> Funding<T> {
     fn reserve<const N: usize>(
         grants: [Grant; N],
         budget: &ImageBudget,
+        prepaid: Option<&Arc<QueueCharge>>,
         extent: impl Fn(usize) -> Result<usize, Failure>,
         mut place: impl FnMut() -> Result<T, Failure>,
     ) -> Result<[Self; N], Failure> {
         let first = *grants.first().ok_or(Failure::Invalid)?;
-        let mut required = first.queue_bytes;
+        let mut required = match prepaid {
+            Some(queue) if queue.covers_queue(budget, first.queue_bytes) => 0,
+            Some(_) => return Err(Failure::Invalid),
+            None => first.queue_bytes,
+        };
         let mut plans = Vec::with_capacity(N);
         for grant in grants {
             let scope = grant.scope;
@@ -83,7 +94,10 @@ impl<T> Funding<T> {
         // No storage is touched until all accounts and all return places
         // agree. A failed split or place drops the whole unfinished set.
         let mut debit = budget.reserve(required).map_err(|_| Failure::Budget)?;
-        let queue = Arc::new(debit.split(first.queue_bytes).ok_or(Failure::Invalid)?);
+        let queue = match prepaid {
+            Some(queue) => queue.clone(),
+            None => QueueCharge::local(debit.split(first.queue_bytes).ok_or(Failure::Invalid)?),
+        };
         let mut funded = Vec::with_capacity(N);
         for (grant, surface, charge) in plans {
             let mut destination = || {
@@ -94,6 +108,7 @@ impl<T> Funding<T> {
                 grant,
                 queue: queue.clone(),
                 surface,
+                source: None,
                 allowance: usize::try_from(charge).map_err(|_| Failure::Invalid)?,
                 destinations: [destination()?, destination()?],
             });

@@ -1,0 +1,30 @@
+// Shell bar transfer, revision 18. Ordinary envelopes keep api_version 1.
+// Offsets in bytes. Untagged integers are little-endian. No implied padding.
+profile "sophia-shell-transfer-v1" revision=18 required=0x08000781 welcome=0x08000783 byte-order="little" {
+    control "pixel-transfer-v1" {
+        prefix magic=0 length-u32=4 connection-u64=8 grant-u64=16 channel-u64=24
+        read "ST1D" size="40 + 48 * targets" {
+            u64 offset=32 "topology"
+            repeat offset=40 size=48 min=1 max=2 {
+                u64 offset=0 "allocation" "allocation-generation" "output" "output-generation" "width" "height"
+            }
+        }
+        write "ST1O" size=128 {
+            u64 offset=32 "number" "resource" "generation" "allocation" "allocation-generation" "output" "output-generation" "topology"
+            i32 offset=96 "width" "height" "stride" "format" "x" "y" "damage-width" "damage-height"
+        }
+        // The two events below use the ordinary journal sequence and ACK.
+        event "ST1Q" size=96 {
+            u64 offset=32 "sequence" "number" "resource" "generation"
+            i32 offset=64 "x" "y" "width" "height"
+            u64 offset=80 "bytes" "zero"
+        }
+        event "ST1R" size=96 {
+            u64 offset=32 "sequence" "number" "resource" "generation" "zero" "zero" "zero" "reason"
+        }
+    }
+    stream "pixel-v1.sock" {
+        u64 offset=0 "number" "bytes"
+        bytes offset=16 size="bytes" format="premultiplied-bgra"
+    }
+}

@@ -43,9 +43,17 @@
 #![deny(unsafe_code)]
 
 mod mapping;
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+mod pull;
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(not(target_os = "linux"), path = "refused.rs")]
 mod storage;
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+#[doc(hidden)]
+pub use mapping::ExclusivePanel;
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+#[doc(hidden)]
+pub use pull::PullSource;
 
 use std::os::fd::{AsFd, OwnedFd};
 

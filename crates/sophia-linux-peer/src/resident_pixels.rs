@@ -1,5 +1,6 @@
 //! Private t533 experiment. One allocation for one destination, in the
-//! receiver only. No file, export operation, address or length from a peer.
+//! receiver only. The opt-in pull variant shares a fresh destination only
+//! with the trusted intake child. No address, length or file from a peer.
 //! This tests the backing of the private image. It says nothing about the
 //! transfer channel or eligibility for a production grant.
 use std::io;
@@ -54,11 +55,15 @@ impl ResidentPixels {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use linux::intake;
 #[cfg(target_os = "linux")]
 pub use linux::{ResidentPixels, pins::PinFailure};
 
 #[cfg(target_os = "linux")]
 mod linux {
+    #[cfg(target_arch = "x86_64")]
+    pub mod intake;
     pub(super) mod pins;
     use super::{ResidentReserveError, io};
 
@@ -88,10 +93,13 @@ mod linux {
         extent: usize,
         visible: usize,
         pin: Option<pins::Slot>,
+        #[cfg(target_arch = "x86_64")]
+        intake: Option<Box<intake::Destination>>,
     }
 
-    // SAFETY: private anonymous pages have no handle and the address stays
-    // here. Moving the owner leaves the mapping intact. Mutation needs &mut.
+    // SAFETY: moving the owner leaves the mapping intact. A helper can
+    // write only after begin takes &mut and disables slice access. Only
+    // its matching completion can reopen access after write protection.
     unsafe impl Send for ResidentPixels {}
     // SAFETY: shared references expose only immutable slices. Unmapping
     // requires the last owner to drop, after all such borrows have ended.
@@ -157,6 +165,8 @@ mod linux {
                 extent,
                 visible: length,
                 pin: None,
+                #[cfg(target_arch = "x86_64")]
+                intake: None,
             };
             // SAFETY: these calls cover exactly the pages the mapping owns.
             // The owner guard unmaps on every error. Child launches should
@@ -183,17 +193,23 @@ mod linux {
             if let Some(slot) = self.pin.take() {
                 slot.remove()?;
             }
+            #[cfg(target_arch = "x86_64")]
+            drop(self.intake.take());
             // SAFETY: only release (with Drop disarmed) and Drop call this.
             unsafe { unmap(self.base.as_ptr(), self.extent) }
         }
 
         pub fn bytes(&self) -> &[u8] {
+            #[cfg(target_arch = "x86_64")]
+            assert!(self.intake.as_ref().is_none_or(|d| !d.writing));
             // SAFETY: the initialized, mapped prefix lives at least as long
             // as this borrow, and there is no other path to a writable alias.
             unsafe { std::slice::from_raw_parts(self.base.as_ptr().cast(), self.visible) }
         }
 
         pub fn bytes_mut(&mut self) -> &mut [u8] {
+            #[cfg(target_arch = "x86_64")]
+            assert!(self.intake.is_none(), "intake destination");
             // SAFETY: the unique borrow excludes all readers and spans only
             // the checked payload. Padding is never handed to the receiver.
             unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr().cast(), self.visible) }

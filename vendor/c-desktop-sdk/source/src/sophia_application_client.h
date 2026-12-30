@@ -20,7 +20,10 @@ enum sophia_app_file {
     SOPHIA_APP_LABEL,
     SOPHIA_APP_PIXEL_CHANNEL,
     SOPHIA_APP_PIXEL_RING,
-    SOPHIA_APP_FRAMES
+    SOPHIA_APP_FRAMES,
+#ifdef SOPHIA_APPLICATION_PULL
+    SOPHIA_APP_PULL
+#endif
 };
 enum sophia_app_op {
     SOPHIA_APP_WALK = 1,
@@ -48,6 +51,10 @@ struct sophia_app_slot {
     uint64_t window, serial, ack;
     uint32_t fid, iounit, generation, length;
     int opened, ended, creating;
+#ifdef SOPHIA_APPLICATION_PULL
+    uint64_t configure;
+    uint32_t width, height, scale;
+#endif
 };
 struct sophia_app_client {
     struct sophia_9p_client *wire;

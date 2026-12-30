@@ -93,7 +93,7 @@ fn panel_default_wire_refuses_lean_then_negotiates_it_on_recovery() {
             let welcome = result.unwrap();
             assert_eq!(welcome.selected_revision, 13);
             assert_eq!(welcome.capabilities & mask, mask);
-            assert_eq!(welcome.capabilities & (1 << 25), 0);
+            assert_eq!(welcome.capabilities & ((1 << 25) | (1 << 27)), 0);
             while !peer.is_finished() {
                 owner
                     .with_connection(key, |transport| transport.poll_io().unwrap())

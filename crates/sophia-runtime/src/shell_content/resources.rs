@@ -64,6 +64,11 @@ pub use backing::SheetKey;
     feature = "experimental-panel-transfer"
 ))]
 mod panel;
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+pub use panel::frames::PanelFrameLane;
 #[cfg(any(
     test,
     feature = "test-support",
@@ -129,6 +134,11 @@ pub struct ContentResourceStore {
     /// Accepted resources carrying an intent record, held or not.
     #[cfg(feature = "experimental-native-frame-transaction")]
     intent_records: usize,
+    #[cfg(all(
+        feature = "experimental-panel-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub(super) panel_pair: Option<std::sync::Arc<()>>,
     last_now: u64,
     revoked: bool,
 }
@@ -201,6 +211,11 @@ impl ContentResourceStore {
             response_credits: 0,
             #[cfg(feature = "experimental-native-frame-transaction")]
             intent_records: 0,
+            #[cfg(all(
+                feature = "experimental-panel-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            panel_pair: None,
             last_now: 0,
             revoked: false,
         })
@@ -279,6 +294,13 @@ impl ContentResourceStore {
         });
     }
 
+    fn is_next_generation(&self, key: ContentResourceId) -> bool {
+        match self.high_water.get(&key.id) {
+            Some(generation) => generation.checked_add(1) == Some(key.generation),
+            None => key.id > self.greatest_id && key.generation == 1,
+        }
+    }
+
     /// Reserve bounded custody for a sealed source. Every successful reservation
     /// needs complete_isb, even if no worker starts; stopping cannot release a
     /// worker's mapping or charge before that handoff.
@@ -294,11 +316,7 @@ impl ContentResourceStore {
         if key.id == 0 || key.generation == 0 {
             return Err(ContentStoreError::Malformed);
         }
-        let fresh = match self.high_water.get(&key.id) {
-            Some(generation) => generation.checked_add(1) == Some(key.generation),
-            None => key.id > self.greatest_id && key.generation == 1,
-        };
-        if !fresh {
+        if !self.is_next_generation(key) {
             return Err(ContentStoreError::Stale);
         }
         if !self.high_water.contains_key(&key.id)

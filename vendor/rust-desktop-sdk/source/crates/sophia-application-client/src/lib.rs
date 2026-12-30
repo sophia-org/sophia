@@ -43,6 +43,8 @@ pub enum File {
     Label(u64),
     Keymap,
     PixelChannel,
+    #[cfg(feature = "experimental-pixel-pull")]
+    PixelPull(u64),
     PixelRing(u64),
     Frames(u64),
 }
@@ -125,6 +127,8 @@ struct Open {
     unit: u32,
     last: u64,
     ack: Option<u64>,
+    #[cfg(feature = "experimental-pixel-pull")]
+    configure: Option<(u64, u32, u32, u32)>,
     ended: bool,
     pin: Option<(u32, u32)>,
 }
@@ -148,8 +152,18 @@ enum PixelFiles {
     V1,
     V2,
     V2Opened,
+    #[cfg(feature = "experimental-pixel-pull")]
+    Pull,
 }
 impl PixelFiles {
+    fn pull(self) -> bool {
+        #[cfg(feature = "experimental-pixel-pull")]
+        if self == Self::Pull {
+            return true;
+        }
+        false
+    }
+
     fn v2(self) -> bool {
         matches!(self, Self::V2 | Self::V2Opened)
     }
@@ -157,6 +171,8 @@ impl PixelFiles {
 
 pub struct Client {
     pixels: PixelFiles,
+    #[cfg(feature = "experimental-pixel-pull")]
+    pull_channel: Option<sophia_shell_protocol::pixel_ring::Channel>,
     channel_generation: u64,
     channel_ready: bool,
     pipe: Pipeline,
@@ -186,6 +202,8 @@ impl Client {
             files: BTreeMap::new(),
             pending: BTreeMap::new(),
             pixels: PixelFiles::Unselected,
+            #[cfg(feature = "experimental-pixel-pull")]
+            pull_channel: None,
             channel_generation: 0,
             channel_ready: false,
             last_request: 0,
@@ -261,7 +279,18 @@ impl Client {
     }
 
     fn can_submit(&self) -> bool {
-        !self.pixels.v2() || self.channel_ready
+        !(self.pixels.v2() || self.pixels.pull()) || self.channel_ready
+    }
+
+    /// Select the single-source channel before any pixel walk or Create.
+    /// There is no fallback after selection, including a failed walk.
+    #[cfg(feature = "experimental-pixel-pull")]
+    pub fn select_pull(&mut self) -> Result<(), Error> {
+        if self.failed || self.pixels != PixelFiles::Unselected {
+            return Err(Error::Invalid);
+        }
+        self.pixels = PixelFiles::Pull;
+        Ok(())
     }
 
     pub fn open(&mut self, file: File) -> Result<(), Error> {
@@ -272,16 +301,37 @@ impl Client {
             return Err(Error::Busy);
         }
         if (file == File::PixelChannel && self.pixels == PixelFiles::V2Opened)
-            || (matches!(file, File::PixelRing(_) | File::Frames(_)) && !self.can_submit())
+            || (matches!(file, File::PixelRing(_) | File::Frames(_))
+                && (!self.can_submit() || self.pixels.pull()))
         {
             return Err(Error::Invalid);
         }
         let (tag, fid) = match file {
             File::Main => self.pipe.walk(self.root, &[b"app-v1"])?,
             File::Keymap => self.pipe.walk(self.root, &[b"keymap"])?,
+            #[cfg(feature = "experimental-pixel-pull")]
+            File::PixelPull(window) => {
+                if !self.pixels.pull() || !self.channel_ready || window == 0 {
+                    return Err(Error::Invalid);
+                }
+                let events = self.ready(File::Events(window), Operation::Read)?;
+                if events.configure.is_none() || events.ack.is_some() {
+                    return Err(Error::Invalid);
+                }
+                self.pipe.walk(
+                    self.root,
+                    &[
+                        b"windows",
+                        format!("{window:016x}").as_bytes(),
+                        b"pixel-pull-v1",
+                    ],
+                )?
+            }
             File::PixelChannel => self.pipe.walk(
                 self.root,
-                &[if self.pixels.v2() {
+                &[if self.pixels.pull() {
+                    b"pixel-channel-pull-v1"
+                } else if self.pixels.v2() {
                     b"pixel-channel-v2"
                 } else {
                     b"pixel-channel-v1"
@@ -319,6 +369,8 @@ impl Client {
                 unit: 0,
                 last: 0,
                 ack: None,
+                #[cfg(feature = "experimental-pixel-pull")]
+                configure: None,
                 ended: false,
                 pin: None,
             },
@@ -327,6 +379,10 @@ impl Client {
         Ok(())
     }
     pub fn clunk(&mut self, file: File) -> Result<(), Error> {
+        #[cfg(feature = "experimental-pixel-pull")]
+        if self.pixels.pull() && matches!(file, File::PixelChannel | File::PixelPull(_)) {
+            return Err(Error::Invalid);
+        }
         if file == File::Main && self.outstanding.is_some() {
             return Err(Error::Busy);
         }
@@ -431,6 +487,8 @@ impl Client {
     pub fn read(&mut self, file: File) -> Result<(), Error> {
         let count = match file {
             File::Main | File::Events(_) => 48,
+            #[cfg(feature = "experimental-pixel-pull")]
+            File::PixelPull(_) if self.channel_ready => 96,
             _ => file.pixel_read().ok_or(Error::Invalid)?.1,
         };
         let f = self.ready(file, Operation::Read)?;
@@ -524,6 +582,8 @@ impl Client {
                 };
                 if f.unit
                     < match file {
+                        #[cfg(feature = "experimental-pixel-pull")]
+                        File::PixelPull(_) => 128,
                         File::Keymap => 16,
                         File::Label(_) => 1,
                         _ => file.pixel_read().map_or(48, |(_, n)| n),
@@ -541,6 +601,13 @@ impl Client {
                 f.ack = None;
                 ResultData::Written
             }
+            #[cfg(feature = "experimental-pixel-pull")]
+            (Read, Reply::Read(data)) if matches!(file, File::PixelPull(_)) => {
+                if !matches!(data.len(), 88 | 96) {
+                    return Err(Error::BadReply);
+                }
+                ResultData::Pixel(data)
+            }
             (Read, Reply::Read(data)) if file.pixel_read().is_some() => {
                 let (family, _) = file.pixel_read().ok_or(Error::BadReply)?;
                 let serial = if self.pixels.v2() && matches!(file, File::PixelRing(_)) {
@@ -556,6 +623,10 @@ impl Client {
                         .map_err(|_| Error::BadReply)?;
                     match record {
                         Pixel::Channel(c) if f.last == 0 => {
+                            #[cfg(feature = "experimental-pixel-pull")]
+                            if self.pixels.pull() {
+                                self.pull_channel = Some(*c);
+                            }
                             self.channel_generation = c.epochs.channel_generation;
                             c.serial
                         }
@@ -614,6 +685,15 @@ impl Client {
                         }
                     }
                     Body::Event { event, .. } => {
+                        #[cfg(feature = "experimental-pixel-pull")]
+                        if let Event::Configure {
+                            width,
+                            height,
+                            scale,
+                        } = event
+                        {
+                            f.configure = Some((record.serial, width, height, scale));
+                        }
                         f.ack = event.needs_ack().then_some(record.serial);
                         f.ended = matches!(event, Event::End { .. });
                     }

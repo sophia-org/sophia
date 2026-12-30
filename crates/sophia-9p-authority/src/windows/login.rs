@@ -37,7 +37,16 @@ impl WindowExport {
     /// Lets a verified login attach `connection`, until `revoke` or its close.
     /// The owner calls it once for a connection, and never after `revoke`:
     /// that alone keeps a revocation final when the client resets the protocol.
+    /// A build with `native-pixel-pull` alone gives a ring grant no pixel path.
     pub fn expect(&mut self, connection: ConnectionId, images: ImagePath) {
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            not(any(test, feature = "test-support"))
+        ))]
+        let images = match images {
+            ImagePath::Granted(grant) if grant.uses_ring() => ImagePath::Unproved,
+            images => images,
+        };
         self.expected.insert(connection, images);
     }
 }

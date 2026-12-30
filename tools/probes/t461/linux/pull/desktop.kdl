@@ -1,0 +1,45 @@
+schema 1
+policy {
+    layout scroller
+    gaps 8
+    view-count 3
+}
+shell {
+    enabled #true
+    content #true
+    content-input #true
+    panel 24
+}
+shortcut {
+    profile triad-daily-driver
+    bind Super+F9 { launch "focus-demo"; }
+    bind Super+F10 { launch "colour-c"; }
+    bind Super+F11 { launch "colour-rs"; }
+    bind Super+Space session:application-launcher
+}
+session {
+    window-manager "@bin@/hagia"
+    shell-component "bar" "bar" {
+        executable "@bin@/lom"
+        config "/bar.kdl"
+        transport "9p2000.L"
+        gpu "denied"
+        reservation "top" 24
+    }
+    shell-component "menu" "application-launcher" {
+        executable "@bin@/bemenu-sophia"
+        transport "9p2000.L"
+        gpu "denied"
+    }
+    application-catalog "trial"
+    application "focus-demo" { exec "@bin@/sophia-focus-demo" "--native"; }
+    application "colour-c" { exec "@bin@/sophia-colour-c" "--native"; }
+    application "colour-rs" { exec "@bin@/sophia-colour-rs" "--native"; }
+    startup
+}
+input { inherit-sophia #true; }
+output {
+    availability "adaptive"
+    inherit-sophia #true
+}
+broker { enabled #false; }

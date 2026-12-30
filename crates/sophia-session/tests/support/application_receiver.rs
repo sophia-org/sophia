@@ -1,11 +1,17 @@
-//! Private ordinary-window proof. The fixture supplies a byte stream and
-//! backing receipt. The window export checks the grant and Configure.
+//! Private ordinary-window proof. The fixture supplies the byte stream.
+//! The export checks the grant and Configure for either kind of backing.
 use super::*;
 use sophia_runtime::private_transfer::{
     Failure, Grant, Input, MAX_TURN, Offer, Receiver, Request, Scope, Step, Target,
 };
 use std::io::{self, IoSliceMut, Read};
 use std::os::unix::net::UnixStream;
+
+pub(super) enum Backing {
+    Supplied,
+    #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+    Resident,
+}
 
 struct Stream(UnixStream);
 
@@ -29,6 +35,7 @@ impl Owner {
         serial: u64,
         input: UnixStream,
         capacity: usize,
+        backing: Backing,
     ) -> Result<(), Failure> {
         if !self.images.is_open() {
             return Err(Failure::Stale);
@@ -56,23 +63,42 @@ impl Owner {
             channel: epochs.channel_generation,
             target: Target::Window(window.surface),
         };
+        input.set_nonblocking(true).map_err(|_| Failure::Link)?;
+        // Both values are allowances. Neither bounds the sender's kernel cost.
+        let queue_bytes = match backing {
+            Backing::Supplied => MAX_TURN as u64,
+            #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+            Backing::Resident => {
+                use std::os::fd::AsFd;
+                sophia_linux_peer::byte_stream::restrict(input.as_fd())
+                    .map_err(|_| Failure::Link)?;
+                let size = rustix::net::sockopt::socket_recv_buffer_size(&input)
+                    .map_err(|_| Failure::Link)?;
+                (size as u64).max(MAX_TURN as u64)
+            }
+        };
         let grant = Grant {
             scope,
             max_width: limits.max_width.try_into().map_err(|_| Failure::Invalid)?,
             max_height: limits.max_height.try_into().map_err(|_| Failure::Invalid)?,
             capacity,
-            // Fixture allowance only, not evidence of host socket accounting.
-            queue_bytes: MAX_TURN as u64,
+            queue_bytes,
         };
-        input.set_nonblocking(true).map_err(|_| Failure::Link)?;
         let released = self.images.released.clone();
-        let receiver = Receiver::supplied(
-            Stream(input),
-            grant,
-            &self.images.budget,
-            |bytes| bytes.len(),
-            move || released(),
-        )?;
+        let wake = move || released();
+        let receiver = match backing {
+            Backing::Supplied => Receiver::supplied(
+                Stream(input),
+                grant,
+                &self.images.budget,
+                |bytes| bytes.len(),
+                wake,
+            ),
+            #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+            Backing::Resident => {
+                Receiver::resident_window(Stream(input), grant, &self.images.budget, wake)
+            }
+        }?;
         self.receivers.insert(
             name,
             Some(Transfer {

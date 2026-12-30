@@ -153,6 +153,7 @@ static int pixel(enum sophia_app_file file, uint64_t window, struct sophia_app_r
     return sophia_app_read_pixel(&session.app, file, window) || expect(file, SOPHIA_APP_READ, r);
 }
 
+#ifndef SOPHIA_APPLICATION_PULL
 /* Accept exactly one complete packet and one close-on-exec descriptor.
  * Account for padding in CMSG_SPACE, which can fit more than one fd. */
 int source(unsigned char bytes[72], uint64_t end)
@@ -192,10 +193,18 @@ int source(unsigned char bytes[72], uint64_t end)
     return -1;
 }
 
+#endif
+
 static int hello(struct sophia_app_result *ready)
 {
     struct sophia_app_result r;
     unsigned char packet[40];
+#ifdef SOPHIA_APPLICATION_PULL
+    struct sophia_pull *producer = &session.producer;
+    if (open_file(SOPHIA_APP_PIXEL_CHANNEL, 0) || pixel(SOPHIA_APP_PIXEL_CHANNEL, 0, &r) ||
+        sophia_pull_hello(producer, &session.app, &r, packet))
+        return -1;
+#else
     struct sm_px_producer *producer = &session.producer;
     report("COLOUR opt_in version=2 risks=desktop_stall,loss_of_desktop_session");
     if (sophia_app_accept_stall_and_session_loss_v2(&session.app) ||
@@ -203,15 +212,21 @@ static int hello(struct sophia_app_result *ready)
         sm_px_accept_stall_and_session_loss_v2(producer, r.data, r.bytes, packet))
         return -1;
     session.settings = r;
+#endif
     char leaf[65] = {0};
     const struct sm_px_record *c = &producer->channel;
     memcpy(leaf, c->endpoint, c->value[PX_ENDPOINT_LENGTH]);
     deadline = now_ms() + c->value[PX_HELLO_TIMEOUT_MS];
     session.image = sophia_ns_image_channel(directory, &names, "roles/application", leaf);
+#ifdef SOPHIA_APPLICATION_PULL
+    if (session.image < 0 || sophia_pull_send(producer, session.image, packet))
+        return -1;
+#else
     if (session.image < 0 || send(session.image, packet, sizeof packet,
                                 MSG_DONTWAIT | MSG_NOSIGNAL) != (ssize_t)sizeof packet)
         return -1;
-    return pixel(SOPHIA_APP_PIXEL_CHANNEL, 0, ready);
+#endif
+    return pixel(SOPHIA_APP_PIXEL_CHANNEL, 0, ready) || !session.app.channel_ready;
 }
 
 static int read_retired(uint64_t w, unsigned cause)
@@ -278,6 +293,7 @@ static int create(int *ended)
     return confirm_end(w, 0);
 }
 
+#ifndef SOPHIA_APPLICATION_PULL
 static int retire_unallocated(uint64_t w, const char *reason)
 {
     report("COLOUR close reason=%s", reason);
@@ -303,6 +319,23 @@ static int first_answer(uint64_t w, struct sophia_app_result *answer)
     return confirm_end(w, 0) ? -1 : 1;
 }
 
+#else
+static int pull_window(void)
+{
+    struct sophia_app_result discovery;
+    struct pollfd p = {session.image, POLLIN, 0};
+    uint64_t id = session.first.window;
+    if (wait_until(&p, 1, deadline) != 1 || p.revents != POLLIN ||
+        sophia_pull_receive(&session.producer, id) ||
+        open_file(SOPHIA_APP_PULL, id) || pixel(SOPHIA_APP_PULL, id, &discovery) ||
+        sophia_pull_bind(&session.producer, &discovery))
+        return -1;
+    report("COLOUR pull version=19 capacity=%zu", session.producer.capacity);
+    return run_window(&session);
+}
+#endif
+
+#ifndef SOPHIA_APPLICATION_PULL
 static int ring(const struct sophia_app_result *ready)
 {
     struct sm_px_producer *producer = &session.producer;
@@ -375,6 +408,8 @@ static int ring(const struct sophia_app_result *ready)
     return run_window(&session);
 }
 
+#endif
+
 int main(int argc, char **argv)
 {
     int status = -1;
@@ -388,15 +423,24 @@ int main(int argc, char **argv)
             deadline = now_ms() + 15000;
             int ended = 0;
             if (!create(&ended)) {
+#ifdef SOPHIA_APPLICATION_PULL
+                stage = "pull or window";
+                status = ended ? 0 : pull_window();
+#else
                 stage = "ring or window";
                 status = ended ? 0 : ring(&ready);
+#endif
             }
         }
     }
     if (status)
         report("COLOUR failed %s", stage);
+#ifdef SOPHIA_APPLICATION_PULL
+    sophia_pull_drop(&session.producer);
+#else
     sm_px_drop(&session.spare);
     sm_px_drop(&session.producer);
+#endif
     sophia_app_cancel(&session.app);
     if (relay.storage)
         sophia_9p_close(&relay);

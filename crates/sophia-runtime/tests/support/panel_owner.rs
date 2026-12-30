@@ -165,7 +165,7 @@ impl Bound {
                 })
                 .collect(),
             engine: EngineInstance::next().unwrap(),
-            budget: self.budget.clone(),
+            budget: test_budget(&self.budget),
             socket,
             report,
         }
@@ -360,7 +360,7 @@ fn losing_a_live_allocation_or_admission_during_receive_exposes_no_pixels() {
         let cfg = b.config(rx);
         b.start(cfg).unwrap();
         assert_eq!(b.watches(), 0);
-        let (_, file) = client.walk(root, &[b"pixel-trial"]).unwrap();
+        let (_, file) = client.walk(root, &[b"pixel-transfer-v1"]).unwrap();
         assert!(matches!(b.reply(&mut client),Reply::Walk(ref q) if q.len()==1));
         client.lopen(file, 2).unwrap();
         assert!(matches!(b.reply(&mut client), Reply::Lopen { .. }));
@@ -578,3 +578,11 @@ mod sheet;
 ))]
 #[path = "sheet_interop.rs"]
 mod sheet_interop;
+
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "launcher_reopen.rs"]
+mod launcher_reopen;

@@ -250,6 +250,14 @@ impl FileWire {
             self.progress += 1;
             return Ok(true);
         }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if self.pull.is_some() && self.event_buf.starts_with(b"SP1") {
+            return self.panel_notice();
+        }
         if let Err(error) = self.check_record_length(&self.event_buf) {
             self.event_fault = true;
             return Err(error);
@@ -658,6 +666,16 @@ impl FileWire {
         inbox: &mut VecDeque<Inbound>,
     ) -> Result<(), ShellClientError> {
         let (sequence, event) = self.decode_event(&record)?;
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if self.capabilities == super::pull::REQUIRED | 2
+            && self.ack_ready.checked_add(1) != Some(sequence)
+        {
+            return Err(ShellClientError::Protocol("panel journal gap"));
+        }
         if sequence <= self.ack_ready {
             return Err(ShellClientError::Protocol("event sequence did not rise"));
         }
@@ -683,6 +701,16 @@ impl FileWire {
         #[cfg(feature = "experimental-panel-transfer")]
         if matches!(event, Event::Transfer(_)) {
             return self.apply_event(sequence, event, inbox, true);
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if let Some(p) = &mut self.pull
+            && matches!(event, Event::ResourceStatus(..))
+        {
+            p.phase.status(sequence, &record)?;
         }
         if matches!(event, Event::Image(_)) {
             return self.apply_event(sequence, event, inbox, true);

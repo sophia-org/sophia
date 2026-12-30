@@ -13,6 +13,26 @@ pub(super) fn validate_negotiated(
     #[cfg(feature = "experimental-panel-sheet")]
     crate::panel_sheet::accept(options, value)?;
     let caps = value.welcome.capabilities;
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-panel-pull"
+    ))]
+    if value.welcome.selected_revision == 19
+        || (caps | options.required_capabilities) & (1 << 28) != 0
+    {
+        return if options.minimum_revision == 19
+            && options.maximum_revision == 19
+            && value.welcome.selected_revision == 19
+            && options.required_capabilities == super::pull::REQUIRED
+            && caps == super::pull::REQUIRED | 2
+            && value.limits_published
+        {
+            Ok(())
+        } else {
+            Err(ShellClientError::MissingCapability)
+        };
+    }
     if (caps | options.required_capabilities)
         & (SHELL_FRAME_CAPABILITY
             | SHELL_FRAME_TERMINAL_ONLY_CAPABILITY
@@ -104,6 +124,16 @@ impl FileWire {
         value: &ShellFrameRecord,
     ) -> Result<Vec<Vec<u8>>, ShellClientError> {
         self.require_frame()?;
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if self.capabilities == super::pull::REQUIRED | 2
+            && !self.pull.as_ref().is_some_and(|p| p.allows(value))
+        {
+            return Err(ShellClientError::MissingCapability);
+        }
         if let Some(error) = &self.fatal {
             return Err(error.clone());
         }

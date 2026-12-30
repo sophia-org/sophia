@@ -47,6 +47,20 @@ fn start(
     launch: ProcessLaunchSpec,
     deadline: Instant,
 ) -> (RunningNamespaceClient, ServiceReference) {
+    start_with(
+        f,
+        launch,
+        deadline,
+        #[cfg(t461_slot)]
+        None,
+    )
+}
+fn start_with(
+    f: &mut Fixture,
+    launch: ProcessLaunchSpec,
+    deadline: Instant,
+    #[cfg(t461_slot)] guest: Option<(&str, std::os::fd::OwnedFd)>,
+) -> (RunningNamespaceClient, ServiceReference) {
     std::fs::write(
         f.root.join("recipe"),
         "namespace-recipe 1\nmount application roles/application\n",
@@ -64,15 +78,34 @@ fn start(
     let reference = endpoint.service.clone();
     request.approved.insert("application".into(), endpoint);
     request.launch = launch;
-    let mut pending = f
-        .service
-        .start(
-            request,
-            &mut f.auth.coordinator,
-            f.wake.notifier(),
-            Instant::now(),
+    let coordinator = &mut f.auth.coordinator;
+    let wake = f.wake.notifier();
+    let now = Instant::now();
+    #[cfg(not(t461_slot))]
+    let pending = f.service.start(request, coordinator, wake, now);
+    #[cfg(t461_slot)]
+    let pending = if let Some((group, pipe)) = guest {
+        use sophia_linux_peer::launch_limit::{LaunchLimit, Limits};
+        request.pipes = Some([std::fs::File::open("/dev/null").unwrap().into(), pipe]);
+        let limit = LaunchLimit::reserve(
+            "/cg/lab".as_ref(),
+            group.strip_prefix("/cg/lab/").unwrap(),
+            Limits {
+                memory: 512 << 20,
+                tasks: 64,
+            },
+            Limits {
+                memory: 32 << 20,
+                tasks: 6,
+            },
         )
         .unwrap();
+        f.service
+            .start_limited(request, coordinator, wake, now, limit)
+    } else {
+        f.service.start(request, coordinator, wake, now)
+    };
+    let mut pending = pending.unwrap();
     loop {
         assert!(Instant::now() < deadline, "application startup deadline");
         f.auth.tick();
@@ -411,6 +444,8 @@ fn window_child(name: &str, test: &str) -> (Bootstrap, ProcessLaunchSpec) {
 fn image_host(engine: sophia_runtime::EngineInstance) -> super::image_service::ImageHost {
     use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
     super::image_service::ImageHost {
+        #[cfg(t461_slot)]
+        trial: None,
         grant: super::images::tests::grant(),
         programs: super::reviewed_programs::ReviewedPrograms::new(&[]),
         account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
@@ -855,3 +890,26 @@ fn recipe_frame_child() {
     let outcome = draw(admitted.role, admitted.root, here, &drawings(), 2);
     assert!(matches!(outcome, Record::Outcome(o) if o.result == OutcomeResult::Accepted));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "parent launches this application through the recipe scheduler"]
+fn recipe_transfer_child() {
+    let view = PathBuf::from(std::env::var_os(NAMESPACE_DIRECTORY_ENV).unwrap());
+    let admitted = log_in();
+    std::env::set_current_dir(view.join("roles")).unwrap();
+    super::images::tests::transfer_client(admitted.role, admitted.root);
+}
+
+include!("window_transfer_cases.rs");
+
+#[cfg(all(t461_pull, feature = "native-pixel-pull"))]
+include!("native_colour_clients.rs");
+
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "window_failure.rs"]
+mod window_failure;

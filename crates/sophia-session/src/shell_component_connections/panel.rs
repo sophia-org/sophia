@@ -2,30 +2,59 @@
 //! No command from a shell selects this path. The ordinary replacement gets
 //! a new grant and returns through the unmodified image negotiation.
 use super::*;
-use sophia_runtime::{PanelFault, image_budget::ImageBudget, private_transfer::Step};
+use sophia_runtime::{PanelFault, private_transfer::Step};
+#[cfg(target_os = "linux")]
+use sophia_runtime::{image_budget::ImageBudget, private_transfer::PanelBudget};
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-// A display lease can outlive its trial. Keep the observer on the
-// component through rollback, with the original epoch for attribution.
-#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-pub(super) struct ReleaseMonitor {
-    epoch: u64,
-    budget: ImageBudget,
+// Disposable policy. One component can use the prototype's 16 allocation
+// slots. At two destinations each, 32 targets would fill a 64-place return
+// queue. Byte, lock and actual return-place checks remain independent.
+#[cfg(target_os = "linux")]
+pub(super) const COMPONENT_SOURCES: u64 = 16;
+#[cfg(target_os = "linux")]
+pub(super) const ALL_SOURCES: u64 = 32;
+
+// The private receiver counts both destinations and one queue allowance.
+// This bounds our reservations, not kernel memory. The ordinary resource
+// store still enforces its own resident and retiring limits.
+#[cfg(target_os = "linux")]
+pub(super) struct Accounts {
+    pub(super) bytes: ImageBudget,
+    pub(super) sources: ImageBudget,
 }
-#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-impl ReleaseMonitor {
+
+#[cfg(target_os = "linux")]
+impl Accounts {
+    pub(super) fn new() -> Self {
+        Self {
+            bytes: ImageBudget::new(64 * MIB),
+            sources: ImageBudget::new(ALL_SOURCES),
+        }
+    }
+
+    pub(super) fn for_slot(&self) -> PanelBudget {
+        PanelBudget {
+            bytes: self.bytes.clone(),
+            sources: self.sources.within(COMPONENT_SOURCES),
+        }
+    }
+
+    // The worker and its failure belong to the entire pool. A reader
+    // from an earlier grant can be the last one to release its bytes.
+    #[cfg(feature = "experimental-resident-transfer")]
     pub(super) fn report(&self) {
-        if let Some(reason) = self.budget.take_disposal_fault() {
+        if let Some(reason) = self.bytes.take_disposal_fault() {
             crate::session_eprintln!(
-                "sophia_panel_disposal schema=1 status=disabled epoch={} cause={reason}",
-                self.epoch
+                "sophia_panel_disposal schema=1 status=disabled cause={reason}"
             );
         }
     }
 }
+
 #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-impl Drop for ReleaseMonitor {
+impl Drop for Accounts {
     fn drop(&mut self) {
         self.report();
     }
@@ -42,6 +71,19 @@ fn registration_detail(result: Result<(), sophia_runtime::private_transfer::Fail
 
 #[derive(Default)]
 pub(super) struct Trial {
+    #[cfg(all(
+        any(test, feature = "native-pixel-pull"),
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub(super) pull: Option<sophia_runtime::private_transfer::PullPanel>,
+    #[cfg(all(
+        any(test, feature = "native-pixel-pull"),
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub(super) retained: bool,
     cause: Option<&'static str>,
     // Fallback only. A transfer failure or an earlier setup receipt
     // collected by close wins over the reason for pausing presentation.
@@ -85,7 +127,97 @@ impl Trial {
 }
 
 impl ShellComponentConnections {
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn prepare_native_pull(&mut self, slot: usize) -> Result<(), String> {
+        let c = self.connections.get_mut(slot).ok_or("unknown component")?;
+        if !matches!(
+            c.role,
+            ShellComponentRole::Bar | ShellComponentRole::ApplicationLauncher
+        ) {
+            return Err("unsupported native pixel role".into());
+        }
+        c.transport
+            .prepare_panel_listener()
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn native_pull_plan(
+        &self,
+        key: ComponentConnectionKey,
+    ) -> Result<
+        (
+            sophia_runtime::private_transfer::Grant,
+            sophia_runtime::private_transfer::PanelBudget,
+        ),
+        String,
+    > {
+        use sophia_runtime::private_transfer::{Grant, Pull, Receiver, Scope, Target};
+        self.require_phase(key, ComponentConnectionPhase::Reserved)
+            .map_err(|e| e.to_string())?;
+        let connection = &self.connections[key.slot];
+        // Allocate one slot before exec. An allocation later admitted on
+        // this exact connection must fit the slot in both axes and bytes.
+        let capacity = 4 << 20;
+        let grant = Grant {
+            scope: Scope {
+                connection: key.grant.connection_epoch,
+                grant: key.grant.content_grant_epoch,
+                channel: key.grant.content_grant_epoch,
+                target: Target::Component(sophia_protocol::SurfaceId::new(0, 1)),
+            },
+            max_width: 3840,
+            max_height: 2160,
+            capacity,
+            queue_bytes: Receiver::<Pull>::source_charge(capacity)
+                .map_err(|e| format!("source size: {e:?}"))?,
+        };
+        Ok((grant, connection.panel_budget.clone()))
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn bind_native_pull(
+        &mut self,
+        key: ComponentConnectionKey,
+        pull: sophia_runtime::private_transfer::PullPanel,
+    ) -> Result<(), String> {
+        self.require_phase(key, ComponentConnectionPhase::Reserved)
+            .map_err(|e| e.to_string())?;
+        let c = &mut self.connections[key.slot];
+        let retained = match c.role {
+            ShellComponentRole::Bar => true,
+            ShellComponentRole::ApplicationLauncher => false,
+            _ => return Err("unsupported native pixel role".into()),
+        };
+        if c.images.is_some() || c.trial.is_some() {
+            return Err("shell already has an image path".into());
+        }
+        c.trial = Some(Trial {
+            pull: Some(pull),
+            retained,
+            ..Trial::default()
+        });
+        Ok(())
+    }
+
     pub(crate) fn check_trial_profile(&self, slot: usize) -> Result<(), &'static str> {
+        // No host qualifies yet. Even a build with all experimental
+        // features must refuse before creating a listener or launching a bar.
+        if !cfg!(test) {
+            return Err("unqualified_session_transfer");
+        }
         let c = self.connections.get(slot).ok_or("unknown_component")?;
         #[cfg(all(
             feature = "experimental-panel-loan",
@@ -234,15 +366,23 @@ impl Connection {
         #[cfg(target_os = "linux")]
         {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
-            let budget = ImageBudget::new(64 * MIB);
+            let budget = self.panel_budget.clone();
+            #[cfg(all(
+                any(test, feature = "native-pixel-pull"),
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            if let Some(pull) = trial.pull.take() {
+                self.transport.arm_panel_pull(budget, tx, pull)?;
+                trial.reports = Some(rx);
+                return Ok(());
+            }
             #[cfg(not(feature = "experimental-resident-transfer"))]
             let armed = self.transport.arm_panel_stream(budget, tx);
             #[cfg(feature = "experimental-resident-transfer")]
             let armed = {
-                self.release_monitor = Some(ReleaseMonitor {
-                    epoch: key.grant.connection_epoch,
-                    budget: budget.clone(),
-                });
                 let limit = rustix::process::getrlimit(rustix::process::Resource::Memlock);
                 #[cfg(feature = "experimental-panel-default")]
                 let short = false;
@@ -266,7 +406,7 @@ impl Connection {
             }
             trial.reports = Some(rx);
             crate::session_eprintln!(
-                "sophia_panel_trial schema=1 status=listener slot={} connection_epoch={} revision=16",
+                "sophia_panel_trial schema=1 status=listener slot={} connection_epoch={} revision=18",
                 key.slot,
                 key.grant.connection_epoch
             );
@@ -285,10 +425,17 @@ impl Connection {
         let now = Instant::now();
         #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
         trial.observe_backing(key);
+        #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+        let critical = {
+            use crate::namespace_launch::pressure::{self, Role};
+            pressure::stop_new_reads(Role::Shell)
+        };
+        #[cfg(not(all(target_os = "linux", feature = "native-pixel-pull")))]
+        let critical = false;
         let step = self
             .transport
             .connection(epochs)
-            .service_panel_transfer(now, content_now_msec());
+            .service_panel_under_pressure(now, content_now_msec(), critical);
         match step {
             Ok(Some(Step::Progress)) if trial.request.is_none() => {
                 // Access to this identity means a matched protected stream
@@ -302,6 +449,16 @@ impl Connection {
                     "sophia_panel_trial schema=1 status=request connection_epoch={} number={number} output={output} matched_pid={pid}",
                     key.grant.connection_epoch
                 );
+            }
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Ok(None) if trial.request.is_some() && self.transport.panel_request().is_none() => {
+                // A dismissed launcher completed an issued read. The
+                // receiver discarded it, so there is no accepted frame.
+                trial.request = None;
             }
             Ok(Some(Step::Complete)) => {
                 let (number, output, start) = trial
@@ -325,4 +482,4 @@ impl Connection {
 }
 
 #[path = "../../tests/support/private_panel_link.rs"]
-mod tests;
+pub(crate) mod tests;

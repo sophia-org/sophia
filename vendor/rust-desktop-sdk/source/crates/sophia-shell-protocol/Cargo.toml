@@ -16,3 +16,6 @@ kdl = { workspace = true }
 
 [lints]
 workspace = true
+
+[features]
+experimental-pixel-records = []

@@ -290,3 +290,10 @@ fn revoke_after_the_last_byte_never_exposes_pixels() {
     assert!(store.quiescent());
     assert!(store.lease(grant(), resource_id(1)).is_err());
 }
+
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+#[path = "panel_frame.rs"]
+mod frames;

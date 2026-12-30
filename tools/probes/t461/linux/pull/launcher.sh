@@ -1,0 +1,64 @@
+#!/bin/bash
+# A trusted Bemenu ELF and a font. This command boots the disposable guest.
+set -euo pipefail
+umask 077
+[[ $# == 2 && $1 == /* && -f $1 && -x $1 && $2 == /*.ttf && -f $2 ]] || exit 2
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=3
+test "$(uname -sm)" = 'Linux x86_64' && test "$(id -u)" != 0 || exit 2
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here/../../../../.."
+root=$(mktemp -d)
+trap 'rm -rf -- "$root"' EXIT
+image="$root/image"
+mkdir -p "$image/usr/bin" "$image/usr/lib" "$image/usr/share/fonts"
+cc -O2 -static -Wall -Wextra -Werror "$here/intake.c" -o "$image/usr/bin/sophia-intake"
+build() {
+    cc -static -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -pthread "$here/$1.c" -o "$image/$2"
+}
+build ../../../../qemu_reroot reroot
+install -m 755 "$1" "$image/usr/bin/bemenu-sophia"
+install -m 644 "$2" "$image/usr/share/fonts/"
+cc -static -O2 -Wall -Wextra -Werror "$here/launcher_init.c" -o "$image/init"
+cargo-slot sophia cargo rustc --offline --locked --profile test --lib -p sophia-session \
+    --features native-pixel-pull --message-format=json-render-diagnostics \
+    -- -D warnings >"$root/build"
+exe=$(python3 -c '
+import json, sys
+[test] = [r["executable"] for r in map(json.loads,sys.stdin)
+          if r.get("target",{}).get("name") == "sophia_session" and r["profile"]["test"]]
+print(test)' <"$root/build")
+strip -o "$image/owner" "$exe"
+cp -L /boot/vmlinuz-6.18.71_1 "$root/kernel"
+sha256sum -c <<EOF
+23b880aa693264acd9d81c4858982803c36650eb3ad06471bc9d95c6e20aba2d  $root/kernel
+EOF
+(
+    cd "$image"
+    mkdir proc dev tmp cg etc
+    ln -s usr/lib lib64
+    ln -s usr/lib lib
+    ln -s lib usr/lib64
+    touch etc/ld.so.cache
+    install -m 755 /usr/bin/bwrap usr/bin/bwrap
+    chmod 755 usr/bin/sophia-intake owner init reroot
+    sdk=(usr/bin/bemenu-sophia)
+    for exe in owner usr/bin/bwrap "${sdk[@]}"; do
+        LC_ALL=C ldd "./$exe" >"$root/deps"
+        if grep -q 'not found' "$root/deps"; then
+            cat "$root/deps" >&2
+            exit 1
+        fi
+        cat "$root/deps"
+    done | awk '{for(i=1;i<=NF;i++)if($i~/^\//) print $i}' | sort -u >"$root/libs"
+    while read -r lib; do
+        dst="usr/lib/${lib##*/}"
+        if [[ -e $dst ]]; then cmp "$lib" "$dst"; else install -m 755 "$lib" "$dst"; fi
+    done <"$root/libs"
+    find . -type d -exec chmod 755 {} +
+    sha256sum usr/share/fonts/*
+    sha256sum init reroot usr/bin/sophia-intake owner usr/bin/bwrap "${sdk[@]}"
+    find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
+)
+sha256sum "$root/initrd"
+bash "$here/../boot.sh" "$root"
+python3 "$here/launcher_check.py" "$root/console"

@@ -60,6 +60,46 @@ fn offer(min: u16, max: u16, mask: u64) -> ShellV1ClientHello {
         required_capabilities: mask,
     }
 }
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+#[test]
+fn retained_panel_requires_both_exact_opt_ins() {
+    let (mut s, mut epochs) = base();
+    #[cfg(feature = "experimental-resident-transfer")]
+    if !prepare_if_supported(&mut s) {
+        return;
+    }
+    authorize(&mut s, std::process::id());
+    reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
+    s.begin_retained_panel_file_negotiation(&epochs, 1, WAIT, POLICY)
+        .unwrap();
+    for bit in 0..64 {
+        assert!(
+            s.select_negotiation(
+                &mut epochs,
+                1,
+                POLICY,
+                offer(18, 18, 0x0804_0781 ^ (1 << bit))
+            )
+            .is_err()
+        );
+    }
+    for (a, b) in [(13, 13), (14, 14), (16, 16), (17, 18), (18, 19)] {
+        assert!(
+            s.select_negotiation(&mut epochs, 1, POLICY, offer(a, b, 0x0804_0781))
+                .is_err()
+        );
+    }
+    let (w, _) = s
+        .select_negotiation(&mut epochs, 1, POLICY, offer(18, 18, 0x0804_0781))
+        .unwrap();
+    assert_eq!((w.selected_revision, w.capabilities), (18, 0x0804_0783));
+    assert!(s.image_config.is_none());
+    s.disconnect(&mut epochs).unwrap();
+}
+
 #[test]
 fn ordinary_owner_never_selects_the_disposable_profile() {
     let (mut s, mut epochs) = base();
@@ -67,10 +107,12 @@ fn ordinary_owner_never_selects_the_disposable_profile() {
     reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
     s.begin_file_negotiation(&epochs, 1, WAIT, POLICY).unwrap();
     for input in [
+        offer(18, 18, 0x0804_0781),
         offer(16, 16, 0x0200_0781),
-        offer(16, 16, 0x781),
-        offer(6, 6, 0x0200_0781),
-        offer(1, 16, 0x0200_0781),
+        offer(18, 18, 0x0800_0781),
+        offer(18, 18, 0x781),
+        offer(6, 6, 0x0800_0781),
+        offer(1, 18, 0x0800_0781),
     ] {
         assert!(s.select_negotiation(&mut epochs, 1, POLICY, input).is_err());
     }
@@ -93,13 +135,17 @@ fn one_exact_profile_then_a_fresh_ordinary_handshake() {
     reserve(&mut s, &mut epochs, 1, ContentStoreProfile::Legacy);
     s.begin_panel_file_negotiation(&epochs, 1, WAIT, POLICY)
         .unwrap();
+    // Neither the old private peer nor its bit under a new revision works.
+    for input in [offer(16, 16, 0x0200_0781), offer(18, 18, 0x0200_0781)] {
+        assert!(s.select_negotiation(&mut epochs, 1, POLICY, input).is_err());
+    }
     for i in 0..64 {
         assert!(
             s.select_negotiation(
                 &mut epochs,
                 1,
                 POLICY,
-                offer(16, 16, 0x0200_0781 ^ (1 << i))
+                offer(18, 18, 0x0800_0781 ^ (1 << i))
             )
             .is_err(),
             "bit {i}"
@@ -114,17 +160,20 @@ fn one_exact_profile_then_a_fresh_ordinary_handshake() {
         (15, 15),
         (15, 16),
         (16, 17),
+        (16, 16),
         (17, 17),
+        (17, 18),
+        (18, 19),
     ] {
         assert!(
-            s.select_negotiation(&mut epochs, 1, POLICY, offer(min, max, 0x0200_0781))
+            s.select_negotiation(&mut epochs, 1, POLICY, offer(min, max, 0x0800_0781))
                 .is_err()
         );
     }
     let (ok, limits) = s
-        .select_negotiation(&mut epochs, 1, POLICY, offer(16, 16, 0x0200_0781))
+        .select_negotiation(&mut epochs, 1, POLICY, offer(18, 18, 0x0800_0781))
         .unwrap();
-    assert_eq!((ok.selected_revision, ok.capabilities), (16, 0x0200_0783));
+    assert_eq!((ok.selected_revision, ok.capabilities), (18, 0x0800_0783));
     assert_eq!(limits.unwrap().grant.connection_epoch, 1);
     assert!(s.image_config.is_none());
     s.disconnect(&mut epochs).unwrap();
@@ -143,7 +192,7 @@ fn one_exact_profile_then_a_fresh_ordinary_handshake() {
     );
     s.begin_file_negotiation(&epochs, 2, WAIT, POLICY).unwrap();
     assert!(
-        s.select_negotiation(&mut epochs, 2, POLICY, offer(16, 16, 0x0200_0781))
+        s.select_negotiation(&mut epochs, 2, POLICY, offer(18, 18, 0x0800_0781))
             .is_err()
     );
     let (rollback, _) = s
@@ -236,7 +285,7 @@ fn sdk_negotiates_only_the_one_selected_panel_connection() {
         if ready {
             state.service_owner_turn(&mut epochs).unwrap();
         } else if let Some(w) = state.poll_negotiation(&mut epochs, 65536).unwrap() {
-            assert_eq!((w.selected_revision, w.capabilities), (16, 0x0200_0783));
+            assert_eq!((w.selected_revision, w.capabilities), (18, 0x0800_0783));
             assert_eq!(state.content_grant().unwrap().connection_epoch, 1);
             ready = true;
         }
@@ -314,10 +363,10 @@ fn sheet_profile_is_exact_and_never_a_byte_or_recovery_choice() {
         let (revision, mask) = if sheet {
             (17, 0x0400_0781)
         } else {
-            (16, 0x0200_0781)
+            (18, 0x0800_0781)
         };
         let opposite = if sheet {
-            offer(16, 16, 0x0200_0781)
+            offer(18, 18, 0x0800_0781)
         } else {
             offer(17, 17, 0x0400_0781)
         };
@@ -370,5 +419,68 @@ fn sheet_profile_is_exact_and_never_a_byte_or_recovery_choice() {
             s.select_negotiation(&mut e, 2, POLICY, offer(6, 6, 0x781))
                 .is_ok()
         );
+    }
+}
+
+#[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
+#[test]
+fn pending_stream_needs_room_before_bind_and_refuses_unsolicited_data() {
+    use crate::image_budget::ImageBudget;
+    use crate::shell_transport::files::Listening;
+    use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    use std::io::Write;
+
+    let (state, _) = base();
+    #[cfg(feature = "experimental-resident-transfer")]
+    let mut state = state;
+    #[cfg(feature = "experimental-resident-transfer")]
+    if !prepare_if_supported(&mut state) {
+        return;
+    }
+    let path = state.socket_path().with_file_name("pixel-v1.sock");
+    let parent = ImageBudget::new(u64::MAX);
+    let bind = |budget: &ImageBudget| Listening::bind(path.clone(), budget);
+    let first = bind(&parent).unwrap();
+    let q = parent.used();
+    assert!(q >= 128 * 1024);
+    // A failed bind cannot remove another listener or keep its own debit.
+    assert!(bind(&parent).is_err());
+    assert_eq!(parent.used(), q);
+    assert!(path.exists());
+    drop(first);
+    assert_eq!(parent.used(), 0);
+    assert!(matches!(
+        bind(&parent.within(q - 1)),
+        Err(ShellTransportError::ContentQueueSaturated)
+    ));
+    assert!(!path.exists());
+    assert_eq!(parent.used(), 0);
+
+    for data in [true, false] {
+        let pending = bind(&parent.within(q)).unwrap();
+        let mut peer = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let extra = net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            net::connect(&extra, &SocketAddrUnix::new(&path).unwrap()),
+            Err(rustix::io::Errno::AGAIN)
+        );
+        if data {
+            peer.write_all(&[1]).unwrap();
+        } else {
+            drop(peer);
+        }
+        assert_eq!(parent.used(), q);
+        assert!(matches!(
+            pending.accept(),
+            Err(ShellTransportError::WrongContentGrant)
+        ));
+        assert!(!path.exists());
+        assert_eq!(parent.used(), 0);
     }
 }

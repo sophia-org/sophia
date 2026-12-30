@@ -70,7 +70,7 @@ fn sheet_requires_the_attached_private_peer_and_exclusive_grant() {
             "grant" => b.state.content_grant.as_mut().unwrap().content_grant_epoch += 1,
             "store" => assert!(b.epochs.disconnect(GRANT)),
             "profile" => b.state.capabilities = 0,
-            "bytes" => b.state.capabilities = 0x0200_0783,
+            "bytes" => b.state.capabilities = 0x0800_0783,
             _ => unreachable!(),
         }
         assert!(
@@ -202,10 +202,10 @@ fn control_credentials_must_match_the_protected_endpoint() {
 #[test]
 fn sheet_wire_never_discloses_the_byte_channel() {
     let (mut b, _client) = one_panel();
-    let path = b.state.socket_path().with_file_name("t533.sock");
+    let path = b.state.socket_path().with_file_name("pixel-v1.sock");
     assert!(
         b.state
-            .arm_panel_stream(b.budget.clone(), std::sync::mpsc::sync_channel(1).0)
+            .arm_panel_stream(test_budget(&b.budget), std::sync::mpsc::sync_channel(1).0)
             .is_err()
     );
     assert!(!path.exists());

@@ -22,3 +22,6 @@ unsafe_code = "deny"
 
 [lints.clippy]
 new_without_default = "allow"
+
+[features]
+experimental-panel-pull = []

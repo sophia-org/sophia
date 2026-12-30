@@ -30,6 +30,10 @@ impl ShellComponentTransport {
             return Err(ShellTransportError::WrongContentGrant);
         }
         self.poll_io(epochs)?;
+        #[cfg(feature = "experimental-panel-transfer")]
+        let retained = self
+            .files_mut()
+            .is_some_and(|f| f.export().retained_frames());
         epochs
             .active_candidates_mut(grant)
             .ok_or(ShellTransportError::MissingCapability)?
@@ -48,6 +52,15 @@ impl ShellComponentTransport {
             let (transaction, key, open) = match request {
                 ShellFrameRecord::Open { transaction, key } => (*transaction, *key, true),
                 ShellFrameRecord::Close { transaction, key } => (*transaction, *key, false),
+                #[cfg(feature = "experimental-panel-transfer")]
+                ShellFrameRecord::Commit(_) if retained => {
+                    if !self.admit_retained_commit(epochs, contexts, now_msec)? {
+                        break;
+                    }
+                    processed += 1;
+                    self.flush_content_frame_events(epochs, now_msec)?;
+                    continue;
+                }
                 ShellFrameRecord::Commit(_) => break,
                 _ => return Err(ShellTransportError::WrongContentRecord),
             };
@@ -94,6 +107,57 @@ impl ShellComponentTransport {
             self.flush_content_frame_events(epochs, now_msec)?;
         }
         Ok(processed)
+    }
+
+    /// No upload accompanies this commit. Use the ordinary frame ledger and
+    /// keep the input queued if it cannot reserve the complete response.
+    #[cfg(feature = "experimental-panel-transfer")]
+    fn admit_retained_commit(
+        &mut self,
+        epochs: &mut ContentEpochRegistry,
+        contexts: &[ContentCandidateContext<'_>],
+        now: u64,
+    ) -> Result<bool, ShellTransportError> {
+        use crate::{ContentFrameAdmission, ContentFrameRequestAdmission as Admission};
+        let grant = self.store_grant;
+        epochs
+            .active_candidates_mut(grant)
+            .ok_or(ShellTransportError::WrongContentGrant)?
+            .reconcile_frame_streams(contexts, now)?;
+        let room = (0..=4)
+            .rev()
+            .find(|n| self.control_capacity_available(epochs, *n))
+            .unwrap_or(0);
+        let files = self
+            .files_mut()
+            .ok_or(ShellTransportError::NotConnected)?
+            .export_mut();
+        if !files.retained_target_matches(grant) {
+            return Err(ShellTransportError::WrongContentGrant);
+        }
+        let decision = files.with_frame_commit(|input| {
+            let (decision, job) = epochs.reserve_frame_commit::<()>(
+                None,
+                None,
+                input,
+                room,
+                false,
+                None,
+                now,
+                #[cfg(any(test, feature = "experimental-combined-frame-job"))]
+                None,
+            )?;
+            debug_assert!(job.is_none());
+            Ok(match decision {
+                Admission::Deferred => ContentFrameAdmission::Deferred,
+                Admission::Refused(reason) => ContentFrameAdmission::Refused(reason),
+                Admission::Accepted => ContentFrameAdmission::Accepted { copy_job: None },
+            })
+        })?;
+        Ok(!matches!(
+            decision,
+            None | Some(ContentFrameAdmission::Deferred)
+        ))
     }
 
     pub(super) fn service_ready_frame_commits(

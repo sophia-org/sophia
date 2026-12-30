@@ -27,3 +27,4 @@ rustix = { workspace = true, features = ["fs"] }
 [features]
 # Disposable measurement build only. Never selected at runtime.
 compare-three-slots = []
+experimental-pixel-pull = ["sophia-application-client/experimental-pixel-pull"]

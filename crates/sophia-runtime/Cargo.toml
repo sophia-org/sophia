@@ -11,6 +11,7 @@ experimental-linux-wm = ["sophia-linux-peer/experimental-linux-wm"]
 experimental-private-wm-test = ["experimental-procage-wm", "test-support"]
 procage-headless = ["dep:procage"]
 experimental-procage-wm = ["procage-headless"]
+native-pixel-pull = ["experimental-resident-transfer", "experimental-native-frame-transaction"]
 observer-transport = ["sophia-file-authentication/observer-transport", "sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 panel-control-ring = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 # Default-off SFT store, wire and explicit per-epoch owner negotiation.
@@ -49,7 +50,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-sophia-linux-peer = { path = "../sophia-linux-peer" }
+sophia-linux-peer = { path = "../sophia-linux-peer", features = ["queue-test"] }
 serde = { version = "1", features = ["derive"] }
 sophia-launch-client = { workspace = true }
 sophia-namespace-client = { workspace = true }

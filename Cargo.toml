@@ -76,7 +76,8 @@ version = "0.1.0"
 rust-version = "1.96"
 
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(sophia_puredarwin)'] }
+# t461 uses the two extra flags only in disposable Linux guest tests.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(sophia_puredarwin)', 'cfg(t461_slot)', 'cfg(t461_pull)'] }
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]

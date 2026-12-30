@@ -3,6 +3,22 @@
 #include "../sophia_shell_files_client.h"
 #include "internal.h"
 #include "../sophia_shell_frames.h"
+#ifdef SOPHIA_LAUNCHER_PULL
+#include "../st1/launcher.h"
+enum { SF_PULL_CONTROL = 0xfffe }; /* Internal journal head only. */
+int sf_pull_control(struct sophia_launcher_pull *, const uint8_t *, uint64_t);
+int sf_pull_status(struct sophia_launcher_pull *, const struct sophia_sf_resource_status *);
+#endif
+/* SP1 changes the source loan only. Ordinary submissions retain the r8 layout. */
+static inline uint16_t sf_submission_revision(const struct sophia_sf_client *c)
+{
+#ifdef SOPHIA_LAUNCHER_PULL
+    if (c->profile == SOPHIA_SF_LAUNCHER && c->welcome.selected_revision == 19 &&
+        c->welcome.capabilities == SOPHIA_LAUNCHER_PULL_MASK)
+        return 8;
+#endif
+    return c->welcome.selected_revision;
+}
 int sf_session_frame(const struct sophia_sf_client *);
 int sf_session_lean(const struct sophia_sf_client *);
 int sf_frame_welcome(const struct sophia_sf_negotiate *, const struct sophia_sf_negotiated *);

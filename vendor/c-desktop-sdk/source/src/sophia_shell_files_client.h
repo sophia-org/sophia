@@ -112,6 +112,9 @@ struct sophia_sf_client {
      * verified value waits here until taken. */
     uint8_t status_pending, status_ready, status_bytes[160];
     struct sophia_sf_status status;
+#ifdef SOPHIA_LAUNCHER_PULL
+    struct sophia_launcher_pull *pull;
+#endif
 };
 /* wire must be fresh and exclusively owned by this client until disposal.
  * The epoch is learned from api after attach. The caller supplies its offer.

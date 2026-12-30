@@ -104,6 +104,26 @@ pub const CONTRACTS: &[(&str, &str)] = &[
         "protocol/golden/sophia-application-pixels-v2.tsv",
     ),
     (
+        "spec/sophia-pixel-pull-v1.md",
+        "docs/sophia-pixel-pull-v1.md",
+    ),
+    (
+        "spec/sophia-pixel-pull-v1.kdl",
+        "protocol/sophia-pixel-pull-v1.kdl",
+    ),
+    (
+        "spec/golden/sophia-window-pull-v1.tsv",
+        "protocol/golden/sophia-window-pull-v1.tsv",
+    ),
+    (
+        "spec/golden/sophia-window-pull-cancel-v1.tsv",
+        "protocol/golden/sophia-window-pull-cancel-v1.tsv",
+    ),
+    (
+        "spec/golden/sophia-shell-pull-v1.tsv",
+        "protocol/golden/sophia-shell-pull-v1.tsv",
+    ),
+    (
         "spec/sophia-shared-pixel-memory.md",
         "docs/sophia-shared-pixel-memory.md",
     ),

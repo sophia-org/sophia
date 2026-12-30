@@ -69,6 +69,15 @@ static int initialize(struct sophia_sf_client *c, struct sophia_9p_client *wire,
     if (profile == SOPHIA_SF_LAUNCHER || profile == SOPHIA_SF_DOCK) {
         unsigned revision = profile == SOPHIA_SF_LAUNCHER ? 7 : 8;
         uint64_t mask = profile == SOPHIA_SF_LAUNCHER ? 0x9a0 : 0x11a2;
+#ifdef SOPHIA_LAUNCHER_PULL
+        if (offer.required_capabilities == SOPHIA_LAUNCHER_PULL_MASK) {
+            if (!attached || profile != SOPHIA_SF_LAUNCHER ||
+                offer.minimum_revision != 19 || offer.maximum_revision != 19)
+                return SOPHIA_9P_ARGUMENT;
+            revision = 19;
+            mask = SOPHIA_LAUNCHER_PULL_MASK;
+        }
+#endif
         /* Image profiles: r9 sealed or r10 owned ring, never both. */
         if (offer.required_capabilities & SOPHIA_SF_CAP_SEALED_IMAGE) {
             revision = 9;
@@ -566,7 +575,7 @@ int sf_session_queue(struct sophia_sf_client *c, const struct sophia_sf_record *
     r.header.submission = c->next_submission;
     r.header.sequence = 0;
     status = sophia_sf_encode_revision(c->tx_storage, c->tx_capacity,
-                                       c->negotiated ? c->welcome.selected_revision : 8, &r, &n);
+                                       c->negotiated ? sf_submission_revision(c) : 8, &r, &n);
     if (!status && r.header.kind >= SOPHIA_SFT_OPEN && r.header.kind <= SOPHIA_SFT_COMMIT &&
         (!c->have_limits || n > c->limits.max_candidate_bytes)) return SOPHIA_9P_ARGUMENT;
     if (status)
@@ -618,7 +627,7 @@ int sophia_sf_client_submit_bytes(struct sophia_sf_client *c, const void *record
     if (kind == SOPHIA_SF_KIND_IMAGE_BEGIN) {
         if (!sf_session_image_begin_valid(c, c->tx_storage, bytes))
             return SOPHIA_9P_INVALID;
-    } else if (sophia_sf_decode_revision(c->tx_storage, bytes, c->welcome.selected_revision, &value))
+    } else if (sophia_sf_decode_revision(c->tx_storage, bytes, sf_submission_revision(c), &value))
         return SOPHIA_9P_INVALID;
     if (kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT &&
         (!c->have_limits || bytes > c->limits.max_candidate_bytes)) return SOPHIA_9P_ARGUMENT;

@@ -14,6 +14,14 @@ static int record(struct sophia_app_client *a, struct sophia_app_slot *s,
     if (sophia_app_decode(stream, reply->data, reply->count, r) || r->serial <= s->serial)
         return SOPHIA_9P_INVALID;
     if (stream == SOPHIA_APP_EVENT) {
+#ifdef SOPHIA_APPLICATION_PULL
+        if (r->kind == SOPHIA_APP_CONFIGURE) {
+            s->configure = r->serial;
+            s->width = r->width;
+            s->height = r->height;
+            s->scale = r->scale;
+        }
+#endif
         if (sophia_app_needs_ack(r))
             s->ack = r->serial;
         if (r->kind == SOPHIA_APP_END)
@@ -34,9 +42,22 @@ static int pixel(struct sophia_app_client *a, struct sophia_app_slot *s,
                                : s->file == SOPHIA_APP_PIXEL_RING  ? PX_EVENT
                                                                    : PX_FRAMES;
     struct sm_px_record r;
+#ifdef SOPHIA_APPLICATION_PULL
+    if (s->file == SOPHIA_APP_PULL) {
+        if (reply->count != 88 && reply->count != 96)
+            return SOPHIA_9P_INVALID;
+        out->bytes = reply->count;
+        memcpy(out->data, reply->data, reply->count);
+        return 0;
+    }
+    /* The application channel file retains its SAW1 layout. */
+    if (family != PX_CHANNEL_FILE || !sm_px_decode(PX_APP, family, reply->data, reply->count, &r))
+        return SOPHIA_9P_INVALID;
+#else
     if (!sm_px_decode_version(a->pixel_version, PX_APP, family, reply->data, reply->count, &r) ||
         (family == PX_FRAMES && r.kind == PX_FRAME_OFFER))
         return SOPHIA_9P_INVALID;
+#endif
     uint64_t serial = r.value[family == PX_EVENT ? PX_SEQUENCE : PX_SERIAL];
     if (serial <= s->serial)
         return SOPHIA_9P_INVALID;

@@ -94,6 +94,13 @@ int sf_session_file_read(struct sophia_sf_client *c, const char *name, void *buf
     c->file_error = 0;
     c->file_walk_refused = 0;
     c->file_stage = 1;
+#ifdef SOPHIA_LAUNCHER_PULL
+    if (c->pull && buf == c->pull->discovery) {
+        /* A new allocation changes discovery, not the open control fid. */
+        c->file_fid = c->ctl_fid;
+        c->file_stage = 3;
+    }
+#endif
     return 0;
 }
 
@@ -127,7 +134,14 @@ int sf_session_file_drive(struct sophia_sf_client *c)
         r = sophia_9p_walk(c->wire, c->root, &c->file_name, 1, &c->file_op.handle, &c->file_fid);
         break;
     case 2:
-        r = sophia_9p_lopen(c->wire, c->file_fid, 0, &c->file_op.handle);
+        {
+            unsigned flags = 0;
+#ifdef SOPHIA_LAUNCHER_PULL
+            if (c->pull && c->file_buf == c->pull->discovery)
+                flags = 2;
+#endif
+            r = sophia_9p_lopen(c->wire, c->file_fid, flags, &c->file_op.handle);
+        }
         break;
     case 3:
         r = sophia_9p_read(c->wire, c->file_fid, c->file_used, count, &c->file_op.handle);
@@ -184,6 +198,22 @@ int sf_session_file_reply(struct sophia_sf_client *c, const struct sophia_9p_rep
         c->file_stage = 3;
         return 0;
     }
+#ifdef SOPHIA_LAUNCHER_PULL
+    /* One discovery read per allocation, one open fid per launch. */
+    if (c->pull && c->file_buf == c->pull->discovery) {
+        if (r->type != 117 || r->count != sizeof(c->pull->discovery) ||
+            (c->file_iounit && c->file_iounit < 128) || (c->ctl_open && c->ctl_fid != c->file_fid))
+            return SOPHIA_9P_INVALID;
+        memcpy(c->file_buf, r->data, r->count);
+        c->ctl_fid = c->file_fid;
+        c->ctl_open = 1;
+        c->file_fid = UINT32_MAX;
+        c->file_used = r->count;
+        c->file_ready = 1;
+        c->file_stage = 0;
+        return 0;
+    }
+#endif
     if (r->type != 117)
         return file_finish(c, SOPHIA_9P_INVALID, 0);
     if (!r->count)

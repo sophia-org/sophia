@@ -7,6 +7,12 @@ use crate::EngineInstance;
 use crate::private_transfer::{Failure, Input, Offer, Receiver, Request, Scope, Step, Target};
 use std::time::Instant;
 
+#[cfg(all(
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+pub(super) mod frames;
+
 struct Pending {
     resource: ContentResourceId,
     owner: Arc<()>,
@@ -15,7 +21,7 @@ struct Pending {
 /// One component output, two Session destinations and at most one issued
 /// request. A resource may outlive this owner through an ordinary CPU lease.
 pub struct PanelReceiver<I> {
-    input: Receiver<I>,
+    pub(crate) input: Receiver<I>,
     scope: Scope,
     engine: EngineInstance,
     pending: Option<Pending>,
@@ -25,6 +31,7 @@ pub struct PanelReceiver<I> {
 
 /// The description comes from the live allocation owner. The byte stream
 /// cannot select either the allocation or the resource generation.
+#[derive(Clone)]
 pub struct PanelUpload {
     pub description: ContentResourceBegin,
     pub transaction: TransactionId,
@@ -146,12 +153,29 @@ impl<I: Input> PanelReceiver<I> {
         self.input.invalidate_baseline();
     }
 
-    fn advance(
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn discard_panel_copy(
         &mut self,
         store: &mut ContentResourceStore,
-        scope: Scope,
-        read_at: Option<Instant>,
-    ) -> Result<Step, Failure> {
+    ) -> Result<(), Failure> {
+        let (resource, transfer) = self.reservation(store)?;
+        if transfer.stopped.is_some() {
+            return Err(Failure::Stale);
+        }
+        self.input.discard_complete(self.scope)?;
+        self.pending = None;
+        store.abort_finished(resource, ContentReason::Cancelled, None);
+        Ok(())
+    }
+
+    fn reservation<'a>(
+        &self,
+        store: &'a ContentResourceStore,
+    ) -> Result<(ContentResourceId, &'a Transfer), Failure> {
         let pending = self.pending.as_ref().ok_or(Failure::Incomplete)?;
         let resource = pending.resource;
         let transfer = store
@@ -163,6 +187,16 @@ impl<I: Input> PanelReceiver<I> {
                     .is_some_and(|p| p.ptr_eq(&Arc::downgrade(&pending.owner)))
             })
             .ok_or(Failure::Stale)?;
+        Ok((resource, transfer))
+    }
+
+    fn advance(
+        &mut self,
+        store: &mut ContentResourceStore,
+        scope: Scope,
+        read_at: Option<Instant>,
+    ) -> Result<Step, Failure> {
+        let (resource, transfer) = self.reservation(store)?;
         if let Some((reason, transaction)) = transfer.stopped {
             self.input.close();
             self.pending = None;
@@ -232,6 +266,16 @@ impl ContentResourceStore {
         };
         self.events.remove(index);
         true
+    }
+
+    /// The peer spent this generation on an offer that was cancelled before
+    /// any copy began. Spend it here too, or its next one could never begin.
+    #[cfg(any(test, feature = "experimental-panel-transfer"))]
+    pub(crate) fn skip_panel_generation(&mut self, key: ContentResourceId) {
+        if self.is_next_generation(key) {
+            self.greatest_id = self.greatest_id.max(key.id);
+            self.high_water.insert(key.id, key.generation);
+        }
     }
 
     // There is no outstanding worker in this path. Once the owner goes away

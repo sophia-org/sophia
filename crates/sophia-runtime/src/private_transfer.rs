@@ -12,7 +12,25 @@ use std::io::{self, IoSliceMut};
 use std::time::Instant;
 mod funding;
 pub(crate) use funding::Funding;
+mod queue;
+pub(crate) use queue::QueueCharge;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use queue::Writer;
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+mod pull;
 mod receive;
+pub mod wire;
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub use pull::{Pull, PullExit, PullPanel};
 #[cfg(feature = "experimental-resident-transfer")]
 mod reservation;
 #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
@@ -22,11 +40,30 @@ pub use reservation::{PanelBacking, PanelSetup};
 
 use receive::Incoming;
 
+/// Separate accounts for bytes and target count in the private shell trial.
+/// The owner keeps the source account across attempts for the same component.
+#[cfg(any(test, feature = "experimental-panel-transfer"))]
+#[derive(Clone)]
+pub struct PanelBudget {
+    pub bytes: ImageBudget,
+    pub sources: ImageBudget,
+}
+
 /// One data call per turn, even for a large image or a slow producer.
 pub const MAX_TURN: usize = 64 * 1024;
 /// The adapter must implement a single nonblocking receive and preserve
 /// stream order. A short read never completes a frame by itself.
 pub trait Input {
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    #[doc(hidden)]
+    fn intake(&mut self) -> Option<&mut Pull> {
+        None
+    }
+
     fn try_receive(&mut self, to: &mut [IoSliceMut<'_>]) -> io::Result<usize>;
 }
 
@@ -103,8 +140,8 @@ pub enum Failure {
 /// Each receiver has one independently polled channel. It can reserve
 /// exactly two destinations. Reuse requires the last reader to let go.
 pub struct Receiver<I> {
-    input: Option<I>,
-    _queue: std::sync::Arc<ImageCharge>,
+    pub(crate) input: Option<I>,
+    _queue: std::sync::Arc<QueueCharge>,
     grant: Grant,
     free: Vec<WindowImageStorage>,
     incoming: Option<Incoming>,
@@ -129,7 +166,7 @@ impl<I: Input> Receiver<I> {
         prepare: impl FnMut(&mut [u8]) -> usize,
         released: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, Failure> {
-        let [funds] = Funding::supplied([grant], budget)?;
+        let [funds] = Funding::supplied([grant], budget, None)?;
         Self::from_supplied(input, funds, prepare, released)
     }
 
@@ -160,7 +197,7 @@ impl<I: Input> Receiver<I> {
         budget: &ImageBudget,
         released: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, Failure> {
-        let [funds] = Funding::resident([grant], budget)?;
+        let [funds] = Funding::resident([grant], budget, None)?;
         Self::resident_on(input, funds, released)
     }
 
@@ -181,6 +218,29 @@ impl<I: Input> Receiver<I> {
         )
     }
 
+    /// The private Session fixture provides the window admission and byte
+    /// stream. Register both fresh destinations before accepting any offer.
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        any(test, feature = "test-support")
+    ))]
+    pub fn resident_window(
+        input: I,
+        grant: Grant,
+        budget: &ImageBudget,
+        released: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, Failure> {
+        if !matches!(grant.scope.target, Target::Window(_)) {
+            return Err(Failure::Invalid);
+        }
+        let mut receiver = Self::resident(input, grant, budget, released)?;
+        Self::pin_destinations(std::iter::once(&mut receiver), |target| {
+            matches!(target, Target::Window(_))
+        })?;
+        Ok(receiver)
+    }
+
     /// Finish a resident panel set before disclosing its stream or
     /// accepting a single offer. No direct probe or supplied receipt can
     /// substitute for registration of every destination.
@@ -191,12 +251,23 @@ impl<I: Input> Receiver<I> {
     where
         I: 'a,
     {
+        Self::pin_destinations(receivers, |target| matches!(target, Target::Component(_)))
+    }
+
+    #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
+    fn pin_destinations<'a>(
+        receivers: impl Iterator<Item = &'a mut Self>,
+        accepts: fn(Target) -> bool,
+    ) -> Result<(), Failure>
+    where
+        I: 'a,
+    {
         let mut mappings = Vec::with_capacity(4);
         for receiver in receivers {
             if receiver.last != 0
                 || receiver.free.len() != 2
                 || mappings.len() >= 4
-                || !matches!(receiver.grant.scope.target, Target::Component(_))
+                || !accepts(receiver.grant.scope.target)
             {
                 return Err(Failure::Invalid);
             }
@@ -219,7 +290,7 @@ impl<I: Input> Receiver<I> {
         mut allocate: impl FnMut(
             &WindowImages,
             usize,
-            ImageCharge,
+            (ImageCharge, Option<std::sync::Arc<ImageCharge>>),
             T,
         ) -> Result<WindowImageStorage, Failure>,
     ) -> Result<Self, Failure> {
@@ -228,12 +299,21 @@ impl<I: Input> Receiver<I> {
             queue,
             surface,
             allowance,
+            source,
             destinations,
         } = funds;
         let images = WindowImages::new(surface, released);
+        // Both destinations keep the same target debit. A reader or pending
+        // disposal can outlive the receiver, including across a restart.
+        let source = source.map(std::sync::Arc::new);
         let mut free = Vec::with_capacity(2);
         for (reserved, place) in destinations {
-            free.push(allocate(&images, allowance, reserved, place)?);
+            free.push(allocate(
+                &images,
+                allowance,
+                (reserved, source.clone()),
+                place,
+            )?);
         }
         Ok(Self {
             input: Some(input),
@@ -249,6 +329,17 @@ impl<I: Input> Receiver<I> {
             repaint: false,
             opaque: false,
         })
+    }
+
+    /// Test host only. Take one obligation before the first writer
+    /// escapes. A shared stream can be armed through only one receiver.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn before_writer_handoff(&mut self, limit: usize) -> Option<Writer> {
+        if self.input.is_none() || self.last_transfer != 0 {
+            return None;
+        }
+        QueueCharge::before_handoff(&self._queue, limit)
     }
 
     /// Only the owner calls this, after the role-specific 9P checks.
@@ -527,3 +618,12 @@ mod resident_charge;
 #[cfg(all(test, feature = "experimental-resident-transfer", target_os = "linux"))]
 #[path = "../tests/support/panel_pins.rs"]
 mod panel_pins;
+
+#[cfg(all(
+    test,
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "../tests/support/queue_lifetime.rs"]
+mod queue_lifetime;

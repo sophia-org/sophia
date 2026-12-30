@@ -141,6 +141,9 @@ static void record(uint64_t window, uint8_t *b)
     complete(SOPHIA_APP_READ);
 }
 
+#ifdef SOPHIA_APPLICATION_PULL
+#include "application_pull_cases.h"
+#else
 static void short_walk(enum sophia_app_file file, unsigned n, int valid)
 {
     uint8_t b[28] = {0};
@@ -481,3 +484,4 @@ int main(void)
     puts("application lifecycle passed");
     return 0;
 }
+#endif

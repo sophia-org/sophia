@@ -135,6 +135,42 @@ impl ContentCandidateStore {
         }
     }
 
+    // A receiver must check the exact binding before publication as
+    // well as at settlement. A stopped assembly still owes settlement.
+    pub(crate) fn frame_copy_stop(
+        &self,
+        binding: &FrameCopyBinding,
+        job: u64,
+    ) -> Result<Option<ContentCandidateError>, ContentCandidateError> {
+        let output = binding.key.output;
+        if self.revoked && binding.key.grant == self.limits.grant {
+            return Ok(Some(ContentCandidateError::Stale));
+        }
+        if self.frame_stream_key(output) != Some(binding.key) {
+            return Err(ContentCandidateError::Stale);
+        }
+        let copy = self
+            .assemblies
+            .get(&output)
+            .filter(|a| a.begin.candidate_generation == binding.generation)
+            .and_then(|a| a.copy.as_ref())
+            .filter(|copy| copy.job == job)
+            .ok_or(ContentCandidateError::Stale)?;
+        Ok(copy.stopped)
+    }
+
+    // The panel owner has just called expire. A bad clock must terminate
+    // the transfer without moving the clock back or extending the deadline.
+    #[cfg(feature = "experimental-panel-transfer")]
+    pub(crate) fn settle_panel_copy(
+        &mut self,
+        binding: &FrameCopyBinding,
+        job: u64,
+        failure: Option<ContentCandidateError>,
+    ) -> Result<(), ContentCandidateError> {
+        self.finish_frame_copy(binding, job, failure, self.last_now)
+    }
+
     /// Called only with the settlement retained by the paired copy-job owner.
     pub(crate) fn finish_frame_copy(
         &mut self,
@@ -149,21 +185,7 @@ impl ContentCandidateStore {
         if self.revoked {
             return Ok(());
         }
-        let assembly = self
-            .assemblies
-            .get(&binding.key.output)
-            .ok_or(ContentCandidateError::Stale)?;
-        if assembly.begin.candidate_generation != binding.generation
-            || self
-                .streams
-                .entries
-                .get(&binding.key.output)
-                .and_then(|entry| entry.ledger.key())
-                != Some(binding.key)
-            || assembly.copy.as_ref().is_none_or(|copy| copy.job != job)
-        {
-            return Err(ContentCandidateError::Stale);
-        }
+        self.frame_copy_stop(binding, job)?;
         // Reject a bad clock before releasing the handoff owner; retry is safe.
         self.time(now)?;
         let assembly = self

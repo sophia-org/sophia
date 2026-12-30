@@ -7,6 +7,8 @@ use std::sync::{
 };
 use std::time::Instant;
 
+mod termination;
+
 fn configure_host_options(command: &mut Command, spec: &ProcessLaunchSpec) {
     for key in &spec.removed_environment {
         command.env_remove(key);
@@ -469,6 +471,14 @@ impl ProcessSupervisor {
         channel: LaunchChannel,
     ) -> Result<SupervisorEvent, ProcessSupervisorError> {
         self.ensure_process(SupervisedProcessKind::NamespaceClient)?;
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-resident-transfer"
+        ))]
+        if channel.panel_source.is_some() {
+            return Err(ProcessSupervisorError::ProtectedLaunchRequired);
+        }
         if channel.issuer.is_some() {
             return Err(ProcessSupervisorError::ProtectedLaunchRequired);
         }
@@ -675,46 +685,6 @@ impl ProcessSupervisor {
                 Ordering::Acquire,
             );
         }
-    }
-
-    /// Signal once without sleeping or transferring the child out of custody.
-    pub fn request_termination(&mut self) -> Result<(), ProcessSupervisorError> {
-        if self.termination_deadline.is_some() || self.child.is_none() {
-            return Ok(());
-        }
-        self.termination_deadline = Some(Instant::now() + TERMINATION_LIMIT);
-        let managed = self.child.as_mut().expect("checked child");
-        managed.custody_active.store(false, Ordering::Release);
-        if managed
-            .child
-            .try_wait()
-            .map_err(|error| ProcessSupervisorError::WaitFailed {
-                process: self.process,
-                message: error.to_string(),
-            })?
-            .is_some()
-        {
-            return Ok(());
-        }
-        if self.spec.process_group {
-            let pid =
-                rustix::process::Pid::from_raw(managed.child.id() as i32).ok_or_else(|| {
-                    ProcessSupervisorError::WaitFailed {
-                        process: self.process,
-                        message: "supervised process PID is invalid".into(),
-                    }
-                })?;
-            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::TERM);
-        } else {
-            managed
-                .child
-                .kill()
-                .map_err(|error| ProcessSupervisorError::WaitFailed {
-                    process: self.process,
-                    message: error.to_string(),
-                })?;
-        }
-        Ok(())
     }
 
     /// One nonblocking reap visit. A pending or failed visit retains the child

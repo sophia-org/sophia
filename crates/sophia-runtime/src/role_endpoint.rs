@@ -381,8 +381,6 @@ impl RoleEndpoint {
 
 #[cfg(feature = "experimental-resident-transfer")]
 mod panel;
-#[cfg(feature = "experimental-resident-transfer")]
-pub(crate) use panel::byte_listener;
 
 impl Drop for RoleEndpoint {
     fn drop(&mut self) {

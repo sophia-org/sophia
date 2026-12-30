@@ -5,7 +5,7 @@
 enum action input(struct controls *c, const struct sophia_app_record *r)
 {
     if (r->kind == SOPHIA_APP_CLOSE_REQUESTED)
-        return CLOSE;
+        return CLOSE_WINDOW;
     if (r->kind == SOPHIA_APP_FOCUS)
         c->keyboard = r->lease;
     if (r->kind == SOPHIA_APP_UNFOCUS ||
@@ -25,7 +25,7 @@ enum action input(struct controls *c, const struct sophia_app_record *r)
         return KEEP;
     if (r->input == SOPHIA_APP_KEY && c->keyboard == r->lease) {
         if (r->code == 1)
-            return CLOSE;
+            return CLOSE_WINDOW;
         if (r->code != 57 && r->code != 14)
             return KEEP;
         c->colour = (c->colour + (r->code == 57 ? 1 : 2)) % 3;

@@ -1,0 +1,14 @@
+schema 2
+session {
+    namespace-policy {
+        recipe "window" profile="native"
+        application "registered:focus-demo" recipe="window"
+        application "registered:colour-c" recipe="window"
+        application "registered:colour-rs" recipe="window"
+    }
+    application-catalog "trial" launch-policy="trusted-host" {
+        application "focus-demo"
+        application "colour-c"
+        application "colour-rs"
+    }
+}

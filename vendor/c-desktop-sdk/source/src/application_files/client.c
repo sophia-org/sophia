@@ -26,6 +26,9 @@ int sophia_app_init(struct sophia_app_client *a, struct sophia_9p_client *p, uin
     if (!a || !p || p->terminal || p->msize < 256 || root == SOPHIA_9P_NOFID)
         return SOPHIA_9P_ARGUMENT;
     memset(a, 0, sizeof(*a));
+#ifdef SOPHIA_APPLICATION_PULL
+    a->pixel_version = 19;
+#endif
     a->wire = p;
     a->root = root;
     return 0;
@@ -68,7 +71,7 @@ int sophia_app_accept_stall_and_session_loss_v2(struct sophia_app_client *a)
 
 static int can_submit(struct sophia_app_client *a)
 {
-    return a->pixel_version != PX_V2 || a->channel_ready;
+    return a->pixel_version < PX_V2 || a->channel_ready;
 }
 
 int sophia_app_open(struct sophia_app_client *a, enum sophia_app_file file, uint64_t window)
@@ -78,17 +81,32 @@ int sophia_app_open(struct sophia_app_client *a, enum sophia_app_file file, uint
                                        [SOPHIA_APP_EVENTS] = "events",
                                        [SOPHIA_APP_KEYMAP] = "keymap",
                                        [SOPHIA_APP_LABEL] = "label",
+#ifdef SOPHIA_APPLICATION_PULL
+                                       [SOPHIA_APP_PIXEL_CHANNEL] = "pixel-channel-pull-v1",
+                                       [SOPHIA_APP_PULL] = "pixel-pull-v1",
+#else
                                        [SOPHIA_APP_PIXEL_CHANNEL] = "pixel-channel-v1",
+#endif
                                        [SOPHIA_APP_PIXEL_RING] = "pixel-ring-v1",
                                        [SOPHIA_APP_FRAMES] = "frames"};
     struct sophia_app_slot *s = find(a, 0, 0);
-    if (file < SOPHIA_APP_MAIN || file > SOPHIA_APP_FRAMES ||
+    if (file < SOPHIA_APP_MAIN || (unsigned)file >= sizeof leaf / sizeof *leaf ||
         (window == 0) != (file == SOPHIA_APP_MAIN || file == SOPHIA_APP_KEYMAP ||
                           file == SOPHIA_APP_PIXEL_CHANNEL))
         return SOPHIA_9P_ARGUMENT;
     if (!s || find(a, file, window))
         return SOPHIA_9P_BUSY;
     const char *part = leaf[file];
+#ifdef SOPHIA_APPLICATION_PULL
+    if (file == SOPHIA_APP_PIXEL_RING || file == SOPHIA_APP_FRAMES ||
+        (file == SOPHIA_APP_PIXEL_CHANNEL && a->channel_walked))
+        return SOPHIA_9P_ARGUMENT;
+    if (file == SOPHIA_APP_PULL) {
+        struct sophia_app_slot *events = find(a, SOPHIA_APP_EVENTS, window);
+        if (!can_submit(a) || !events || events->configure != 1 || events->ack || events->ended)
+            return SOPHIA_9P_ARGUMENT;
+    }
+#else
     if (a->pixel_version == PX_V2) {
         if (file == SOPHIA_APP_PIXEL_CHANNEL) {
             if (a->channel_walked)
@@ -100,6 +118,7 @@ int sophia_app_open(struct sophia_app_client *a, enum sophia_app_file file, uint
         if (file == SOPHIA_APP_PIXEL_RING)
             part = "pixel-ring-v2";
     }
+#endif
     const char *names[3] = {window ? "windows" : part, hex, part};
     if (window)
         app_name(hex, window);
@@ -207,6 +226,10 @@ int sophia_app_read(struct sophia_app_client *a, uint64_t window)
 int sophia_app_read_pixel(struct sophia_app_client *a, enum sophia_app_file file, uint64_t window)
 {
     uint32_t bytes = app_pixel_bytes(file);
+#ifdef SOPHIA_APPLICATION_PULL
+    if (file == SOPHIA_APP_PULL)
+        bytes = 96;
+#endif
     if (!bytes)
         return SOPHIA_9P_ARGUMENT;
     return read_file(a, find(a, file, window), SOPHIA_APP_READ, 0, bytes);
@@ -218,6 +241,18 @@ int sophia_app_write_pixel(struct sophia_app_client *a, enum sophia_app_file fil
     struct sm_px_record r;
     if (!a || !can_submit(a))
         return SOPHIA_9P_ARGUMENT;
+#ifdef SOPHIA_APPLICATION_PULL
+    if (file == SOPHIA_APP_PULL) {
+        const uint8_t *b = record;
+        struct sophia_app_slot *events = find(a, SOPHIA_APP_EVENTS, window);
+        if (!events || events->ended || events->ack || !events->configure ||
+            !b || bytes != 128 || memcmp(b, "SP1O", 4) || app_get(b + 4, 4) != bytes ||
+            app_get(b + 24, 8) != a->channel_generation || app_get(b + 56, 8) != window ||
+            app_get(b + 88, 8) != events->configure)
+            return SOPHIA_9P_ARGUMENT;
+        return write_file(a, find(a, file, window), b, 128);
+    }
+#endif
     if (file == SOPHIA_APP_PIXEL_RING) {
         if (!sm_px_decode_version(a->pixel_version, PX_APP, PX_CONTROL, record, bytes, &r) ||
             (r.kind == PX_REQUEST && r.value[PX_TARGET] != window))

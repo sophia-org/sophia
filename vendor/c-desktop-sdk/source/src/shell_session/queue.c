@@ -82,7 +82,7 @@ static int admit(struct sophia_ss *s, const struct sophia_sf_record *records, si
             return SOPHIA_9P_ARGUMENT;
         if (capacity > s->files.tx_capacity)
             capacity = s->files.tx_capacity;
-        status = encode(&records[i], s->files.welcome.selected_revision, s->files.epoch, s->queue + s->queue_used + used, capacity,
+        status = encode(&records[i], sf_submission_revision(&s->files), s->files.epoch, s->queue + s->queue_used + used, capacity,
                         &n);
         /* Only a record that could never fit, or overruns a reservation, is
          * an argument error; otherwise the queue is merely full now. */

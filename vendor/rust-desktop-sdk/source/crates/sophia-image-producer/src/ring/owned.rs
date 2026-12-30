@@ -17,6 +17,8 @@ use super::*;
 /// nor dropping the producer reclaims memory from a worker still holding this loan.
 #[must_use = "return the loan for commit or abort; dropping it closes the ring"]
 pub struct OwnedRingSlotFill {
+    #[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+    panel: Option<sophia_isb::ExclusivePanel>,
     ring: Option<sophia_isb::MappedRing>,
     abandoned: Arc<AtomicBool>,
     slot: usize,
@@ -28,6 +30,10 @@ impl OwnedRingSlotFill {
     /// The exact logical frame payload, not the registration's full capacity.
     /// Refuses after successful commit or abort.
     pub fn pixels_mut(&mut self) -> Result<&mut [u8], ProducerError> {
+        #[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+        if let Some(source) = &mut self.panel {
+            return Ok(&mut source.pixels_mut()[..self.byte_len]);
+        }
         let ring = self.ring.as_mut().ok_or(ProducerError::Refused)?;
         Ok(&mut ring.bytes_mut()[self.offset..self.offset + self.byte_len])
     }
@@ -85,6 +91,8 @@ impl RingProducer {
         );
         self.slots[slot].acquired = true;
         Ok(OwnedRingSlotFill {
+            #[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+            panel: None,
             ring: Some(ring),
             abandoned,
             slot,
@@ -168,5 +176,43 @@ impl RingProducer {
         self.ring = fill.ring.take();
         self.slots[fill.slot].acquired = false;
         Ok(())
+    }
+}
+
+/// Reuse the worker payload interface without registering a ring or slot.
+/// The original owner alone can reclaim it. Loss permanently burns the source.
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+pub struct PanelLoans {
+    source: Option<sophia_isb::ExclusivePanel>,
+    identity: Arc<AtomicBool>,
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+impl PanelLoans {
+    pub fn new(source: sophia_isb::ExclusivePanel) -> Self {
+        Self {
+            source: Some(source),
+            identity: Arc::new(AtomicBool::new(false)),
+        }
+    }
+    pub fn lend(&mut self, bytes: usize) -> Option<OwnedRingSlotFill> {
+        if bytes == 0 || bytes > sophia_isb::ExclusivePanel::CAPACITY || !bytes.is_multiple_of(4) {
+            return None;
+        }
+        Some(OwnedRingSlotFill {
+            ring: None,
+            panel: Some(self.source.take()?),
+            abandoned: self.identity.clone(),
+            slot: 0,
+            offset: 0,
+            byte_len: bytes,
+        })
+    }
+    pub fn reclaim(&mut self, fill: &mut OwnedRingSlotFill) -> bool {
+        if !Arc::ptr_eq(&self.identity, &fill.abandoned) || self.source.is_some() {
+            return false;
+        }
+        self.source = fill.panel.take();
+        self.source.is_some()
     }
 }

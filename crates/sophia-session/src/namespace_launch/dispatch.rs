@@ -46,6 +46,8 @@ enum Owner {
         /// The process that the images are for.
         #[cfg(target_os = "linux")]
         peer: Option<u32>,
+        #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+        limit: Option<Arc<LimitedLaunch>>,
     },
 }
 /// One reader of host services. The provider's owner is told when it starts or
@@ -89,7 +91,7 @@ impl NativeConnection {
         #[cfg(target_os = "linux")]
         if live
             && let Some((images, owner)) = &mut self.images
-            && images.after(&mut self.windows)
+            && images.after(&mut self.windows)?
         {
             owner.notify();
         }
@@ -97,6 +99,8 @@ impl NativeConnection {
     }
 }
 enum Connection {
+    #[cfg(all(test, t461_slot))]
+    Trial(Box<transfer::service::Service>),
     Inspection(InspectionConnection),
     Portal(PortalClientConnection),
     Application(Box<NativeConnection>),
@@ -172,7 +176,24 @@ impl Owner {
                 wake,
                 #[cfg(target_os = "linux")]
                 peer,
+                #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+                limit,
             } => {
+                #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+                if let Some(limit) = limit {
+                    let pid = peer
+                        .ok_or_else(|| std::io::Error::other("limited application peer absent"))?;
+                    limit.check(pid)?;
+                }
+                #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+                if windows
+                    .host
+                    .as_ref()
+                    .is_some_and(|host| host.grant.version() == 19)
+                    && (limit.is_none() || peer.is_none())
+                {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                }
                 let notify = wake.clone();
                 let notify = Box::new(move || notify.notify());
                 #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
@@ -215,11 +236,20 @@ impl Owner {
                     .send(link)
                     .map_err(|_| std::io::Error::other("no taker for application input"))?;
                 wake.notify();
-                Ok(Connection::Application(Box::new(NativeConnection {
+                let connection = Box::new(NativeConnection {
                     windows: serving,
                     #[cfg(target_os = "linux")]
                     images,
-                })))
+                });
+                #[cfg(all(test, t461_slot))]
+                if connection.images.is_some()
+                    && let Some(setup) = windows.host.as_ref().and_then(|h| h.trial.as_ref())
+                {
+                    return Ok(Connection::Trial(
+                        setup.attach(connection, from.grant.clone()),
+                    ));
+                }
+                Ok(Connection::Application(connection))
             }
         }
     }
@@ -231,6 +261,8 @@ impl Connection {
             Self::Portal(connection) => connection.poll_fds(),
             Self::Application(connection) => connection.poll_fds(),
             Self::Services(connection) => connection.reader.poll_fds(),
+            #[cfg(all(test, t461_slot))]
+            Self::Trial(connection) => connection.poll_fds(),
         }
     }
     fn poll(&mut self) -> std::io::Result<bool> {
@@ -239,6 +271,8 @@ impl Connection {
             Self::Portal(connection) => connection.poll(),
             Self::Application(connection) => connection.poll(),
             Self::Services(connection) => connection.poll(),
+            #[cfg(all(test, t461_slot))]
+            Self::Trial(connection) => connection.poll(),
         }
     }
 }
@@ -392,6 +426,8 @@ impl RunningNamespaceClient {
             wake: wake.clone(),
             #[cfg(target_os = "linux")]
             peer: self.peer_id(),
+            #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+            limit: self.slot.as_ref().expect("running slot").limit.clone(),
         };
         self.serve_role(service, owner, wake)
     }
@@ -661,3 +697,7 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[path = "../../tests/support/dispatch_transfer.rs"]
+pub(super) mod transfer;

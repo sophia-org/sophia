@@ -121,3 +121,33 @@ int sophia_ns_adopt_image(struct sophia_ns *n, struct sophia_ss_image *image, ui
     slot->state = SOPHIA_NS_RESOURCE_ACCEPTED;
     return 0;
 }
+
+#ifdef SOPHIA_LAUNCHER_PULL
+#include "../shell_files/session_internal.h"
+
+int sophia_launcher_finish(struct sophia_ns *n, int *accepted)
+{
+    struct sophia_sf_client *c = &n->ss->files;
+    struct sophia_launcher_pull *p = c->pull;
+    uint32_t error;
+    int duplicate;
+    if (!accepted || ns_gate(n) || !p || !p->id || c->terminal || p->loan.phase == FAILED)
+        return SOPHIA_9P_INVALID;
+    if (c->ctl_ready && c->ctl_status)
+        return SOPHIA_9P_INVALID;
+    if (!c->ctl_ready || p->loan.phase != AVAILABLE)
+        return SOPHIA_9P_BUSY;
+    if (sf_session_control_result(c, &error))
+        return SOPHIA_9P_INVALID;
+    if (!p->reason) {
+        uint64_t generation = p->generations[p->id - 1];
+        struct sophia_ns_resource *slot = free_entry(n, p->id, generation, &duplicate);
+        if (!slot || duplicate)
+            return SOPHIA_9P_INVALID;
+        adopted(slot, p->id, generation, p->loan.frame);
+    }
+    *accepted = !p->reason;
+    p->id = 0;
+    return 0;
+}
+#endif

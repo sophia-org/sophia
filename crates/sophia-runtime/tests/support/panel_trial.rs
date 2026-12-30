@@ -5,7 +5,7 @@ use super::export::transfer::{CAPABILITIES, Site, Supplied, TransferFault};
 use super::*;
 use crate::EngineInstance;
 use crate::image_budget::ImageBudget;
-use crate::private_transfer::Step;
+use crate::private_transfer::{PanelBudget, Step};
 use crate::resident_slot::resident_test_slot;
 use sophia_9p::Errno;
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
@@ -160,6 +160,13 @@ const GRANT: ContentGrant = ContentGrant {
 };
 const WAIT: Duration = Duration::from_secs(10);
 
+fn test_budget(bytes: &ImageBudget) -> PanelBudget {
+    PanelBudget {
+        bytes: bytes.clone(),
+        sources: ImageBudget::new(2),
+    }
+}
+
 fn site(i: usize) -> Site {
     Site {
         scale: [1, 1],
@@ -173,6 +180,7 @@ fn site(i: usize) -> Site {
     }
 }
 struct Fixture {
+    sites: Vec<Site>,
     wire: ShellFileWire,
     live: Arc<AtomicBool>,
     #[cfg(feature = "experimental-panel-transfer")]
@@ -209,6 +217,7 @@ impl Fixture {
         .unwrap();
         (
             Self {
+                sites: vec![site(0), site(1)],
                 wire,
                 live,
                 #[cfg(feature = "experimental-panel-transfer")]
@@ -232,15 +241,19 @@ impl Fixture {
             .unwrap();
     }
     fn grant(&mut self, socket: UnixStream) -> Result<(), Errno> {
+        self.grant_with(socket, test_budget(&self.budget))
+    }
+    fn grant_with(&mut self, socket: UnixStream, budget: PanelBudget) -> Result<(), Errno> {
         let (report, faults) = std::sync::mpsc::sync_channel(1);
         let grant = Supplied {
             report,
             grant: GRANT,
             channel: 17,
             topology: TOPOLOGY,
-            sites: vec![site(0), site(1)],
-            budget: self.budget.clone(),
-            socket,
+            sites: self.sites.clone(),
+            budget,
+            socket: socket.into(),
+            prepaid: None,
             wake: self.wire.server.wake(),
             work: None,
             store_engine: self.store.as_ref().map(|_| EngineInstance::next().unwrap()),
@@ -334,18 +347,34 @@ impl Fixture {
         }
     }
     fn active(reserve: usize) -> (Self, Pipeline, sophia_9p_client::records::Fid, UnixStream) {
-        let (mut f, mut c, root) = Self::attach(reserve);
+        let (mut f, mut client, root) = Self::attach(reserve);
+        let (file, tx) = f.open_for(&mut client, root, ImageBudget::new(2));
+        (f, client, file, tx)
+    }
+    fn open_for(
+        &mut self,
+        c: &mut Pipeline,
+        root: sophia_9p_client::records::Fid,
+        sources: ImageBudget,
+    ) -> (sophia_9p_client::records::Fid, UnixStream) {
         let (rx, tx) = UnixStream::pair().unwrap();
-        f.grant(rx).unwrap();
-        let (_, fid) = c.walk(root, &[b"pixel-trial"]).unwrap();
-        assert!(matches!(f.reply(&mut c),Reply::Walk(ref q) if q.len()==1));
+        self.grant_with(
+            rx,
+            PanelBudget {
+                bytes: self.budget.clone(),
+                sources,
+            },
+        )
+        .unwrap();
+        let (_, fid) = c.walk(root, &[b"pixel-transfer-v1"]).unwrap();
+        assert!(matches!(self.reply(c),Reply::Walk(ref q) if q.len()==1));
         c.lopen(fid, 2).unwrap();
-        assert!(matches!(f.reply(&mut c), Reply::Lopen { .. }));
-        (f, c, fid, tx)
+        assert!(matches!(self.reply(c), Reply::Lopen { .. }));
+        (fid, tx)
     }
 }
 fn first() -> Vec<u8> {
-    let mut b = b"PT3O".to_vec();
+    let mut b = b"ST1O".to_vec();
     b.extend(128u32.to_le_bytes());
     for n in [1u64, 2, 17, 1, 9, 1, 11, 4, 21, 5, TOPOLOGY] {
         b.extend(n.to_le_bytes());
@@ -362,7 +391,7 @@ fn login_alone_discloses_no_transfer_and_no_pixel_storage() {
     f.select();
     assert_eq!(f.grant(UnixStream::pair().unwrap().0), Err(Errno::EACCES));
     let (mut f, mut c, root) = Fixture::attach(512);
-    c.walk(root, &[b"pixel-trial"]).unwrap();
+    c.walk(root, &[b"pixel-transfer-v1"]).unwrap();
     assert!(matches!(
         f.reply(&mut c),
         Reply::Error(sophia_9p_client::records::Errno::ENOENT)
@@ -394,6 +423,13 @@ fn no_reservation_means_no_request_or_partial_journal() {
 fn target_and_generation_must_match_before_any_bytes_are_requested() {
     let _resident_slot = resident_test_slot();
     let (mut f, mut c, fid, _tx) = Fixture::active(280);
+    let mut legacy = first();
+    legacy[..4].copy_from_slice(b"PT3O");
+    c.write(fid, 0, &legacy).unwrap();
+    assert!(matches!(
+        f.reply(&mut c),
+        Reply::Error(sophia_9p_client::records::Errno::EINVAL)
+    ));
     for at in [8, 16, 24, 56, 64, 72, 80, 88] {
         let mut offer = first();
         offer[at] += 1;
@@ -755,9 +791,15 @@ fn a_waiting_offer_resumes_on_reader_drop_or_can_be_cancelled_locally() {
         assert_eq!(f.visit(TOPOLOGY, late), Ok(Some(Step::Waiting)));
         assert_eq!(f.wire.export().journal().size(), 560);
         if cancel {
-            assert_eq!(f.wire.export_mut().cancel_waiting(0, 4), Err(Errno::ESTALE));
-            f.wire.export_mut().cancel_waiting(0, 3).unwrap();
-            assert_eq!(f.wire.export_mut().cancel_waiting(0, 3), Err(Errno::ESTALE));
+            assert_eq!(
+                f.wire.export_mut().cancel_waiting(0, 4, None),
+                Err(Errno::ESTALE)
+            );
+            f.wire.export_mut().cancel_waiting(0, 3, None).unwrap();
+            assert_eq!(
+                f.wire.export_mut().cancel_waiting(0, 3, None),
+                Err(Errno::ESTALE)
+            );
             assert_eq!(f.wire.export().journal().size(), 560 + 88 + 96);
             assert!(f.wire.export().disclose_transfer());
         } else {
@@ -776,6 +818,35 @@ fn a_waiting_offer_resumes_on_reader_drop_or_can_be_cancelled_locally() {
             assert!(f.budget.used() < initial);
         }
     }
+}
+
+/// The peer counts every accepted offer as a generation. The store must do
+/// the same when an offer is cancelled before its copy, or the next one fails.
+#[test]
+fn a_cancelled_offer_spends_its_generation_in_the_store_too() {
+    let _resident_slot = resident_test_slot();
+    let (mut f, mut c, root) = Fixture::attach(1024);
+    f.store = Some(crate::ContentResourceStore::new(ContentLimits::prototype(GRANT)).unwrap());
+    let (fid, _tx) = f.open_for(&mut c, root, ImageBudget::new(2));
+    let mut offer = first();
+    for n in 1u8..=3 {
+        offer[32] = n;
+        offer[48] = n;
+        c.write(fid, 0, &offer).unwrap();
+        assert!(matches!(f.reply(&mut c), Reply::Write(128)));
+        let files = f.wire.export_mut();
+        // The wrong owner cannot cancel, and leaves the offer in place.
+        assert_eq!(
+            files.cancel_waiting(0, u64::from(n), None),
+            Err(Errno::ESTALE)
+        );
+        if n < 3 {
+            files
+                .cancel_waiting(0, u64::from(n), f.store.as_mut())
+                .unwrap();
+        }
+    }
+    assert_eq!(f.visit(TOPOLOGY, Instant::now()), Ok(Some(Step::Progress)));
 }
 
 #[path = "panel_slow.rs"]

@@ -20,6 +20,8 @@ use std::os::fd::BorrowedFd;
 
 mod owned;
 pub use owned::OwnedRingSlotFill;
+#[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+pub use owned::PanelLoans;
 
 use sophia_shell_protocol::shell_files::{
     OWNED_RING_HEADER_BYTES, RingEvent, RingEventKind, RingIdentity, RingOffer, RingRegistration,

@@ -758,3 +758,9 @@ fn display_custody_cannot_be_reacquired_from_another_lane() {
     assert!(a.rx.into_displayed(stale, old).is_none());
     assert_eq!(budget.used(), 0);
 }
+
+#[path = "writer_copies.rs"]
+mod writer_copies;
+
+#[path = "copy_slot.rs"]
+mod copy_slot;

@@ -6,6 +6,18 @@ tags: [plan, 9p, rendering]
 ---
 # Keep display pixels in Session-owned storage
 
+## Stock userspace intake, 2026-12-30
+
+The [common 9P file](../../sophia-pixel-pull-v1.md) is the current
+experiment. Both roles use the same discovery, offer, requested area,
+status and loan return. One Session helper reads the requested rectangle
+from a completed source into an unused destination. The byte-stream
+rules below still describe the historical stream profile. For a pull,
+a short read ends the job, no further input is expected after the offer
+and a stalled job never blocks the owner thread. Check the original
+deadline and publication authority separately. Require the host evidence
+below before changing any production grant.
+
 ## Implementation update, 2026-12-29
 
 The [GPU panel guide](../../panel-sheet.md) describes the revision 17
@@ -44,8 +56,9 @@ For a shell, require the live resource, allocation, output and topology.
 Keep the single shell journal, transaction credits and lean ACK rules.
 Retain the application outcome, release and presentation rules.
 
-Client storage stays private to the producer. Storage that Session reads
-belongs to Session from allocation until the last display reader finishes.
+Only the producer writes its source. A trusted intake helper may read
+that fixed source during the loan. All storage used for display belongs
+to Session from allocation until the last display reader finishes.
 Pass a completed image by reference inside that trust boundary. Do not
 let the producer name a destination address, hand in backing or modify
 a previous image. Keep two reusable destinations for a steady stream.
@@ -111,8 +124,9 @@ lowering the required mask.
 
 ## Evidence before enabling a host
 
-The following rules apply only when clients never obtain the backing
-that Session reads. They confer no evidence on the earlier mapped source.
+Clients must never obtain the backing that Session publishes for display.
+Qualify the isolated intake path and the private destinations independently.
+The earlier mapped source confers no evidence on either.
 Keep t463 cancelled. A missing control or missing host result stays open.
 
 | Property | Positive evidence at this boundary | Required failing control |
@@ -151,7 +165,7 @@ keeps the private snapshot and defers the broader performance study.
 The [shell migration](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
 can proceed in a disposable build. Its production exit still needs
 all four properties, both SDKs, independent progress, frame
-transactions and comparison with the old shell baseline. Only t492
+transactions and [protected login acceptance](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30). Only t492
 retires the old ring, after every supported caller has migrated.
 
 The approved direction changes the ownership boundary. It does not

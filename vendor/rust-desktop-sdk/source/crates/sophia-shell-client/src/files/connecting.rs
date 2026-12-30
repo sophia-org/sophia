@@ -246,6 +246,14 @@ fn validate(options: ShellClientOptions, now: u64, deadline: u64) -> Result<(), 
     crate::panel_trial::request(&options)?;
     #[cfg(feature = "experimental-panel-sheet")]
     crate::panel_sheet::request(&options)?;
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-panel-pull"
+    ))]
+    if options.required_capabilities & (1 << 28) != 0 {
+        return Err(ShellClientError::MissingCapability);
+    }
     if options.minimum_revision == 0 || options.minimum_revision > options.maximum_revision {
         return Err(ShellClientError::UnsupportedRevision);
     }
@@ -665,6 +673,12 @@ impl Handshake {
             .ok_or(ShellClientError::Protocol("missing negotiation"))?
             .welcome;
         let wire = FileWire {
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-panel-pull"
+            ))]
+            pull: None,
             pipeline: self.pipeline,
             epoch: self.epoch,
             capabilities: welcome.capabilities,

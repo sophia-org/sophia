@@ -279,7 +279,7 @@ impl Owner {
         let mut h = [0; 7];
         self.role.0.read_exact(&mut h).unwrap();
         let n = u32::from_le_bytes(h[..4].try_into().unwrap()) as usize;
-        assert!((23..=128).contains(&n));
+        assert!((23..=151).contains(&n));
         let mut b = vec![0; n - 7];
         self.role.0.read_exact(&mut b).unwrap();
         let fid = b[..4].try_into().unwrap();
@@ -867,7 +867,15 @@ fn launched(case: Case) {
     let mut s = stream(listener.accept().unwrap().0);
     admit(&mut s);
     let _relay = relay.join().unwrap();
-    let file = s.open("pixel-channel-v2", 0);
+    let pull = cfg!(feature = "experimental-pixel-pull");
+    let file = s.open(
+        if pull {
+            "pixel-channel-pull-v1"
+        } else {
+            "pixel-channel-v2"
+        },
+        0,
+    );
     let mut settings = bytes("settings");
     settings[64] = 3;
     settings[72..76].copy_from_slice(&2000u32.to_le_bytes());
@@ -879,7 +887,7 @@ fn launched(case: Case) {
     let mut hello = [0; 40];
     channel.read_exact(&mut hello).unwrap();
     let mut expected = bytes("hello");
-    expected[4] = 2;
+    expected[4] = if pull { 19 } else { 2 };
     assert_eq!(hello[..], expected);
     s.read(file, &bytes("ready"));
     let app = s.create();
@@ -926,7 +934,7 @@ fn launched(case: Case) {
         return;
     }
     let first = event(
-        11,
+        if pull { 1 } else { 11 },
         0,
         Event::Configure {
             width: 540,
@@ -938,12 +946,17 @@ fn launched(case: Case) {
     s.write(
         events,
         &Record {
-            serial: 11,
+            serial: if pull { 1 } else { 11 },
             body: Body::Ack,
         }
         .encode()
         .unwrap(),
     );
+    #[cfg(feature = "experimental-pixel-pull")]
+    if pull {
+        let _owner = pull::exercise(s, app, events, &channel, case);
+        return finish(child, messages, root, case);
+    }
     let ring = s.open("windows/00000000000000a1/pixel-ring-v2", 2);
     let frames = s.open("windows/00000000000000a1/frames", 2);
     let mut req = bytes("request");
@@ -1234,6 +1247,19 @@ fn launched(case: Case) {
         drop(owner);
         drop(channel);
     }
+    finish(child, messages, root, case)
+}
+
+#[cfg(feature = "experimental-pixel-pull")]
+#[path = "support/pull.rs"]
+mod pull;
+
+fn finish(
+    mut child: std::process::Child,
+    messages: thread::JoinHandle<String>,
+    root: std::path::PathBuf,
+    case: Case,
+) {
     let deadline = std::time::Instant::now() + WAIT;
     while child.try_wait().unwrap().is_none() {
         if std::time::Instant::now() >= deadline {
@@ -1246,7 +1272,48 @@ fn launched(case: Case) {
     let out = child.wait_with_output().unwrap();
     std::fs::remove_dir_all(root).unwrap();
     let log = messages.join().unwrap();
+    let c_peer = std::env::var_os("SOPHIA_COLOUR_PEER").is_some();
+    if cfg!(feature = "experimental-pixel-pull") && case != Case::Draw {
+        let reason = if c_peer {
+            "COLOUR failed pull or window"
+        } else if case == Case::Logout {
+            "pull receipt"
+        } else {
+            "pull bind"
+        };
+        assert!(
+            !out.status.success() && out.stdout.is_empty() && log.contains(reason),
+            "{log}"
+        );
+        assert!(!log.contains("COLOUR released"), "{log}");
+        return;
+    }
     assert!(out.status.success() && out.stdout.is_empty(), "{log}");
+    if cfg!(feature = "experimental-pixel-pull") {
+        for needle in [
+            if c_peer {
+                "outcome frame=1 result=Superseded"
+            } else {
+                "outcome frame=1 result=Cancelled"
+            },
+            "released frame=1",
+            "frame=2 configure=3",
+            if c_peer {
+                "outcome frame=2 result=Superseded"
+            } else {
+                "outcome frame=2 result=Cancelled"
+            },
+            "released frame=2",
+            "frame=3 configure=3",
+            "outcome frame=3 result=Accepted",
+            "released frame=3",
+            "retired window=161",
+        ] {
+            assert!(log.contains(needle), "{log}");
+        }
+        assert!(!log.contains("Shown"));
+        return;
+    }
     for needle in [
         "risks=desktop_stall,loss_of_desktop_session",
         "retry frame=13",
@@ -1287,6 +1354,14 @@ fn native_colour() {
         Case::StreamLostDuringRetirement,
         Case::ChannelLostDuringRetirement,
     ] {
+        if cfg!(feature = "experimental-pixel-pull")
+            && !matches!(
+                case,
+                Case::Draw | Case::Escape | Case::TooLarge | Case::Logout | Case::EarlyEnd
+            )
+        {
+            continue;
+        }
         eprintln!("case {case:?}");
         launched(case);
     }

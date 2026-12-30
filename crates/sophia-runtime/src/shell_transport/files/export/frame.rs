@@ -30,6 +30,22 @@ impl ShellFiles {
         use sophia_protocol::shell_files::{
             SHELL_FRAME_LEAN_CAPABILITY, SHELL_FRAME_TERMINAL_ONLY_CAPABILITY,
         };
+        #[cfg(feature = "experimental-panel-transfer")]
+        if crate::shell_transport::negotiation_panel::transfer_revision(revision) {
+            use crate::shell_transport::negotiation_panel::{matches_revision, retained_profile};
+            if !matches_revision(revision, capabilities)
+                || self.image.is_some()
+                || self.descriptor
+                || self.catalog_allowed
+                    != (capabilities == crate::shell_transport::negotiation_panel::LAUNCHER_PULL)
+                || !matches!(self.trial, transfer::Pilot::Eligible)
+                || limits
+                    .is_none_or(|l| l.grant.connection_epoch != self.epoch || l.validate().is_err())
+            {
+                return Err(Errno::EACCES);
+            }
+            return Ok(retained_profile(capabilities));
+        }
         if revision != SHELL_FRAME_REVISION
             && capabilities
                 & (SHELL_FRAME_CAPABILITY
@@ -81,11 +97,30 @@ impl ShellFiles {
         !(self.lean() && self.lean_frames_in_flight > 0)
     }
 
+    pub(in crate::shell_transport) fn retained_frames(&self) -> bool {
+        #[cfg(all(
+            feature = "experimental-panel-transfer",
+            feature = "experimental-native-frame-transaction"
+        ))]
+        {
+            crate::shell_transport::negotiation_panel::retained_profile(self.capabilities)
+                && self.image.is_none()
+                && self.image_revision == 0
+        }
+        #[cfg(not(all(
+            feature = "experimental-panel-transfer",
+            feature = "experimental-native-frame-transaction"
+        )))]
+        {
+            false
+        }
+    }
+
     pub(super) fn submission_revision(&self) -> u16 {
         if cfg!(feature = "experimental-native-frame-transaction")
             && self.negotiated
             && self.content
-            && self.image_disclosed()
+            && (self.image_disclosed() || self.retained_frames())
             && self.capabilities & SHELL_FRAME_CAPABILITY != 0
         {
             SHELL_FRAME_REVISION
@@ -113,6 +148,11 @@ impl ShellFiles {
             max_bytes as usize,
         )
         .map_err(|_| Errno::EINVAL)?;
+        if self.retained_frames()
+            && matches!(&record, ShellFrameRecord::Commit(c) if c.image.is_some())
+        {
+            return Err(Errno::EACCES);
+        }
         Ok(Inbound::Frame(Box::new(record)))
     }
 }

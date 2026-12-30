@@ -180,3 +180,52 @@ fn every_configured_role_can_register_a_default_ring_without_raising_global_budg
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
+#[test]
+fn shell_source_limits_survive_attempts_and_share_one_session_total() {
+    use ShellComponentRole::{ApplicationLauncher, Bar, Dock};
+    let root = std::env::temp_dir().join(format!("panel-sources-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut owner = ShellComponentConnections::new().unwrap();
+    for (slot, role) in [Bar, ApplicationLauncher, Dock].into_iter().enumerate() {
+        owner
+            .add(
+                &format!("role{slot}"),
+                role,
+                &root.join(slot.to_string()),
+                rustix::process::geteuid().as_raw(),
+            )
+            .unwrap();
+    }
+    let old = owner.reserve_attempt(0).unwrap();
+    let prior = owner.connections[0].panel_budget.clone();
+    let bytes = prior.bytes.reserve(64 * MIB - 1).unwrap();
+    let bar = prior.sources.reserve(16).unwrap();
+    assert!(prior.sources.reserve(1).is_err());
+    owner.close(old).unwrap();
+    let new = owner.reserve_attempt(0).unwrap();
+    assert_ne!(old.grant, new.grant);
+
+    let next = &owner.connections[0].panel_budget;
+    let second = &owner.connections[1].panel_budget;
+    let third = &owner.connections[2].panel_budget;
+    let last = second.bytes.reserve(1).unwrap();
+    assert!(next.bytes.reserve(1).is_err());
+    drop(bytes);
+    assert!(next.bytes.reserve(64 * MIB).is_err());
+    drop(last);
+    assert!(next.bytes.reserve(64 * MIB).is_ok());
+
+    assert!(next.sources.reserve(1).is_err());
+    let launcher = second.sources.reserve(16).unwrap();
+    assert!(third.sources.reserve(1).is_err());
+    drop(bar);
+    let dock = third.sources.reserve(1).unwrap();
+    let replacement = next.sources.reserve(15).unwrap();
+    assert!(next.sources.reserve(1).is_err());
+    drop((replacement, dock, launcher));
+    owner.close(new).unwrap();
+    drop(owner);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -38,6 +38,7 @@ mod accepted;
 mod configures;
 #[cfg(unix)]
 mod connection;
+mod directory;
 mod images;
 #[cfg(unix)]
 mod inputs;
@@ -46,6 +47,8 @@ mod pixel_channel;
 mod pixels;
 #[cfg(unix)]
 mod port;
+#[cfg(feature = "native-pixel-pull")]
+mod pull;
 mod queue;
 mod returned;
 mod seat;
@@ -123,6 +126,8 @@ enum File {
     Channel,
     Ring(WindowName),
     Frames(WindowName),
+    #[cfg(feature = "native-pixel-pull")]
+    Pull(WindowName),
 }
 
 /// A node carries its connection and epoch, because a walk and a release do
@@ -167,6 +172,8 @@ struct Window {
     label_due: u64,
     /// None without an image grant.
     pixels: Option<WindowPixels>,
+    #[cfg(feature = "native-pixel-pull")]
+    pull: Option<Box<pull::Pull>>,
 }
 
 struct Client {
@@ -286,6 +293,10 @@ impl WindowExport {
         admission: sophia_protocol::ClientAdmissionContext,
         images: ImagePath,
     ) -> Result<(), AdmissionRefusal> {
+        #[cfg(feature = "native-pixel-pull")]
+        if matches!(images, ImagePath::Granted(grant) if !grant.uses_ring()) {
+            return Err(AdmissionRefusal::Invalid);
+        }
         self.application.admit(connection, admission)?;
         let epoch = self
             .application
@@ -708,9 +719,12 @@ impl Export for WindowExport {
         let live = match access.node.file {
             File::Root | File::App | File::Keymap | File::Windows => true,
             File::Channel => client.channel.is_some(),
-            File::Window(name) | File::Label(name) | File::Ring(name) | File::Frames(name) => {
-                client.windows.contains_key(&name)
+            #[cfg(feature = "native-pixel-pull")]
+            File::Pull(name) => client.has_pull(name),
+            File::Ring(name) | File::Frames(name) => {
+                client.ring_grant().is_some() && client.windows.contains_key(&name)
             }
+            File::Window(name) | File::Label(name) => client.windows.contains_key(&name),
             // Only the file that was open when its window ended still reads.
             // The core refuses a read on a fid that is not open.
             File::Events(name) => {
@@ -722,35 +736,7 @@ impl Export for WindowExport {
     }
 
     fn lookup(&mut self, directory: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
-        let client = self.client(directory)?;
-        let grant = client.channel.as_ref().map(|channel| channel.grant);
-        let is = |child: &[u8], file: fn(&PixelGrant) -> &'static [u8]| {
-            grant.as_ref().is_some_and(|grant| child == file(grant))
-        };
-        let file = match (directory.file, name) {
-            (File::Root, WalkName::Child(APP)) => File::App,
-            (File::Root, WalkName::Child(KEYMAP)) => File::Keymap,
-            (File::Root, WalkName::Child(WINDOWS)) => File::Windows,
-            (File::Windows, WalkName::Child(child)) => WindowName::parse(child)
-                .filter(|name| client.windows.contains_key(name))
-                .map(File::Window)
-                .ok_or(Errno::ENOENT)?,
-            (File::Window(name), WalkName::Child(EVENTS)) => File::Events(name),
-            (File::Window(name), WalkName::Child(LABEL)) => File::Label(name),
-            (File::Root, WalkName::Child(child)) if is(child, PixelGrant::channel_file) => {
-                File::Channel
-            }
-            (File::Window(name), WalkName::Child(child)) if is(child, PixelGrant::ring_file) => {
-                File::Ring(name)
-            }
-            (File::Window(name), WalkName::Child(FRAMES)) if client.channel.is_some() => {
-                File::Frames(name)
-            }
-            (File::Root | File::Windows, WalkName::Parent) => File::Root,
-            (File::Window(_), WalkName::Parent) => File::Windows,
-            _ => return Err(Errno::ENOENT),
-        };
-        Ok(Node { file, ..*directory })
+        self.child(directory, name)
     }
 
     fn describe(&self, node: &Node, _handle: Option<&()>) -> Entry {
@@ -765,6 +751,8 @@ impl Export for WindowExport {
             File::Label(name) => (number(name) << 3 | 2, false),
             File::Ring(name) => (number(name) << 3 | 3, false),
             File::Frames(name) => (number(name) << 3 | 4, false),
+            #[cfg(feature = "native-pixel-pull")]
+            File::Pull(name) => (number(name) << 3 | 5, false),
         };
         Entry {
             kind: if directory {
@@ -797,7 +785,10 @@ impl Export for WindowExport {
                 let channel = client.channel.as_mut().ok_or(Errno::ESTALE)?;
                 (&mut channel.open, 0)
             }
+            #[cfg(feature = "native-pixel-pull")]
+            File::Pull(name) => (&mut client.pull(name)?.open, 2),
             File::Ring(name) | File::Frames(name) => {
+                client.ring_grant().ok_or(Errno::ESTALE)?;
                 let window = client.windows.get_mut(&name).ok_or(Errno::ESTALE)?;
                 let pixels = window.pixels.as_mut().ok_or(Errno::ESTALE)?;
                 match node.file {
@@ -842,6 +833,8 @@ impl Export for WindowExport {
             return Err(Errno::EINVAL);
         }
         match node.file {
+            #[cfg(feature = "native-pixel-pull")]
+            File::Pull(name) => self.client(node)?.pull(name)?.read(count),
             File::App => self.read_app(node),
             File::Events(name) => self.read_events(node, name),
             File::Channel => {
@@ -879,6 +872,8 @@ impl Export for WindowExport {
                 let window = self.client(node)?.windows.get_mut(&name);
                 window.ok_or(Errno::ESTALE)?.label = Some(label);
             }
+            #[cfg(feature = "native-pixel-pull")]
+            File::Pull(name) => self.client(node)?.pull(name)?.offer(data)?,
             File::App => self.write_app(node, data)?,
             File::Events(name) => self.write_events(node, name, data)?,
             File::Ring(name) => self.write_ring(node, name, data)?,
@@ -896,50 +891,7 @@ impl Export for WindowExport {
         cookie: u64,
         max_entries: usize,
     ) -> Result<Vec<DirEntry>, Errno> {
-        let client = self.client(directory)?;
-        // A window's cookie is its number, so it stays valid as others end.
-        let children: Vec<(Vec<u8>, u64, File)> = match directory.file {
-            File::Root => {
-                let mut files = vec![
-                    (APP.to_vec(), 1, File::App),
-                    (WINDOWS.to_vec(), 2, File::Windows),
-                    (KEYMAP.to_vec(), 3, File::Keymap),
-                ];
-                if let Some(channel) = &client.channel {
-                    let name = channel.grant.channel_file();
-                    files.push((name.to_vec(), 4, File::Channel));
-                }
-                files
-            }
-            File::Windows => client
-                .windows
-                .keys()
-                .map(|name| (name.as_bytes().to_vec(), number(*name), File::Window(*name)))
-                .collect(),
-            File::Window(name) => {
-                let mut files = vec![
-                    (EVENTS.to_vec(), 1, File::Events(name)),
-                    (LABEL.to_vec(), 2, File::Label(name)),
-                ];
-                if let Some(channel) = &client.channel {
-                    let ring = channel.grant.ring_file();
-                    files.push((ring.to_vec(), 3, File::Ring(name)));
-                    files.push((FRAMES.to_vec(), 4, File::Frames(name)));
-                }
-                files
-            }
-            _ => return Err(Errno::ENOTDIR),
-        };
-        Ok(children
-            .into_iter()
-            .filter(|(_, next, _)| *next > cookie)
-            .take(max_entries)
-            .map(|(name, next, file)| DirEntry {
-                name,
-                next,
-                entry: self.describe(&Node { file, ..*directory }, None),
-            })
-            .collect())
+        self.children(directory, cookie, max_entries)
     }
 
     fn release(&mut self, node: Node, handle: Option<()>) {
@@ -948,6 +900,12 @@ impl Export for WindowExport {
             return;
         };
         match node.file {
+            #[cfg(feature = "native-pixel-pull")]
+            File::Pull(name) => {
+                if let Ok(pull) = client.pull(name) {
+                    pull.open = false;
+                }
+            }
             File::App => client.app_open = false,
             File::Keymap => (client.keymap_open, client.keymap_pin) = (false, None),
             File::Events(name) => {

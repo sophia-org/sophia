@@ -21,3 +21,13 @@ impl ImageLink {
         (link, sender, receiver)
     }
 }
+
+impl ImageService {
+    pub(in crate::namespace_launch) fn trial_images(&self) -> &ApplicationImages {
+        &self.images
+    }
+
+    pub(in crate::namespace_launch) fn trial_grant(&self) -> PixelGrant {
+        self.grant
+    }
+}

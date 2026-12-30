@@ -56,17 +56,20 @@ fn descriptor_policy_precedes_both_listeners_or_refuses_the_trial() {
     let path = s.socket_path().to_owned();
     let inode = path.metadata().unwrap().ino();
     let trial = path.with_file_name("t533.9p");
-    let sibling = path.with_file_name("t533.sock");
+    let sibling = path.with_file_name("pixel-v1.sock");
+    let bytes = crate::image_budget::ImageBudget::new(1 << 30);
+    let bind = || crate::shell_transport::files::Listening::bind(sibling.clone(), &bytes);
     if prepare_if_supported(&mut s) {
         assert_eq!(s.socket_path(), trial);
         assert!(s.prepare_panel_listener().is_err());
         authorize(&mut s, std::process::id());
         sophia_linux_peer::byte_stream::verify(s.endpoint.accept_readiness().unwrap()).unwrap();
         plain_only(&trial, || s.endpoint.poll_expected().unwrap().unwrap());
-        let listener = crate::role_endpoint::byte_listener(&sibling).unwrap();
-        sophia_linux_peer::byte_stream::verify(listener.as_fd()).unwrap();
-        plain_only(&sibling, || listener.accept().unwrap().0);
-        std::fs::remove_file(&sibling).unwrap();
+        let pending = bind().unwrap();
+        sophia_linux_peer::byte_stream::verify(pending.listener.as_fd()).unwrap();
+        plain_only(&sibling, || pending.listener.accept().unwrap().0);
+        drop(pending);
+        assert_eq!(bytes.used(), 0);
         s.disconnect(&mut epochs).unwrap();
         assert!(!trial.exists());
         s.prepare_panel_listener().unwrap();
@@ -74,7 +77,7 @@ fn descriptor_policy_precedes_both_listeners_or_refuses_the_trial() {
         s.cancel_panel_listener();
         eprintln!("descriptor policy enforced on role and pixel listeners before and after accept");
     } else {
-        assert!(crate::role_endpoint::byte_listener(&sibling).is_err());
+        assert!(bind().is_err());
         assert!(!sibling.exists());
     }
     assert!(!trial.exists());

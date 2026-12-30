@@ -65,7 +65,7 @@ fn check_status(f: &Fixture, offset: u64, n: u64, status: u16, reason: ContentRe
     let ReadOutcome::Ready(b) = journal.read(offset + 88, 96).unwrap() else {
         panic!("missing release")
     };
-    assert_eq!(&b[..4], b"PT3R");
+    assert_eq!(&b[..4], b"ST1R");
     assert_eq!(b[40..48], n.to_le_bytes());
     assert_eq!(b[88..96], (reason as u64).to_le_bytes());
 }

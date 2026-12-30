@@ -7,6 +7,24 @@ int sf_session_event_parse(struct sophia_sf_client *c)
     int status;
     if (c->event_ready || c->event_used < 4)
         return 0;
+#ifdef SOPHIA_LAUNCHER_PULL
+    if (c->pull && (!memcmp(c->event_bytes, "SP1Q", 4) || !memcmp(c->event_bytes, "SP1R", 4))) {
+        if (c->event_used < 8)
+            return 0;
+        if (sf_get(c->event_bytes + 4, 4) != 96)
+            return SOPHIA_9P_INVALID;
+        if (c->event_used < 96)
+            return 0;
+        if (sf_pull_control(c->pull, c->event_bytes, c->sequence + 1))
+            return SOPHIA_9P_INVALID;
+        memset(r, 0, sizeof(*r));
+        r->header.kind = SF_PULL_CONTROL;
+        r->header.epoch = c->epoch;
+        r->header.sequence = ++c->sequence;
+        c->event_ready = 1;
+        return 0;
+    }
+#endif
     n = (size_t)sf_get(c->event_bytes, 4);
     if (n < 32 || n > sizeof(c->event_bytes))
         return SOPHIA_9P_INVALID;
@@ -15,6 +33,13 @@ int sf_session_event_parse(struct sophia_sf_client *c)
     /* An inert bit 0 on a content role never grants descriptor disclosure. */
     if (sf_session_event_decode(c, c->event_bytes, n, r) || r->header.sequence <= c->sequence)
         return SOPHIA_9P_INVALID;
+#ifdef SOPHIA_LAUNCHER_PULL
+    if (c->profile == SOPHIA_SF_LAUNCHER && c->offer.required_capabilities == SOPHIA_LAUNCHER_PULL_MASK &&
+        (r->header.sequence != c->sequence + 1 ||
+         (r->header.kind == SOPHIA_SF_RESOURCE_STATUS &&
+          (!c->pull || r->header.submission || sf_pull_status(c->pull, &r->value.resource_status)))))
+        return SOPHIA_9P_INVALID;
+#endif
     switch (r->header.kind) {
     case SOPHIA_SF_NEGOTIATED: {
         const struct sophia_sf_negotiated *v = &r->value.negotiated;
@@ -46,6 +71,13 @@ int sf_session_event_parse(struct sophia_sf_client *c)
                                 : c->offer.required_capabilities & SOPHIA_SF_CAP_OWNED_RING ? 10
                                 : c->profile == SOPHIA_SF_LAUNCHER                        ? 7
                                                                                           : 8;
+#ifdef SOPHIA_LAUNCHER_PULL
+            if (c->offer.required_capabilities == SOPHIA_LAUNCHER_PULL_MASK) {
+                if (!v->limits_published)
+                    return SOPHIA_9P_INVALID;
+                revision = 19;
+            }
+#endif
             if (v->selected_revision != revision ||
                 v->capabilities != c->offer.required_capabilities)
                 return SOPHIA_9P_INVALID;
@@ -102,6 +134,10 @@ int sophia_sf_client_event_consume(struct sophia_sf_client *c)
     if (!c || !c->event_ready)
         return SOPHIA_9P_ARGUMENT;
     n = (size_t)sf_get(c->event_bytes, 4);
+#ifdef SOPHIA_LAUNCHER_PULL
+    if (c->event.header.kind == SF_PULL_CONTROL)
+        n = 96;
+#endif
     if (c->event.header.kind == SOPHIA_SF_SUBMITTED &&
         c->event.value.submitted.submission_id == 1)
         c->bootstrap_custody_consumed = 1;

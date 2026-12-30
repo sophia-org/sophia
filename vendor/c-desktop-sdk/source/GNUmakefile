@@ -1,7 +1,7 @@
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 INCLUDEDIR ?= $(PREFIX)/include/sophia-desktop
-BUILD ?= build
+BUILD ?= $(if $(filter 1,$(LAUNCHER_PULL)),build/launcher-sdk,build)
 VERSION = 0.10.0-dev
 CC ?= cc
 AR ?= ar
@@ -15,6 +15,13 @@ BROKER_FILES = $(sort $(wildcard src/broker_files/*.c))
 SERVICE_FILES = $(sort $(wildcard src/service_files/*.c))
 PORTAL_FILES = $(sort $(wildcard src/portal_files/*.c))
 FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c src/text_files/*.c src/application_files/*.c)) src/desktop_connection.c src/shared_memory/pixel.c
+ifeq ($(LAUNCHER_PULL),1)
+ifneq ($(filter install,$(MAKECMDGOALS)),)
+$(error The private launcher profile cannot be installed as the ordinary SDK)
+endif
+CPPFLAGS += -DSOPHIA_LAUNCHER_PULL
+FILES += src/st1/producer.c
+endif
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
 PACKAGES = sophia-9p sophia-desktop
@@ -266,3 +273,55 @@ $(BUILD)/colour_controls_test: src/tests/colour_controls_test.c examples/colour/
 check-colour: $(BUILD)/colour_controls_test $(BUILD)/sophia-colour-c
 	$(BUILD)/colour_controls_test
 check: check-colour
+
+# Opt-in revision 18 conformance only. Never linked into installed libraries.
+.PHONY: st1-peer check-st1
+st1-peer: $(BUILD)/st1-peer
+check-st1: st1-peer $(BUILD)/st1-test $(BUILD)/st1-frames-test
+	$(BUILD)/st1-test
+	$(BUILD)/st1-frames-test
+$(BUILD)/st1-peer: src/tests/st1_peer.c
+$(BUILD)/st1-test: src/tests/st1_test.c src/tests/panel_vector.h
+$(BUILD)/st1-frames-test: src/tests/st1_frames_test.c
+$(BUILD)/st1-peer $(BUILD)/st1-test $(BUILD)/st1-frames-test: $(BUILD)/src/st1/producer.o $(BUILD)/src/st1/frames.o $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c %.o,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+-include $(BUILD)/src/st1/producer.d $(BUILD)/src/st1/frames.d
+
+# Disposable Linux pull experiment. No shared producer object with revision 18.
+.PHONY: pull-peer check-pull
+pull-peer: $(BUILD)/pull-peer
+check-pull: pull-peer $(BUILD)/pull-test
+	$(BUILD)/pull-test
+$(BUILD)/pull-peer: src/tests/st1_peer.c
+$(BUILD)/pull-test: src/tests/pull_test.c src/tests/panel_vector.h
+$(BUILD)/pull-peer $(BUILD)/pull-test: src/st1/producer.c src/st1/frames.c src/st1/producer.h src/tests/pull_source.h src/st1/source.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG -DSOPHIA_TEST_PULL $(filter %.c,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+
+# Opt-in Linux application archive. Build all consumers with the same profile.
+APP_PULL_SRC = src/application_files/client.c src/application_files/results.c src/application_pull/pull.c src/st1/producer.c
+APP_PULL_OBJ = $(patsubst src/%.c,$(BUILD)/pull/%.o,$(APP_PULL_SRC))
+APP_PULL_LIBS = $(BUILD)/libsophia-desktop-pull.a $(BUILD)/libsophia-9p.a
+$(BUILD)/pull/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DSOPHIA_APPLICATION_PULL -MMD -MP -c $< -o $@
+-include $(APP_PULL_OBJ:.o=.d)
+$(BUILD)/libsophia-desktop-pull.a: $(APP_PULL_OBJ) $(call objects,$(filter-out $(APP_PULL_SRC),$(FILES)) $(ADMIN_FILES) $(PORTAL_FILES) $(BROKER_FILES)) GNUmakefile
+	archive_dir=$$(mktemp -d "$(@D)/archive.XXXXXX") && $(AR) rcs "$$archive_dir/library.a" $(filter %.o,$^) && mv "$$archive_dir/library.a" "$@" && rmdir "$$archive_dir"
+.PHONY: colour-pull
+colour-pull: $(BUILD)/sophia-colour-c-pull
+$(BUILD)/sophia-colour-c-pull: $(filter-out %/growth.c,$(COLOUR_SRC)) examples/colour/colour.h $(APP_PULL_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DSOPHIA_APPLICATION_PULL $(filter %.c,$^) $(APP_PULL_LIBS) $(LDFLAGS) $(LDLIBS) -o $@
+
+.PHONY: check-app-pull
+check-app-pull: colour-pull $(BUILD)/application_pull_test
+	$(BUILD)/application_pull_test
+$(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/application_pull_cases.h $(APP_PULL_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -DSOPHIA_APPLICATION_PULL -UNDEBUG $< $(APP_PULL_LIBS) $(LDFLAGS) $(LDLIBS) -o $@
+
+ifeq ($(LAUNCHER_PULL),1)
+.PHONY: check-launcher-pull
+check-launcher-pull: $(BUILD)/launcher_pull_test
+	$<
+$(BUILD)/launcher_pull_test: src/tests/launcher_pull_test.c src/tests/shell_session_peer.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+endif

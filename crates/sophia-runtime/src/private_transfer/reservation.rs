@@ -2,7 +2,7 @@
 //! capability, wire value or producer-supplied storage is involved.
 use super::Failure;
 #[cfg(target_os = "linux")]
-use std::os::unix::net::UnixStream;
+use std::os::fd::AsFd;
 use std::sync::{Arc, OnceLock};
 
 /// Requirements for all the actual allocations on one byte stream. Sizes
@@ -19,7 +19,7 @@ pub(crate) struct PanelPlan {
 
 #[cfg(target_os = "linux")]
 impl PanelPlan {
-    pub fn queue(socket: &UnixStream) -> Result<u64, Failure> {
+    pub fn queue(socket: &impl AsFd) -> Result<u64, Failure> {
         // Keep the original rehearsal allowance as a floor. Read the local
         // option without changing it. It cannot attest to peer-side costs.
         let size =

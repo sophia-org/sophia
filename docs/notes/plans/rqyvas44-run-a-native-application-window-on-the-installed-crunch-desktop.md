@@ -46,10 +46,17 @@ moves the shell to the same contract. Keep the old ring until the
 pass, including a replacement for [revision 13 frame transactions](../../sophia-frame-transactions-wire.md)
 and evidence that no supported client still uses it.
 
-## Open decision for niltempus
+## Production decision and comparison
 
-Which path should production use once [t466](oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md)
-has reported its numbers and the guarantees each path can keep?
+On 2026-12-29 niltempus approved the distinct
+[revision 18 shell transfer](../../sophia-shell-transfer-v1.md) for
+[Session-owned storage](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md).
+The [t466 decision](../milestones/oqwiva5r-keep-private-snapshots-and-defer-pixel-performance-qualification.md)
+keeps private snapshots and defers performance qualification. The
+application and host gates still apply.
+
+The original [comparison](oovhom2g-compare-orbital-style-pixel-transport-with-private-snapshots.md)
+considered two paths for production.
 
 - A reusable private snapshot costs one copy. The accepted image stays
   stable after Session releases the slot. This is the current contract.

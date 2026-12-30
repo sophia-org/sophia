@@ -4,7 +4,7 @@ use super::*;
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 use sophia_linux_peer::byte_stream;
 
-pub(crate) fn byte_listener(path: &Path) -> io::Result<UnixListener> {
+fn byte_listener(path: &Path) -> io::Result<UnixListener> {
     let fd = net::socket_with(
         AddressFamily::UNIX,
         SocketType::STREAM,

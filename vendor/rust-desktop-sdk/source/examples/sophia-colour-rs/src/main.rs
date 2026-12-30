@@ -16,6 +16,7 @@ mod launch;
 #[cfg(all(target_os = "linux", target_has_atomic = "64"))]
 mod setup;
 #[cfg(all(target_os = "linux", target_has_atomic = "64"))]
+#[cfg_attr(feature = "experimental-pixel-pull", path = "pull.rs")]
 mod window;
 
 fn main() -> ExitCode {

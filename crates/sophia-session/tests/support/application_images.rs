@@ -397,6 +397,12 @@ impl Application {
 
     /// Creates its window and takes its first size.
     fn new(pipe: Pipeline, root: Fid) -> Self {
+        let mut app = Self::attached(pipe, root);
+        app.create(1);
+        app
+    }
+
+    fn attached(pipe: Pipeline, root: Fid) -> Self {
         let mut app = Self {
             pipe,
             root,
@@ -416,7 +422,6 @@ impl Application {
             },
         };
         app.requests = app.open(&[b"app-v1"], 2);
-        app.create(1);
         app
     }
 
@@ -455,7 +460,11 @@ impl Application {
     }
 
     fn join_channel(&mut self, directory: &Path) {
-        let settings = self.open(&[b"pixel-channel-v1"], 0);
+        self.join_named_channel(directory, b"pixel-channel-v1", 1);
+    }
+
+    fn join_named_channel(&mut self, directory: &Path, name: &[u8], version: u16) {
+        let settings = self.open(&[name], 0);
         let Record::Channel(channel) = self.record(settings, Family::Channel, 160) else {
             panic!("Channel comes first");
         };
@@ -464,7 +473,7 @@ impl Application {
         let path = directory.join(std::str::from_utf8(name).unwrap());
         let address = rustix::net::SocketAddrUnix::new(path).unwrap();
         rustix::net::connect(&self.channel, &address).unwrap();
-        let hello = application_hello(1, &channel.epochs);
+        let hello = application_hello(version, &channel.epochs);
         let flags = rustix::net::SendFlags::empty();
         assert_eq!(rustix::net::send(&self.channel, &hello, flags), Ok(40));
         let ready = self.record(settings, Family::Channel, 160);
@@ -899,4 +908,68 @@ fn one_picture(served: &Served, output: &std::process::Output) {
 mod rings;
 
 #[path = "application_transfer.rs"]
-mod transfer;
+pub(crate) mod transfer;
+
+impl ApplicationImages {
+    pub(in crate::namespace_launch) fn trial_window(
+        &self,
+        name: WindowName,
+    ) -> (PixelGrant, SurfaceId, ImageBudget) {
+        assert!(self.is_open());
+        (self.grant, self.windows[&name].surface, self.budget.clone())
+    }
+}
+
+#[cfg(t461_pull)]
+#[path = "pull_descriptor.rs"]
+mod pull_descriptor;
+#[cfg(t461_pull)]
+#[path = "pull_producer.rs"]
+mod pull_producer;
+#[cfg(t461_pull)]
+pub(in crate::namespace_launch) use pull_producer::transfer_client;
+
+/// The child uses its real channel and answers each Configure. A second
+/// Create lets the server see that the last acknowledgment has passed.
+#[cfg(not(t461_pull))]
+pub(in crate::namespace_launch) fn transfer_client(pipe: Pipeline, root: Fid) {
+    let mut app = Application::new(pipe, root);
+    app.join_channel(Path::new("."));
+    #[cfg(t461_slot)]
+    let mut producer = crate::namespace_launch::dispatch::transfer::slot::Producer::new();
+    #[cfg(t461_slot)]
+    producer.draw(app.epochs, app.window, app.configured);
+    for _ in 2..=4 {
+        app.configure();
+        #[cfg(t461_slot)]
+        if app.configured.0 == 3 {
+            producer.draw(app.epochs, app.window, app.configured);
+        }
+    }
+    app.write(
+        app.requests,
+        &AppRequest::Create {
+            request: 2,
+            width: 0,
+            height: 0,
+        }
+        .encode()
+        .unwrap(),
+    );
+    // A pending read holds the application until revocation ends the stream.
+    let pending = app.pipe.read(app.events, 0, 48).unwrap();
+    #[cfg(t461_slot)]
+    {
+        producer.draw(app.epochs, app.window, app.configured);
+        producer.ready();
+    }
+    match app.pipe.wait(pending, Instant::now() + LIMIT) {
+        Ok(Reply::Error(errno)) => assert_eq!(errno.0, 116),
+        Err(sophia_9p_client::pipeline::PipelineError::Io(
+            std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::BrokenPipe,
+        )) => {}
+        other => panic!("revoked application read: {other:?}"),
+    }
+}

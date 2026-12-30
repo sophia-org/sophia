@@ -621,6 +621,240 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-30, current path.** Use the [common 9P pixel file](../../sophia-pixel-pull-v1.md)
+and a trusted userspace receiver for both windows and components. Keep
+the stream and kernel slot investigations as historical evidence. No
+custom kernel, device or module is needed by the current path.
+
+The [protected guest runs](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-launches-and-mixed-settlement-on-crunch)
+cover six authenticated application launches, both protected SDK bar
+producers, stalled and busy neighbours, retained frames and producer
+death. The one-loan workload checks 960 mixed attempts and exact pixels
+at both panel sizes. Keep 16 sources per component and 32 across Session
+within the 64 MiB shell budget. A source slot stays charged through the
+last reader and writer retirement. A lost receipt consumes that place.
+
+**Step 6 remains open.** The [packaged pressure tests](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#packaged-pressure-tests)
+cover the display owner, intake, a stopped helper, a held source alias
+and two windows on one connection. The [stopped writer](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#a-stopped-writer-above-its-memory-threshold)
+kept source credit occupied under producer pressure. Check the remaining
+host guarantees at a real protected login, including role policy at
+admission and publication, mapping rights and custody of every remaining
+source reference. Keep uncertain charges through replacement. A clean
+leaf and a process wait establish the end of those processes only.
+
+**Step 7 depends on step 6.** On 2026-12-30 the owner
+[retired the revision 10 performance comparison](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30).
+This decision supersedes earlier comparison requirements below.
+Keep t448's correctness, lifetime, idle and independent progress checks
+on the new path, including the SDK window and shell joins.
+The [combined desktop](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#combined-desktop-and-return-to-view)
+now runs both Colour applications, Focus, Lom and Bemenu together.
+Keep the higher receiver CPU samples visible. The pressure tests
+establish continuity in a disposable guest and carry no performance score.
+
+No production cutover or revision 10 removal is authorized by these
+tests. Removal belongs to t492.
+
+#### Installed native release
+
+The [single-protocol decision](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#installed-native-clients-2026-12-30)
+applies to both roles in the same release. The
+[Crunch installation](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#installed-baseline-on-crunch)
+identifies the daily clients. Make the following checks in order.
+
+1. Move admission, source handoff, the authenticated window worker and
+   protected shell negotiation out of the test harness. Package the
+   trusted helper with Session. Provision the launch groups and memory
+   lock allowance before login. Check the real host and role policy.
+2. Use that path in Lom and Bemenu and the C and Rust native clients.
+   Handle the actual allocation sizes, resize, damage, retained frames,
+   input, exit and restart. Exercise the full desktop in a disposable
+   session. Require a first frame and a changed frame from each client
+   and verify Session received them on the shared 9P file. Check that
+   legacy requests fail and that a denied launch cannot fall back.
+3. Build one matched release. Keep the prior release intact for rollback.
+   From a fresh login verify the panel, launcher and native windows
+   together under normal user limits. No per-client switch is required
+   or offered. Keep the previous release available for rollback.
+
+The older migration entries below describe earlier experiments. The
+installed native policy above supersedes their compatibility choices.
+
+#### Historical carrier investigations
+
+**2026-12-29, transport decision.** Reject the revision 18 Unix stream
+for protected admission on Crunch. The [single-writer checks](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-writer-with-default-socket-settings)
+exceeded the reservation before and after accept. A ceiling on the
+sender's counter leaves setup, destruction and final retirement
+unproved. Stop launch integration for this carrier. Keep revision 18,
+bit 27 and its explicit retained variant available for conformance only.
+The installed profile and existing wire meanings stay unchanged.
+
+#### Superseded copy slot design for step 6
+
+Try **one fixed copy slot per channel**. The [portable model](../../../crates/sophia-runtime/tests/support/copy_slot.rs)
+uses a 64 KiB slot and the existing receiver. It supplies host events
+in one process. The [Linux guest](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-copy-slots-in-a-linux-guest)
+now exercises the copy and final file release under the protected
+supervisor. No host yet meets the full requirements below.
+
+1. **Reserve before exposure.** Session reserves the slot, host
+   overhead, maximum concurrent copy and teardown costs, and both
+   destinations under the applicable parent limits. Keep a single
+   channel charge across targets. Bind the endpoint to one protected
+   launch. An unsupported launch fails before the peer can use it.
+2. **Arm one request.** Use a fresh, explicitly negotiated capability
+   in both SDKs. Keep grants, offers, requests, status, source release
+   and retained-frame outcomes on authenticated 9P. Use a separate
+   local copy operation for bytes. The peer gets no slot mapping or
+   display address. No automatic fallback and no descriptor on 9P.
+3. **Copy once per claim.** The host matches connection, grant,
+   channel, target, transfer and next byte offset. Take the only slot
+   before reading producer bytes. Copy exactly the lesser of 64 KiB
+   and the outstanding length. Refuse extra calls without queuing
+   their payloads. The model counts the existing private prefix in
+   the first chunk. A host completion must identify the original claim.
+4. **Consume and revoke.** Session polls only complete chunks. A short
+   row vector keeps the unused tail in place. The next claim waits for
+   the final byte. Keep the original deadline, one bounded receive per
+   turn, fair service across channels and the final authority check.
+   A short copy ends the channel. Revocation immediately stops delivery.
+   Discard a late completion and keep the charge until the host accounts
+   for every writer, in-flight operation and local reference. Missing
+   confirmation leaves permanent debt. Each displayed image has its
+   own lifetime through the last reader.
+
+The first Linux candidate must copy in the submitting task or an
+independently bounded host worker. A stalled submitter must hold no
+lock needed by Session, another channel or the display. Require a
+preallocated destination, bounded entry and wake costs, an enforceable
+limit on simultaneous callers and a host-observable retirement event.
+A slot behind the rejected stream still incurs the stream's costs.
+Count each staging copy and its storage. Reject adapters that cannot
+account for the entire path, including calls refused before the copy.
+
+Before assigning wire values, exercise that native boundary in a
+disposable launch with the real protected supervisor. Include the
+wrapper and descendants in the limits. Require independent progress
+under a stalled copy, cancellation during setup and transfer, exact
+and short budgets, loss of the last receipt and replacement with a
+held reader. Then join the application dispatcher with live worker
+authority, grant and Configure generation. Require all four host
+guarantees and the same contract and controls in both SDKs before
+step 7. Other hosts qualify separately.
+
+**2026-12-29, native boundary.** Two diskless boots passed the
+six-launch fixture, including a real deadline, a concurrent refusal,
+progress on another channel, replacement with a held reader and loss
+of a retirement receipt. The fixed pool bounds staged payload. Keep
+the fixture private. The next decision is whether a deployable host
+adapter can bound entry work, file references and deferred teardown
+along with the pool. Charge or isolate those costs before admitting
+clients. Preserve the receiver and the same tests across hosts.
+The [authenticated dispatch test](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#publication-after-authenticated-dispatch-on-crunch)
+published only the current reply. With supplied pixels it refused
+both a retired Configure and a revoked recipe after receipt.
+
+**2026-12-29, joined application.** The [same publication controls](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#application-dispatch-through-a-fixed-slot)
+passed in the guest with the authenticated application supplying the
+pixels. Revoking a grant during a held copy also kept the old frame.
+The [guest limits](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#accounting-for-the-joined-guest)
+bound the task making accepted copies and the total claims per binding.
+
+**2026-12-29, ordinary service.** [Six protected applications](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#progress-on-the-application-worker)
+repeated the publication checks, including a second application
+making progress during a stalled copy. A silent client kept its
+writer through expiry. The [accounting checks](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-active-applications)
+separate the reader's last debit from the writer's retirement.
+Step 6 still needs a deployable bound on refused calls, file references,
+wakeups and overlapping cleanup. Keep SDK numbers and defaults unchanged
+until the host passes.
+
+For step 7 count one source per funded shell target. Keep the
+[tested limits](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#sources-and-storage)
+of 16 per component and 32 across Session, including replacements,
+within a separate 64 MiB account. This settles the private policy
+decision. Carry it into the next coordinated contract and SDK update.
+Repeat the limits on the qualified carrier with the retained t448
+checks. The frozen version 1 contract and both SDK
+pins stay unchanged for this experiment.
+
+#### Earlier trials
+
+**2026-12-29, writer copies.** The [private owner](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#known-writer-copies)
+keeps one queue debit until every recorded writer retires. A second
+process could still send after the original process group emptied.
+Step 6 needs the protected launcher to control every copy and bound
+all transport allocations before it can admit a client. The test
+inventory alone gives no host that authority. Keep step 7 open.
+
+**2026-12-29, portable accounting.** [Queue retirement](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#portable-queue-accounting)
+and the supplied receiver passed the same checks on Linux, macOS,
+FreeBSD and PureDarwin. Keep process and transport limits in host
+code. [Both SDKs ran within guest limits](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#linux-guest-launch-limits)
+on the existing Unix stream. Step 6 still needs a bound on all
+transport costs, final writer evidence and protected application
+admission on one path. Keep step 7 open.
+
+**2026-12-29, confined sender.** The [private Linux test](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-confined-sender-per-queue)
+checked cancellation and final writer retirement with one confined
+task per queue. A missing retirement receipt left a lasting charge.
+That restriction would prevent an ordinary application from running.
+Keep the queue rejected for general use. Step 6 needs a bounded cost
+for all copies and references and an enforceable launch policy for
+real clients before application admission. Leave step 7 open.
+
+**2026-12-29, Linux carrier decision.** Reject the
+[two-message queue](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-message-queues-on-crunch)
+before public integration. Queue depth leaves concurrent sends outside
+the account. Closing the reader leaves a writer able to send. Keep
+step 6 closed until the launcher can bound all outstanding work and
+account for the final writer, or another carrier can prove both.
+The [large resident panel](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#resident-panel-replacement-on-crunch)
+passed the isolated pixel and lifetime controls. Step 7 still needs the
+full comparison.
+
+For the first application profile keep the existing ceilings of 1 GiB
+across Session, 512 MiB per launch entry, 256 MiB per grant and 2 s
+for validation. Keep the 500 ms handshake separate. Reduce these ceilings
+where host evidence requires it. Application source counts still need
+measurement. The shell keeps its separate 64 MiB account and the limits
+of 16 sources per component and 32 across Session.
+
+**2026-12-29, private Linux checks.** Session now
+[charges the pixel queue before bind](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#pixel-listener-and-window-checks-on-crunch-2026-12-29).
+Both SDKs settled retained frames beside a stalled window. The
+[registered window test](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#resident-window-on-crunch-2026-12-29)
+checked the last reader, wake and replacement under one launch account.
+The sender can still exceed the queue allowance. Keep host admission
+closed. Step 6 needs a bounded channel and application admission through
+the launch dispatcher. The full step 7 comparison remains outstanding.
+
+**2026-12-29, revision 18.** [Both producers and the Session owner](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#revision-18-on-crunch-2026-12-29)
+pass the transfer and retained frame cases in disposable builds. The
+explicit [retained profile](../../sophia-shell-transfer-frames-v1.md)
+uses accepted CPU resources with no ring offer. The comparison still
+needs the full step 7 workload, a qualified host and step 6 application
+admission. Keep t461 open. Deployment and revision 10 removal remain
+separate decisions.
+
+**2026-12-29, approved change of carrier.** Use
+[revision 18 and bit 27](../../sophia-shell-transfer-v1.md) for
+[Session-owned storage](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md).
+Update Session and both SDKs together. The bar has a single user and
+needs no compatibility interval for the private revision 16 experiment.
+Revision 14 stays frozen. The initial transfer profile excludes frame
+transactions. Require an explicit replacement and demonstrate parity
+before t492. Keep all host, application and workload gates below.
+
+**2026-12-29, earlier revision 16 build.** [The Session checks](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md)
+cover 16 sources per component, 32 across Session and one 64 MiB
+receiver budget across replacements. Both private SDK producers ran
+beside revision 10. The frame tests use an internal owner. Revision 14
+remains frozen to a mapped ring. Public negotiation, the application
+gate, host evidence and end-to-end frame transactions were open in that build.
+
 **2026-12-29.** The [t466 decision](#t466) clears the comparison
 dependency for development. Keep the private snapshot. Decide and
 test the shell source limit in a disposable build. The [t444
@@ -629,8 +863,8 @@ prove all four guarantees, support both SDKs and show ordinary
 applications and shell roles on the same path, including frame
 transactions and independent progress.
 
-From t102 and t332: show parity of the shell with that baseline, and that offers of independent components progress
-side by side and fairly, without one waiting for the other.
+Keep the independent progress requirement from t102 and t332.
+A stalled component cannot hold up another component.
 
 On the critical path since 2026-12-27, after [t481](rqyvas44-run-a-native-application-window-on-the-installed-crunch-desktop.md#t481).
 niltempus, as Mini's Codex passed it on: finish t469, then t466 and the choice of
@@ -638,14 +872,16 @@ path, then t481, then this with the shell's optimizations kept, then
 [t492](#t492).
 
 This is step 7 of the contract's
-[migration](../../sophia-shared-pixel-memory.md#11-migration): the shell moves
-from its revision 10 ring to this contract, under the shell revision and the
-capability bit that are reserved for it.
+[migration](../../sophia-shared-pixel-memory.md#11-migration). The shell moves
+from its revision 10 ring to Session storage over a qualified carrier.
 
-Exit: the number of sources that the shell may have is decided and its limit
-is tested; the gate of step 7 is met, with the shell workload of t448 passing
-beside revision 10; and both SDKs speak the new revision. Removing the revision
-10 ring is step 8, which is [t492](#t492).
+#### Current exit
+
+Qualify the host and verify the matched desktop at a protected login.
+Require the tested shell source limits, both SDKs on the same 9P path,
+correct pictures, retained transactions, exact settlement, independent
+progress and recovery. Old-ring performance parity is no longer a gate.
+Removing the ring belongs to [t492](#t492).
 
 ### t492
 
@@ -659,8 +895,6 @@ only when all of this is shown:
 - the shell runs on the shared contract and t461's exit is met;
 - [revision 13 frame transactions](../../sophia-frame-transactions-wire.md) have a
   replacement there, with their cases passing;
-- the shell workload (t448) is no slower than on the old ring, measured by the
-  frozen method;
 - no supported client, SDK release or installed desktop still asks for it.
 
 Exit: the old ring's code, records and tests are gone from Sophia and both SDKs, a

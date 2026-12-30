@@ -47,7 +47,7 @@ int main(void)
     focus.lease = 13;
     assert(input(&c, &focus) == KEEP && input(&c, &key) == KEEP);
     key.lease = 13;
-    assert(input(&c, &key) == CLOSE);
+    assert(input(&c, &key) == CLOSE_WINDOW);
     focus.kind = SOPHIA_APP_UNFOCUS;
     assert(input(&c, &focus) == KEEP && input(&c, &key) == KEEP);
     puts("colour: BGRA, focus, pointer leases and cancellation passed");

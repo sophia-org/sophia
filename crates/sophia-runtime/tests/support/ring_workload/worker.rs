@@ -28,20 +28,20 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Runs `create` and finds the one validation thread it started. Tests in
+    /// Runs `create` and finds the one named thread it started. Tests in
     /// one process share the thread name, so creation is serialised.
-    pub fn of<T>(create: impl FnOnce() -> T) -> (T, Self) {
+    pub fn of<T>(name: &str, create: impl FnOnce() -> T) -> (T, Self) {
         static CREATING: Mutex<()> = Mutex::new(());
         let _creating = CREATING.lock().unwrap_or_else(|held| held.into_inner());
-        let before = validators();
+        let before = workers(name);
         let owner = create();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             // The thread names itself, shortly after it starts.
-            if let Some(task) = validators().difference(&before).next() {
+            if let Some(task) = workers(name).difference(&before).next() {
                 return (owner, Self { task: task.clone() });
             }
-            assert!(Instant::now() < deadline, "no validation thread");
+            assert!(Instant::now() < deadline, "no {name} thread");
             std::thread::yield_now();
         }
     }
@@ -76,14 +76,14 @@ impl Worker {
     }
 }
 
-fn validators() -> BTreeSet<String> {
+fn workers(wanted: &str) -> BTreeSet<String> {
     fs::read_dir("/proc/self/task")
         .unwrap()
         .filter_map(|entry| {
             let task = entry.unwrap().path().to_str().unwrap().to_owned();
             // A thread may end while the directory is read.
             let name = fs::read_to_string(format!("{task}/comm")).ok()?;
-            (name.trim_end() == "isb-validation").then_some(task)
+            (name.trim_end() == wanted).then_some(task)
         })
         .collect()
 }

@@ -129,7 +129,34 @@ stays the same. An empty rectangle inside the image means no change.
 The original draw calls continue to report full damage. Session decides
 how much it can safely copy.
 
-### Native colour window
+### Private Linux application pull build
+
+Run `make colour-pull` to build `build/sophia-colour-c-pull --native`.
+It uses the launch environment and controls described below. This build
+selects only [revision 19](../spec/sophia-pixel-pull-v1.md). It does not
+walk a ring or frames file. Build clients with `-DSOPHIA_APPLICATION_PULL`,
+`src/application_pull/pull.h`, `libsophia-desktop-pull.a` and
+`libsophia-9p.a`. Keep the matching application-client layout and archive
+together. Neither this archive nor the example is installed by default.
+
+After login, read the application channel, send Hello on the matched
+image socket and wait for ChannelReady before Create. After the first
+Configure ACK, receive one sealed source and compare discovery with the
+first pixel file read before mapping. The caller keeps both sockets open,
+owns polling, and must drop the producer on disconnect or protocol failure.
+The draw callback borrows the writable bytes only until it returns.
+Use a single window and one full BGRA offer at a time. The current
+acknowledged Configure must fit the original capacity and 4 MiB.
+The example coalesces changes and retires on oversize. It requires
+status and matching release even when Session cancels before requesting
+a copy. An accepted status
+does not prove presentation. There is no fallback or automatic reconnect.
+
+`make check-app-pull` uses a scripted 9P root and real local descriptors.
+It covers ACK ordering, supersession, identity, source and release checks.
+It does not test launch admission, Rust parity, installation or display.
+
+### Native colour window (v2 comparison build)
 
 This Linux example asks for one 540 by 352 window. Space and a primary
 click advance through three opaque colours. Backspace reverses the order.
@@ -625,3 +652,24 @@ The codec test compares the layout helper against both corpora. A host
 without this import checks geometry, refusal and descriptor cleanup.
 Session owns the live copy and cancellation tests. This archive remains
 outside the installed client libraries.
+
+## Opt-in shell transfers, revision 18
+
+The [contract](../spec/sophia-shell-transfer-v1.md) and
+[layout](../spec/sophia-shell-transfer-v1.kdl) allow one or two targets.
+The Linux [conformance peer](../src/st1/README.md) checks one 1920 by
+24 bar with full damage. Session supplies equal epochs, one output and
+one allocation. The peer requires an exact revision and capability
+match. It uses one outstanding loan and reuses its source only after
+accepted status and producer release. The destination has separate
+retirement and last-reader return. Loss, timeout or refusal ends the
+connection without replay.
+
+Run `make check-st1` for the [pinned records](../spec/golden/sophia-shell-transfer-v1.tsv)
+and negative controls, including legacy magic, revision downgrade and extra capabilities.
+Session owns the joined tests with both SDKs. The transfer-only profile
+excludes frame transactions. The separate [retained profile](../spec/sophia-shell-transfer-frames-v1.md)
+requires `--frames` and checks two presentations and one predecessor
+return. Its [six layout cases](../spec/golden/sophia-shell-transfer-frames-v1.tsv)
+exclude embedded images. Both profiles stay outside the installed
+libraries and default build.

@@ -206,6 +206,15 @@ impl ShellComponentSession {
             return Err("component scheduler clock regressed".into());
         }
         self.last_schedule = Some(now);
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        if self.processes.pressure_suspended() {
+            // A suspended launch is neither an attempt nor a backoff failure.
+            return Ok(None);
+        }
         if !self.available || self.stopping || self.revoked.len() != 0 {
             return Ok(None);
         }

@@ -18,6 +18,9 @@ vendored snapshots retain their historical contracts and evidence.
 | 10, 14 | 21 (`WORKSPACE_WHEEL`, `0x200000`) | t040 workspace wheel steps | Allocated for an explicitly enabled bar with bits 7, 8, 9 and 10; default off |
 | 10, 14 | 22 (`FOCUSED_LABEL`, `0x400000`) | t043 per-output focused label | Allocated for an explicitly enabled bar with bits 7 and 9; default off |
 | 14 | 23 (`0x800000`; its constant is named with the codec) | [Shared pixel memory contract](../docs/sophia-shared-pixel-memory.md), version 1 | Reserved, 2026-12-26. Its byte contract is frozen. Not enabled: no host offers it |
+| 15–17 | 24–26 | Earlier experiments and the GPU sheet | Keep these identifiers separate from Session transfers |
+| 18 | 27 (`SESSION_TRANSFER`, `0x08000000`) | [Session-owned shell transfers](../docs/sophia-shell-transfer-v1.md) | Exact bar profile, default off. No qualified host |
+| 18 | 18 with 27 | [Retained frame transactions](../docs/sophia-shell-transfer-frames-v1.md) | Separate exact test profile. No embedded image or owned ring |
 
 Revision 11 / bit 16 remains owned by draw even while t341 is deferred. Its
 DrawSettled event kind 54 also remains assigned to draw. Deferral does not make
@@ -69,6 +72,7 @@ These are explicit target rows for integration, not a `>=` rule:
 | 12 | Image revision 10, source kind 4, existing D4 layouts | Same t341 draw vocabulary; optional explicit grant | Candidate flag/trailer above |
 | 13 | Image revision 10, source kind 4, existing D4 layouts | Existing r11 assignment; optional explicit grant | Existing r12 assignment; optional explicit grant, separate from SFT's own predecessor field |
 | 14 | No mapping. Its pixel ring is that of the shared pixel memory contract, source kind 8, when bit 23 is granted | No mapping established | No mapping established |
+| 18 | No mapping. Session requests bytes into its own storage | Unavailable | Unavailable |
 | Unallocated later revision | No mapping established | No mapping established | No mapping established |
 
 No bit 15 means no owned-ring source, including on a draw-only connection.
@@ -136,7 +140,7 @@ event kinds 55/56/57/58 are FrameStreamOpened, FrameStreamClosed, FrameRefused a
 FrameOutcome. DrawSettled 54 is untouched. Shell envelope api_version remains 1;
 there is no new transport or source kind.
 
-SFT requires explicit bit 18 and owned-ring bit 15 with the existing content-role
+Revision 13 SFT requires explicit bit 18 and owned-ring bit 15 with the existing content-role
 authority, selecting exactly r13. It grants neither draw nor W2. Its integrated
 predecessor intent reuses W2 ownership semantics, but does not authorize a W2
 trailer on ordinary Candidate. An unsupported combination refuses. Neither

@@ -58,6 +58,13 @@ pub(super) mod transfer;
 #[cfg(test)]
 #[path = "../../../tests/support/shell_image_inbound.rs"]
 mod image_inbound_tests;
+#[cfg(all(
+    test,
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+#[path = "../../../tests/support/retained_frame_wire.rs"]
+mod retained_frame_wire;
 
 /// Not in `sophia-9p`'s set; the WM file owner defines the same values.
 const EBUSY: Errno = Errno(16);
@@ -680,7 +687,9 @@ impl Export for ShellFiles {
                 }
                 self.allocate_qid().map(Handle::Control)
             }
-            Node::FrameSubmit if self.submission_revision() != SHELL_FRAME_REVISION => {
+            Node::FrameSubmit
+                if self.retained_frames() || self.submission_revision() != SHELL_FRAME_REVISION =>
+            {
                 Err(Errno::ENOENT)
             }
             Node::Limits if self.limits.is_none() => Err(Errno::EAGAIN),

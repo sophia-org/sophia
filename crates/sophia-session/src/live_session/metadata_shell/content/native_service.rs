@@ -12,6 +12,14 @@ mod input;
 #[cfg(all(test, unix))]
 #[path = "../../../../tests/support/component_reconnect/launcher_submission.rs"]
 mod launcher_submission;
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+#[path = "../../../../tests/support/native_launcher_guest.rs"]
+mod native_launcher_guest;
 #[path = "native_service/opening.rs"]
 mod opening;
 
