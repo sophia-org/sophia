@@ -296,10 +296,13 @@ impl Lane {
         self.terminal(files, pending, reason)
     }
 
-    fn failed_read(&self, files: &mut Login, error: Failure) -> io::Result<bool> {
+    fn failed_read(&mut self, files: &mut Login, error: Failure) -> io::Result<bool> {
         if !matches!(error, Failure::Deadline | Failure::Link) {
             return Err(invalid(error));
         }
+        // The receiver has closed its helper. Poll interest can be rebuilt
+        // before the next turn consumes Closed. Never poll a failed read.
+        self.reading = None;
         // This window alone owns the failed helper. No release is sent.
         // PixelWork::Closed drops the lane through the ordinary reaper.
         let route = &self.route;
