@@ -1477,10 +1477,31 @@ Hagia reached epoch 3 and again reported a preserved layout. Both
 Kitty processes kept their original PIDs, and the user reported
 that the layout and typing looked right.
 
-Kleis covered the sole active output and the user unlocked it on
-the first attempt. Both terminals remained open. At this point the
-session was still running. A rejected attempt, ordinary logout and
-second login remain to be checked on this installed release.
+Kleis covered the sole active output. The user unlocked on the first
+attempt and both terminals remained open. At logout all three
+applications exited with status zero. Session drained the frontend,
+recorded no protocol errors and returned to greetd with status zero.
+The installed lifecycle verifier accepted the normal handoff. The TTY
+recovery record confirmed that the keyboard mode and terminal settings
+were restored.
+
+The user logged in again through greetd on tty7. A new session armed
+the guard and started Hagia at epoch 1 with the same executable digest,
+native launcher and 9P transport. Both shell components negotiated
+revision 10. The authenticator became ready and Kitty opened. A rejected
+unlock still needs a physical check.
+
+Two hardware issues surfaced during this login. Pointer drags sometimes
+ended with `reason=device` when the user tried to select text with the
+touchpad (t482). The dock appeared as `DVI-I-1` on `platform-evdi.0`.
+The installed profile names two outputs on another GPU. The adaptive
+policy kept the laptop panel on each of three topology changes.
+Between logins the user tried a temporary profile twice from tty3 with
+the lid open. It preferred the dock and kept the installed launcher and
+45-second recovery timer. Both attempts returned status 1 before the
+deadline and restored the console. The second recorded
+`X11 render device is unavailable`. Only the AMD GPU had a render node.
+Neither trial established that the dock could display a frame.
 
 ### Current resumption
 
