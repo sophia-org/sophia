@@ -42,9 +42,9 @@ What supports this table, all on 2026-12-30:
   until it was allowed that one lookup, and then listed all three. It reported
   level, mute and both defaults as changeable. One output had neither level nor
   mute. The probe changed nothing and did not run under Procage.
-- **FreeBSD.** Read from the 15.0 source and manual only. Mixer devices are
-  created with mode 0666, and any user may set the default unit. The setting has
-  no capability-mode flag, so Capsicum would need a helper for it. Nothing ran.
+- **FreeBSD.** In the 15.0 source, mixer devices are created with mode 0666 and
+  any user may set the default unit. The setting has no capability-mode flag, so
+  Capsicum would need a helper for it.
 
 ## Decision
 
@@ -174,6 +174,31 @@ fills every field, so that no host's model is assumed.
 **FreeBSD cannot run a Sophia provider launch yet.** That needs a sandbox and
 Session work under t256. Until then its provider is tested in a FreeBSD guest
 against a test Session endpoint, without a claim of confinement.
+
+## Prototype results
+
+On 2026-12-30 one small C prototype for each host filled every field above and
+carried out all three actions.
+
+| Host | Setting | Result |
+| --- | --- | --- |
+| Linux | Bubblewrap without network and with only the PulseAudio socket, against a private PipeWire server with simulated devices | Level, mute and default changed as asked |
+| macOS 27.3.1 | `sandbox-exec` with only the `audiohald` lookup, on real devices | Each current value was written back and accepted. No different value was tried |
+| FreeBSD 15.2 | An ordinary user in a QEMU guest with two simulated cards, unconfined | Level, mute and default changed as asked, without privileges |
+
+They settled these details:
+
+- **Only a device that can be the default is listed.** macOS had one that cannot.
+- **`done` can precede the change.** PipeWire accepted a new default and still
+  reported the old one in the next reading. This is why a client shows only what
+  the next object says.
+- **The host may round a level.** FreeBSD turned 333 into 330. A client must not
+  resend a level because the result differs.
+- **With `linked`, a choice can remove a direction.** Cards on FreeBSD may only
+  play or only record, and the other direction is then absent.
+
+Change notices, a real sound card on Linux or FreeBSD, and Procage remain
+untested. Stage 3 owns them.
 
 ## Acceptance
 
