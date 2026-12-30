@@ -190,8 +190,10 @@ manager and CPU rendering. They saw the bar follow the charger out and in.
 Sophia stopped cleanly through the emergency exit. This was one short trial
 without applications.
 
-Media and volume wait for a
-decision on actions. Network, Bluetooth and brightness follow that decision.
+Media and volume wait for a decision on actions. A
+[proposal](../decisions/v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md)
+covers volume on Linux, macOS and FreeBSD and awaits review. Network, Bluetooth
+and brightness follow that decision.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 
 ## Ordering and shared acceptance
