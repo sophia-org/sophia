@@ -63,6 +63,7 @@ mod live_session {
                 identity(epoch, policy),
                 authentication,
                 Some(policy.into()),
+                None,
             )
             .unwrap();
             Run {
@@ -81,6 +82,7 @@ mod live_session {
         Ready,
         Proposal,
         Outcome,
+        Saving,
         Done,
     }
 

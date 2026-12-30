@@ -28,6 +28,10 @@ An unsupported protected launch stays unavailable.
    only compatible state for the same principal. Verify exact placement,
    focus and workspace recovery. Coordinate this with the SDK owner of
    the live connection so two consumers never drain the same replies.
+   The [private pair](../../puredarwin-vm.md#private-wm-checkpoint-recovery)
+   passed [both recovery scenarios](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#private-wm-checkpoint-over-9p)
+   on the full development guest. Keep that pair as the control for
+   host qualification. Stock kernel enforcement remains open.
 3. **Qualify a host.** Compare a Sophia backend against the current
    launcher for the same role and grants. Exercise dynamic loading,
    unrelated files, sockets, network, inherited descriptors, subprocess

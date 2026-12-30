@@ -41,6 +41,10 @@ sophia-headless-wm-test = { path = "../sophia-session/tests/headless-wm" }
 workspace = true
 
 [[example]]
+name = "private_wm_checkpoint_session"
+required-features = ["experimental-private-wm-test"]
+
+[[example]]
 name = "private_wm_policy_session"
 required-features = ["experimental-private-wm-test"]
 

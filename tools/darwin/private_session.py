@@ -88,7 +88,11 @@ def two_windows(press, click, frame):
 
 
 class PrivateSession:
-    def __init__(self, pd, fork, kernel, wm, profile, scenario=two_windows, *, policy_9p=False):
+    def __init__(self, pd, fork, kernel, wm, profile, scenario=two_windows, *, policy_9p=False,
+                 checkpoint_9p=False):
+        if checkpoint_9p and not policy_9p:
+            raise ValueError("checkpoint recovery requires private policy")
+        self.checkpoint_9p = checkpoint_9p
         self.policy_9p = policy_9p
         self.scenario = scenario
         self.pd, self.fork, self.kernel, self.wm, self.profile = (
@@ -98,8 +102,9 @@ class PrivateSession:
     def build(self):
         cargo = subprocess.check_output(["rustup", "which", "cargo"], cwd=HERE, text=True).strip()
         env = dict(os.environ, PATH=f"{Path(cargo).parent}:{os.environ['PATH']}", CARGO_SLOTS="1")
+        mode = "checkpoint" if self.checkpoint_9p else ("policy" if self.policy_9p else "wm")
         subprocess.run(["cargo-slot", "sophia-procage", "bash", HERE / "build-private-session",
-                        self.pd, self.fork, Path.cwd(), "policy" if self.policy_9p else "wm"],
+                        self.pd, self.fork, Path.cwd(), mode],
                        check=True, env=env, cwd=HERE)
         return Path("session")
 
@@ -130,10 +135,15 @@ class PrivateSession:
                 time.sleep(.06)
 
         def frame(epoch, serial, count=2, *, indicators=None, rejected=False):
-            if not self.policy_9p and epoch == 2 and serial == 2:
+            if (self.checkpoint_9p or not self.policy_9p) and epoch == 2 and serial == 2:
                 wait(b"WM refreshed 2")
             wait(f"WM frame {epoch} {serial} done".encode())
             lines = Path("serial").read_bytes().splitlines()
+            if self.checkpoint_9p:
+                prefix = f"WM checkpoint {epoch} {serial} ".encode()
+                saved = [line for line in lines if line.startswith(prefix)]
+                if len(saved) != (0 if rejected else 1):
+                    raise ValueError(f"wrong checkpoint count at {epoch}/{serial}")
             picture, windows, focus = read_frame(
                 lines, epoch, serial, count, indicators, rejected=rejected)
             if rejected:

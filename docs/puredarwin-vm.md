@@ -73,9 +73,10 @@ experimental feature. Select it with `policy` as the fourth argument to
 `tools/darwin/build-private-session`. A paired driver passes
 `policy_9p=True` and its own restart scenario to `PrivateSession`.
 The client must read and clunk the private `policy` file on the authenticated
-root before handing that root to the WM SDK. Only this pairing omits
-both policy and checkpoint path grants. A restart retains the scene but
-cannot recover private scroll state. See the [containment plan](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#native-resources-and-containment).
+root before handing that root to the WM SDK. Both private 9P variants omit
+the policy and checkpoint path grants. The policy-only variant keeps the
+scene across a restart but loses the WM's private scroll position. See
+[checkpoint recovery](#private-wm-checkpoint-recovery).
 
 Click a visible surface or use Super+h and Super+l to move focus.
 The focused window has a gold border. Press 3 to add a third synthetic
@@ -107,10 +108,44 @@ empty workspaces whose pixels match.
 
 The host expects one committed outcome per frame. For a separate test
 peer, pass `rejected=True` to require `RejectedInvalid` on that cycle.
-Check that the previous layout stays visible and that the same connection
-can commit the next action. The scenario must restart the WM once. The runner checks both launches and handles shutdown. Keep the
-expected placements, indicator values and navigation rules in the
-desktop test.
+Check that the previous layout stays visible. Either commit the next
+action on the same connection or restart immediately to test recovery
+after rejection. Restart the WM once per scenario. The runner checks
+both launches and handles shutdown. Keep expected placements, indicator
+values and navigation rules in the desktop test.
+
+### Private WM checkpoint recovery
+
+Select `private_wm_checkpoint_session` with `checkpoint` as the fourth
+argument to `tools/darwin/build-private-session`. Pass `policy_9p=True`
+and `checkpoint_9p=True` to `PrivateSession` with a matching test client.
+This pair adds `checkpoint` beside `policy` on the authenticated WM
+root. The separate launch channel carries no checkpoint bytes.
+
+Before starting the WM dispatcher, read both files and clunk their fids.
+A read-only open pins the last complete opaque checkpoint, or an empty
+file on first use. The fixture allows one reader and one writer. Session
+keeps one value in memory for a single WM role, namespace and profile
+generation. A fresh launch must authenticate again. It receives that value
+only for the same principal and profile digest. Ending Session discards it.
+
+After a committed projection, open `checkpoint` write-only. Write exactly
+12 bytes at offset zero, the transaction number (u64) followed by the
+payload length (u32), both little-endian. Supply 1 to 1,048,576 bytes in
+consecutive nonempty writes starting at offset 12, respecting the negotiated
+message size and I/O unit. The WM dispatcher owns all replies, including
+events received while saving. Wait for full write replies and clunk.
+
+The last payload byte completes the replacement. The owner checks the
+transaction against the commit before advancing the fixture. A rejected
+projection grants no write. An incomplete upload, malformed fragment or
+retired writer cannot replace the previous value. If the final reply is
+lost, the save may have succeeded. End the launch without retrying.
+
+The driver expects one save per displayed commit and none on rejection.
+After restart it waits for reconciliation and a refresh before comparing
+the display. This is a [private experiment](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#native-resources-and-containment).
+The public WM tree and production launch rules are unchanged.
 
 ### Full ARM64 image
 

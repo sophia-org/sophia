@@ -34,7 +34,19 @@ impl Drop for Directory {
     }
 }
 
-pub fn run(over_9p: bool) {
+#[expect(
+    dead_code,
+    reason = "each private guest binary selects one resource mode"
+)]
+pub enum Resources {
+    Paths,
+    Policy,
+    Recovery,
+}
+
+pub fn run(resources: Resources) {
+    let over_9p = !matches!(resources, Resources::Paths);
+    let recovery = matches!(resources, Resources::Recovery);
     let mut owner = Owner::new();
     let prepared =
         load_prepared_desktop_profile(Some("/desktop.kdl".as_ref()), ConfigGeneration::INITIAL)
@@ -107,7 +119,10 @@ pub fn run(over_9p: bool) {
         tv_nsec: 0,
     };
     let mut previous = None;
-    for principal in 1.. {
+    for attempt in 1.. {
+        // Recovery belongs to one principal. Every launch still gets a fresh
+        // reservation, generation, authenticated stream and worker.
+        let principal = if recovery { 1 } else { attempt };
         let role = ProtectionDomainRole::SpatialPolicy;
         let Launch {
             registration,
@@ -128,12 +143,13 @@ pub fn run(over_9p: bool) {
             key.digest().bytes(),
             Box::new(auth),
             policy.clone(),
+            recovery.then_some(principal),
         );
         owner.until("policy activation", |_| {
             assert!(worker.live().unwrap(), "WM exited before configuration");
             run.ready().then_some(())
         });
-        let mut restoring = previous.is_some() && !over_9p;
+        let mut restoring = previous.is_some() && (!over_9p || recovery);
         let restart = loop {
             let action = if next.starts_with("Super+") {
                 prepared

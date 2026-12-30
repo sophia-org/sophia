@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(any(test, target_os = "macos"))]
+pub(in crate::live_session) mod checkpoint;
 mod journal;
 mod owner;
 #[cfg(target_os = "linux")]

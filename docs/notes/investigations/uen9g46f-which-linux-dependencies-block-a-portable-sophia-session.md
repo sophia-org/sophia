@@ -1116,3 +1116,32 @@ production WM support on Darwin or physical display acceptance.
 The original file-based control also passed on the full bundle, including
 47 seconds idle, keyboard and tablet input, checkpoint refresh and exact
 recovery of both rectangles and focus in the replacement launch.
+
+## Private WM checkpoint over 9P
+
+2026-12-30. The [paired test](../../puredarwin-vm.md#private-wm-checkpoint-recovery)
+ran on the full ARM64 bundle with the same development kernel, strict
+compiler and Procage fork as the policy experiment. The stock control
+compiled and freed a profile but refused the unsupported launch. The
+experiment required no additional host changes.
+
+The private client read the policy and previous checkpoint on the
+authenticated root. The attached WM dispatcher then saved the committed
+payload on the same stream. Neither launch had a candidate path or
+checkpoint directory. The test used the uninstalled C SDK fixture at
+`c31a9a00a694d00931cedbebb89ea5d5c170d129`.
+
+All 12 display comparisons passed. The replacement started on an empty
+workspace. Returning to the original workspace restored three columns at
+x = −308, 8 and 324, with focus on the right. Subsequent input moved focus
+and scrolled back. A separate peer submitted an invalid scroll. Session
+rejected it, issued no checkpoint receipt for it and restored the three
+columns at x = 8, 324 and 640 with focus in the middle. Only a new request
+moved them. All five comparisons passed in that run.
+
+The Linux worker tests covered pinned readers, malformed and incomplete
+writes, retirement and changes of principal or digest. The C dispatcher
+test covered a concurrent event, a refusal, a short write and a deadline.
+The policy-only guest control also passed. The experiment covers a WM
+restart within one Session. It does not establish durable recovery,
+a public SDK contract, stock kernel confinement or physical acceptance.
