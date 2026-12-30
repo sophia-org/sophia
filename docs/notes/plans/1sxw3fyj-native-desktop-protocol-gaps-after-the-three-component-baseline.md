@@ -136,6 +136,8 @@ The first slice is **`system`**: processor, memory and swap use, read-only.
 | 7 | Ordinary programs read services through a namespace recipe | A small reader in a language other than Rust shows the same figures. The recipe grant, discovery and refusals are tested, and the reader limit is reviewed |
 
 Stage 3 may start on Linux before stage 2 finishes. It cannot be accepted first.
+Stage 2 names only the part of t256 that this work needs. t256 keeps its own
+order, with PureDarwin first, and its wider exits. No date is implied.
 
 Battery follows as another read-only service. Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.

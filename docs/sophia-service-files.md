@@ -146,12 +146,14 @@ the connection ends.
 
 A provider then receives its first `Demand`. A reader receives an announcement
 for each granted service. Negotiation works during a lock, but those
-announcements wait for the unlock.
+announcements wait for the unlock. Opening a service file before negotiation
+fails with `EACCES`.
 
 ## Demand
 
 `Demand` tells a provider whether to sample. It is active while the session is
-unlocked and at least one reader granted this service has negotiated. Each
+unlocked, at least one reader granted this service has negotiated and this
+provider connection has not reported `unsupported`. Each
 change takes a new demand generation, starting at 1 on each provider connection.
 The event does not say who is reading.
 
@@ -160,14 +162,13 @@ open. Being connected is what creates demand.
 
 A provider must stop sampling when it reads an inactive demand. It must discard
 earlier readings when it reads any new generation, even if it missed one in
-between. A provider may take one more sample before it reads the change. Session
-cannot prevent that, but it never publishes the result:
+between. A provider may still sample until it reads the change. Session cannot
+prevent that, but it refuses the result: a candidate names the demand generation
+it answers, and `submit` fails with `ESTALE` unless that generation is current
+and active.
 
-- A candidate names the demand generation it answers. If that generation is not
-  current and active, `submit` fails with `ESTALE`.
-- Session checks the launch, connection epoch and demand generation again when
-  it publishes. If any has changed, it drops the candidate. The earlier
-  `Submitted` still reports only custody.
+**Accepting a candidate replaces the service object in the same step.** Session
+never queues an accepted candidate to apply later. Only announcements can wait.
 
 A candidate sooner than the interval fails with `EAGAIN`. This applies to every
 state a provider can report. An exact repeat of the last accepted submission is
@@ -195,8 +196,9 @@ sets the state directly. Session sets `waiting` itself when:
   counted from the later of the last accepted candidate and the current demand
 - the provider's connection or launch ends, whatever the state
 
-`unsupported` lasts until the provider's connection ends. Session asks for no
-more samples from that provider and does not count its silence.
+`unsupported` lasts until the provider's connection ends. It makes demand
+inactive for that connection, so later candidates are refused and neither
+silence limit applies.
 
 Every change replaces the whole object and increases its generation, which
 starts at 1 on each reader connection. A state and its facts therefore cannot
@@ -254,7 +256,7 @@ as zero. Memory and swap each share one bit for total and used.
 
 Processor use needs two readings, so it is absent from the first snapshot
 after demand becomes active. If a host can supply no other fact, the provider
-waits for the second reading before it submits. Hosts estimate available memory differently.
+waits for the second reading, and its first snapshot includes processor use. Hosts estimate available memory differently.
 Figures are for display and are not comparable between systems.
 
 Revision 1 leaves out temperature, storage, network rates, frequency, load
@@ -325,7 +327,9 @@ Acceptance requires all of the following from the implementation:
 - a stalled reader that delays neither another reader nor the provider
 - demand that is inactive before the first reader, after the last one leaves and
   during a lock, and a provider that stops when it reads the change
-- a candidate accepted just before a lock or demand change and never published
+- a candidate accepted just before a lock, demand change or silence limit, whose
+  facts no reader can open afterward
+- an `unsupported` report that stops demand until the provider is replaced
 - no announcement during a lock, and no older facts after it
 - independent C and Rust clients that decode the same golden records
 - a `system` provider checked inside its real sandbox on both Linux and macOS.
