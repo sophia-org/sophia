@@ -242,6 +242,10 @@ impl Connecting {
     }
 }
 fn validate(options: ShellClientOptions, now: u64, deadline: u64) -> Result<(), ShellClientError> {
+    #[cfg(feature = "experimental-panel-transfer")]
+    crate::panel_trial::request(&options)?;
+    #[cfg(feature = "experimental-panel-sheet")]
+    crate::panel_sheet::request(&options)?;
     if options.minimum_revision == 0 || options.minimum_revision > options.maximum_revision {
         return Err(ShellClientError::UnsupportedRevision);
     }
@@ -500,6 +504,8 @@ impl Handshake {
                 if self.bytes.contains(&b'\n') {
                     let (epoch, role) = crate::parse_files_api(&self.bytes)?;
                     self.options.validate_role(role)?;
+                    #[cfg(feature = "experimental-panel-sheet")]
+                    crate::panel_sheet::control(&self.options, role, &self.pipeline)?;
                     self.epoch = epoch;
                     #[cfg(all(
                         target_os = "linux",
@@ -663,6 +669,10 @@ impl Handshake {
             epoch: self.epoch,
             capabilities: welcome.capabilities,
             revision: welcome.selected_revision,
+            #[cfg(feature = "experimental-panel-sheet")]
+            sheet: super::sheet::Discovery::new(welcome, &self.inbox),
+            #[cfg(feature = "experimental-panel-transfer")]
+            trial: None,
             frame_max_bytes: super::frames::frame_max_bytes(&self.inbox),
             #[cfg(all(
                 target_os = "linux",

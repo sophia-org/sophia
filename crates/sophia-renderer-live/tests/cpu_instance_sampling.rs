@@ -49,7 +49,9 @@ fn source(width: usize, height: usize, alpha: Option<fn(usize, usize) -> u8>) ->
 
 fn channel(bytes: &[u8], index: usize) -> Vec<f32> {
     bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|texel| f32::from(texel[index]) / 255.0)
         .collect()
 }

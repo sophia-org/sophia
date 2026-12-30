@@ -99,7 +99,7 @@ impl crate::authenticated_files::FileAuthentication for Owner {
             && self.live.load(Ordering::SeqCst)
             && self
                 .checks_left
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()
@@ -561,7 +561,7 @@ fn verify(p: &crate::WindowImageRef, index: usize, frame: u64) {
     assert_eq!(p.layout().frame, frame);
     let width = size.width as usize;
     assert_eq!(p.bytes().len(), width * 24 * 4);
-    for (n, pixel) in p.bytes().chunks_exact(4).enumerate() {
+    for (n, pixel) in p.bytes().as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (n % width, n / width);
         let mark = if frame == 6 && x == 0 && y == 23 {
             6
@@ -573,7 +573,7 @@ fn verify(p: &crate::WindowImageRef, index: usize, frame: u64) {
             1
         };
         assert_eq!(
-            pixel,
+            *pixel,
             [x as u8, y as u8, mark + index as u8 * 20, 255],
             "frame {frame}, site {index}, {x},{y}"
         );

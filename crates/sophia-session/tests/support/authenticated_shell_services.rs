@@ -1,0 +1,158 @@
+//! One component launch that signs in to its shell endpoint and to its service
+//! reader endpoint. The component is this test binary, in its real sandbox.
+use super::*;
+use crate::live_session::tests::service_peer;
+use sophia_protocol::service_files::ServiceId;
+use sophia_runtime::service_files::HostServices;
+use std::os::unix::net::UnixStream;
+
+#[test]
+fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
+    let mut auth = factotum::Fixture::new();
+    let (mut owner, directory) = owner(&auth.coordinator);
+    let service = HostServices::new(false);
+    let readers = directory.with_extension("services");
+    owner
+        .grant_services(
+            0,
+            ServiceGrant {
+                host: service.clone(),
+                services: vec![ServiceId::System],
+            },
+            &readers,
+            auth.coordinator.endpoint(),
+        )
+        .unwrap();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let program = std::env::current_exe().unwrap();
+    let child = concat!(module_path!(), "::component_child");
+    let key = owner
+        .start(
+            0,
+            |_, socket| {
+                Ok(ProcessLaunchSpec::new(&program)
+                    .arg("--ignored")
+                    .arg("--exact")
+                    .arg(child.split_once("::").unwrap().1)
+                    .arg("--nocapture")
+                    .env(SOPHIA_SERVICE_9P_SOCKET_ENV, "/supplied/by/the/profile")
+                    .protection_domain(
+                        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+                            .unwrap()
+                            .path(ProtectionPath::read_only(socket.parent().unwrap()))
+                            .unwrap()
+                            .path(ProtectionPath::read_only(&program))
+                            .unwrap(),
+                    ))
+            },
+            ShellContentAdmissionPolicy::Denied,
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // The child is a reader, leaves, uses its bar connection and returns.
+    for expected in [1, 0, 1] {
+        while service.state().system.readers() != expected {
+            assert!(Instant::now() < deadline, "readers {expected}");
+            auth.tick();
+            let visit = owner.visit_authenticated(
+                65536,
+                &mut auth.coordinator,
+                wake.notifier(),
+                Instant::now(),
+            );
+            assert!(
+                visit.processes.iter().all(Option::is_none),
+                "{:?}",
+                visit.processes
+            );
+        }
+    }
+    assert_eq!(
+        owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Negotiating
+    );
+    assert!(owner.authenticated_child(0).is_some());
+
+    // Retiring the launch ends both connections at once.
+    owner.request_stop(key).unwrap();
+    assert_eq!(service.state().system.readers(), 0);
+    assert_eq!(owner.phase(key).unwrap(), ComponentConnectionPhase::Revoked);
+    while owner.process_retained(key) {
+        assert!(Instant::now() < deadline, "reaped");
+        auth.tick();
+        owner.visit_authenticated(
+            65536,
+            &mut auth.coordinator,
+            wake.notifier(),
+            Instant::now(),
+        );
+    }
+}
+
+impl ShellComponentProcesses {
+    fn authenticated_child(&self, slot: usize) -> Option<u32> {
+        self.slots[slot].process.as_ref()?.child_id()
+    }
+}
+
+#[test]
+fn a_component_without_services_is_shown_no_service_endpoint() {
+    let mut auth = factotum::Fixture::new();
+    let (mut owner, _) = owner(&auth.coordinator);
+    let wake = sophia_wake::Wake::new().unwrap();
+    let key = start(&mut owner);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while owner.slots[0].process.is_none() {
+        assert!(Instant::now() < deadline);
+        auth.tick();
+        owner.visit_authenticated(
+            65536,
+            &mut auth.coordinator,
+            wake.notifier(),
+            Instant::now(),
+        );
+    }
+    let spec = owner.slots[0].process.as_ref().unwrap().launch_spec();
+    assert!(
+        spec.environment
+            .iter()
+            .all(|(name, _)| name != SOPHIA_SERVICE_9P_SOCKET_ENV)
+    );
+    owner.request_stop(key).unwrap();
+}
+
+fn connect(variable: &str) -> UnixStream {
+    UnixStream::connect(std::env::var_os(variable).unwrap()).unwrap()
+}
+
+fn sign_in(mut login: sophia_launch_client::Client) -> sophia_launch_client::Authenticated {
+    while !login.ready() {
+        login.poll().unwrap();
+        login.wait_for_io(Duration::from_millis(10)).unwrap();
+    }
+    login.into_authenticated().unwrap()
+}
+
+#[test]
+#[ignore = "run by its parent test inside a shell sandbox"]
+fn component_child() {
+    use service_peer::{Peer, open, read};
+    use sophia_launch_client::Client;
+    let reader = |relay| {
+        let role = connect(SOPHIA_SERVICE_9P_SOCKET_ENV);
+        sign_in(Client::over_relay(role, relay, b"service", b"reader").unwrap())
+    };
+    let relay = sophia_runtime::inherited_launch_channel().unwrap();
+    let shell = connect("SOPHIA_SHELL_9P_SOCKET");
+    let mut bar = sign_in(Client::over(shell, relay, b"shell", b"bar").unwrap());
+
+    let first = reader(bar.relay);
+    drop(Peer::negotiate(first.role, first.root));
+    let api = open(&mut bar.role, bar.root, b"api", 0);
+    assert!(!read(&mut bar.role, api, 0).is_empty());
+    // Long enough for the parent to see that no reader is left.
+    std::thread::sleep(Duration::from_millis(100));
+    let second = reader(first.relay);
+    let _reader = Peer::negotiate(second.role, second.root);
+    std::thread::sleep(Duration::from_secs(20));
+}

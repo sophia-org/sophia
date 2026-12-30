@@ -14,7 +14,7 @@ fn observer_recipe_uses_private_inspection_and_refreshes_after_fencing() {
         agent_never: Default::default(),
         recipes: BTreeMap::from([("observer".into(), NamespaceRecipeConfig {
             name: "observer".into(), profile: NamespaceRecipeProfile::Observer,
-            source: None, request: vec![RecipePortalCapability::ScreenCapture], publish: vec![], developer_launch: false, capture_outputs: vec![],
+            source: None, request: vec![RecipePortalCapability::ScreenCapture], publish: vec![], developer_launch: false, capture_outputs: vec![], services: vec![],
         })]), applications: BTreeMap::from([("registered:probe".into(), "observer".into())]),
     };
     config.core_config_state = sophia_config::CoreConfigState::from_snapshot(snapshot);
@@ -24,7 +24,7 @@ fn observer_recipe_uses_private_inspection_and_refreshes_after_fencing() {
     assert!(inspection.service.socket_path().is_none());
     let previous = inspection.service.authenticated_acceptor(inspection.service.generation().unwrap()).unwrap();
     let registry = factotum::namespaces();
-    let mut applications = LiveApplicationLaunches::prepare(config, registry.clone(), &BTreeMap::new(), Path::new("/unused-observer-cookie"), 31, Some(&fixture.wm)).unwrap();
+    let mut applications = LiveApplicationLaunches::prepare(config, registry.clone(), &BTreeMap::new(), Path::new("/unused-observer-cookie"), 31, Some(&fixture.wm), None).unwrap();
     fixture.wm.public.as_mut().unwrap().fence_inspection(2, None);
     assert!(!previous.is_live(), "old observer service generation must stay fenced");
     applications.refresh_inspection(Some(&fixture.wm));

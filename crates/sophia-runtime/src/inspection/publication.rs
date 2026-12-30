@@ -97,7 +97,7 @@ impl Shared {
     }
     pub fn qids(&self, count: u64) -> Result<u64, InspectionError> {
         self.next_qid
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |old| {
                 old.checked_add(count)
             })
             .map_err(|_| InspectionError::Exhausted)
@@ -131,7 +131,7 @@ impl Shared {
     pub fn loss(&self) -> Result<u64, InspectionError> {
         match self
             .loss
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_add(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_add(1))
         {
             Ok(old) => {
                 self.wake();

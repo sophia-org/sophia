@@ -115,6 +115,80 @@ existing Session commands from new service grants. Portal prompts remain t046,
 secure takeover t034. No settings/tray/authentication UI or power daemon is
 required. Promotion must name the first bounded service slice.
 
+### Accepted design, 2026-12-29
+
+The [accepted decision](../decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
+and [contract](../../sophia-service-files.md) define a services role.
+Providers translate existing host services into bounded facts, and granted
+clients read them. They do not replace those services.
+
+niltempus promoted t110 for this slice on 2026-12-29. Its idle and accessibility
+work stays deferred.
+
+The first slice is **`system`**: processor, memory and swap use, read-only.
+
+| Stage | Work | Exit |
+| --- | --- | --- |
+| 1 | Review and accept the contract | Done on 2026-12-29 |
+| 2 | Under t256, a headless Session owner without DRM, libinput or seat dependencies, and a production Procage launch with one inherited role stream | A confined generic process signs in on macOS, is retired and is replaced, without experimental or test-only features |
+| 3 | Sophia codec, export, configuration, golden records, supervision, two-audience component startup, and provider launch policies for Bubblewrap and Procage | The contract's [required evidence](../../sophia-service-files.md#required-evidence) passes with supplied values, except for the items named in stages 4 and 5. Provider checks pass on both systems. Component checks run on Linux |
+| 4 | C and Rust SDK modules | Independent C and Rust clients decode the same golden records and pass matching lifecycle tests. Sophia then updates its pins |
+| 5 | A `system` provider in `sophia-org/sophia-services` | It runs in its real sandbox on Linux **and** macOS, using only the public SDK. Both pass before stage 6 starts |
+| 6 | A client shows live figures | A disposable session shows them, and they disappear when the provider stops. Physical acceptance is separate |
+| 7 | Ordinary programs read services through a namespace recipe | A small reader in a language other than Rust shows the same figures. The recipe grant, discovery and refusals are tested, and the reader limit is reviewed |
+
+All seven stages were finished by 2026-12-30. The provider is public at
+[sophia-org/sophia-services](https://github.com/sophia-org/sophia-services).
+Physical acceptance of the panel is still separate and has not been done.
+
+Evidence is recorded for [macOS supervision](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#system-provider-on-darwin)
+and for the [SDKs, the provider, a panel and a C reader](../investigations/k4wv92qe-does-a-real-panel-show-live-host-figures-through-the-services-role.md).
+
+Stage 3 may start on Linux before stage 2 finishes. It cannot be accepted first.
+Stage 2 names only the part of t256 that this work needs. t256 keeps its own
+order, with PureDarwin first, and its wider exits. No date is implied.
+
+### Battery, 2026-12-30
+
+niltempus accepted the [battery decision](../decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
+
+| Stage | Work | Exit |
+| --- | --- | --- |
+| 1 | Revision 2 of the contract, in Sophia and both SDKs | Shared golden records, revision 1 clients unchanged, refusals and both silence limits tested, pins updated |
+| 2 | Linux provider and its launch access | Real figures on the x13 inside the sandbox, with the charger in and out, and `unsupported` on a host without a battery |
+| 3 | macOS provider and its launch access | The same on the M1 MacBook Air, and `unsupported` on the Mac mini |
+| 4 | Lom's battery module | A disposable session shows live figures and hides them when the provider stops |
+
+Stages 2 and 3 are accepted together.
+
+Stage 1 is built. Session runs one provider for each configured service, and
+both SDKs read and publish `battery`.
+
+Stages 2 and 3 are built. Session gives a Linux provider the listed power files
+and nothing else beneath `/sys`. On macOS only a battery provider may look up
+`com.apple.PowerManagement.control`. A test in the real sandbox denies that
+lookup to a `system` provider. The provider is `sophia-battery` in
+`sophia-services`, whose record holds the full results. Its author reports:
+
+| Host | On external power | On battery |
+| --- | --- | --- |
+| x13, Linux | 991 thousandths, holding | 990 thousandths, discharging |
+| MacBook Air, macOS | 620 thousandths, charging, 5,400 seconds left | 650 thousandths, discharging |
+
+The host with no battery on each system, crunch and the Mac mini, reported
+`unsupported`. The x13's kernel gives no time estimate, so none is shown.
+
+Stage 4 is built. In a QEMU guest on crunch, Lom showed the kernel's simulated
+battery through Session and `sophia-battery`: on battery power, charging, then
+plugged in. The text left the bar each time the provider was killed, returned
+after each of the three retries, and stayed away after the fourth failure. CPU
+and memory figures continued throughout. Lom has not been checked with a real
+battery or on a physical display.
+
+Media and volume wait for a
+decision on actions. Network, Bluetooth and brightness follow that decision.
+A tray comes last, since its Linux protocol has no direct macOS equivalent.
+
 ## Ordering and shared acceptance
 
 Close existing popout/lifecycle obligations before broadening their consumers.

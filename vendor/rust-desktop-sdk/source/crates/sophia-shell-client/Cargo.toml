@@ -9,6 +9,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+sophia-pixel-transfer = { path = "../sophia-pixel-transfer", optional = true }
 rustix = { workspace = true, features = ["event", "std"] }
 sophia-9p-client = { workspace = true }
 sophia-9p-records = { workspace = true }
@@ -20,3 +21,7 @@ workspace = true
 
 [dev-dependencies]
 rustix = { workspace = true, features = ["net", "fs"] }
+
+[features]
+experimental-panel-sheet = []
+experimental-panel-transfer = ["dep:sophia-pixel-transfer"]

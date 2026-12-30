@@ -275,6 +275,8 @@ mod service_enders {
     fn with_few_descriptors(name: &str, body: impl FnOnce()) {
         const CHILD: &str = "SOPHIA_FEW_DESCRIPTORS";
         if std::env::var_os(CHILD).is_some() {
+            // Spent here, so that no connection undoes the lower limit.
+            raise_descriptor_limit();
             let maximum = rustix::process::getrlimit(rustix::process::Resource::Nofile).maximum;
             let limit = rustix::process::Rlimit { current: Some(256), maximum };
             rustix::process::setrlimit(rustix::process::Resource::Nofile, limit).unwrap();

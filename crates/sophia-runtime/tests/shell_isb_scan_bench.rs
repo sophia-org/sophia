@@ -65,7 +65,7 @@ fn compare_fixed_blocks_and_opaque_shortcut_on_warm_images() {
             "one-translucent-per-unit",
         ] {
             let mut bytes = vec![0; size];
-            for (index, pixel) in bytes.chunks_exact_mut(4).enumerate() {
+            for (index, pixel) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let alpha = match pattern {
                     "opaque" => 255,
                     "varying-alpha" => (index % 256) as u8,

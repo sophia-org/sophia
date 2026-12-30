@@ -7,7 +7,8 @@ For an external level-triggered event loop, `ShellConnection` implements
 and drain typed events before sleeping. Recompute interests after state changes;
 service `immediate` work without waiting, monitor only the requested socket
 interests (plus hangup/errors), and wake by the retry deadline even on an idle
-socket. The borrowed descriptor is for monitoring only; the SDK owns I/O.
+socket. The SDK owns I/O. Use the borrowed descriptor only for monitoring,
+except for the private r17 identity checks below.
 `wait_for_io` remains available for applications that need a simple wait.
 
 Use `dispatch(now, byte_budget)` to supply time and bound one complete service
@@ -157,3 +158,22 @@ There is no deadline, as for an object fetch. A server that never answers
 leaves the request in flight. Bound the wait yourself and drop the connection
 if it expires; the journal acknowledgement timer is unrelated and must not be
 used for this.
+## Private panel profiles
+
+The shell client leaves both features off by default. They are private Linux
+integration profiles. Neither is a public revision or a claim of C SDK parity.
+Enabling a feature does not change the ordinary hello. An exact bar profile
+must be requested and accepted. Recovery uses a new ordinary connection.
+
+- `experimental-panel-transfer` selects revision 16 through
+  `panel_trial::options`. The optional `sophia-pixel-transfer` crate sends
+  pixels on a separate channel. Keep each offered source immutable until
+  the matching terminal result.
+- `experimental-panel-sheet` selects revision 17 through
+  `panel_sheet::options`. Only on that connection may the owner also query
+  socket type, peer pidfd and `fstat` identity on the borrowed control socket.
+  Never duplicate, close, transfer, change flags or perform I/O on the borrow.
+  Discovery supplies metadata only. The SDK neither imports nor authenticates
+  the image. Keep the original draw freshness and `Offer` until
+  `Offer::matches` accepts the release from this connection. A superseded
+  draw requires withdrawal. A disconnect never proves release.

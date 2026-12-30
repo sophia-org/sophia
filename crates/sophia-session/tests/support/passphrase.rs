@@ -37,6 +37,7 @@ fn policy(profile: NamespaceRecipeProfile, kept: bool) -> NamespacePolicyConfig 
         publish: vec![],
         developer_launch: false,
         capture_outputs: vec![],
+        services: vec![],
     };
     NamespacePolicyConfig {
         grants: Default::default(),
@@ -124,9 +125,16 @@ impl Login {
             .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE);
         let groups = BTreeMap::from([(sophia_protocol::AuthorityListenerId(GROUP), namespace.id)]);
         let auth = factotum::Fixture::with_namespaces(registry.clone());
-        let applications =
-            LiveApplicationLaunches::prepare(&config, registry, &groups, cookie.path(), 31, None)
-                .unwrap();
+        let applications = LiveApplicationLaunches::prepare(
+            &config,
+            registry,
+            &groups,
+            cookie.path(),
+            31,
+            None,
+            None,
+        )
+        .unwrap();
         let runtime = std::env::temp_dir().join(format!("s-pass-{display}-{}", std::process::id()));
         std::fs::create_dir(&runtime).unwrap();
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();

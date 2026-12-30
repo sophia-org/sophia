@@ -38,7 +38,7 @@ impl Pool {
         deadline: Instant,
     ) -> Option<Reservation> {
         self.count
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < self.maximum).then_some(n + 1)
             })
             .ok()?;

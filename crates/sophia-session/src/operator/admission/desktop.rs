@@ -204,7 +204,7 @@ impl DesktopControl {
         // XR24 leaves one undefined byte per pixel. Do not export it, even
         // from the direct CPU path where the application owns the buffer.
         let mut pixels = image.bytes.as_ref().clone();
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel[3] = 255;
         }
         let mut next = Some(Frame {

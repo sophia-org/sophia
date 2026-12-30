@@ -76,6 +76,18 @@ pub const CONTRACTS: &[(&str, &str)] = &[
         "protocol/sophia-application-files-v1.kdl",
     ),
     (
+        "spec/sophia-service-files.md",
+        "docs/sophia-service-files.md",
+    ),
+    (
+        "spec/sophia-service-files-v1.kdl",
+        "protocol/sophia-service-files-v1.kdl",
+    ),
+    (
+        "spec/golden/sophia-service-files-v1.records",
+        "protocol/golden/sophia-service-files-v1.records",
+    ),
+    (
         "spec/golden/sophia-application-files-v1.tsv",
         "protocol/golden/sophia-application-files-v1.tsv",
     ),

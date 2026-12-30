@@ -596,7 +596,7 @@ fn spawn_x11_control_writer(
                                     record.format == 32
                                         && record
                                             .bytes
-                                            .chunks_exact(4)
+                                            .as_chunks::<4>().0.iter()
                                             .any(|bytes| byte_order.u32(bytes) == delete)
                                 })
                     };

@@ -13,7 +13,6 @@ sophia-9p = { path = "../sophia-9p" }
 sophia-9p-client = { workspace = true }
 sophia-linux-peer = { path = "../sophia-linux-peer" }
 ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", "std"] }
-tracing.workspace = true
 zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
 
 [lints]

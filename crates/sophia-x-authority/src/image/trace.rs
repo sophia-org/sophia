@@ -15,7 +15,7 @@ pub(crate) fn trace_image_pixels(
     }
     let mut nonzero = 0usize;
     let mut checksum = 0xcbf29ce484222325u64;
-    for pixel in bytes.chunks_exact(4) {
+    for pixel in bytes.as_chunks::<4>().0 {
         nonzero += usize::from(pixel[..3] != [0, 0, 0]);
         for byte in &pixel[..3] {
             checksum = (checksum ^ u64::from(*byte)).wrapping_mul(0x100000001b3);

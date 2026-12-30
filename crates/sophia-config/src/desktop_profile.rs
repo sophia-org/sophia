@@ -749,6 +749,7 @@ fn validate_setting(
             "shell-config",
             "shell-component",
             "lock-provider",
+            "service-provider",
             "application-catalog",
         ]
         .contains(&name),
@@ -835,6 +836,7 @@ fn setting_key(authority: DesktopAuthority, node: &KdlNode) -> Result<String, De
             "device",
             "named",
             "shell-component",
+            "service-provider",
             "exclude-gpu",
         ]
         .contains(&node.name().value())

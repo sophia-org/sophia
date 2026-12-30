@@ -61,6 +61,10 @@ impl FileWire {
         }
         self.observe_custody_after_close();
         self.peer_closed = true;
+        #[cfg(feature = "experimental-panel-transfer")]
+        {
+            self.trial = None;
+        }
         self.fatal = Some(ShellClientError::PeerClosed);
         self.service_pending = false;
         output.release_reservation();
@@ -82,6 +86,10 @@ impl FileWire {
         }
         let mut interest = self.pipeline.io_interest()?;
         interest.immediate |= self.service_pending;
+        #[cfg(feature = "experimental-panel-sheet")]
+        if let Some(sheet) = &self.sheet {
+            interest.immediate |= sheet.ready();
+        }
         Ok(interest)
     }
 
@@ -118,6 +126,10 @@ impl FileWire {
             self.observe_custody_after_close();
         }
         if result.is_err() || self.peer_closed {
+            #[cfg(feature = "experimental-panel-transfer")]
+            {
+                self.trial = None;
+            }
             output.release_reservation();
             self.classify_terminal(output);
         }
@@ -330,6 +342,18 @@ impl FileWire {
             }
             if Some(tag) == self.ack_tag {
                 self.on_ack_reply(&reply)?;
+                continue;
+            }
+            #[cfg(feature = "experimental-panel-sheet")]
+            if let Some(sheet) = &mut self.sheet
+                && sheet.reply(&mut self.pipeline, self.root, tag, &reply)?
+            {
+                continue;
+            }
+            #[cfg(feature = "experimental-panel-transfer")]
+            if let Some(trial) = &mut self.trial
+                && trial.reply(&mut self.pipeline, tag, &reply)?
+            {
                 continue;
             }
             if self.on_submission_reply(tag, &reply)? {

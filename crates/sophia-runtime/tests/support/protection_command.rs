@@ -6,7 +6,7 @@
 #![cfg(test)]
 use super::*;
 
-const EXISTING_ROLES: [ProtectionDomainRole; 7] = [
+const EXISTING_ROLES: [ProtectionDomainRole; 8] = [
     ProtectionDomainRole::SpatialPolicy,
     ProtectionDomainRole::MetadataShell,
     ProtectionDomainRole::MetadataBroker,
@@ -14,9 +14,10 @@ const EXISTING_ROLES: [ProtectionDomainRole; 7] = [
     ProtectionDomainRole::ApplicationFrontend,
     ProtectionDomainRole::OutputAuthority,
     ProtectionDomainRole::LockProvider,
+    ProtectionDomainRole::ServiceProvider,
 ];
 
-const SUPERVISED: [SupervisedProcessKind; 8] = [
+const SUPERVISED: [SupervisedProcessKind; 9] = [
     SupervisedProcessKind::WindowManager,
     SupervisedProcessKind::PortalBroker,
     SupervisedProcessKind::MetadataBroker,
@@ -25,6 +26,7 @@ const SUPERVISED: [SupervisedProcessKind; 8] = [
     SupervisedProcessKind::LockProvider,
     SupervisedProcessKind::SophiaXAuthority,
     SupervisedProcessKind::NamespaceClient,
+    SupervisedProcessKind::ServiceProvider,
 ];
 
 #[test]
@@ -109,7 +111,7 @@ fn no_supervised_process_launches_into_an_application_domain() {
     // is even looked at, as it was before the command was extracted.
     let launch = ProcessLaunchSpec::new("/nonexistent-sophia-application");
     for process in SUPERVISED {
-        match spawn_bubblewrap_with_io(process, &launch, &domain, None, None, None, None) {
+        match spawn_protected_with_io(process, &launch, &domain, None, None, None, None) {
             Err(ProtectionDomainLaunchError::RoleMismatch {
                 process: refused, ..
             }) => {
@@ -155,7 +157,7 @@ fn namespace_clients_cannot_borrow_desktop_role_custody() {
         let foreign = ProtectionDomainSpec::bubblewrap([other]).unwrap();
         assert!(
             matches!(
-                spawn_bubblewrap_with_io(client, &launch, &foreign, None, None, None, None),
+                spawn_protected_with_io(client, &launch, &foreign, None, None, None, None),
                 Err(ProtectionDomainLaunchError::RoleMismatch { .. })
             ),
             "namespace clients must not launch with another role's custody"
@@ -164,14 +166,14 @@ fn namespace_clients_cannot_borrow_desktop_role_custody() {
     for other in SUPERVISED.into_iter().filter(|kind| *kind != client) {
         assert!(
             matches!(
-                spawn_bubblewrap_with_io(other, &launch, &domain, None, None, None, None),
+                spawn_protected_with_io(other, &launch, &domain, None, None, None, None),
                 Err(ProtectionDomainLaunchError::RoleMismatch { .. })
             ),
             "desktop roles must not launch with namespace-client custody"
         );
     }
     assert!(matches!(
-        spawn_bubblewrap_with_io(client, &launch, &domain, None, None, None, None),
+        spawn_protected_with_io(client, &launch, &domain, None, None, None, None),
         Err(ProtectionDomainLaunchError::InvalidExecutable(_))
     ));
 }

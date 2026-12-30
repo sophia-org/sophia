@@ -331,7 +331,13 @@ fn run(sibling: bool, other: bool, short: bool, count: usize) {
                 .cpu_bytes()
                 .unwrap();
             assert_eq!(bytes.len(), (a.pixel.width * a.pixel.height * 4) as usize);
-            assert!(bytes.chunks_exact(4).all(|b| b == [n as u8, 2, 3, 255]));
+            assert!(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|b| *b == [n as u8, 2, 3, 255])
+            );
             s.content_prepared(&mut epochs, grant, o, n, 7, 8, ms)
                 .unwrap();
             s.content_presented_at(&mut epochs, grant, o, n, n + 9, 7, 8, ms)

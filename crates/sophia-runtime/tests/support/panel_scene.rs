@@ -93,7 +93,9 @@ fn rendered_panel_enters_the_cpu_store_before_its_9p_status() {
                     assert!(
                         resource
                             .bytes()
-                            .chunks_exact(4)
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
                             .any(|p| p != &resource.bytes()[..4])
                     );
                     if n >= 2 {

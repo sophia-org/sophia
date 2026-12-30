@@ -7,6 +7,8 @@ mod inside_process;
 mod launch_channel;
 mod launch_custody;
 mod policy;
+#[cfg(all(target_os = "macos", feature = "procage-headless"))]
+mod procage_darwin;
 mod process;
 mod protection;
 

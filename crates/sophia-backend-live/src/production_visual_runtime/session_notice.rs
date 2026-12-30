@@ -310,7 +310,7 @@ impl LiveProductionVisualRuntime {
             // previous scanout may still be visible while repaint queues.
             static NEXT: AtomicU64 = AtomicU64::new(1);
             notice.generation = NEXT
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                 .map_err(|_| "session notice generation exhausted")?;
             self.session_notice = Some(Installed {
                 notice,

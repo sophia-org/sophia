@@ -1452,6 +1452,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "procage"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "261b8b2d0d12b167c770244666a32fd7dede1b2e1528088483bf89572f3a0417"
+dependencies = [
+ "libc",
+ "procage-policy",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "procage-policy"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68ed45c057dbd60e87e06b7f21a53f5e9931f715a021a40f89776b6298c7668d"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1883,7 +1905,6 @@ dependencies = [
  "sophia-9p-client",
  "sophia-linux-peer",
  "ssh-key",
- "tracing",
  "zeroize",
 ]
 
@@ -1903,6 +1924,18 @@ dependencies = [
  "rustix",
  "sophia-9p",
  "sophia-protocol",
+]
+
+[[package]]
+name = "sophia-headless-wm-test"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
+ "sophia-9p",
+ "sophia-engine",
+ "sophia-protocol",
+ "sophia-runtime",
+ "sophia-wake",
 ]
 
 [[package]]
@@ -1933,17 +1966,22 @@ dependencies = [
 name = "sophia-launch-authentication"
 version = "0.1.0"
 dependencies = [
+ "procage",
  "rustix",
  "smallvec",
  "sophia-9p",
  "sophia-9p-authority",
  "sophia-9p-client",
+ "sophia-config",
  "sophia-factotum",
+ "sophia-headless-wm-test",
  "sophia-launch-client",
  "sophia-linux-peer",
  "sophia-portal",
  "sophia-protocol",
  "sophia-runtime",
+ "sophia-service-client",
+ "tracing",
 ]
 
 [[package]]
@@ -2079,6 +2117,7 @@ dependencies = [
 name = "sophia-runtime"
 version = "0.1.0"
 dependencies = [
+ "procage",
  "rustix",
  "serde",
  "serde_json",
@@ -2107,6 +2146,19 @@ version = "0.1.0"
 dependencies = [
  "libseat",
 ]
+
+[[package]]
+name = "sophia-service-client"
+version = "0.4.0"
+dependencies = [
+ "sophia-9p-client",
+ "sophia-9p-records",
+ "sophia-service-protocol",
+]
+
+[[package]]
+name = "sophia-service-protocol"
+version = "0.4.0"
 
 [[package]]
 name = "sophia-session"

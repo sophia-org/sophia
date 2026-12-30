@@ -1,0 +1,450 @@
+# Service files — revision 2
+
+**Status: design accepted on 2026-12-29.** The implementation is not accepted
+until the [required evidence](#required-evidence) exists on both Linux and
+macOS. The
+[plan](notes/plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
+records what is built and what has been tested. The
+[decision](notes/decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
+records the reasons, and the
+[layout](../protocol/sophia-service-files-v1.kdl) gives
+the bytes, with
+[golden records](../protocol/golden/sophia-service-files-v1.records). The services are `system`, which
+reports processor, memory and swap use, and `battery`, which revision 2
+[adds](notes/decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
+
+Revision 2 changes no record of revision 1. A client that negotiates revision 1
+keeps every rule it had. Text that names no revision applies to both.
+
+A bar that shows processor load or battery charge needs facts from the host.
+Each system supplies them differently. This role gives clients one portable way
+to read them, and keeps D-Bus, PipeWire, `/proc` and their equivalents out of
+the client.
+
+```text
+host interface --> provider process --> Session --> granted readers
+                   one per service      grants, limits, current value
+```
+
+A provider **translates** an existing host service into bounded facts. It does
+not replace that service, and this contract is not a general bus.
+
+## Profiles and authority
+
+Session fixes the profile before it launches a process. No record, path or
+attach name can change it.
+
+| Profile | May | May not |
+| --- | --- | --- |
+| `provider` | Publish facts for its one assigned service | Read any service, name a reader or learn how many there are |
+| `reader` | Read the current facts of each granted service | Publish, or learn that an ungranted service exists |
+
+Each process has its own endpoint, connection epoch and attach. There is no
+shared tree. Loss of the launch or grant revokes every open fid.
+
+A grant to read a service confers nothing else. In particular, shell content,
+GPU and input permissions do not imply it, and it does not imply them.
+The role has **no actions**. A client cannot change host state through it.
+
+### Authentication
+
+Admission follows [launch authentication](factotum-launch-authentication.md)
+with `uname="service"` and `aname="provider"` or `"reader"`. Plain attach is
+refused. Session supplies the endpoint in one of two ways and sets exactly one
+variable:
+
+| Variable | Endpoint | Use |
+| --- | --- | --- |
+| `SOPHIA_SERVICE_9P_SOCKET` | A named socket whose connecting process Session checks | Linux |
+| `SOPHIA_SERVICE_9P_FD` | One end of a private stream, inherited at launch | Hosts where a named socket cannot identify its peer, including macOS |
+
+The files and records are the same over both. No descriptor travels on the 9P
+stream.
+
+A program that a [namespace recipe](#programs-started-by-a-recipe) started gets
+neither variable. It finds its endpoint by discovery and signs in with
+`uname="namespace-client"` and the interface name as `aname`.
+
+A component that is both a bar and a reader opens two connections from one
+launch. Session registers that launch with both approved audiences and binds
+each endpoint to one of them, with separate grants and transport budgets. The
+client completes the afid exchange for one connection before it starts the
+other, because both use its one launch channel. Neither connection can use the
+other's audience. Retiring the launch ends both. Losing only the reader
+connection does not end the bar.
+
+## Configuration
+
+Everything is denied by default.
+
+```kdl
+session {
+    service-provider "host-facts" "system" {
+        executable "/absolute/path/to/provider"
+    }
+    service-provider "power" "battery" {
+        executable "/absolute/path/to/battery/provider"
+    }
+    shell-component "panel" "bar" {
+        executable "/absolute/path/to/bar"
+        services "system" "battery"
+    }
+}
+```
+
+`service-provider` takes an identity and one service. `services` takes one or
+more distinct names. A bar, launcher, dock or edge component may use it. The
+descriptor component may not. These are configuration errors:
+
+- an unknown or repeated service name
+- two providers for one service
+- a grant for a service with no configured provider
+
+A profile without `services` launches exactly as it does today, with no
+service endpoint.
+
+### Programs started by a recipe
+
+A namespace recipe in the core configuration grants the same reader profile to
+the ordinary programs it starts:
+
+```kdl
+session {
+    namespace-policy {
+        recipe "facts" profile="observer" developer-launch=#true {
+            services "system"
+        }
+    }
+}
+```
+
+Any recipe profile may use `services`, with the same names and errors as above.
+Session refuses to start when a recipe reads a service that the desktop profile
+gives no provider. An independent grant cannot include services.
+
+[Discovery](namespace-discovery.md) lists one 9P endpoint with interface
+`service-reader`, version 1. It serves every service that the recipe grants. The
+shipped names put it at `roles/services`. A custom naming file must mount
+`services` itself. A client should look for the interface, not the path. An
+endpoint may accept another connection after one ends.
+
+The grant ends with the launch. The [client guide](namespace-client-guide.md#read-host-services)
+gives the steps.
+
+## Bounds
+
+| Resource | Bound |
+| --- | --- |
+| Services | 8 |
+| Providers for each service | 1 |
+| Reader connections from shell components | 4, one for each component |
+| Reader connections from programs started by a recipe | 4 in the session |
+| Any whole record | 1,024 bytes |
+| Journal for each connection | 64 records and 4,096 bytes |
+| Retained versions of each object | The current one and at most one older pinned one |
+| Interval between accepted candidates | At least 1 second |
+| Silence before a value is withdrawn | `system` 3 seconds, `battery` 30 seconds |
+| Silence before a provider has failed | `system` 30 seconds, `battery` 90 seconds |
+| Time from launch to negotiation | 10 seconds |
+
+The two kinds of reader have separate places, so ordinary programs cannot keep a
+bar from reading. A program over the limit is disconnected without a login.
+
+These values are fixed. `limits` reports those that a client needs. It is the
+same object in both revisions because a client may read it before it negotiates,
+so its revision field is 1 and its silence limit is that of `system`. The limits
+of `battery` are those in this table.
+
+## Files
+
+| File | Profile | Access | Meaning |
+| --- | --- | --- | --- |
+| `api` | both | read | One line with the contract version, profile and epoch |
+| `limits` | both | read | The immutable Limits object, readable before negotiation |
+| `events` | both | read | The ordered journal |
+| `transaction` | both | read/write | One candidate assembly |
+| `submit` | both | write | One 24-byte control at offset zero |
+| `ack` | both | write | One 16-byte cumulative acknowledgement at offset zero |
+| `status` | both | read | One pinned line about this connection |
+| `system` | reader, if granted | read | The state and current facts of `system` |
+| `battery` | reader, if granted | read | The state and current facts of `battery`. Needs revision 2 |
+
+A walk to an ungranted service fails with `ENOENT`, as does a walk to a name
+this contract does not define. The root lists granted services only.
+
+The header, assembly, submission, replay, journal and acknowledgement rules
+are those of [output files](sophia-output-files.md#file-lifecycle), with the
+bounds above. In brief: `submit` transfers custody of one exact record,
+`Submitted` reports custody and nothing more, and `EAGAIN` transfers nothing.
+
+`status` follows the same rules as the output role's status line:
+
+```text
+sophia-service-status version=1 epoch=7 selected=none journal_records=0 journal_bytes=0
+```
+
+`selected` is `none` until negotiation succeeds, then the selected revision.
+
+## Negotiation
+
+The client submits one `Negotiate` with its revision range. Session answers
+with `Submitted` and then `Negotiated` or `Refused`, committed together. It
+selects the highest revision that both sides have. The
+client does not request a profile or service: Session reports the profile and
+a provider's service. A reader finds its services in the root. A refusal stays
+readable until its acknowledgement or the acknowledgement deadline, and then
+the connection ends.
+
+A battery provider needs revision 2, and Session refuses one that offers only
+revision 1. A reader that negotiates revision 1 and is granted `battery` is not
+refused, but that service does not exist for it: the root lists the name, opening
+it fails with `EACCES`, nothing announces it and the connection creates no demand
+for it. The rest of the connection works as before.
+
+A provider then receives its first `Demand`. A reader receives an announcement
+for each granted service. Negotiation works during a lock, but those
+announcements wait for the unlock. Opening a service file before negotiation
+fails with `EACCES`.
+
+## Demand
+
+`Demand` tells a provider whether to sample. It is active while the session is
+unlocked, at least one reader granted this service has negotiated and this
+provider connection has not reported `unsupported`. Each
+change takes a new demand generation, starting at 1 on each provider connection.
+The event does not say who is reading.
+
+A client that has no use for a service should not hold a reader connection
+open. Being connected is what creates demand.
+
+A provider must stop sampling when it reads an inactive demand. It must discard
+earlier readings when it reads any new generation, even if it missed one in
+between. A provider may still sample until it reads the change. Session cannot
+prevent that, but it refuses the result: a candidate names the demand generation
+it answers, and `submit` fails with `ESTALE` unless that generation is current
+and active.
+
+**Accepting a candidate replaces the service object in the same step.** Session
+never queues an accepted candidate to apply later. Only announcements can wait.
+
+A candidate sooner than the interval fails with `EAGAIN`. This applies to every
+state a provider can report. An exact repeat of the last accepted submission is
+recognized before the demand and interval checks, and has no new effect.
+
+At most one `Demand` is unacknowledged. Session holds later changes as one
+newest value. It accepts a candidate only when the journal has room for its
+receipt and one `Demand`, and otherwise returns `EAGAIN`.
+
+## Service state and publication
+
+Each service has one object that holds both its state and its facts.
+
+| State | Meaning | Facts |
+| --- | --- | --- |
+| `available` | The facts are current | At least one is present |
+| `waiting` | There are no current facts. Some may arrive later | None |
+| `unsupported` | The provider says this host cannot supply the service | None |
+
+A service starts in `waiting`. A provider's candidate has the same layout and
+sets the state directly. Session sets `waiting` itself when:
+
+- demand becomes inactive while the service is `available`
+- no candidate has been accepted for the silence limit while demand is active,
+  counted from the later of the last accepted candidate and the current demand
+- the provider's connection or launch ends, whatever the state
+
+`unsupported` lasts until the provider's connection ends. It makes demand
+inactive for that connection, so later candidates are refused and neither
+silence limit applies.
+
+Every change replaces the whole object and increases its generation, which
+starts at 1 on each reader connection. A state and its facts therefore cannot
+disagree, and **an old value is never presented as current.** Session keeps no
+history.
+
+- At most one announcement for each service is unacknowledged. When it is
+  acknowledged, Session announces the newest generation if that has not been
+  announced. Generations in between are skipped.
+- Opening a service file pins the newest object, announced or not. It may be
+  newer than the announcement that prompted the open, never older. A client
+  keeps the object with the highest generation.
+- A second open of the same file on one connection fails with `EBUSY` while the
+  first is held.
+- A pinned object stays readable through its fid after replacement. No new open
+  can reach it.
+- Acknowledging an announcement does not require reading its object.
+
+A reader with every service announced holds at most ten records: two from
+negotiation and eight announcements. A full journal therefore cannot hide a
+withdrawal. A reader that stops acknowledging may miss one until the
+acknowledgement deadline ends its connection.
+
+A reader must hide or mark a service as soon as it learns that the service is
+no longer `available`. Session cannot tell when a client has stopped showing a
+value.
+
+## Lock
+
+When a lock starts, Session makes demand inactive, sets every `available`
+service to `waiting` and stops announcing service objects. During the lock:
+
+- opening a service file fails with `EAGAIN`
+- announcements already in the journal and objects already pinned stay readable
+- negotiation, receipts, acknowledgements and `Demand` continue
+
+After the unlock has taken effect, Session announces the newest object for each
+service that has one unannounced. Demand becomes active, under a new generation,
+only if a reader has negotiated. No facts sampled before or during the lock are
+published after it.
+
+## The `system` service
+
+| Fact | Definition |
+| --- | --- |
+| Processor use | Share of processor time that was not idle since the previous sample, over all online logical processors, in thousandths. Time spent waiting for storage counts as idle |
+| Logical processors | Online logical processors |
+| Memory total | Physical memory the host manages, in bytes |
+| Memory used | Total less the host's estimate of memory available without swapping |
+| Swap total and used | Configured and occupied swap, in bytes. A present total of zero means that the host has no swap |
+
+Each fact has a presence bit. A provider clears the bit when it cannot measure
+the fact and writes zero in its fields. A reader must not show a cleared fact
+as zero. Memory and swap each share one bit for total and used.
+
+Processor use needs two readings, so it is absent from the first snapshot
+after demand becomes active. If a host can supply no other fact, the provider
+waits for the second reading, and its first snapshot includes processor use. Hosts estimate available memory differently.
+Figures are for display and are not comparable between systems.
+
+The service leaves out temperature, storage, network rates, frequency, load
+average, processes and figures for individual processors. Some need wider
+sandbox access, and some say more about the user's activity.
+
+## The `battery` service
+
+All batteries that power the host count as one. A provider leaves out batteries
+of mice, keyboards, headsets and other devices.
+
+| Fact | Definition |
+| --- | --- |
+| Charge | Energy left, out of the current full capacity, in thousandths. With several batteries, their total energy out of their total capacity |
+| Flow | `discharging`, `charging`, `full`, or `holding`: on external power, but neither charging nor full |
+| External power | Whether the host has power from outside |
+| Time left | The host's estimate in seconds, until empty while discharging or until full while charging. Present only with one of those two flows |
+
+Presence bits follow the rules of `system`. A provider leaves out a time that
+the host has not worked out yet. It does not report zero for it.
+
+A host with no battery is `unsupported`. **A provider that cannot read the
+host's power sources does not know that**, so it submits `waiting` or exits. It
+must not report `unsupported`, which would last until its connection ends.
+
+While demand is active, a provider submits at least every 10 seconds, and sooner
+when a fact changes, within the interval. A withdrawn value can therefore be up
+to 30 seconds old if a provider hangs. A provider that exits loses its value at
+once.
+
+The service does not say which batteries a host has. It leaves out makers,
+models, serial numbers, cycle counts, wear and the charge of each battery. Its
+facts do show when the user plugs in, which is why it needs its own grant.
+
+## Providers
+
+A provider is a supervised, protected process. It gets its endpoint, launch
+channel and only the host access that its service needs. That access belongs to
+the provider. It is never passed to a reader.
+
+On Linux, `system` should need nothing beyond the private `/proc` that every
+protected process already has. On macOS it needs the runtime base of the
+Procage policy. That base refuses `vm.swapusage`, so a macOS provider marks swap
+absent unless its policy grants that one name.
+
+On Linux, a `battery` provider gets a fixed list of files beneath
+`/sys/class/power_supply`, read-only at their usual paths. Session looks for the
+host's supplies before each launch. For each battery it binds those of `type`,
+`scope`, `present`, `status`, `capacity`, `energy_now`, `energy_full`,
+`charge_now`, `charge_full`, `voltage_now`, `time_to_empty_now`,
+`time_to_empty_avg`, `time_to_full_now` and `time_to_full_avg` that exist, and for each charger `type`, `scope` and `online`. It leaves out supplies
+whose scope is `Device`, and binds nothing else beneath `/sys`. A battery added
+while the provider runs is seen at its next launch.
+
+If the host has no battery, `/sys/class/power_supply` is an empty directory, and
+the provider reports `unsupported`. If the directory is missing, the provider was
+given no access and must not report that.
+
+On macOS, a `battery` provider needs one more Procage rule, a lookup of
+`com.apple.PowerManagement.control`. That name reaches more of the power service
+than one reading, so no other provider gets it. macOS returns the same empty list
+when the lookup is refused as when there is no battery. The provider checks the
+lookup first, and reports `unsupported` only if it succeeds.
+
+A later provider that uses D-Bus
+needs a filtered connection limited to named services. The session bus itself
+is never bound into a provider.
+
+A provider launch fails when any of these happens first. Each launch counts as
+one failure at most:
+
+- it exits or loses its connection
+- it has not negotiated within 10 seconds
+- it is silent for the failure limit of its service while demand is active
+
+Session retires a failed launch and reaps its process before it starts another.
+It waits 1 second, then 5, then 30. After a fourth failure it logs that the
+service has stopped and does not try again until the next session. Ten minutes
+of continuous running after negotiation resets the count. Retirement at logout
+is not a failure.
+
+A provider must handle a restart of its host service itself. It submits
+`waiting` at the usual interval and reconnects. It does not exit.
+
+Each replacement gets a new launch and epoch and starts by negotiating. While
+there is none, the service is `waiting`. A provider failure does not affect the
+desktop, its readers' other connections or another provider.
+
+Sophia ships no host provider. Providers live in a separate repository and use the
+public SDK. Sophia's tests use a small generic provider with fixed
+values.
+
+## Adding a service
+
+A new service needs a revision of this contract, with a service value, object
+and candidate layouts, disclosure notes and definitions as exact as those
+above. It must describe hosts that cannot supply it.
+
+Services that change host state, such as volume or media playback, need a
+separate decision first. It must settle who may act, how an action names its
+exact target and generation, how an outcome is reported and what a client does
+when the reply is lost. A lost reply never justifies repeating an action.
+
+## Required evidence
+
+Acceptance requires all of the following from the implementation:
+
+- refusal of an ungranted service, wrong profile, plain attach, malformed or
+  oversized record, stale epoch and stale demand
+- one launch authenticating a bar and a reader connection, with each refused
+  the other's audience, loss of the reader leaving the bar running, and
+  retirement ending both
+- provider exit, silence and replacement, each clearing the old value, including
+  while a reader holds an unacknowledged announcement or an old pin
+- each kind of failure counted once, the retry delays, the final stop and the
+  reset, using a supplied clock
+- a program started by a recipe that finds the endpoint and reads the same facts
+  as a bar, and refusal without the grant, without a provider and over the limit
+- a stalled reader that delays neither another reader nor the provider
+- demand that is inactive before the first reader, after the last one leaves and
+  during a lock, and a provider that stops when it reads the change
+- a candidate accepted just before a lock, demand change or silence limit, whose
+  facts no reader can open afterward
+- an `unsupported` report that stops demand until the provider is replaced
+- no announcement during a lock, and no older facts after it
+- independent C and Rust clients that decode the same golden records
+- a `system` provider checked inside its real sandbox on both Linux and macOS.
+  Neither is accepted without the other
+- the same for `battery`, on real hardware, with external power removed and
+  restored
+- two providers at once, where the end of one changes nothing for the other
+- a revision 1 client that behaves as it did before revision 2
+
+A synthetic run does not establish behavior on a physical desktop.

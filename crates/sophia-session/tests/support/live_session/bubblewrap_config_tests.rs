@@ -199,6 +199,7 @@ fn every_session_protection_domain_names_the_session_bubblewrap() {
                 false
             ),
             ("live_session/remote_login/agent.rs".to_owned(), true),
+            ("live_session/service_provider.rs".to_owned(), true),
             ("live_session/wm/public_policy.rs".to_owned(), true),
             (
                 "live_session/wm/public_policy/output_service.rs".to_owned(),
@@ -207,9 +208,10 @@ fn every_session_protection_domain_names_the_session_bubblewrap() {
             ("namespace_launch/selection.rs".to_owned(), true),
         ]
     );
-    // run.rs forwards the choice to the broker, legacy shell, Assistant and remote agent.
+    // run.rs forwards the choice to the broker, legacy shell, Assistant, remote agent
+    // and service provider.
     for (file, forwards) in [
-        ("live_session/run.rs", 4),
+        ("live_session/run.rs", 5),
         ("live_session/component_lifecycle.rs", 1),
         ("live_session/lock_provider.rs", 1),
         ("live_session/wm/public_policy.rs", 1),

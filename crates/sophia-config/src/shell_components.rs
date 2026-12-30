@@ -97,10 +97,28 @@ pub struct ShellComponentConfig {
     pub gpu: ShellGpuMode,
     pub reservation: Option<ShellComponentReservation>,
     pub transport: ShellTransportSelection,
+    /// The services this component may read. It learns of no other.
+    pub services: Vec<crate::ServiceName>,
 }
 
 fn invalid(message: &str) -> DesktopProfileError {
     DesktopProfileError::Schema(format!("shell component: {message}"))
+}
+
+pub(crate) const IDENTITY: &str =
+    "identity must be 1..64 ASCII letters, digits, hyphens or underscores";
+
+/// The operator's name for a launched role, the node's first argument.
+pub(crate) fn identity(node: &KdlNode) -> Option<&str> {
+    node.get(0)
+        .and_then(|value| value.as_string())
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        })
 }
 
 pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfileError> {
@@ -113,19 +131,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     {
         return Err(invalid("requires untyped positional identity and role"));
     }
-    let id = node
-        .get(0)
-        .and_then(|value| value.as_string())
-        .filter(|id| {
-            !id.is_empty()
-                && id.len() <= 64
-                && id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-        })
-        .ok_or_else(|| {
-            invalid("identity must be 1..64 ASCII letters, digits, hyphens or underscores")
-        })?;
+    let id = identity(node).ok_or_else(|| invalid(IDENTITY))?;
     let role = match node.get(1).and_then(|value| value.as_string()) {
         Some("bar") => ShellComponentRole::Bar,
         Some("application-launcher") => ShellComponentRole::ApplicationLauncher,
@@ -142,6 +148,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     let mut gpu = None;
     let mut reservation = None;
     let mut transport = None;
+    let mut services = None;
     for child in children.nodes() {
         match child.name().value() {
             "executable" if executable.is_none() => {
@@ -178,6 +185,9 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
             "reservation" if reservation.is_none() => {
                 reservation = Some(parse_reservation(child)?);
             }
+            "services" if services.is_none() => {
+                services = Some(crate::service_providers::parse_grants(child)?);
+            }
             "gpu" if gpu.is_none() => {
                 if child.ty().is_some()
                     || child.children().is_some()
@@ -201,6 +211,9 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
             "transient launcher cannot reserve a persistent edge",
         ));
     }
+    if role == ShellComponentRole::Descriptor && services.is_some() {
+        return Err(invalid("descriptor components cannot read services"));
+    }
     Ok(ShellComponentConfig {
         id: id.to_owned(),
         role,
@@ -209,6 +222,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
         gpu: gpu.unwrap_or_default(),
         reservation,
         transport: transport.unwrap_or_default(),
+        services: services.unwrap_or_default(),
     })
 }
 

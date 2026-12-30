@@ -167,8 +167,54 @@ pub struct ProcessSupervisor {
 }
 
 #[derive(Debug)]
+pub(super) enum ProcessHandle {
+    Native(Child),
+    #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
+    Procage(Child),
+    #[cfg(all(
+        not(sophia_puredarwin),
+        target_os = "macos",
+        feature = "procage-headless"
+    ))]
+    Procage(Box<procage::Child>),
+}
+
+impl ProcessHandle {
+    fn id(&self) -> u32 {
+        match self {
+            Self::Native(child) => child.id(),
+            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+            Self::Procage(child) => child.id(),
+        }
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        match self {
+            Self::Native(child) => child.try_wait(),
+            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+            Self::Procage(child) => child.try_wait(),
+        }
+    }
+
+    fn kill(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Native(child) => child.kill(),
+            #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
+            Self::Procage(child) => child.kill(),
+            // Signal only the unreaped program. Procage's kill() also waits.
+            #[cfg(all(
+                not(sophia_puredarwin),
+                target_os = "macos",
+                feature = "procage-headless"
+            ))]
+            Self::Procage(child) => child.signal_program(rustix::process::Signal::KILL.as_raw()),
+        }
+    }
+}
+
+#[derive(Debug)]
 struct ManagedChild {
-    child: Child,
+    child: ProcessHandle,
     peer_pid: u32,
     protection: Option<ProtectionDomainEvidence>,
     /// What a protection domain runs. The child has not ended before it has.
@@ -182,6 +228,7 @@ struct ManagedChild {
     // Opened by the first `poll_after_owner_wait`, so only supervisors whose
     // owner uses that visit hold one. `exit_armed` records the one attempt.
     exit: Option<std::os::fd::OwnedFd>,
+    #[cfg(target_os = "linux")]
     exit_armed: bool,
     // Registration count above `EXIT_STATE` bits holding one of the states.
     exit_watch: AtomicU64,
@@ -335,11 +382,19 @@ impl ProcessSupervisor {
         Ok(Some(pidfd))
     }
 
-    /// The program is our own unreaped child. No other host has a launcher whose
-    /// child could be checked, so a protected launch has no peer here.
+    /// Only a direct unreaped child has a verifiable lifetime here. A
+    /// wrapper's exit handle would say nothing about its inner process.
     #[cfg(not(target_os = "linux"))]
     pub(crate) fn peer_pidfd(&self) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
         match &self.child {
+            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+            Some(managed)
+                if matches!(managed.child, ProcessHandle::Procage(_))
+                    && managed.peer_pid == managed.child.id()
+                    && !managed.reaped =>
+            {
+                sophia_linux_peer::child_exit_handle(managed.peer_pid).map(Some)
+            }
             Some(managed) if managed.protection.is_none() => {
                 sophia_linux_peer::child_exit_handle(managed.child.id()).map(Some)
             }
@@ -522,9 +577,10 @@ impl ProcessSupervisor {
         self.child = Some(ManagedChild {
             peer_pid: child.id(),
             exit: None,
+            #[cfg(target_os = "linux")]
             exit_armed: false,
             exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
-            child,
+            child: ProcessHandle::Native(child),
             protection: None,
             inside: None,
             reaped: false,
@@ -564,7 +620,7 @@ impl ProcessSupervisor {
         // The ordinary visit always reaps; an unused quiet result is spent.
         let _ = child
             .exit_watch
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
                 (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
             });
 
@@ -605,12 +661,11 @@ impl ProcessSupervisor {
                         rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
                     });
             }
-            let quiet =
-                child
-                    .exit_watch
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
-                        (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
-                    });
+            let quiet = child
+                .exit_watch
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+                    (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
+                });
             if quiet.is_ok() {
                 return Ok(None);
             }
@@ -630,7 +685,7 @@ impl ProcessSupervisor {
         let exit = child.exit.as_ref()?;
         let registered = child
             .exit_watch
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
                 (watch & EXIT_STATE != EXIT_SIGNALLED)
                     .then_some((watch >> 2).wrapping_add(1) << 2 | EXIT_UNOBSERVED)
             })
@@ -754,7 +809,12 @@ impl ProcessSupervisor {
                     message: error.to_string(),
                 })?;
         let exited = status.is_some();
-        if self.spec.process_group && (exited || Instant::now() >= deadline) {
+        // The single-process Procage domain cannot fork. Its handle owns
+        // cleanup, and a reaped pid must never select a process group.
+        if matches!(managed.child, ProcessHandle::Native(_))
+            && self.spec.process_group
+            && (exited || Instant::now() >= deadline)
+        {
             let pid =
                 rustix::process::Pid::from_raw(managed.child.id() as i32).ok_or_else(|| {
                     ProcessSupervisorError::WaitFailed {
@@ -836,6 +896,12 @@ impl ProcessSupervisor {
             });
         }
 
+        #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+        if self.process == SupervisedProcessKind::ServiceProvider
+            && channel.as_ref().is_none_or(|c| c.role_stream.is_none())
+        {
+            return Err(ProcessSupervisorError::LaunchChannelRequired);
+        }
         if self.last_launch_generation != 0 && channel.is_none() {
             return Err(ProcessSupervisorError::LaunchChannelRequired);
         }
@@ -854,7 +920,7 @@ impl ProcessSupervisor {
         }
 
         let managed = if let Some(domain) = &self.spec.protection_domain {
-            let result = super::protection::spawn_bubblewrap_with_io(
+            let result = super::protection::spawn_protected_with_io(
                 self.process,
                 &self.spec,
                 domain,
@@ -881,6 +947,7 @@ impl ProcessSupervisor {
             ManagedChild {
                 peer_pid: protected.evidence.peer_pid,
                 exit: None,
+                #[cfg(target_os = "linux")]
                 exit_armed: false,
                 exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
                 child: protected.child,
@@ -915,9 +982,10 @@ impl ProcessSupervisor {
             ManagedChild {
                 peer_pid: child.id(),
                 exit: None,
+                #[cfg(target_os = "linux")]
                 exit_armed: false,
                 exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
-                child,
+                child: ProcessHandle::Native(child),
                 protection: None,
                 inside: None,
                 reaped: false,

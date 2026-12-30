@@ -76,18 +76,27 @@ fn included_font_raster_is_deterministic_xrgb_and_contains_semantic_markers() {
     assert_eq!(first.stride, 800);
     assert_eq!(first.format, LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888);
     assert_eq!(first.bytes.as_ref(), second.bytes.as_ref());
-    assert!(first.bytes.chunks_exact(4).all(|pixel| pixel[3] == 0xff));
     assert!(
         first
             .bytes
-            .chunks_exact(4)
-            .any(|pixel| pixel == [0xff, 0xb7, 0x70, 0xff])
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[3] == 0xff)
     );
     assert!(
         first
             .bytes
-            .chunks_exact(4)
-            .any(|pixel| pixel == [0xb0, 0xb6, 0xff, 0xff])
+            .as_chunks::<4>()
+            .0
+            .contains(&[0xff, 0xb7, 0x70, 0xff])
+    );
+    assert!(
+        first
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .contains(&[0xb0, 0xb6, 0xff, 0xff])
     );
 }
 

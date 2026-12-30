@@ -73,7 +73,7 @@ impl InjectionSwitch {
             return None;
         }
         self.used
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 (n < Capacity::PLANNED.grants).then_some(n + 1)
             })
             .ok()?;

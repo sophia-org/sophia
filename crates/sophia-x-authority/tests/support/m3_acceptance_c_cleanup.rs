@@ -170,8 +170,8 @@ fn presentation_state_of(
 /// what a recipient could not read.
 fn atoms_of(bytes: &[u8]) -> Vec<crate::XAtom> {
     bytes
-        .chunks_exact(4)
-        .map(|word| u32::from_le_bytes(word.try_into().expect("four bytes")))
+        .as_chunks::<4>().0.iter()
+        .map(|word| u32::from_le_bytes(*word))
         .collect()
 }
 

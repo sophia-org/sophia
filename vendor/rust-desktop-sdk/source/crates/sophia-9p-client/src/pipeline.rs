@@ -193,8 +193,10 @@ impl std::fmt::Display for PipelineError {
 impl std::error::Error for PipelineError {}
 
 /// A snapshot of external event-loop interests, not observed readiness.
-/// Use the connection's borrowed descriptor only for readiness monitoring;
-/// the SDK remains its sole reader and writer. Handle hangup/error wakes too.
+/// The generic descriptor borrow permits readiness monitoring only, including
+/// hangup and error wakes. A role client may expressly document additional
+/// metadata queries on its own borrow. The SDK remains the sole reader and
+/// writer. Never duplicate, close or transfer the descriptor or change its flags.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IoInterest {
     /// Monitor read readiness.

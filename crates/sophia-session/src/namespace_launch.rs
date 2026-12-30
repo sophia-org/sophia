@@ -258,7 +258,7 @@ impl NamespaceLaunchService {
         #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
         let limit = self.native_limit(request.recipe.policy().profile, limit)?;
         self.slots
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < MAX_CLIENTS).then_some(n + 1)
             })
             .map_err(|_| "namespace client capacity exhausted")?;

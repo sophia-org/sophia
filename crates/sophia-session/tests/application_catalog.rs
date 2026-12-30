@@ -409,6 +409,7 @@ fn recipient_policy(identities: &[&str]) -> sophia_config::namespace_policy::Nam
                 publish: vec![],
                 developer_launch: false,
                 capture_outputs: vec![],
+                services: vec![],
             },
         )]),
         applications: identities

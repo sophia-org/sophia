@@ -1,5 +1,13 @@
 # Provenance
 
+## Host services files v1, revision 2, 2026-12-30
+
+Signed Sophia revision `ba18fa667ec257334e733aa61655dee734df5ac0` supplies
+`docs/sophia-service-files.md`, `protocol/sophia-service-files-v1.kdl` and
+`protocol/golden/sophia-service-files-v1.records`. The copies in `spec/` and
+`spec/golden/` are byte for byte the same, and `spec/SHA256SUMS` checks them.
+The codecs and sessions were written in the SDKs from that contract.
+
 ## Application pixels v2, 2026-12-27
 
 The signed Sophia tree `cf7f6583a7d42b82c7577210e2c83d47f9c3cf8d`

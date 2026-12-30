@@ -63,6 +63,14 @@ pub struct Profile {
 }
 
 impl Profile {
+    fn metadata_revision(&self) -> u16 {
+        // Rejected welcomes must still be encodable by the scripted peer.
+        match self.revision {
+            16 | 17 => 6,
+            revision => revision,
+        }
+    }
+
     pub fn welcome(&self) -> ShellV1ServerWelcome {
         ShellV1ServerWelcome {
             selected_revision: self.revision,
@@ -226,6 +234,8 @@ pub struct Peer {
     reuse_error: Option<u32>,
     frame_submit: Option<FrameSubmitOptions>,
     pub frame_writes: VecDeque<Held>,
+    #[cfg(feature = "experimental-panel-sheet")]
+    pub offers: VecDeque<Held>,
     /// Walk errno per node name, for absent/discovery-error scripting.
     pub error_nodes: HashMap<String, u32>,
 }
@@ -453,6 +463,8 @@ impl Peer {
             reuse_error: writer.reuse_error,
             frame_submit: writer.frame_submit,
             frame_writes: VecDeque::new(),
+            #[cfg(feature = "experimental-panel-sheet")]
+            offers: VecDeque::new(),
             error_nodes: HashMap::new(),
         };
         let (kind, tag, body) = peer.frame(WAIT).expect("Tversion");
@@ -562,7 +574,7 @@ impl Peer {
                 sequence,
             },
             body,
-            self.profile.revision,
+            self.profile.metadata_revision(),
         )
         .unwrap()
     }
@@ -591,7 +603,7 @@ impl Peer {
                 submission_id,
                 candidate_kind,
             },
-            self.profile.revision,
+            self.profile.metadata_revision(),
         )
         .unwrap();
         self.event(ShellFileKind::Submitted, &body)
@@ -604,7 +616,7 @@ impl Peer {
                 generation,
                 qid,
             },
-            self.profile.revision,
+            self.profile.metadata_revision(),
         )
         .unwrap();
         self.event(ShellFileKind::ObjectPublished, &body)
@@ -740,6 +752,14 @@ impl Peer {
             TLOPEN => {
                 let fid = u32_at(&body, 0);
                 let node = self.fids.get(&fid).cloned().unwrap_or_default();
+                #[cfg(feature = "experimental-panel-sheet")]
+                if node == "sheet" {
+                    assert_eq!(u32_at(&body, 4), 0, "sheet must open read-only");
+                }
+                #[cfg(feature = "experimental-panel-sheet")]
+                if node == "sheet-offer" {
+                    assert_eq!(u32_at(&body, 4), 1, "write only");
+                }
                 if node == "owned-ring-v1"
                     && let Some(errno) = self.control_open_error
                 {
@@ -885,6 +905,11 @@ impl Peer {
                         self.answer_write(tag, count);
                     }
                     "submit" => self.submits.push_back(Held { tag, data }),
+                    #[cfg(feature = "experimental-panel-sheet")]
+                    "sheet-offer" => {
+                        assert_eq!(u64_at(&body, 4), 0);
+                        self.offers.push_back(Held { tag, data });
+                    }
                     "frame-submit" => {
                         self.log.push(Logged::FrameSubmit);
                         self.frame_writes.push_back(Held { tag, data });

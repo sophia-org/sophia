@@ -78,6 +78,7 @@ fn resolved(
             publish: Vec::new(),
             developer_launch: *recipe == "developer",
             capture_outputs: Vec::new(),
+            services: vec![],
         };
         policy.recipes.insert((*recipe).into(), config);
         let identity = format!("registered:{application}");

@@ -484,6 +484,10 @@ fn every_role_sees_a_present_store_read_only_and_runs_from_it() {
             SupervisedProcessKind::LockProvider,
             ProtectionDomainRole::LockProvider,
         ),
+        (
+            SupervisedProcessKind::ServiceProvider,
+            ProtectionDomainRole::ServiceProvider,
+        ),
     ] {
         let evidence = std::env::temp_dir().join(format!(
             "sophia-protection-store-{}-{role:?}",

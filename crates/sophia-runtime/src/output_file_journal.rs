@@ -82,6 +82,10 @@ impl OutputFileJournal {
         self.journal.read(offset, count)
     }
 
+    pub(crate) fn records(&self) -> &Journal {
+        &self.journal
+    }
+
     pub fn acknowledge(&mut self, ack: OutputFileAck) -> Result<bool, Errno> {
         // Releasing journal retention never releases an unsettled outcome.
         self.journal.ack(ack.connection_epoch, ack.sequence)

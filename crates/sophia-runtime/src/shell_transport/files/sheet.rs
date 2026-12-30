@@ -64,7 +64,7 @@ impl PanelSheetLayout {
             self.bytes,
             u32::from_le_bytes(*b"XR24").into(),
         ];
-        for (dst, value) in b[8..].chunks_exact_mut(8).zip(fields) {
+        for (dst, value) in b[8..].as_chunks_mut::<8>().0.iter_mut().zip(fields) {
             dst.copy_from_slice(&value.to_le_bytes());
         }
         Ok(b)

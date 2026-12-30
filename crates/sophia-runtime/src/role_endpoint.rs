@@ -36,6 +36,12 @@ pub enum PolicyRole {
     /// locked session shows and holds no other authority. It cannot enter,
     /// leave or delay the lock, and never sees the secret.
     Lock,
+    /// A host service provider (`sophia_service_fs_v1`): it publishes the one
+    /// service Session assigned and reads nothing back but demand.
+    ServiceProvider,
+    /// A reader of host services, held by a shell component beside its shell
+    /// connection. The shell grant does not imply this one.
+    ServiceReader,
 }
 
 impl PolicyRole {
@@ -47,6 +53,8 @@ impl PolicyRole {
             Self::Broker => "broker.sock",
             Self::Output => "output.sock",
             Self::Lock => "lock.sock",
+            Self::ServiceProvider => "service-provider.sock",
+            Self::ServiceReader => "service-reader.sock",
         }
     }
 
@@ -61,6 +69,8 @@ impl PolicyRole {
             Self::Broker => ProtectionDomainRole::MetadataBroker,
             Self::Output => ProtectionDomainRole::OutputAuthority,
             Self::Lock => ProtectionDomainRole::LockProvider,
+            Self::ServiceProvider => ProtectionDomainRole::ServiceProvider,
+            Self::ServiceReader => ProtectionDomainRole::MetadataShell,
         }
     }
 }
@@ -305,6 +315,17 @@ impl RoleEndpoint {
         })
     }
 
+    // A named Darwin stream cannot prove the identity of its connector.
+    #[cfg(not(target_os = "linux"))]
+    fn admit_expected_stream(
+        &mut self,
+        _: UnixStream,
+        _: PolicyPeerIdentity,
+    ) -> Result<UnixStream, RoleEndpointError> {
+        Err(RoleEndpointError::PeerNotAuthorized)
+    }
+
+    #[cfg(target_os = "linux")]
     fn admit_expected_stream(
         &mut self,
         stream: UnixStream,

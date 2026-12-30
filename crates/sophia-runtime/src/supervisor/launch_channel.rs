@@ -12,6 +12,8 @@ use std::{
 /// Names the inherited descriptor, not an authority claim. Session retains the
 /// registration and generation; neither comes from this environment variable.
 pub const LAUNCH_AUTH_FD_ENV: &str = "SOPHIA_LAUNCH_AUTH_FD";
+#[cfg(all(target_os = "macos", feature = "procage-headless"))]
+pub const SERVICE_FD_ENV: &str = "SOPHIA_SERVICE_9P_FD";
 pub const GRANT_ISSUER_FD_ENV: &str = "SOPHIA_GRANT_ISSUER_FD";
 
 /// Open a private duplicate of the inherited launch channel. Its descriptor
@@ -32,6 +34,8 @@ pub struct LaunchChannel {
     pub(super) generation: u64,
     pub(super) child: UnixStream,
     pub(super) issuer: Option<OwnedFd>,
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    pub(super) role_stream: Option<UnixStream>,
     #[cfg(all(
         target_os = "linux",
         target_arch = "x86_64",
@@ -72,11 +76,7 @@ impl LaunchChannel {
                 "zero launch generation",
             ));
         }
-        let (owner, child) = UnixStream::pair()?;
-        // A caller may have closed stdio. Neither end may occupy 0..=2: the
-        // trusted relay end would otherwise leak as an inherited stdio stream.
-        let owner = UnixStream::from(above_stdio(owner.into())?);
-        let child = UnixStream::from(above_stdio(child.into())?);
+        let (owner, child) = launch_stream_pair()?;
         let reservation = LaunchReservation {
             generation,
             identity: Arc::new(()),
@@ -87,6 +87,8 @@ impl LaunchChannel {
                 generation,
                 child,
                 issuer: None,
+                #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+                role_stream: None,
                 #[cfg(all(
                     target_os = "linux",
                     target_arch = "x86_64",
@@ -126,6 +128,34 @@ impl LaunchChannel {
     pub fn reservation(&self) -> LaunchReservation {
         self.reservation.clone()
     }
+}
+
+#[cfg(all(target_os = "macos", feature = "procage-headless"))]
+impl super::ProcessSupervisor {
+    /// Provision a private role stream bound to one protected launch. No caller
+    /// supplies a descriptor, and a failed spawn returns neither endpoint.
+    pub fn start_with_private_role(
+        &mut self,
+        mut channel: LaunchChannel,
+    ) -> Result<UnixStream, super::ProcessSupervisorError> {
+        let (owner, child) =
+            launch_stream_pair().map_err(|error| super::ProcessSupervisorError::SpawnFailed {
+                process: self.process(),
+                message: error.to_string(),
+            })?;
+        channel.role_stream = Some(child);
+        self.start_with_launch_channel(channel)?;
+        Ok(owner)
+    }
+}
+
+fn launch_stream_pair() -> io::Result<(UnixStream, UnixStream)> {
+    let (owner, child) = UnixStream::pair()?;
+    // A caller may have closed stdio. Neither end may occupy 0..=2: the
+    // trusted relay end would otherwise leak as an inherited stdio stream.
+    let owner = UnixStream::from(above_stdio(owner.into())?);
+    let child = UnixStream::from(above_stdio(child.into())?);
+    Ok((owner, child))
 }
 
 fn above_stdio(stream: OwnedFd) -> io::Result<OwnedFd> {

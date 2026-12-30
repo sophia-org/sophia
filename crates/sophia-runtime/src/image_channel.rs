@@ -4,6 +4,7 @@
 //! authenticated 9P principal before admitting any source. Descriptor ownership
 //! transfers into a packet only after the kernel message is known to fit.
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -203,7 +204,27 @@ impl ImageHelloPending {
     }
 }
 
+// No authenticated descriptor listener on Darwin. Keep the control export
+// available to private tests without granting an image transport.
+#[cfg(not(target_os = "linux"))]
 impl ImageChannelListener {
+    pub fn bind(_: &Path) -> std::io::Result<Self> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn accept_authenticated<E>(
+        &self,
+        _: crate::PolicyPeerIdentity,
+        _: sophia_9p::ConnectionId,
+        _: &mut crate::authenticated_files::AuthenticatedFiles<E>,
+        _: std::time::Instant,
+    ) -> std::io::Result<Option<ImageChannelPeer>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
+impl ImageChannelListener {
+    #[cfg(target_os = "linux")]
     pub fn bind(directory: &Path) -> std::io::Result<Self> {
         let metadata = std::fs::symlink_metadata(directory)?;
         if !metadata.is_dir()
@@ -233,6 +254,7 @@ impl ImageChannelListener {
     /// One accept per call bounds work under a stream of unauthorized peers.
     /// A caller must close a returned socket unless its Hello joins live 9P
     /// custody. Credential equality alone never grants image authority.
+    #[cfg(target_os = "linux")]
     fn accept(&self) -> Result<Option<OwnedFd>, Errno> {
         match rustix::net::accept_with(
             &self.socket,
@@ -247,6 +269,7 @@ impl ImageChannelListener {
     /// Joins one connector to the role's active 9P connection. Refusal drops
     /// only this connector; it cannot replace or close another live channel.
     /// The caller still validates Hello's epoch/generation before ChannelReady.
+    #[cfg(target_os = "linux")]
     pub fn accept_authenticated<E>(
         &self,
         expected: crate::PolicyPeerIdentity,

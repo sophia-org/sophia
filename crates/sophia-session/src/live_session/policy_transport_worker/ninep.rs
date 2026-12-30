@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 mod journal;
 mod owner;
+#[cfg(target_os = "linux")]
 mod pending;
 mod runtime_adapter;
 mod startup;
@@ -27,6 +28,7 @@ use sophia_9p::journal::{Staging, StagingBounds};
 #[path = "../../../tests/support/policy_selection_peer.rs"]
 pub(in crate::live_session) mod selection_peer;
 
+#[cfg(target_os = "linux")]
 impl super::PolicyTransportWorker {
     pub(in crate::live_session) fn new_files(
         endpoint: sophia_runtime::RoleEndpoint,
@@ -45,13 +47,7 @@ impl super::PolicyTransportWorker {
             qids.0,
             authentication,
         )?;
-        let profile = identity.map(|identity| super::adapter::PolicyProfileAdmission {
-            connection_epoch: identity.connection_epoch,
-            generation: identity.profile_generation,
-            digest: identity.profile_digest,
-            prepare_transaction: sophia_protocol::TransactionId::from_raw(1),
-            activate_transaction: sophia_protocol::TransactionId::from_raw(2),
-        });
+        let profile = identity.map(Into::into);
         Self::spawn(adapter, epoch, profile).map_err(|e| e.to_string())
     }
 }

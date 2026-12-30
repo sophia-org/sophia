@@ -25,6 +25,7 @@ code, and accepting a design does not qualify a release.
 | Record | Status | Scope |
 | --- | --- | --- |
 | [Redox-aligned local queues](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md#december-18-rollout-decision) | Default approved 2026-12-18 | Eligible [inspection snapshots](../../local-9p-transport-trial.md) select rings automatically. The [producer CPU comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#automatic-inspection-selection-december-18) remains inconclusive. |
+| [Host services role](../decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md) | Accepted 2026-12-29 | [Service files](../../sophia-service-files.md) will carry host facts from confined providers to granted readers. Nothing is implemented. |
 | [Panel control ring](../decisions/nimr6g0p-negotiate-the-linux-panel-control-ring-over-the-authenticated-descriptor-channel.md) | Accepted | The panel negotiates queues over its authenticated image channel. |
 | [Descriptor channel for image transfer](../decisions/qujwzrdz-admit-shell-content-through-a-negotiated-descriptor-channel-beside-the-9p-wire.md) | Accepted 2026-10-17 | Shell and lock clients transfer sealed images over the [image channel](../../sophia-image-channel.md). |
 | [Pipelined shell writes](../decisions/s5msyyv2-pipeline-shell-writes-with-bounded-recovery-and-unchanged-custody.md) | Accepted 2026-10-17 | Bounded writes preserve submission and recovery ordering. |

@@ -345,6 +345,7 @@ fn private_policy() -> sophia_config::namespace_policy::NamespacePolicyConfig {
                 publish: vec![],
                 developer_launch: false,
                 capture_outputs: vec![],
+                services: vec![],
             },
         )]),
         applications: ["registered:app1", "registered:app2"]

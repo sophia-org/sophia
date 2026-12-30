@@ -1,0 +1,9 @@
+; PureDarwin sandbox-exec test only. This is not a Session profile.
+(version 1)
+(deny default)
+(allow process-exec (literal "/wm-check"))
+(allow file-read* (literal "/wm-check") (subpath "/usr/lib") (subpath "/System/Library"))
+(allow file-read* (literal "/private/tmp/sophia-sandbox/policy"))
+(allow file-read* (regex #"^/private/tmp/sophia-sandbox/(red|blue)$"))
+(allow file-read* file-write* (subpath "/private/tmp/sophia-sandbox/state"))
+(deny file-write* (regex #"^/private/tmp/sophia-sandbox/state/(red|blue)$"))

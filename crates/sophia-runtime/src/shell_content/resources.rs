@@ -777,6 +777,10 @@ impl ContentResourceStore {
         Ok(())
     }
 
+    #[cfg(any(
+        target_os = "linux",
+        all(target_os = "macos", feature = "experimental-private-wm-test")
+    ))]
     pub(crate) fn isb_release_pending(&self, resource: ContentResourceId) -> bool {
         self.accepted
             .get(&resource)

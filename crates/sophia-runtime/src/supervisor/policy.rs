@@ -28,6 +28,8 @@ pub enum SupervisedProcessKind {
     LockProvider,
     /// A recipe-selected client, with operations granted independently by Session.
     NamespaceClient,
+    /// An adapter that publishes one host service (`sophia_service_fs_v1`).
+    ServiceProvider,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

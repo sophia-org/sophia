@@ -302,7 +302,7 @@ impl ControlCompletionRegistry {
     /// operation in another's records.
     pub fn with_capacity(capacity: usize) -> Option<Self> {
         let origin = CONTROL_COMPLETION_ORIGINS
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current.checked_add(1)
             })
             .ok()?;

@@ -212,7 +212,11 @@ impl Export for OutputFileExport {
             (Node::Api, _) => slice(API, offset, count),
             (Node::Limits, _) => slice(&self.limits_bytes, offset, count),
             (Node::Status, Handle::Status(line)) => slice(line.as_bytes(), offset, count),
-            (Node::Events, _) => return self.reads.read(self.admission.journal(), offset, count),
+            (Node::Events, _) => {
+                return self
+                    .reads
+                    .read(self.admission.journal().records(), offset, count);
+            }
             (
                 Node::Topology,
                 Handle::Topology {

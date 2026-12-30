@@ -147,7 +147,7 @@ fn output_child() {
             .unwrap();
         let mut command = [0];
         witness.read_exact(&mut command).unwrap();
-        if command == [b'X'] {
+        if command == *b"X" {
             break;
         }
         assert_eq!(peer.read(7, 0), original, "WM restart changed output pin");

@@ -31,7 +31,9 @@ impl Panel<'_> {
         self.opacity.unwrap_or_else(|| {
             self.bytes.chunks_exact(self.stride).all(|row| {
                 row[..self.rect.width as usize * 4]
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .all(|pixel| pixel[3] == 255)
             })
         })

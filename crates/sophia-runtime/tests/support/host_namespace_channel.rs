@@ -92,6 +92,7 @@ fn host_client_handoff_preserves_environment_but_excludes_other_descriptors_and_
         ProtectionDomainRole::MetadataShell,
         ProtectionDomainRole::LockProvider,
         ProtectionDomainRole::OutputAuthority,
+        ProtectionDomainRole::ServiceProvider,
     ] {
         assert!(
             !supervisor.has_live_launch(&reservation, role).unwrap(),
@@ -133,6 +134,7 @@ fn host_path_cannot_bypass_a_role_or_required_containment() {
         SupervisedProcessKind::OutputAuthority,
         SupervisedProcessKind::SophiaXAuthority,
         SupervisedProcessKind::LockProvider,
+        SupervisedProcessKind::ServiceProvider,
     ] {
         let mut supervisor =
             ProcessSupervisor::new(process, ProcessLaunchSpec::new("/usr/bin/true"));

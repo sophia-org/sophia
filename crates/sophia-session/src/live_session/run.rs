@@ -57,7 +57,7 @@ fn run_session(
     // anything the owner would otherwise sleep past.
     let owner_wake = OwnerWake::new()?;
     let session_generation = NEXT_SESSION_GENERATION
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
             generation.checked_add(1)
         })
         .map_err(|_| "Sophia session generation exhausted")?;
@@ -519,9 +519,23 @@ fn run_session(
     }));
     wait_for_x_server_socket(&config.socket_path, &mut server)?;
     verify_confined_group_sockets(&group_layout, &group_sockets, &mut server)?;
+    let services = match config.service_providers.as_slice() {
+        [] => None,
+        _ if config.factotum.is_none() => {
+            return Err("service providers require Factotum launch authentication".into());
+        }
+        selections => Some(service_provider::ServiceProviders::prepare(
+            selections,
+            &config.wm_socket_path,
+            &config.bubblewrap,
+            private_namespace,
+            || authenticated_launches.endpoint(),
+        )?),
+    };
     let mut application_launches = LiveApplicationLaunches::prepare(
         &config, namespace_registry.clone(), &x_namespaces, xauthority.path(),
-        session_generation, wm_session.as_ref())?;
+        session_generation, wm_session.as_ref(),
+        services.as_ref().map(service_provider::ServiceProviders::host))?;
     x_frontend::presentation::leave_out_evidence(application_launches.kept_groups());
     if let Some((p, role)) = config.x_groups.prompt.as_ref().zip(provider) {
         application_launches.set_portal_provider(p.issuer.clone(), role)?;
@@ -551,6 +565,10 @@ fn run_session(
         }
         components.authenticate(&authenticated_launches, &mut *namespace_registry.lock()
             .map_err(|_| "Sophia namespace registry lock was poisoned")?)?;
+        // The profile refuses a grant that has no provider.
+        if let (Some(services), Some(directory)) = (services.as_ref(), component_directory.as_deref()) {
+            components.grant_services(services.host(), directory, &authenticated_launches)?;
+        }
     }
     let mut metadata_shell = config
         .shell_process
@@ -786,6 +804,7 @@ fn run_session(
             session_unlock_authenticator,
             authenticated_launches: &mut authenticated_launches,
             lock_namespace,
+            services,
             output_namespace,
             initial_output_realization: startup_realization,
             initial_output_recovery,

@@ -266,10 +266,12 @@ impl ShellComponentProcesses {
             spec.environment.retain(|(name, _)| {
                 name != "SOPHIA_SHELL_SOCKET"
                     && name != ShellTransportSelection::NineP2000L.socket_env()
+                    && name != SOPHIA_SERVICE_9P_SOCKET_ENV
             });
             spec = spec.env(wire.socket_env(), path).process_group();
             #[cfg(feature = "native-session")]
             if let Some(authentication) = self.slots[slot].authentication.as_mut() {
+                let spec = authentication.offer_services(spec)?;
                 let _pending = authentication.start(spec, policy)?;
                 #[cfg(all(
                     target_os = "linux",

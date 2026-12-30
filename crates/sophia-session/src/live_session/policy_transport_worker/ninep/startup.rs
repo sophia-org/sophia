@@ -17,10 +17,12 @@ const PROFILE_RESPONSE_BUDGET: Duration = super::super::POLICY_CLIENT_RESPONSE_D
 
 pub(super) struct FileStartup {
     reactor: Option<NinePReactor<TypedFileCodec>>,
+    #[cfg(target_os = "linux")]
     endpoint: Option<super::pending::PendingEndpoint>,
     cancellation: Arc<NinePCancellation>,
     epoch: u64,
     limits: WmFileLimits,
+    #[cfg(target_os = "linux")]
     authentication: Option<Box<dyn FileAuthenticationFactory>>,
 }
 impl Drop for FileStartup {
@@ -47,6 +49,7 @@ impl FileStartup {
         if let Some(mut reactor) = self.reactor.take() {
             reactor.owner_mut().revoke();
         }
+        #[cfg(target_os = "linux")]
         self.endpoint.take();
     }
     pub(super) fn stop_handle(&self) -> Box<dyn PolicyAdapterStop> {
@@ -55,6 +58,33 @@ impl FileStartup {
     pub(super) fn command_wake_handle(&self) -> Box<dyn PolicyAdapterCommandWake> {
         self.cancellation.command_handle()
     }
+    /// Adopt a single supervisor-created stream. The private transport
+    /// always requires an authentication owner, even in headless tests.
+    #[cfg(target_os = "macos")]
+    pub(super) fn private(
+        stream: UnixStream,
+        epoch: u64,
+        limits: WmFileLimits,
+        qids: WmQids,
+        authentication: Box<dyn FileAuthenticationFactory>,
+    ) -> Result<Self, String> {
+        let cancellation = NinePCancellation::new();
+        let owner = WmFiles::awaiting_negotiation(epoch, limits, qids, TypedFileCodec)
+            .map_err(|e| format!("WM file limits: {e:?}"))?;
+        let reactor = NinePReactor::adopt_with_authentication(
+            stream,
+            owner,
+            cancellation.clone(),
+            Some(authentication),
+        )?;
+        Ok(Self {
+            reactor: Some(reactor),
+            cancellation,
+            epoch,
+            limits,
+        })
+    }
+    #[cfg(target_os = "linux")]
     pub(super) fn pending(
         endpoint: sophia_runtime::RoleEndpoint,
         supervisor: &sophia_runtime::ProcessSupervisor,
@@ -95,6 +125,7 @@ impl FileStartup {
         {
             return Err("WM file supplied profile identity mismatch".into());
         }
+        #[cfg(target_os = "linux")]
         if self.reactor.is_none() {
             let endpoint = self.endpoint.as_mut().ok_or("WM file admission closed")?;
             let (stream, qids) = endpoint.accept(

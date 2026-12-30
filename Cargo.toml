@@ -74,8 +74,8 @@ version = "0.1.0"
 rust-version = "1.96"
 
 [workspace.lints.rust]
-# Only the disposable Linux probe passes this cfg to Session's test binary.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(t461_slot)', 'cfg(t461_pull)'] }
+# t461 uses the two extra flags only in disposable Linux guest tests.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(sophia_puredarwin)', 'cfg(t461_slot)', 'cfg(t461_pull)'] }
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
@@ -110,6 +110,7 @@ sophia-launch-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-la
 sophia-namespace-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-namespace-client" }
 sophia-lock-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-lock-protocol" }
 sophia-shared-memory = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shared-memory" }
+sophia-service-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-service-client" }
 sophia-shell-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shell-client" }
 sophia-shell-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shell-protocol" }
 sophia-text-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-text-client" }

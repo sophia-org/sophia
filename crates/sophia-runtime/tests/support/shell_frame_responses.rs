@@ -107,7 +107,9 @@ fn frame_response_charges_and_bytes_match_every_event_golden() {
         let fields: Vec<_> = line.split('\t').collect();
         let bytes: Vec<u8> = fields[2]
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
             .collect();
         if let Ok(record) = decode_shell_frame_record(&bytes, ShellFileClass::Event, 13, 8192) {

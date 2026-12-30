@@ -12,14 +12,19 @@ mod control;
 #[cfg(target_os = "linux")]
 pub mod developer_launch;
 mod error;
+mod file_qids;
 #[cfg(feature = "experimental-native-frame-transaction")]
 pub mod frame_credits;
 #[cfg(target_os = "linux")]
 mod host_domain;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub mod image_channel;
 #[cfg(target_os = "linux")]
 pub mod inspection;
+mod journal_reads;
 #[cfg(all(
     any(feature = "panel-control-ring", feature = "observer-transport"),
     target_os = "linux",
@@ -36,25 +41,32 @@ mod output_file_admission;
 mod output_file_events;
 mod output_file_export;
 mod output_file_journal;
-mod output_file_reads;
 #[cfg(target_os = "linux")]
 mod output_file_service;
 #[cfg(target_os = "linux")]
 mod output_file_transport;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub mod owned_ring_protocol;
 #[cfg(target_os = "linux")]
 pub mod passphrase;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod policy_capabilities;
 mod policy_profile_handoff;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod policy_profile_io;
 #[cfg(target_os = "linux")]
 mod policy_socket;
 pub mod provision;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 mod role_endpoint;
+pub mod service_files;
+pub mod service_state;
 mod session;
 mod shared_pixels;
 pub use shared_pixels::{SharedPixels, SharedPixelsWatch};
@@ -77,7 +89,10 @@ mod window_image;
 mod window_image_copy;
 pub use window_image::*;
 pub use window_image_copy::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 mod shell_transport;
 mod supervisor;
 mod tracing;
@@ -116,17 +131,23 @@ pub use output_file_journal::*;
 pub use output_file_service::*;
 #[cfg(target_os = "linux")]
 pub use output_file_transport::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use policy_capabilities::*;
 pub use policy_profile_handoff::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use policy_profile_io::*;
 #[cfg(target_os = "linux")]
 pub use policy_socket::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub use role_endpoint::*;
 pub use session::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub use shell_transport::*;
 pub use sophia_file_authentication as authenticated_files;
 pub use supervisor::*;

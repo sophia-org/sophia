@@ -1,0 +1,443 @@
+//! Binds the service codec to its KDL, its golden records and its value rules.
+//! Regenerate the golden file with SOPHIA_SERVICE_GOLDEN_WRITE=1. A change to
+//! it is a change to the contract, and the SDKs copy both files.
+#[path = "support/file_schema.rs"]
+#[allow(dead_code)] // This fixed-size schema has no rows, tails or surfaces.
+mod file_schema;
+
+use file_schema::*;
+use sophia_protocol::service_files::*;
+
+const SCHEMA: &str = include_str!("../../../protocol/sophia-service-files-v1.kdl");
+const GOLDEN: &str = "../../protocol/golden/sophia-service-files-v1.records";
+const EPOCH: u64 = 7;
+const SUBMISSION: u64 = 11;
+const SEQUENCE: u64 = 13;
+
+fn full() -> SystemFacts {
+    SystemFacts {
+        cpu_busy_permille: Some(375),
+        logical_cpus: Some(12),
+        memory: Some(ServiceUsage {
+            total_bytes: 25_769_803_776,
+            used_bytes: 17_179_869_184,
+        }),
+        swap: Some(ServiceUsage {
+            total_bytes: 2_147_483_648,
+            used_bytes: 1_048_576,
+        }),
+    }
+}
+
+/// The name of a golden record, the KDL block of its body and its bytes.
+fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
+    use ServiceState::{Available, Unsupported, Waiting};
+    let object = |value| encode_service_file_object(EPOCH, value).unwrap();
+    let event = |value| encode_service_file_event(EPOCH, SEQUENCE, value).unwrap();
+    let candidate = |value| encode_service_file_candidate(EPOCH, SUBMISSION, value).unwrap();
+    let system = |state| {
+        object(ServiceFileObject::System {
+            generation: 6,
+            state,
+        })
+    };
+    let snapshot = |state| {
+        candidate(ServiceFileCandidate::SystemSnapshot {
+            demand_generation: 3,
+            state,
+        })
+    };
+    // The first sample of a host that has no swap: no processor use yet.
+    let first = SystemFacts {
+        cpu_busy_permille: None,
+        swap: Some(ServiceUsage {
+            total_bytes: 0,
+            used_bytes: 0,
+        }),
+        ..full()
+    };
+    let charge = BatteryFacts {
+        charge_permille: Some(805),
+        flow: Some(BatteryFlow::Discharging),
+        external_power: Some(false),
+        time_left_seconds: Some(9_240),
+    };
+    let held = BatteryFacts {
+        flow: Some(BatteryFlow::Holding),
+        external_power: Some(true),
+        time_left_seconds: None,
+        ..charge
+    };
+    let battery = |state| {
+        object(ServiceFileObject::Battery {
+            generation: 6,
+            state,
+        })
+    };
+    let battery_snapshot = |state| {
+        candidate(ServiceFileCandidate::BatterySnapshot {
+            demand_generation: 3,
+            state,
+        })
+    };
+    let negotiated = |revision, profile| event(ServiceFileEvent::Negotiated { revision, profile });
+    vec![
+        (
+            "limits",
+            "Limits",
+            object(ServiceFileObject::Limits(ServiceFileLimits::default())),
+        ),
+        ("system_available", "System", system(Available(full()))),
+        ("system_waiting", "System", system(Waiting)),
+        ("system_unsupported", "System", system(Unsupported)),
+        (
+            "negotiated_provider",
+            "Negotiated",
+            negotiated(1, ServiceProfile::Provider(ServiceId::System)),
+        ),
+        (
+            "negotiated_reader",
+            "Negotiated",
+            negotiated(1, ServiceProfile::Reader),
+        ),
+        ("refused", "Refused", event(ServiceFileEvent::Refused)),
+        (
+            "submitted",
+            "Submitted",
+            event(ServiceFileEvent::Submitted {
+                submission_id: SUBMISSION,
+                candidate_kind: ServiceFileKind::SystemSnapshot,
+            }),
+        ),
+        (
+            "object_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::System,
+                generation: 6,
+                qid_path: 90,
+            }),
+        ),
+        (
+            "demand_active",
+            "Demand",
+            event(ServiceFileEvent::Demand {
+                generation: 3,
+                active: true,
+            }),
+        ),
+        (
+            "demand_inactive",
+            "Demand",
+            event(ServiceFileEvent::Demand {
+                generation: 4,
+                active: false,
+            }),
+        ),
+        (
+            "negotiate",
+            "Negotiate",
+            candidate(ServiceFileCandidate::Negotiate {
+                minimum_revision: 1,
+                maximum_revision: 1,
+            }),
+        ),
+        (
+            "snapshot_full",
+            "SystemSnapshot",
+            snapshot(Available(full())),
+        ),
+        (
+            "snapshot_first",
+            "SystemSnapshot",
+            snapshot(Available(first)),
+        ),
+        ("snapshot_waiting", "SystemSnapshot", snapshot(Waiting)),
+        (
+            "snapshot_unsupported",
+            "SystemSnapshot",
+            snapshot(Unsupported),
+        ),
+        (
+            "submit",
+            "submit",
+            ServiceFileSubmit {
+                connection_epoch: EPOCH,
+                submission_id: SUBMISSION,
+                candidate_bytes: 88,
+            }
+            .encode()
+            .unwrap()
+            .to_vec(),
+        ),
+        (
+            "ack",
+            "ack",
+            ServiceFileAck {
+                connection_epoch: EPOCH,
+                sequence: SEQUENCE,
+            }
+            .encode()
+            .unwrap()
+            .to_vec(),
+        ),
+        // Revision 2. The records above keep their bytes.
+        ("battery_available", "Battery", battery(Available(charge))),
+        ("battery_holding", "Battery", battery(Available(held))),
+        ("battery_waiting", "Battery", battery(Waiting)),
+        ("battery_unsupported", "Battery", battery(Unsupported)),
+        (
+            "negotiated_battery_provider",
+            "Negotiated",
+            negotiated(2, ServiceProfile::Provider(ServiceId::Battery)),
+        ),
+        (
+            "negotiated_reader_2",
+            "Negotiated",
+            negotiated(2, ServiceProfile::Reader),
+        ),
+        (
+            "battery_submitted",
+            "Submitted",
+            event(ServiceFileEvent::Submitted {
+                submission_id: SUBMISSION,
+                candidate_kind: ServiceFileKind::BatterySnapshot,
+            }),
+        ),
+        (
+            "battery_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Battery,
+                generation: 6,
+                qid_path: 91,
+            }),
+        ),
+        (
+            "negotiate_2",
+            "Negotiate",
+            candidate(ServiceFileCandidate::Negotiate {
+                minimum_revision: 1,
+                maximum_revision: 2,
+            }),
+        ),
+        (
+            "battery_snapshot",
+            "BatterySnapshot",
+            battery_snapshot(Available(charge)),
+        ),
+        (
+            "battery_snapshot_unsupported",
+            "BatterySnapshot",
+            battery_snapshot(Unsupported),
+        ),
+    ]
+}
+
+/// Decodes a record of the named block and encodes the result again.
+fn reencode(block: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+    match block {
+        "submit" => Some(ServiceFileSubmit::decode(bytes).ok()?.encode().ok()?.into()),
+        "ack" => Some(ServiceFileAck::decode(bytes).ok()?.encode().ok()?.into()),
+        "Limits" | "System" | "Battery" => {
+            let (header, value) = decode_service_file_object(bytes).ok()?;
+            encode_service_file_object(header.connection_epoch, value).ok()
+        }
+        "Negotiate" | "SystemSnapshot" | "BatterySnapshot" => {
+            let (header, value) = decode_service_file_candidate(bytes).ok()?;
+            encode_service_file_candidate(header.connection_epoch, header.submission_id, value).ok()
+        }
+        _ => {
+            let (header, value) = decode_service_file_event(bytes).ok()?;
+            encode_service_file_event(header.connection_epoch, header.sequence, value).ok()
+        }
+    }
+}
+
+fn fields_of(schema: &Schema, block: &str) -> Vec<(usize, Field)> {
+    let mut parts = vec![(block, 0)];
+    if !matches!(block, "submit" | "ack") {
+        parts = vec![("header", 0), (block, SERVICE_FILE_HEADER_BYTES)];
+    }
+    parts
+        .into_iter()
+        .flat_map(|(name, base)| {
+            schema.blocks[name]
+                .1
+                .iter()
+                .map(move |field| (base + field.offset, field.clone()))
+        })
+        .collect()
+}
+
+#[test]
+fn golden_records_are_canonical() {
+    let mut text = String::from(
+        "# @generated by sophia-protocol tests/service_files.rs; do not edit.\n# record-name|record-hex\n",
+    );
+    for (name, block, bytes) in records() {
+        assert_eq!(reencode(block, &bytes).as_ref(), Some(&bytes), "{name}");
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        text.push_str(&format!("{name}|{hex}\n"));
+    }
+    if std::env::var_os("SOPHIA_SERVICE_GOLDEN_WRITE").is_some() {
+        std::fs::write(GOLDEN, &text).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(GOLDEN).unwrap(), text);
+}
+
+#[test]
+fn codec_matches_every_declared_kind_and_size() {
+    let schema = Schema::parse(SCHEMA);
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, block, bytes) in records() {
+        if matches!(block, "submit" | "ack") {
+            assert_eq!(bytes.len(), schema.size(block), "{name}");
+            continue;
+        }
+        let (header, body) = decode_service_file_record(&bytes).unwrap();
+        assert_eq!(schema.kinds[block].1, header.kind as u16, "{name}");
+        assert_eq!(schema.size(block), body.len(), "{name}");
+        seen.insert(block);
+    }
+    assert_eq!(
+        seen.len(),
+        schema.kinds.len(),
+        "a kind has no golden record"
+    );
+}
+
+#[test]
+fn every_declared_rule_is_enforced() {
+    let schema = Schema::parse(SCHEMA);
+    let mut checked = 0;
+    for (name, block, bytes) in records() {
+        for (at, field) in fields_of(&schema, block) {
+            assert!(satisfies(&field, get(&bytes, at, &field)), "{name}");
+            for value in violations(&field) {
+                let mut changed = bytes.clone();
+                put(&mut changed, at, &field, value);
+                assert_eq!(
+                    reencode(block, &changed),
+                    None,
+                    "{name}.{} accepted {value}",
+                    field.name
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100, "only {checked} violations were tried");
+}
+
+/// No change to any single byte may be accepted and then lost: a decoder that
+/// ignored a byte would re-encode the record without it.
+#[test]
+fn no_byte_is_ignored() {
+    for (name, block, bytes) in records() {
+        for at in 0..bytes.len() {
+            for bit in 0..8 {
+                let mut changed = bytes.clone();
+                changed[at] ^= 1 << bit;
+                if let Some(again) = reencode(block, &changed) {
+                    assert_eq!(again, changed, "{name} byte {at} bit {bit}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn truncated_and_extended_records_are_refused() {
+    for (name, block, bytes) in records() {
+        for length in 0..bytes.len() {
+            assert_eq!(reencode(block, &bytes[..length]), None, "{name} {length}");
+        }
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert_eq!(reencode(block, &longer), None, "{name} extended");
+        if !matches!(block, "submit" | "ack") {
+            let total = longer.len() as u32;
+            longer[..4].copy_from_slice(&total.to_le_bytes());
+            assert_eq!(reencode(block, &longer), None, "{name} relabelled");
+        }
+    }
+}
+
+#[test]
+fn contradictory_facts_are_refused() {
+    let usage = |total_bytes, used_bytes| {
+        Some(ServiceUsage {
+            total_bytes,
+            used_bytes,
+        })
+    };
+    let refused = [
+        SystemFacts::default(),
+        SystemFacts {
+            cpu_busy_permille: Some(1001),
+            ..full()
+        },
+        SystemFacts {
+            logical_cpus: Some(0),
+            ..full()
+        },
+        SystemFacts {
+            memory: usage(0, 0),
+            ..full()
+        },
+        SystemFacts {
+            memory: usage(8, 9),
+            ..full()
+        },
+        SystemFacts {
+            swap: usage(0, 1),
+            ..full()
+        },
+    ];
+    for facts in refused {
+        let state = ServiceState::Available(facts);
+        let object = ServiceFileObject::System {
+            generation: 1,
+            state,
+        };
+        assert!(
+            encode_service_file_object(EPOCH, object).is_err(),
+            "{facts:?}"
+        );
+    }
+
+    // The same contradictions, written by a peer that does not use this codec.
+    let records = records();
+    let bytes = |wanted| {
+        let (_, block, bytes) = records.iter().find(|(name, ..)| *name == wanted).unwrap();
+        (*block, bytes.clone())
+    };
+    let body = SERVICE_FILE_HEADER_BYTES;
+    for (name, at, value) in [
+        ("system_available", body + 8, 2),        // waiting, with facts
+        ("system_available", body + 16, 0),       // available, with no facts
+        ("system_available", body + 16, 14),      // processor use without its bit
+        ("system_waiting", body + 8, 1),          // available, with no facts
+        ("system_waiting", body + 10, 1),         // a fact without its bit
+        ("system_available", body + 24, 0),       // memory in use exceeds the total
+        ("negotiated_reader", body + 4, 1),       // a reader assigned a service
+        ("negotiated_provider", body + 4, 0),     // a provider without one
+        ("limits", 16, 1),                        // an object with a submission
+        ("demand_active", 16, 1),                 // an event with a submission
+        ("negotiate", 24, 1),                     // a candidate with a sequence
+        ("battery_waiting", body + 8, 1),         // available, with no facts
+        ("battery_available", body + 8, 2),       // waiting, with facts
+        ("battery_available", body + 12, 0),      // a present flow without a value
+        ("battery_available", body + 12, 3),      // time left when full
+        ("battery_available", body + 16, 13),     // flow without its bit
+        ("negotiated_battery_provider", body, 1), // battery on revision 1
+    ] {
+        let (block, mut changed) = bytes(name);
+        if (name, at) == ("system_available", body + 24) {
+            changed[at..at + 8].fill(0);
+        }
+        changed[at] = value;
+        assert_eq!(reencode(block, &changed), None, "{name} at {at}");
+    }
+}

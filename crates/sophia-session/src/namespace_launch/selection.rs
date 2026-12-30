@@ -146,6 +146,11 @@ pub struct RecipeLaunchTarget {
         sophia_runtime::inspection::InspectionAcceptor,
     )>,
     pub application: Option<(ApprovedEndpoint, ApplicationWindows)>,
+    /// Present when the recipe grants a host service.
+    pub services: Option<(
+        ApprovedEndpoint,
+        sophia_runtime::service_files::ServiceGrant,
+    )>,
     pub portal: (ApprovedEndpoint, Arc<PortalObjectRecipient>),
     pub bubblewrap: PathBuf,
     pub host_control: Option<PathBuf>,
@@ -253,8 +258,14 @@ impl RecipeLaunchTarget {
         let mut services = NamespaceApplicationServices {
             inspection: None,
             application: None,
+            host: None,
             portal: Some((portal.service.clone(), objects.clone())),
         };
+        if !policy.services.is_empty() {
+            let (endpoint, service) = self.services.as_ref().ok_or("host service owner absent")?;
+            approved.insert("services".into(), endpoint.clone());
+            services.host = Some((endpoint.service.clone(), service.clone()));
+        }
         let mut x11 = Vec::new();
         let mut launch = command.arguments.iter().fold(
             ProcessLaunchSpec::new(&command.executable),

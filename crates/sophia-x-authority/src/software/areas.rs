@@ -274,8 +274,10 @@ pub(super) fn mask_to_shape(
                     let row = row * stride;
                     bytes
                         .get_mut(row + span.start * 4..row + span.end * 4)?
-                        .chunks_exact_mut(4)
-                        .for_each(change);
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .for_each(|pixel| change(pixel));
                 }
             }
             Some(())

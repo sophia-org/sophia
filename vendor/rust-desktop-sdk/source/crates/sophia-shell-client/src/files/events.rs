@@ -36,29 +36,59 @@ pub(super) enum Event {
     Published(ShellFileObjectPublished, usize),
     ResourceStatus(sophia_shell_protocol::ContentResourceId, u16, u16, Inbound),
     Image(sophia_image_producer::ImageEvent),
+    #[cfg(feature = "experimental-panel-sheet")]
+    Sheet(super::sheet::Notice),
+    #[cfg(feature = "experimental-panel-transfer")]
+    Transfer(super::transfer::Event),
     Inbound(Inbound),
 }
 
 /// The whole record at the front of `bytes`, if one is complete.
 fn complete_record(bytes: &[u8]) -> Option<usize> {
+    #[cfg(feature = "experimental-panel-sheet")]
+    if super::sheet::prefix(bytes) {
+        return (bytes.len() >= super::sheet::RECORD).then_some(super::sheet::RECORD);
+    }
+    #[cfg(feature = "experimental-panel-transfer")]
+    if super::transfer::prefix(bytes) {
+        return (bytes.len() >= 96 && bytes[4..8] == 96u32.to_le_bytes()).then_some(96);
+    }
     let size = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
     (size >= SHELL_FILE_HEADER_BYTES && bytes.len() >= size).then_some(size)
 }
 
 /// Refuses a record length no event can have, so a malformed length can
 /// never leave bytes accumulating behind it.
-fn check_record_length(bytes: &[u8]) -> Result<(), ShellClientError> {
-    let Some(prefix) = bytes.get(..4) else {
-        return Ok(());
-    };
-    let size = u32::from_le_bytes(prefix.try_into().unwrap()) as usize;
-    if !(SHELL_FILE_HEADER_BYTES..=MAX_EVENT_BYTES).contains(&size) {
-        return Err(ShellClientError::Protocol("event record length"));
-    }
-    Ok(())
-}
-
 impl FileWire {
+    fn check_record_length(&self, bytes: &[u8]) -> Result<(), ShellClientError> {
+        #[cfg(feature = "experimental-panel-sheet")]
+        if super::sheet::prefix(bytes) {
+            if self.sheet.is_none()
+                || bytes
+                    .get(4..8)
+                    .is_some_and(|n| n != (super::sheet::RECORD as u32).to_le_bytes())
+            {
+                return Err(ShellClientError::Protocol("unexpected sheet record"));
+            }
+            return Ok(());
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        if self.trial.is_some() && super::transfer::prefix(bytes) {
+            if bytes.get(4..8).is_some_and(|x| x != 96u32.to_le_bytes()) {
+                return Err(ShellClientError::Protocol("private event length"));
+            }
+            return Ok(());
+        }
+        let Some(prefix) = bytes.get(..4) else {
+            return Ok(());
+        };
+        let size = u32::from_le_bytes(prefix.try_into().unwrap()) as usize;
+        if !(SHELL_FILE_HEADER_BYTES..=MAX_EVENT_BYTES).contains(&size) {
+            return Err(ShellClientError::Protocol("event record length"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn set_automatic_event_delivery(
         &mut self,
         enabled: bool,
@@ -92,6 +122,10 @@ impl FileWire {
                 Inbound::WheelSteps(tx, value) => JournalRecord::WheelSteps(*tx, value),
                 _ => unreachable!("snapshot values are not journal events"),
             },
+            #[cfg(feature = "experimental-panel-transfer")]
+            Event::Transfer(_) => unreachable!("private transfer is SDK-owned"),
+            #[cfg(feature = "experimental-panel-sheet")]
+            Event::Sheet(_) => unreachable!("sheet custody is SDK-owned"),
             Event::Submitted(..) | Event::Image(_) => unreachable!("custody events are SDK-owned"),
         };
         Some(crate::JournalEvent {
@@ -216,7 +250,7 @@ impl FileWire {
             self.progress += 1;
             return Ok(true);
         }
-        if let Err(error) = check_record_length(&self.event_buf) {
+        if let Err(error) = self.check_record_length(&self.event_buf) {
             self.event_fault = true;
             return Err(error);
         }
@@ -229,6 +263,10 @@ impl FileWire {
         // D4E1 ring records have no shell envelope to pre-decode; they
         // are consumed by the image adapter like other image events.
         let ring_record = self.image_enabled && self.event_buf.get(4..8) == Some(b"D4E1");
+        #[cfg(feature = "experimental-panel-transfer")]
+        let ring_record = ring_record || super::transfer::prefix(&self.event_buf);
+        #[cfg(feature = "experimental-panel-sheet")]
+        let ring_record = ring_record || super::sheet::prefix(&self.event_buf);
         let header = if ring_record {
             None
         } else if self.extended_kinds() {
@@ -317,6 +355,22 @@ impl FileWire {
         self.image_enabled || self.revision == SHELL_FRAME_REVISION || self.workspace_wheel()
     }
 
+    // The two private profiles carry indicator-era shell metadata. Only
+    // their exact hellos select it. Their own journal records bypass the codec.
+    fn metadata_revision(&self) -> u16 {
+        match (self.revision, self.capabilities) {
+            #[cfg(feature = "experimental-panel-sheet")]
+            (crate::panel_sheet::REVISION, crate::panel_sheet::SELECTED) => {
+                sophia_shell_protocol::SOPHIA_SHELL_INDICATOR_REVISION
+            }
+            #[cfg(feature = "experimental-panel-transfer")]
+            (crate::panel_trial::REVISION, crate::panel_trial::SELECTED) => {
+                sophia_shell_protocol::SOPHIA_SHELL_INDICATOR_REVISION
+            }
+            (revision, _) => revision,
+        }
+    }
+
     /// Whether a later same-feed announcement is already buffered.
     fn superseded(&self, feed: ShellFileKind) -> bool {
         let mut rest = &self.event_buf[..];
@@ -325,7 +379,7 @@ impl FileWire {
             if let Ok(parsed) = decode_shell_file_record(record, ShellFileClass::Event)
                 && parsed.header.kind == ShellFileKind::ObjectPublished
                 && let Ok(published) =
-                    decode_shell_file_object_published_at_revision(record, self.revision)
+                    decode_shell_file_object_published_at_revision(record, self.metadata_revision())
                 && published.object == feed
             {
                 return true;
@@ -340,6 +394,24 @@ impl FileWire {
     /// normal intake and the close scan use it, so neither accepts what the
     /// other would refuse. It changes nothing.
     fn decode_event(&self, record: &[u8]) -> Result<(u64, Event), ShellClientError> {
+        #[cfg(feature = "experimental-panel-sheet")]
+        if super::sheet::prefix(record) {
+            let sheet = self
+                .sheet
+                .as_ref()
+                .ok_or(ShellClientError::MissingCapability)?;
+            let (seq, notice) = sheet.event(record)?;
+            return Ok((seq, Event::Sheet(notice)));
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        if super::transfer::prefix(record) {
+            let channel = self
+                .trial
+                .as_ref()
+                .ok_or(ShellClientError::Protocol("unexpected trial event"))?;
+            let (seq, e) = channel.event(record)?;
+            return Ok((seq, Event::Transfer(e)));
+        }
         // D4E1 owned-ring records share the journal sequence but are not
         // shell envelopes: dispatch their magic before envelope decoding
         // (shell revision 10 with the owned-ring capability only).
@@ -446,9 +518,9 @@ impl FileWire {
             }
             return Ok((parsed.header.sequence, Event::Image(image)));
         }
+        let revision = self.metadata_revision();
         let header =
-            decode_shell_file_record_at_revision(record, ShellFileClass::Event, self.revision)?
-                .header;
+            decode_shell_file_record_at_revision(record, ShellFileClass::Event, revision)?.header;
         if matches!(
             header.kind,
             ShellFileKind::FrameStreamOpened
@@ -501,8 +573,7 @@ impl FileWire {
                 Event::Submitted(value.submission_id, value.candidate_kind)
             }
             ShellFileKind::ObjectPublished => {
-                let published =
-                    decode_shell_file_object_published_at_revision(record, self.revision)?;
+                let published = decode_shell_file_object_published_at_revision(record, revision)?;
                 let index = feed_index(published.object)
                     .filter(|_| self.feed_disclosed(published.object))
                     .ok_or(ShellClientError::Protocol("announced object kind"))?;
@@ -590,6 +661,29 @@ impl FileWire {
         if sequence <= self.ack_ready {
             return Err(ShellClientError::Protocol("event sequence did not rise"));
         }
+        #[cfg(feature = "experimental-panel-sheet")]
+        if let Some(sheet) = &mut self.sheet {
+            match &event {
+                Event::Published(p, index)
+                    if p.object == ShellFileKind::Outputs
+                        && self.verified_objects[*index] != Some(*p) =>
+                {
+                    sheet.changing_output()?
+                }
+                Event::Inbound(Inbound::Content(_, ShellContentRecord::AllocationResult(a))) => {
+                    sheet.allocated(a)?
+                }
+                _ => {}
+            }
+        }
+        #[cfg(feature = "experimental-panel-sheet")]
+        if matches!(event, Event::Sheet(_)) {
+            return self.apply_event(sequence, event, inbox, true);
+        }
+        #[cfg(feature = "experimental-panel-transfer")]
+        if matches!(event, Event::Transfer(_)) {
+            return self.apply_event(sequence, event, inbox, true);
+        }
         if matches!(event, Event::Image(_)) {
             return self.apply_event(sequence, event, inbox, true);
         }
@@ -627,7 +721,25 @@ impl FileWire {
                     self.attempted_objects[index] = false;
                 }
             }
+            #[cfg(feature = "experimental-panel-transfer")]
+            Event::Transfer(e) => self
+                .trial
+                .as_mut()
+                .ok_or(ShellClientError::Protocol("no trial"))?
+                .apply(e)?,
+            #[cfg(feature = "experimental-panel-sheet")]
+            Event::Sheet(notice) => self
+                .sheet
+                .as_mut()
+                .ok_or(ShellClientError::MissingCapability)?
+                .apply(notice)?,
             Event::ResourceStatus(resource, status, reason, item) => {
+                #[cfg(feature = "experimental-panel-transfer")]
+                if let Some(trial) = &mut self.trial
+                    && let Inbound::Content(tx, ShellContentRecord::ResourceStatus(s)) = &item
+                {
+                    trial.status(tx.raw(), s)?;
+                }
                 if self.image_enabled {
                     use sophia_image_producer::ResourceStatusKind;
                     let mapped = match status {
@@ -682,7 +794,7 @@ impl FileWire {
         let mut submitted = Vec::new();
         let mut rest = &self.event_buf[..];
         let mut last = self.ack_ready;
-        while check_record_length(rest).is_ok()
+        while self.check_record_length(rest).is_ok()
             && let Some(size) = complete_record(rest)
         {
             let Ok((sequence, event)) = self.decode_event(&rest[..size]) else {
@@ -948,7 +1060,7 @@ impl FileWire {
         let header = decode_shell_file_record_at_revision(
             &fetch.buf,
             ShellFileClass::Object,
-            self.revision,
+            self.metadata_revision(),
         )?
         .header;
         if header.kind != fetch.feed || header.connection_epoch != self.epoch {
@@ -1027,6 +1139,12 @@ impl FileWire {
             return Err(ShellClientError::Protocol(
                 "snapshot object generation differs from its announcement",
             ));
+        }
+        #[cfg(feature = "experimental-panel-sheet")]
+        if let Some(sheet) = &mut self.sheet
+            && let Inbound::Content(_, ShellContentRecord::OutputFacts(facts)) = &item
+        {
+            sheet.outputs(facts)?;
         }
         inbox.push_back(item);
         let index = feed_index(fetch.feed).expect("fetched feeds are known");

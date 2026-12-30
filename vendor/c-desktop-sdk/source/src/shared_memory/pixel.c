@@ -5,7 +5,6 @@
 
 #define SHELL_MAX 4194304u
 #define APP_MAX 33177600u
-#define HEADER 4096u
 
 size_t sm_px_layout(enum sm_px_role role, uint64_t slots, uint64_t capacity, size_t *extent)
 {
@@ -14,7 +13,8 @@ size_t sm_px_layout(enum sm_px_role role, uint64_t slots, uint64_t capacity, siz
     if (slots < 2 || slots > 4 || !capacity || capacity > limit || capacity % 4)
         return 0;
     /* At most four slots of 33181696 bytes, even before narrowing. */
-    stride = HEADER + (capacity + HEADER - 1) / HEADER * HEADER;
+    const uint64_t header = SM_PX_HEADER_BYTES;
+    stride = header + (capacity + header - 1) / header * header;
     bytes = slots * stride;
     if (bytes > SIZE_MAX)
         return 0;

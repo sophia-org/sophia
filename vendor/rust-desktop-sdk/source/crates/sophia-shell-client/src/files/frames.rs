@@ -8,6 +8,10 @@ pub(super) fn validate_negotiated(
     options: &ShellClientOptions,
     value: &ShellFileNegotiated,
 ) -> Result<(), ShellClientError> {
+    #[cfg(feature = "experimental-panel-transfer")]
+    crate::panel_trial::accept(options, value)?;
+    #[cfg(feature = "experimental-panel-sheet")]
+    crate::panel_sheet::accept(options, value)?;
     let caps = value.welcome.capabilities;
     if (caps | options.required_capabilities)
         & (SHELL_FRAME_CAPABILITY

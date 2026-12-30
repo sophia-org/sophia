@@ -86,7 +86,7 @@ fn adopt(
 ) -> io::Result<InspectionConnection> {
     shared
         .authenticated_connections
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
             (count < MAX_AUTHENTICATED_CONNECTIONS).then_some(count + 1)
         })
         .map_err(|_| io::Error::other("inspection connection capacity"))?;

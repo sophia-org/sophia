@@ -502,7 +502,9 @@ impl Delivery {
         let (kind, format, bytes) = self.recipient.get(property, true);
         assert_eq!((kind, format), (X_ATOM_ATOM, 32));
         let got: Vec<_> = bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|word| read_u32(self.recipient.order, word))
             .collect();
         assert_eq!(got, ids);

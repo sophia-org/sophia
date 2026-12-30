@@ -17,7 +17,7 @@ fn input(stream: UnixStream, intent: &[u8]) -> Option<Vec<u8>> {
     if !(16..=256).contains(&intent.len()) || !intent.len().is_multiple_of(16) {
         return None;
     }
-    for (i, event) in intent.chunks_exact(16).enumerate() {
+    for (i, event) in intent.as_chunks::<16>().0.iter().enumerate() {
         file.write(event)?;
         let mut expected = (i as u64 + 1).to_le_bytes().to_vec();
         expected.extend(1u64.to_le_bytes()); // Applied with cause zero
@@ -41,7 +41,7 @@ fn scroll(stream: UnixStream, intent: &[u8]) -> Option<Vec<u8>> {
     let mut file = File::open(stream, &[b"input-v1"], 2)?;
     let ids = file.read(16, 192)?;
     if ids.len() != 192
-        || ids[..24].chunks_exact(8).any(|id| id == [0; 8])
+        || ids[..24].as_chunks::<8>().0.contains(&[0; 8])
         || ids[24..].iter().any(|b| *b != 0)
     {
         return None;
@@ -122,7 +122,7 @@ fn pixels(file: &mut File, header: &[u8; 48]) -> Option<Vec<u8>> {
             if data.len() != n as usize {
                 return None;
             }
-            for p in data.chunks_exact(4) {
+            for p in data.as_chunks::<4>().0 {
                 ppm.extend([p[2], p[1], p[0]]);
             }
         }

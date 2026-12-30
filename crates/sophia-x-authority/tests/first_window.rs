@@ -112,9 +112,12 @@ impl Desktop {
         let deadline = Instant::now() + STEP;
         loop {
             if self.size == size
-                && self.pixels.chunks_exact(4).all(|pixel| {
-                    u32::from_le_bytes(pixel.try_into().unwrap()) & 0x00ff_ffff == colour
-                })
+                && self
+                    .pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| u32::from_le_bytes(*pixel) & 0x00ff_ffff == colour)
             {
                 return true;
             }

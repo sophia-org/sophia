@@ -378,7 +378,7 @@ impl XServerFrontendRouteRegistry {
         }
         let generation = owner
             .next_focus_claim
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |next| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |next| {
                 next.checked_add(1)
             })
             .map_err(|_| PrivateAppliedRegistryRefusal::FocusIdentityExhausted)?;

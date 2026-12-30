@@ -682,7 +682,7 @@ impl PersistentXtermSessionConfig {
         // most single-application proofs, and now the standalone and native
         // profiles too.
         let factotum = lock::parse_factotum(args)?;
-        application_launches::validate_configuration(&core_snapshot.session.namespace_policy, normal_session, factotum.is_some(), wm_process.is_some())?;
+        application_launches::validate_configuration(&core_snapshot.session.namespace_policy, normal_session, factotum.is_some(), wm_process.is_some(), !session_profile.candidate().components.service_providers.is_empty())?;
         let inject_session_lock = args.iter().any(|arg| arg == "--inject-session-lock");
         // A proof of the whole lock on real input: physical keys are the
         // only ones a lock takes, the authenticator is the real agent, and
@@ -901,6 +901,7 @@ impl PersistentXtermSessionConfig {
             startup_ready_timeout,
             applications,
             session_application_overrides,
+            service_providers: session_profile.candidate().components.service_providers.clone(),
             control_access: session_profile.candidate().control,
             control_transport,
             control_socket: None,

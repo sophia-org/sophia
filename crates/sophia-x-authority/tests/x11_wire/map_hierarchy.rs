@@ -295,7 +295,7 @@ fn deferred_map_subwindows_maps_children_without_bypassing_toplevel_admission() 
         let reply = read_x_reply(&mut stream, XByteOrder::LittleEndian);
         assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[16..20]), expected.len() as u32);
         let values = reply[32..32 + expected.len() * 4]
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|bytes| read_u32(XByteOrder::LittleEndian, bytes))
             .collect::<Vec<_>>();
         assert_eq!(values, expected);

@@ -1,5 +1,4 @@
-#![cfg(feature = "native-session")]
-
+//! Without the test harness, whose own thread allocates too and would be counted.
 use sophia_backend_live::{
     LibdrmNativeOutputCapability, LibdrmNativeOutputTiming, LibdrmNativeVrrPropertyDiscoveryStatus,
     project_live_output_authority_snapshot,
@@ -11,8 +10,8 @@ use sophia_session::live_output_authority::LiveOutputAuthorityOwner;
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
-#[test]
-fn cadence_reads_current_primary_without_copying_output_inventory() {
+/// Cadence reads the current primary without copying the output inventory.
+fn main() {
     let timing = LibdrmNativeOutputTiming::new(1920, 1080, 60_000);
     let capabilities: Vec<_> = (1..=2)
         .map(|id| {

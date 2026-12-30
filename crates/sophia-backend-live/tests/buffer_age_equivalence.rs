@@ -382,7 +382,8 @@ fn a_lying_damage_table_is_caught_by_the_checksum() {
         sophia_renderer_live::NativeCompositionRepaintTable::from_ages(vec![Some(Vec::new()); 8]);
     let mut lied = false;
     let mut diverged = false;
-    for step in 0..FRAMES {
+    assert_eq!(full.checksums.len(), FRAMES);
+    for (step, &expected) in full.checksums.iter().enumerate() {
         let slot_index = step % SLOTS;
         let frame = frame_for(generations_at(step));
         // Warm each slot once with a full render so the lie has an aged buffer
@@ -408,7 +409,7 @@ fn a_lying_damage_table_is_caught_by_the_checksum() {
         let metrics = context
             .composition_pixel_metrics(NativeFrameTargetSetId::DEFAULT)
             .expect("forced capture reads every frame");
-        if metrics.checksum != full.checksums[step] {
+        if metrics.checksum != expected {
             diverged = true;
         }
     }

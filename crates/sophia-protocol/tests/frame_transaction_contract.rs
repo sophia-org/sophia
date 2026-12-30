@@ -29,7 +29,9 @@ fn vectors() -> Vec<(String, u16, Vec<u8>)> {
             assert!(fields[2].is_ascii() && fields[2].len().is_multiple_of(2));
             let bytes = fields[2]
                 .as_bytes()
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
                 .collect();
             (fields[0].to_owned(), fields[1].parse().unwrap(), bytes)

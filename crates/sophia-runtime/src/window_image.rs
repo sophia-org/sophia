@@ -23,7 +23,7 @@ pub struct EngineInstance(NonZeroU64);
 impl EngineInstance {
     pub fn next() -> Option<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+        NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .ok()
             .and_then(NonZeroU64::new)
             .map(Self)
@@ -90,12 +90,12 @@ impl WindowImages {
     }
 
     fn claim(&self) -> Option<Place> {
-        let taken =
-            self.0
-                .outstanding
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                    (count < MAX_WINDOW_IMAGES).then_some(count + 1)
-                });
+        let taken = self
+            .0
+            .outstanding
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < MAX_WINDOW_IMAGES).then_some(count + 1)
+            });
         taken.ok().map(|_| Place(self.0.clone()))
     }
 

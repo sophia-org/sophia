@@ -27,7 +27,7 @@ impl ShellFiles {
     /// Called only after the existing image peer authentication check.
     pub(in crate::shell_transport::files::export) fn receive_owned_source(
         &mut self,
-        mut packet: crate::image_channel::ImageDatagram,
+        packet: crate::image_channel::ImageDatagram,
     ) -> Result<(), Errno> {
         if !self.owned_disclosed() || packet.descriptor_count() != 1 {
             return Err(Errno::EPROTO);
@@ -43,23 +43,23 @@ impl ShellFiles {
         if fd.is_some() {
             return Err(Errno::EPROTO);
         }
-        let source = packet.take_descriptor(0).ok_or(Errno::EPROTO)?;
+
         // The first native adapter qualifies bounded shmem via Linux seals.
         // The internal pread experiment remains separately usable seal-free.
         #[cfg(target_os = "linux")]
         {
             use rustix::fs::{SealFlags, fcntl_get_seals};
+            let mut packet = packet;
+            let source = packet.take_descriptor(0).ok_or(Errno::EPROTO)?;
             let seals = fcntl_get_seals(&source).map_err(|_| Errno::EPROTO)?;
             if !seals.contains(SealFlags::GROW | SealFlags::SHRINK) {
                 return Err(Errno::EPROTO);
             }
+            *fd = Some(source);
+            Ok(())
         }
         #[cfg(not(target_os = "linux"))]
-        {
-            return Err(Errno::EACCES);
-        }
-        *fd = Some(source);
-        Ok(())
+        Err(Errno::EACCES)
     }
 }
 

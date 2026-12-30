@@ -1,3 +1,4 @@
+//! Without the test harness, whose own thread allocates too and would be counted.
 #[path = "../src/production_session/native_scanout/persistent_native_scanout/head_selection.rs"]
 mod head_selection;
 use head_selection::enabled_head_indices;
@@ -6,8 +7,8 @@ use sophia_protocol::OutputId;
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
-#[test]
-fn borrowed_selection_preserves_mirrors_and_observes_topology_changes() {
+/// Borrowed selection preserves mirrors and observes topology changes.
+fn main() {
     let a = OutputId::from_raw(1);
     let b = OutputId::from_raw(2);
     let mut heads = [(false, a), (true, b), (true, a), (true, a)];

@@ -2,16 +2,18 @@
 //! settlement. A hidden window may have no presentation time for a long time.
 use crate::colour::{Action, Colour, Controls};
 use crate::setup::{Active, Result, RoleFiles, log_configure, prepare};
+use crate::setup::{SLOTS, receive_source};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use sophia_9p_client::pipeline::IoBudget;
 use sophia_application_client::pixels::Configure;
+use sophia_application_client::pixels::{Change, Growth};
 use sophia_application_client::{
     Client, File, Operation, ResultData,
     pixels::Receipt,
     protocol::{Body, Event, Record},
 };
 use sophia_namespace_client::Namespace;
-use sophia_shell_protocol::pixel_ring::PresentedResult;
+use sophia_shell_protocol::pixel_ring::{Damage, OutcomeResult, PresentedResult};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -31,7 +33,11 @@ pub(super) fn run(client: Client, names: &Namespace) -> Result<()> {
         return Ok(());
     };
     let mut state = WindowLoop {
+        growth: Growth::new(&active.writer, &active.grant, SLOTS).map_err(|_| "growth setup")?,
+        refused: None,
+        answered: None,
         configured: active.initial.serial,
+        painted: None,
         latest: active.initial,
         redraws: VecDeque::from([(active.initial, Colour::default())]),
         controls: Controls::default(),
@@ -57,10 +63,14 @@ struct Submission {
     backoff: Duration,
 }
 struct WindowLoop {
+    growth: Growth,
+    refused: Option<u64>,
+    answered: Option<u8>,
     active: Active,
     controls: Controls,
     latest: Configure,
     configured: u64,
+    painted: Option<(u64, u8)>,
     next: u64,
     redraws: VecDeque<(Configure, Colour)>,
     submission: Option<Submission>,
@@ -81,11 +91,44 @@ impl WindowLoop {
         if self.closing.is_some() || self.submission.is_some() || !self.active.writer.free(SLOT) {
             return Ok(());
         }
-        let Some((config, colour)) = self.redraws.pop_front() else {
-            return Ok(());
+        let config = loop {
+            let Some((config, colour)) = self.redraws.front() else {
+                return Ok(());
+            };
+            let next = *config;
+            if self.refused == Some(next.serial) {
+                // Drop a size-only redraw, but keep input that changed the
+                // picture. Draw it on the last answered Configure.
+                if self.answered.is_some_and(|old| old != colour.index()) {
+                    self.active
+                        .writer
+                        .resume_answered()
+                        .map_err(|e| format!("resume: {e:?}"))?;
+                    self.configured = self.active.writer.configure_serial();
+                    break None;
+                }
+                self.redraws.pop_front();
+                continue;
+            }
+            if !self.active.writer.fits(next) {
+                if !self.growth.busy() {
+                    self.growth
+                        .start(
+                            &mut self.active.files.client,
+                            &self.active.grant,
+                            &self.active.writer,
+                            next,
+                        )
+                        .map_err(|e| format!("grow: {e:?}"))?;
+                    event!("COLOUR grow configure={}", next.serial);
+                }
+                return Ok(());
+            }
+            break Some(next);
         };
+        let (_, colour) = self.redraws.pop_front().ok_or("missing redraw")?;
         let writer = &mut self.active.writer;
-        if self.configured != config.serial {
+        if let Some(config) = config.filter(|c| self.configured != c.serial) {
             writer
                 .reconfigure(config)
                 .map_err(|e| format!("resize: {e:?}"))?;
@@ -93,12 +136,30 @@ impl WindowLoop {
         }
         let frame = self.next;
         self.next = frame.checked_add(1).ok_or("frame number exhausted")?;
+        // A solid colour changes every pixel, or none after coalescing.
+        let unchanged = self
+            .painted
+            .is_some_and(|(n, c)| writer.patch_base(SLOT) == Some(n) && c == colour.index());
+        let (width, height) = if unchanged {
+            (0, 0)
+        } else {
+            writer.dimensions()
+        };
+        let damage = Damage {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
         let offer = writer
-            .draw(SLOT, frame, |pixels| colour.paint(pixels))
+            .draw_with_damage(SLOT, frame, damage, |pixels| {
+                unchanged || colour.paint(pixels)
+            })
             .map_err(|e| format!("draw {frame}: {e:?}"))?;
+        self.painted = Some((frame, colour.index()));
         event!(
             "COLOUR frame frame={frame} configure={} width={} height={} colour={}",
-            config.serial,
+            self.configured,
             offer.width,
             offer.height,
             colour.index()
@@ -127,8 +188,15 @@ impl WindowLoop {
             .writer
             .receipt(record)
             .map_err(|e| format!("frame receipt: {e:?}"))?;
+        if matches!(r, Receipt::Presented(..)) {
+            self.growth.presented();
+        }
         match r {
             Receipt::Outcome(frame, result) => {
+                // Only one offer can await its Outcome on this writer.
+                if result == OutcomeResult::Accepted {
+                    self.answered = self.painted.map(|(_, image)| image);
+                }
                 event!("COLOUR outcome frame={frame} result={result:?}")
             }
             Receipt::Released(source) => event!(
@@ -162,9 +230,7 @@ impl WindowLoop {
         let action = match event {
             Event::End { cause } => {
                 event!("COLOUR close serial={serial} reason=End cause={cause}");
-                self.closing = Some(Instant::now() + CLOSE_LIMIT);
-                self.retiring = true;
-                return self.read(File::Main);
+                return self.await_retired();
             }
             Event::Configure {
                 width,
@@ -181,7 +247,12 @@ impl WindowLoop {
                 log_configure(self.latest);
                 // Check the original ceiling now, even if a previous image
                 // is waiting for release. This constructs no second ring.
-                if self.active.grant.request_max(self.latest, 7, 3).is_err() {
+                if self
+                    .active
+                    .grant
+                    .request_growth(self.latest, 7, SLOTS)
+                    .is_err()
+                {
                     Action::Close
                 } else {
                     Action::Redraw
@@ -237,6 +308,18 @@ impl WindowLoop {
         }
     }
 
+    // The owner can end the window while a pixel read or an Ack is pending.
+    // ESTALE may beat End. Require Retired for this window on app-v1, once.
+    fn await_retired(&mut self) -> Result<()> {
+        if !self.retiring {
+            self.closing
+                .get_or_insert_with(|| Instant::now() + CLOSE_LIMIT);
+            self.retiring = true;
+            self.read(File::Main)?;
+        }
+        Ok(())
+    }
+
     fn reply(&mut self, file: File, result: ResultData) -> Result<bool> {
         let id = self.active.window;
         match (file, result) {
@@ -251,6 +334,16 @@ impl WindowLoop {
                 return Ok(true);
             }
             (File::Main, ResultData::Written) if self.retiring => self.read(File::Main)?,
+            (File::Main, ResultData::Refused(Operation::Write, errno))
+                if self.retiring && errno.0 == 2 =>
+            {
+                // Policy retirement won the race with our Retire.
+                self.read(File::Main)?;
+            }
+            (File::Events(_), ResultData::Refused(Operation::Write, errno)) if errno.0 == 116 => {
+                self.await_retired()?;
+            }
+            (File::Events(_), ResultData::Written) if self.retiring => {}
             (File::Events(_), ResultData::Record(event)) => self.event(event)?,
             (File::Events(_), ResultData::Written) if self.closing.is_some() => {
                 self.active
@@ -263,7 +356,40 @@ impl WindowLoop {
             (File::Events(_), ResultData::Written) => self.read(File::Events(id))?,
             // Retire makes the window files stale immediately. Stop all
             // producer work while waiting for the terminal app-v1 record.
+            (File::PixelRing(_), _) if self.closing.is_some() => {}
+            (File::PixelRing(_), reply) => {
+                // Growth handles an already discarded ring locally.
+                let stale = matches!(&reply, ResultData::Refused(_, e) if e.0 == 116);
+                let change = self.growth.reply(
+                    &mut self.active.files.client,
+                    &mut self.active.writer,
+                    reply,
+                );
+                match change {
+                    Err(_) if stale => self.await_retired()?,
+                    Err(e) => return Err(format!("ring reply: {e:?}").into()),
+                    Ok(Change::Ready) => {
+                        self.configured = self.active.writer.configure_serial();
+                        event!(
+                            "COLOUR ring configure={} capacity={}",
+                            self.configured,
+                            self.active.writer.capacity()
+                        );
+                    }
+                    Ok(Change::Refused) => {
+                        let Some((config, _)) = self.redraws.front() else {
+                            return Err("missing refused size".into());
+                        };
+                        self.refused = Some(config.serial);
+                        event!("COLOUR growth refused configure={}", self.refused.unwrap());
+                    }
+                    Ok(_) => {}
+                }
+            }
             (File::Frames(_), _) if self.closing.is_some() => {}
+            (File::Frames(_), ResultData::Refused(Operation::Read, errno)) if errno.0 == 116 => {
+                self.await_retired()?;
+            }
             (File::Frames(_), ResultData::Written) => {
                 self.submission.take().ok_or("unexpected frame write")?;
             }
@@ -278,7 +404,8 @@ impl WindowLoop {
                 // A later Configure can retire an unanswered intermediate size.
                 let frame = self.next - 1;
                 if self.configured >= self.latest.serial {
-                    return Err("current ring or Configure is stale".into());
+                    self.await_retired()?;
+                    return Ok(false);
                 }
                 self.submission.take().ok_or("unexpected frame refusal")?;
                 self.active
@@ -324,6 +451,11 @@ impl WindowLoop {
                     return Ok(());
                 }
             }
+            if self.closing.is_none() {
+                self.growth
+                    .tick(&mut self.active.files.client)
+                    .map_err(|e| format!("ring wait: {e:?}"))?;
+            }
             self.draw()?;
             let retry = self.submission.as_ref().and_then(|s| s.retry);
             if let Some(end) = self.closing {
@@ -336,6 +468,11 @@ impl WindowLoop {
             let wake = self
                 .closing
                 .or_else(|| self.submission.as_ref().and_then(|s| s.retry));
+            let wake = if self.closing.is_some() {
+                wake
+            } else {
+                wake.into_iter().chain(self.growth.wake()).min()
+            };
             let timeout = wake
                 .map(|t| Timespec::try_from(t.saturating_duration_since(Instant::now())))
                 .transpose()?;
@@ -348,9 +485,18 @@ impl WindowLoop {
             if io.writable {
                 flags |= PollFlags::OUT;
             }
+            // An early handle stays queued until the matching grant is read.
+            let receiving = self.closing.is_none() && self.growth.needs_source();
             let mut fds = [
                 PollFd::new(client, flags),
-                PollFd::new(&self.active.channel, PollFlags::IN),
+                PollFd::new(
+                    &self.active.channel,
+                    if receiving {
+                        PollFlags::IN
+                    } else {
+                        PollFlags::empty()
+                    },
+                ),
             ];
             match poll(&mut fds, timeout.as_ref()) {
                 Err(rustix::io::Errno::INTR) => continue,
@@ -358,6 +504,13 @@ impl WindowLoop {
                 Ok(_) if fds[1].revents().contains(PollFlags::HUP) => {
                     event!("COLOUR disconnected");
                     return Ok(());
+                }
+                Ok(_) if receiving && fds[1].revents() == PollFlags::IN => {
+                    let end = self.growth.wake().ok_or("missing validation deadline")?;
+                    let (source, handle) = receive_source(&self.active.channel, end)?;
+                    self.growth
+                        .source(&mut self.active.files.client, &source, handle)
+                        .map_err(|e| format!("replacement source: {e:?}"))?;
                 }
                 Ok(_) if !fds[1].revents().is_empty() => {
                     return Err("unexpected image channel event".into());

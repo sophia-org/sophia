@@ -4,7 +4,7 @@ pub(crate) mod assistant;
 #[path = "../tests/support/authenticated_shell_peer.rs"]
 pub(crate) mod authenticated_shell_peer;
 #[path = "../tests/support/c_sdk_process.rs"]
-mod c_sdk_fixture_process;
+pub(crate) mod c_sdk_fixture_process;
 mod content_mapping_evidence;
 pub(crate) mod login;
 mod native_owner_retirement;
@@ -148,9 +148,12 @@ mod output_replacement;
 mod output_startup_activation;
 mod owner_wake;
 mod present_clock;
+mod service_provider;
 mod service_wait_components;
 mod supervisor_exit_wait;
-use owner_wake::{OwnerWake, SessionSender};
+use owner_wake::OwnerWake;
+mod session_sender;
+use session_sender::SessionSender;
 mod visual_progress;
 use native_session_evidence::{NativeEvidenceSnapshot, NativeSessionEvidence};
 mod policy_transport_worker;

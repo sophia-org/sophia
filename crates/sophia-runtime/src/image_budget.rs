@@ -110,7 +110,7 @@ impl ImageBudget {
             }
             total
                 .used
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, fits)
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, fits)
                 .map_err(|_| RingRefusedReason::LimitReached)?;
             charge.totals.push(total.clone());
         }

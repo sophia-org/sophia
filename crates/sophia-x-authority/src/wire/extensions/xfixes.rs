@@ -33,7 +33,7 @@ fn decode_xfixes(
             let region = context.byte_order.u32(&bytes[4..8]);
             context.validate_new_resource_id(region)?;
             let rectangles = bytes[8..]
-                .chunks_exact(8)
+                .as_chunks::<8>().0.iter()
                 .map(|rectangle| Rect {
                     x: i32::from(context.byte_order.i16(&rectangle[0..2])),
                     y: i32::from(context.byte_order.i16(&rectangle[2..4])),
@@ -56,7 +56,7 @@ fn decode_xfixes(
                 });
             }
             let rectangles = bytes[8..]
-                .chunks_exact(8)
+                .as_chunks::<8>().0.iter()
                 .map(|rectangle| Rect {
                     x: i32::from(context.byte_order.i16(&rectangle[0..2])),
                     y: i32::from(context.byte_order.i16(&rectangle[2..4])),

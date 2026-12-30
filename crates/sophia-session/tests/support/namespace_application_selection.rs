@@ -31,6 +31,7 @@ fn policy(profile: NamespaceRecipeProfile) -> NamespacePolicyConfig {
                 publish: vec![],
                 developer_launch: false,
                 capture_outputs: vec![],
+                services: vec![],
             },
         )]),
         applications: BTreeMap::from([
@@ -102,6 +103,7 @@ fn target(f: &Fixture, group: Option<u32>) -> (RecipeLaunchTarget, UnixListener)
             x11: Some(Arc::new(x)),
             inspection: None,
             application: None,
+            services: None,
             portal: (
                 endpoint(4, "portal-client", EndpointProtocol::NineP2000L),
                 Arc::new(PortalObjectRecipient::new(context.id)),
@@ -375,6 +377,40 @@ fn observer_resolution_has_no_x_or_host_admin_reach() {
             .is_err(),
         "observer cannot inherit clipboard participation"
     );
+}
+
+#[test]
+fn only_a_recipe_that_grants_host_services_resolves_to_them() {
+    let f = Fixture::with_profile(NamespaceProfile::Confined);
+    let (mut target, _listener) = target(&f, Some(7));
+    let mut policy = policy(NamespaceRecipeProfile::ConfinedX { group: 7 });
+    let load = |policy: &NamespacePolicyConfig| {
+        let set = ApplicationRecipeSet::load(policy, &f.root).unwrap();
+        let recipe = set.application("registered:browser", &command());
+        recipe.unwrap().unwrap()
+    };
+    let (denied, granted) = {
+        let denied = load(&policy);
+        let recipe = policy.recipes.get_mut("app").unwrap();
+        recipe.services = vec![sophia_config::ServiceName::System];
+        (denied, load(&policy))
+    };
+    assert!(
+        target.resolve(granted.clone(), &command()).is_err(),
+        "without a service owner"
+    );
+    target.services = Some((
+        endpoint(10, "service-reader", EndpointProtocol::NineP2000L),
+        sophia_runtime::service_files::ServiceGrant {
+            host: sophia_runtime::service_files::HostServices::new(false),
+            services: vec![sophia_protocol::service_files::ServiceId::System],
+        },
+    ));
+    for (recipe, reads) in [(denied, false), (granted, true)] {
+        let resolved = target.resolve(recipe, &command()).unwrap();
+        assert_eq!(resolved.request.approved.contains_key("services"), reads);
+        assert_eq!(resolved.services.host.is_some(), reads);
+    }
 }
 
 #[test]

@@ -73,7 +73,9 @@ fn full_opacity_unscaled_instances_keep_an_ordinary_layers_pixels() {
         // Premultiplied content for ARGB: colour never above alpha.
         let bytes = if format == LIVE_RENDERER_SCANOUT_FORMAT_ARGB8888 {
             bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(|texel| {
                     [
                         texel[0].min(texel[3]),

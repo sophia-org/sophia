@@ -164,6 +164,10 @@ impl FileWire {
         options: &ShellClientOptions,
         deadline: Instant,
     ) -> Result<(Self, ShellV1ServerWelcome, VecDeque<Inbound>), ShellClientError> {
+        #[cfg(feature = "experimental-panel-transfer")]
+        crate::panel_trial::request(options)?;
+        #[cfg(feature = "experimental-panel-sheet")]
+        crate::panel_sheet::request(options)?;
         let api_fid = open_fixed(&mut pipeline, root, b"api", O_RDONLY, deadline)?;
         let tag = pipeline.read(api_fid, 0, crate::SHELL_FILES_API_LINE_MAX_BYTES)?;
         let api_line = match wait_ok(&mut pipeline, tag, deadline)? {
@@ -176,6 +180,8 @@ impl FileWire {
         let mut pending_forgettable = vec![pipeline.clunk(api_fid)?];
         let (connection_epoch, role) = crate::parse_files_api(&api_line)?;
         options.validate_role(role)?;
+        #[cfg(feature = "experimental-panel-sheet")]
+        crate::panel_sheet::control(options, role, &pipeline)?;
         let descriptor = role == "descriptor";
 
         let events_fid = open_fixed(&mut pipeline, root, b"events", O_RDONLY, deadline)?;
@@ -391,6 +397,10 @@ impl FileWire {
             epoch: connection_epoch,
             capabilities: welcome.capabilities,
             revision: welcome.selected_revision,
+            #[cfg(feature = "experimental-panel-sheet")]
+            sheet: super::sheet::Discovery::new(welcome, &inbox),
+            #[cfg(feature = "experimental-panel-transfer")]
+            trial: None,
             frame_max_bytes: super::frames::frame_max_bytes(&inbox),
             descriptor,
             #[cfg(all(

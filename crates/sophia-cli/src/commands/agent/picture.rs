@@ -87,7 +87,7 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     for line in rgba.chunks_exact(row) {
         // This row has no filter.
         plain.push(0);
-        plain.extend(line.chunks_exact(4).flat_map(|pixel| &pixel[..3]));
+        plain.extend(line.as_chunks::<4>().0.iter().flat_map(|pixel| &pixel[..3]));
     }
     let mut header = Vec::from(width.to_be_bytes());
     header.extend(height.to_be_bytes());

@@ -103,7 +103,10 @@ pub fn decode_wm_v1_snapshot_surface_classification_records(
         return Err(BinaryCodecError::TrailingBytes(data.len() - expected));
     }
     let mut records = Vec::with_capacity(count);
-    for record in data.chunks_exact(SNAPSHOT_SURFACE_CLASSIFICATION_RECORD_SIZE) {
+    for record in data
+        .as_chunks::<SNAPSHOT_SURFACE_CLASSIFICATION_RECORD_SIZE>()
+        .0
+    {
         records.push(WmV1SnapshotSurfaceClassificationRecord {
             surface_index: u32::from_le_bytes(record[0..4].try_into().expect("fixed record")),
             surface_generation: u32::from_le_bytes(record[4..8].try_into().expect("fixed record")),

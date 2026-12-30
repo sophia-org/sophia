@@ -40,6 +40,8 @@ pub enum ProtectionDomainRole {
     /// In a domain this requires confinement; the explicit host-client path
     /// uses this custody role without claiming protection evidence.
     NamespaceClient,
+    /// Publishes one host service and holds no other authority.
+    ServiceProvider,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -190,6 +192,7 @@ impl std::error::Error for ProtectionDomainSpecError {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProtectionDomainSpec {
+    pub(super) backend: ProtectionBackendKind,
     roles: BTreeSet<ProtectionDomainRole>,
     paths: Vec<ProtectionPath>,
     devices: Vec<ProtectionDevice>,
@@ -204,14 +207,53 @@ impl ProtectionDomainSpec {
     ) -> Result<Self, ProtectionDomainSpecError> {
         let roles = roles.into_iter().collect::<BTreeSet<_>>();
         validate_role_composition(&roles)?;
-        Ok(Self {
+        Ok(Self::new(ProtectionBackendKind::Bubblewrap, roles))
+    }
+
+    /// Experimental single-process WM. Grant the candidate and checkpoint
+    /// directory explicitly. Named connections also need the socket directory.
+    #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+    pub fn procage_wm() -> Self {
+        Self::new(
+            ProtectionBackendKind::ProcageWm,
+            BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
+        )
+    }
+
+    /// One provider, one inherited role stream and the launch relay. No paths.
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    pub fn procage_provider() -> Self {
+        Self::procage_service(sophia_protocol::service_files::ServiceId::System)
+    }
+
+    /// The Session owner selects the service before the provider starts.
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    pub fn procage_service(service: sophia_protocol::service_files::ServiceId) -> Self {
+        Self::new(
+            ProtectionBackendKind::ProcageProvider(service),
+            BTreeSet::from([ProtectionDomainRole::ServiceProvider]),
+        )
+    }
+
+    /// Test one shell launch with a private role stream and no path grants.
+    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+    pub fn procage_shell_probe() -> Self {
+        Self::new(
+            ProtectionBackendKind::ProcageShellProbe,
+            BTreeSet::from([ProtectionDomainRole::MetadataShell]),
+        )
+    }
+
+    fn new(backend: ProtectionBackendKind, roles: BTreeSet<ProtectionDomainRole>) -> Self {
+        Self {
+            backend,
             roles,
             paths: Vec::new(),
             devices: Vec::new(),
             inherited_fds: [0, 1, 2].into_iter().collect(),
             network: ProtectionNetworkAccess::Denied,
             bubblewrap: PathBuf::from(DEFAULT_BUBBLEWRAP_PATH),
-        })
+        }
     }
 
     pub fn path(mut self, path: ProtectionPath) -> Result<Self, ProtectionDomainSpecError> {
@@ -347,6 +389,7 @@ fn validate_role_composition(
     for exclusive in [
         ProtectionDomainRole::ConfinedXApplication,
         ProtectionDomainRole::NamespaceClient,
+        ProtectionDomainRole::ServiceProvider,
     ] {
         if roles.contains(&exclusive)
             && let Some(conflicting) = roles.iter().copied().find(|role| *role != exclusive)
@@ -400,6 +443,12 @@ fn paths_overlap(first: &Path, second: &Path) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProtectionBackendKind {
     Bubblewrap,
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    ProcageProvider(sophia_protocol::service_files::ServiceId),
+    #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+    ProcageWm,
+    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+    ProcageShellProbe,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -440,14 +489,14 @@ impl fmt::Display for ProtectionDomainLaunchError {
 impl std::error::Error for ProtectionDomainLaunchError {}
 
 pub(crate) struct ProtectedProcess {
-    pub child: Child,
+    pub(super) child: super::process::ProcessHandle,
     /// The program inside, until it has ended.
     pub(super) inside: Option<InsideProcess>,
     pub evidence: ProtectionDomainEvidence,
     pub launch_reservation: Option<LaunchReservation>,
 }
 
-pub(crate) fn spawn_bubblewrap_with_io(
+pub(crate) fn spawn_protected_with_io(
     process: SupervisedProcessKind,
     launch: &ProcessLaunchSpec,
     domain: &ProtectionDomainSpec,
@@ -462,6 +511,27 @@ pub(crate) fn spawn_bubblewrap_with_io(
             process,
             required: required_role,
         });
+    }
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    if domain.backend != ProtectionBackendKind::Bubblewrap {
+        if stderr.is_some()
+            || pipes.is_some()
+            || exec_gate.is_some()
+            || domain.bubblewrap != Path::new(DEFAULT_BUBBLEWRAP_PATH)
+            || domain.inherited_fds != BTreeSet::from([0, 1, 2])
+            || !domain.devices.is_empty()
+        {
+            return Err(ProtectionDomainLaunchError::Spawn(
+                "unsupported Procage launch options".into(),
+            ));
+        }
+        return super::procage_darwin::spawn(launch, domain, channel);
+    }
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    if channel.as_ref().is_some_and(|c| c.role_stream.is_some()) {
+        return Err(ProtectionDomainLaunchError::Spawn(
+            "private role stream requires Procage".into(),
+        ));
     }
     let reservation = channel.as_ref().map(LaunchChannel::reservation);
     if launch
@@ -540,7 +610,7 @@ pub(crate) fn spawn_bubblewrap_with_io(
     let supervisor_pid = child.id();
     let (peer_pid, inside) = hold_started(&mut child)?;
     Ok(ProtectedProcess {
-        child,
+        child: super::process::ProcessHandle::Native(child),
         inside,
         launch_reservation: reservation,
         evidence: ProtectionDomainEvidence {
@@ -558,7 +628,7 @@ fn prepare_launch_host(command: &mut Command) {
 }
 
 /// The unspawned Bubblewrap command for one domain: every check
-/// `spawn_bubblewrap_with_io` makes after the role, the argument list, the process
+/// `spawn_protected_with_io` makes after the role, the argument list, the process
 /// group and the stdio nulling. The role check stays with the caller.
 /// `prepare_host` applies the caller's launch restrictions to both the
 /// version probe and the final command; existing roles leave them unchanged.
@@ -567,6 +637,11 @@ pub(crate) fn bubblewrap_command(
     domain: &ProtectionDomainSpec,
     prepare_host: fn(&mut Command),
 ) -> Result<Command, ProtectionDomainLaunchError> {
+    if domain.backend != ProtectionBackendKind::Bubblewrap {
+        return Err(ProtectionDomainLaunchError::Spawn(
+            "expected Bubblewrap domain".into(),
+        ));
+    }
     let program = PathBuf::from(&launch.program);
     if !program.is_absolute() || !program.is_file() {
         return Err(ProtectionDomainLaunchError::InvalidExecutable(program));
@@ -634,6 +709,7 @@ pub(crate) fn bubblewrap_command(
 
 fn required_role(process: SupervisedProcessKind) -> ProtectionDomainRole {
     match process {
+        SupervisedProcessKind::ServiceProvider => ProtectionDomainRole::ServiceProvider,
         SupervisedProcessKind::WindowManager => ProtectionDomainRole::SpatialPolicy,
         SupervisedProcessKind::PortalBroker => ProtectionDomainRole::PortalBroker,
         SupervisedProcessKind::MetadataBroker => ProtectionDomainRole::MetadataBroker,

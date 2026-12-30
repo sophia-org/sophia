@@ -12,6 +12,9 @@ pub(super) fn validate_catalog(
     for (name, endpoint) in approved {
         let (protocol, interface) = match (recipe.policy().profile, name.as_str()) {
             (_, "portal") => (EndpointProtocol::NineP2000L, "portal-client"),
+            (_, "services") if !recipe.policy().services.is_empty() => {
+                (EndpointProtocol::NineP2000L, "service-reader")
+            }
             (NamespaceRecipeProfile::Native, "application") => {
                 (EndpointProtocol::NineP2000L, "application")
             }

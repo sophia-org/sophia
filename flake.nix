@@ -5,7 +5,7 @@
     # The reviewed nixpkgs revision shared by the niltempus product flakes.
     nixpkgs.url = "github:NixOS/nixpkgs/c59305bab2065cfecc4944690d9eedbb56f3a9fa";
     crane.url = "github:ipetkov/crane";
-    # Supplies the exact toolchain rust-toolchain.toml names; nixpkgs has a newer one.
+    # Supplies the exact toolchain rust-toolchain.toml names.
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";

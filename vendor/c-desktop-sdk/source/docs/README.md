@@ -28,6 +28,7 @@ to do after an error.
 | [Output client ownership and recovery](guides/output-client.md) | Ownership and recovery in both SDKs. |
 | [Administrative client ownership and recovery](guides/admin-client.md) | Startup, catalogs and command custody. |
 | [Broker session](guides/broker-session.md) | Requests, responses and explicit retry. |
+| [Host services session](guides/service-session.md) | Providing and reading host facts such as processor and memory use. |
 | [Lock provider](guides/lock-provider.md) | The experimental lock codec, client and sealed images. |
 | [Experimental lock clients](guides/lock-client.md) | The lock provider session in both SDKs. |
 | [Experimental shared memory](shared-memory.md) | Storage for supervised processes; no role client uses it. |
@@ -47,6 +48,7 @@ their history.
 | [Output](parity/output.md) | Output. |
 | [Administration](parity/admin.md) | Administration. |
 | [Metadata broker](parity/broker.md) | Metadata broker. |
+| [Host services](parity/service.md) | Host services. |
 | [Portal](parity/portal.md) | Portal recipient and requester. |
 | [Lock](parity/lock.md) | Lock provider. |
 

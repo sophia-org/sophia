@@ -64,6 +64,135 @@ fn ring() -> Producer {
 }
 
 #[test]
+fn damage_needs_acceptance_of_this_exact_configure() {
+    use sophia_shell_protocol::pixel_ring::Damage;
+    let rect = |x, y, width, height| Damage {
+        x,
+        y,
+        width,
+        height,
+    };
+    let small = rect(17, 29, 64, 64);
+    let empty = rect(810, 528, 0, 0);
+    let newer = Configure {
+        serial: CONFIG.serial + 1,
+        ..CONFIG
+    };
+    let fill = |image: &mut [u8]| {
+        assert_eq!(image.len(), BYTES);
+        image.fill(255);
+        true
+    };
+    for scenario in 0..5 {
+        let mut p = ring();
+        let mut pixels = vec![0; BYTES];
+        let word = AtomicU64::new(0);
+        fn view<'a>(word: &'a AtomicU64, pixels: &'a mut [u8]) -> SlotView<'a> {
+            SlotView {
+                offset: STRIDE,
+                word,
+                pixels,
+            }
+        }
+        assert_eq!(
+            p.draw_with_damage(1, 13, view(&word, &mut pixels), small, |_| panic!()),
+            Err(Error::Invalid)
+        );
+        assert_eq!(word.load(Ordering::Relaxed), 0);
+        let first = p
+            .draw_with_damage(1, 13, view(&word, &mut pixels), rect(0, 0, 810, 528), fill)
+            .unwrap();
+        assert_eq!(first.encode(), row("offer"));
+        let mut outcome = row("accepted");
+        if scenario == 1 {
+            outcome[24] = 3; // refused
+            outcome[28] = 1;
+        } else if scenario == 2 {
+            // Same size, new Configure. The old result arrives late.
+            p.reconfigure(newer).unwrap();
+        }
+        p.receipt(&outcome).unwrap();
+        p.receipt(&row("released")).unwrap();
+        if scenario == 3 {
+            p.reconfigure(newer).unwrap();
+        }
+        assert_eq!(p.patch_base(0), None);
+        assert_eq!(p.patch_base(1), matches!(scenario, 0 | 4).then_some(13));
+        for invalid in [
+            rect(747, 29, 64, 64),
+            rect(17, 465, 64, 64),
+            rect(u32::MAX, 0, 1, 1),
+            rect(0, 1, 0, u32::MAX),
+            rect(811, 528, 0, 0),
+        ] {
+            assert_eq!(
+                p.draw_with_damage(1, 14, view(&word, &mut pixels), invalid, |_| panic!()),
+                Err(Error::Invalid)
+            );
+        }
+        if scenario == 4 {
+            assert_eq!(
+                p.draw_with_damage(1, 14, view(&word, &mut pixels), small, |_| false),
+                Err(Error::Abandoned)
+            );
+            assert_eq!(p.patch_base(1), None);
+            let full = p.draw(1, 14, view(&word, &mut pixels), fill).unwrap();
+            assert_eq!(full.source.generation, 6);
+            continue;
+        }
+        if scenario != 0 {
+            for partial in [empty, small] {
+                assert_eq!(
+                    p.draw_with_damage(1, 14, view(&word, &mut pixels), partial, |_| panic!()),
+                    Err(Error::Invalid)
+                );
+            }
+            let full = p.draw(1, 14, view(&word, &mut pixels), fill).unwrap();
+            assert_eq!(full.source.generation, 4);
+        } else {
+            let offer = p
+                .draw_with_damage(1, 14, view(&word, &mut pixels), small, |bytes| {
+                    for y in 29..93 {
+                        let start = (810 * y + 17) * 4;
+                        bytes[start..start + 64 * 4].fill(42);
+                    }
+                    true
+                })
+                .unwrap();
+            for (i, byte) in pixels.iter().enumerate() {
+                let (x, y) = (i / 4 % 810, i / 4 / 810);
+                assert_eq!(
+                    *byte,
+                    if (17..81).contains(&x) && (29..93).contains(&y) {
+                        42
+                    } else {
+                        255
+                    }
+                );
+            }
+            assert_eq!(offer.source.generation, 4);
+            assert_eq!(offer.damage, small);
+            let mut expected = row("offer");
+            expected[8] = 14;
+            expected[32..48].fill(0);
+            expected[32] = 17;
+            expected[36] = 29;
+            expected[40] = 64;
+            expected[44] = 64;
+            expected[56] = 4;
+            assert_eq!(offer.encode(), expected);
+            p.not_admitted(1, 14).unwrap();
+            assert_eq!(p.patch_base(1), None);
+            let no_change = p
+                .draw_with_damage(1, 15, view(&word, &mut pixels), empty, fill)
+                .unwrap();
+            assert_eq!(no_change.damage, empty);
+            assert_eq!(no_change.source.generation, 6);
+        }
+    }
+}
+
+#[test]
 fn full_frame_outcome_release_and_late_presentation() {
     let mut r = ring();
     let word = AtomicU64::new(0);
@@ -305,6 +434,59 @@ fn v2_request() -> Request {
 }
 
 #[test]
+fn growth_counts_the_header_and_respects_the_pixel_ceiling() {
+    // Same literal cases as C. Zero means that the Configure must be refused.
+    let cases: &[(u32, u32, u32, u64, u64)] = &[
+        (1, 1, 1, 4, 4),
+        (540, 352, 120, 33_177_600, 1_044_480),
+        (540, 352, 180, 33_177_600, 2_093_056),
+        (540, 352, 120, 760_320, 760_320),
+        (540, 352, 120, 760_316, 0),
+        (1_024, 255, 120, 33_177_600, 1_044_480),
+        (1_024, 256, 120, 33_177_600, 2_093_056),
+        (1_024, 511, 120, 33_177_600, 2_093_056),
+        (1_024, 512, 120, 33_177_600, 4_190_208),
+        (1_024, 1_023, 120, 33_177_600, 4_190_208),
+        (1_024, 1_024, 120, 33_177_600, 8_384_512),
+        (1_920, 1_080, 120, 33_177_600, 8_384_512),
+        (2_560, 1_440, 120, 33_177_600, 16_773_120),
+        (3_840, 2_160, 120, 33_177_600, 33_177_600),
+        (3_841, 1, 120, 33_177_600, 0),
+        (1, 2_161, 120, 33_177_600, 0),
+        (1, 1, 0, 33_177_600, 0),
+        (u32::MAX, u32::MAX, u32::MAX, 33_177_600, 0),
+    ];
+    for &(width, height, scale, limit, capacity) in cases {
+        let config = Configure {
+            width,
+            height,
+            scale,
+            ..CONFIG
+        };
+        let mut channel = row("settings");
+        channel[40..48].copy_from_slice(&limit.to_le_bytes());
+        for (settings, slots, mut expected) in [
+            (Settings::read(&channel), 3, row("request")),
+            (
+                Settings::accept_stall_and_session_loss_v2(&channel),
+                2,
+                v2_row("request"),
+            ),
+        ] {
+            let grant = settings.unwrap().ready(&row("ready")).unwrap();
+            let request = grant.request_growth(config, 7, slots);
+            if capacity == 0 {
+                assert!(matches!(request, Err(Error::Invalid)), "{config:?}");
+                continue;
+            }
+            expected[56..64].copy_from_slice(&u64::from(slots).to_le_bytes());
+            expected[64..72].copy_from_slice(&capacity.to_le_bytes());
+            assert_eq!(request.unwrap().encode(), expected, "{config:?}");
+        }
+    }
+}
+
+#[test]
 fn caller_minimum_is_independent_of_shape() {
     use sophia_application_client::pixels::{COOPERATIVE_MINIMUM, meets_minimum};
     assert_eq!(COOPERATIVE_MINIMUM, 0);
@@ -431,9 +613,11 @@ fn resize_keeps_the_release_and_limits_the_draw_slice() {
         assert_eq!(p.reconfigure(bad), Err(Error::Invalid));
     }
     assert_eq!(p.dimensions(), (540, 352));
+    assert_eq!(p.resume_answered(), Err(Error::Stale));
     p.reconfigure(larger).unwrap();
     assert!(!p.free(1));
     p.receipt(&row("accepted")).unwrap();
+    assert_eq!(p.resume_answered(), Err(Error::Busy));
     assert_eq!(p.not_admitted(1, 13), Err(Error::Stale));
     p.receipt(&row("released")).unwrap();
     let offer = p
@@ -475,6 +659,34 @@ fn resize_keeps_the_release_and_limits_the_draw_slice() {
         )
         .unwrap();
     assert_eq!(next.source.generation, 6);
+
+    // Acceptance arrived after reconfigure. Recovery selects the accepted
+    // slot's geometry, without restoring its old bytes or generation.
+    p.not_admitted(1, 15).unwrap();
+    p.resume_answered().unwrap();
+    assert_eq!(p.patch_base(1), None);
+    assert_eq!(p.reconfigure(larger), Err(Error::Stale));
+    let back = p
+        .draw(
+            1,
+            16,
+            SlotView {
+                offset: STRIDE,
+                word: &word,
+                pixels: &mut bytes,
+            },
+            |pixels| pixels.len() == size,
+        )
+        .unwrap();
+    assert_eq!(
+        (
+            back.configure,
+            back.width,
+            back.height,
+            back.source.generation
+        ),
+        (11, 540, 352, 8)
+    );
 }
 
 #[test]
@@ -506,4 +718,70 @@ fn v2_hello_matches_only_the_expected_application_packet() {
         }
     }
     assert_eq!((matched, different), (1, 15));
+}
+
+#[test]
+fn a_budget_refusal_allows_one_strictly_smaller_fresh_request() {
+    for version in [b'1', b'2'] {
+        for (growth, limit) in [(true, 2), (false, 3), (false, 2)] {
+            let mut input = row("settings");
+            input[64] = limit;
+            let channel = if version == b'1' {
+                Settings::read(&input)
+            } else {
+                Settings::accept_stall_and_session_loss_v2(&input)
+            }
+            .unwrap()
+            .ready(&row("ready"))
+            .unwrap();
+            let make = || {
+                if growth {
+                    channel.request_growth(CONFIG, 7, 3)
+                } else {
+                    channel.request(CONFIG, 7, 3)
+                }
+                .unwrap()
+            };
+            let mut granted = row("granted");
+            let mut source = row("source");
+            granted[7] = version;
+            source[7] = version;
+            let mut refused = [0; 120];
+            refused[..40].copy_from_slice(&granted[..40]);
+            refused[8] = 3;
+            refused[56] = 8;
+            refused[64] = 7;
+            for reason in 1..=5 {
+                refused[104] = reason;
+                for wrong in [16, 24, 32, 64] {
+                    let mut bad = refused;
+                    bad[wrong] += 1;
+                    assert!(matches!(make().retry_exact(&bad, 8), Err(Error::Stale)));
+                }
+                if reason > 2 || (!growth && limit == 2) {
+                    assert!(make().retry_exact(&refused, 8).unwrap().is_none());
+                    continue;
+                }
+                assert!(matches!(make().retry_exact(&refused, 7), Err(Error::Stale)));
+                let smaller = || make().retry_exact(&refused, 8).unwrap().unwrap();
+                let mut exact = row("request");
+                exact[7] = version;
+                exact[40] = 8;
+                exact[56] = 2;
+                assert_eq!(smaller().encode(), exact);
+                granted[64] = 8;
+                granted[56] = 8;
+                assert!(matches!(
+                    smaller().bind(&granted, &source),
+                    Err(Error::Stale)
+                ));
+                granted[56] = 9;
+                smaller().bind(&granted, &source).unwrap();
+                let mut again = refused;
+                again[56] = 9;
+                again[64] = 8;
+                assert!(smaller().retry_exact(&again, 9).unwrap().is_none());
+            }
+        }
+    }
 }

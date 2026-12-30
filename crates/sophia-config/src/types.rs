@@ -288,6 +288,8 @@ pub struct DesktopComponents {
     pub shell_components: Vec<crate::ShellComponentConfig>,
     /// The session lock's renderer, if the operator chose one.
     pub lock_provider: Option<crate::LockProviderConfig>,
+    /// At most one for each service.
+    pub service_providers: Vec<crate::ServiceProviderConfig>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

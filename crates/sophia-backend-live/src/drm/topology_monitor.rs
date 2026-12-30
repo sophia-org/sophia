@@ -21,7 +21,7 @@ const DRM_TOPOLOGY_MONITOR_POLL_MSEC: i64 = 50;
 const DRM_TOPOLOGY_MONITOR_BATCH_MAX_EVENTS: usize = 256;
 
 fn saturating_increment(counter: &AtomicU64) {
-    let _ = counter.fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+    let _ = counter.try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
         Some(value.saturating_add(1))
     });
 }

@@ -54,5 +54,13 @@ drm-hotplug = ["dep:rustix", "dep:udev"]
 libinput-events = ["dep:input", "dep:rustix"]
 seat-control = ["dep:libseat", "dep:rustix", "dep:udev", "dep:sophia-seat-device"]
 
+[[test]]
+name = "head_selection_allocations"
+harness = false
+
+[[test]]
+name = "preview_inventory_allocations"
+harness = false
+
 [lints]
 workspace = true

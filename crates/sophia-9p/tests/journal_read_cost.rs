@@ -1,13 +1,14 @@
 //! Separate completed-read payload allocation from encoding into retained storage.
 //! Guard against buffer growth and allocations on warmed encoding and pending reads.
+//! Without the test harness, whose own thread allocates too and would be counted.
 use sophia_9p::journal::{Journal, JournalBounds};
 use sophia_9p::{ReadOutcome, Reply, Tag, wire};
 
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
-#[test]
-fn completed_journal_read_cost_preserves_bytes_and_retention() {
+/// Completed reads preserve bytes and retention at the expected cost.
+fn main() {
     for (records, offset, count) in [
         (1, 0, 256),
         (4, 0, 1024),

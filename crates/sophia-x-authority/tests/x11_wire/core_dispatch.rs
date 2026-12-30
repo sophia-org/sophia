@@ -422,7 +422,7 @@ fn x11_dispatch_reports_us_keyboard_mapping_for_minimal_server() {
     assert_eq!(read_u16(XByteOrder::LittleEndian, &encoded[0][2..4]), 3);
     assert_eq!(read_u32(XByteOrder::LittleEndian, &encoded[0][4..8]), 28);
     let keysyms = encoded[0][32..]
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .map(|bytes| read_u32(XByteOrder::LittleEndian, bytes))
         .collect::<Vec<_>>();
     assert_eq!(
@@ -460,7 +460,7 @@ fn x11_dispatch_reports_evdev_navigation_keysyms() {
     assert_eq!(encoded.len(), 1);
     assert_eq!(encoded[0][1], 7);
     let keysyms = encoded[0][32..]
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .map(|bytes| read_u32(XByteOrder::LittleEndian, bytes))
         .collect::<Vec<_>>();
     assert_eq!(

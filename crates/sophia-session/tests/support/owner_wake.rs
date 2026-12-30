@@ -5,9 +5,10 @@
 #![cfg(test)]
 
 use super::*;
+use crate::live_session::SessionSender;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{TrySendError, sync_channel};
 use std::thread;
 
 const LONG: Duration = Duration::from_secs(30);

@@ -127,7 +127,7 @@ impl Exchange {
             Purpose::Admit => b'A',
         };
         packet[9..41].copy_from_slice(&s.seat);
-        for (dst, value) in packet[41..73].chunks_exact_mut(8).zip([
+        for (dst, value) in packet[41..73].as_chunks_mut::<8>().0.iter_mut().zip([
             s.session,
             s.policy.commands.generation,
             s.attempt,

@@ -139,7 +139,7 @@ fn decode_glx(context: XWireClientContext, bytes: &[u8]) -> Result<XWireRequest,
             // record. A name Sophia does not implement is ignored rather than
             // refused: a client may legitimately ask for more than it needs.
             let (mut width, mut height, mut largest) = (0, 0, false);
-            for pair in bytes[20..].chunks_exact(8) {
+            for pair in bytes[20..].as_chunks::<8>().0 {
                 let name = context.byte_order.u32(&pair[0..4]);
                 let value = context.byte_order.u32(&pair[4..8]);
                 match name {
@@ -173,7 +173,7 @@ fn decode_glx(context: XWireClientContext, bytes: &[u8]) -> Result<XWireRequest,
             // record, as CreatePbuffer does. Only the texture target changes
             // what the server must decide; the rest belong to the binding.
             let (mut target, mut format, mut mipmap) = (None, None, None);
-            for pair in bytes[24..].chunks_exact(8) {
+            for pair in bytes[24..].as_chunks::<8>().0 {
                 let value = context.byte_order.u32(&pair[4..8]);
                 match context.byte_order.u32(&pair[0..4]) {
                     X_GLX_TEXTURE_TARGET_ATTRIBUTE => target = Some(value),

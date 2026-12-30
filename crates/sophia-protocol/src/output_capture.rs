@@ -50,7 +50,7 @@ impl OutputCaptureFrameInfo {
             1,
         ];
         let mut record = [0; OUTPUT_CAPTURE_RECORD_LEN];
-        for (word, bytes) in words.into_iter().zip(record.chunks_exact_mut(8)) {
+        for (word, bytes) in words.into_iter().zip(record.as_chunks_mut::<8>().0) {
             bytes.copy_from_slice(&word.to_le_bytes());
         }
         Some(record)
@@ -61,8 +61,8 @@ impl OutputCaptureFrameInfo {
             return None;
         }
         let mut words = [0u64; 8];
-        for (word, bytes) in words.iter_mut().zip(record.chunks_exact(8)) {
-            *word = u64::from_le_bytes(bytes.try_into().ok()?);
+        for (word, bytes) in words.iter_mut().zip(record.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*bytes);
         }
         let info = Self {
             output: OutputId::from_raw(words[1]),

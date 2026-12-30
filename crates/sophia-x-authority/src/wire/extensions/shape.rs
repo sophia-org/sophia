@@ -116,7 +116,7 @@ fn decode_shape(
 
 fn decode_shape_rectangles(byte_order: XByteOrder, bytes: &[u8]) -> Vec<Rect> {
     bytes
-        .chunks_exact(8)
+        .as_chunks::<8>().0.iter()
         .map(|rectangle| Rect {
             x: i32::from(byte_order.i16(&rectangle[0..2])),
             y: i32::from(byte_order.i16(&rectangle[2..4])),

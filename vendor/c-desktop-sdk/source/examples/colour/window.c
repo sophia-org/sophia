@@ -11,10 +11,11 @@ struct view {
 
 struct window {
     struct session *session;
+    struct growth growth;
     struct controls controls;
     struct sm_px_configure latest;
     struct view queue[QUEUE];
-    unsigned count;
+    unsigned count, painted, accepted_colour;
     uint64_t frame, retry, closing;
     unsigned backoff;
     int pending_write, retiring;
@@ -36,19 +37,49 @@ static int submit(struct window *w)
                                   w->offer, sizeof w->offer);
 }
 
+static int fits(const struct sm_px_producer *, const struct sm_px_configure *, size_t);
+
+static int unchanged(void *context, unsigned char *pixels, size_t bytes)
+{
+    (void)context;
+    (void)pixels;
+    (void)bytes;
+    return 1;
+}
+
 static int draw(struct window *w)
 {
-    struct sm_px_producer *p = &w->session->producer;
+    struct sm_px_producer *p = w->growth.active;
     if (w->closing || !w->count || w->pending_write || !sm_px_free(p, SLOT))
         return 0;
+    /* The resize was refused. Input tagged with it still changes the
+     * last answered image. Never retry the refused request for input. */
+    while (w->count && w->queue[0].size.serial == w->growth.refused) {
+        if (p->answered && w->queue[0].colour != w->accepted_colour)
+            break;
+        --w->count;
+        memmove(w->queue, w->queue + 1, w->count * sizeof w->queue[0]);
+    }
+    if (!w->count)
+        return 0;
     struct view view = w->queue[0];
+    int fallback = view.size.serial == w->growth.refused;
+    if (fallback && sm_px_resume_answered(p))
+        return -1;
+    if (!fallback && !fits(p, &view.size, p->capacity))
+        return grow(&w->growth, view.size);
     --w->count;
     memmove(w->queue, w->queue + 1, w->count * sizeof view);
-    if (view.size.serial != p->configure && sm_px_reconfigure(p, view.size))
+    if (!fallback && view.size.serial != p->configure && sm_px_reconfigure(p, view.size))
         return -1;
+    /* A solid colour changes every pixel, or none after coalescing. */
+    int same = sm_px_patch_base(p, SLOT) == w->frame && view.colour == w->painted;
+    struct sm_px_rect d = {0, 0, same ? 0 : p->width, same ? 0 : p->height};
     if (w->frame == UINT64_MAX ||
-        sm_px_draw_mapped(p, SLOT, ++w->frame, paint, &view.colour, w->offer))
+        sm_px_draw_mapped_with_damage(p, SLOT, ++w->frame, d, same ? unchanged : paint,
+                                      &view.colour, w->offer))
         return -1;
+    w->painted = view.colour;
     report("COLOUR frame frame=%" PRIu64 " configure=%" PRIu64 " width=%u height=%u colour=%u",
            w->frame, p->configure, p->width, p->height, view.colour);
     w->pending_write = 1;
@@ -59,9 +90,15 @@ static int draw(struct window *w)
 static int receipt(struct window *w, const struct sophia_app_result *r)
 {
     struct sm_px_record record;
-    if (sm_px_receipt(&w->session->producer, r->data, r->bytes, &record))
+    if (sm_px_receipt(w->growth.active, r->data, r->bytes, &record))
         return -1;
     const uint64_t *v = record.value;
+    /* This client waits for Released before painting the next frame. */
+    if (record.kind == PX_OUTCOME && v[PX_RESULT] == 4)
+        w->accepted_colour = w->painted;
+    /* A presentation may free the last answer place. */
+    if (record.kind == PX_PRESENTED && w->growth.stage == ASKING && w->growth.retry)
+        w->growth.retry = now_ms();
     if (record.kind == PX_OUTCOME)
         report("COLOUR outcome frame=%" PRIu64 " result=%s", v[PX_FRAME],
                v[PX_RESULT] == 4 ? "Accepted" : v[PX_RESULT] == 2 ? "Superseded" : "Refused");
@@ -76,13 +113,25 @@ static int receipt(struct window *w, const struct sophia_app_result *r)
     return sophia_app_read_pixel(&w->session->app, SOPHIA_APP_FRAMES, w->latest.window);
 }
 
-static int fits(const struct sm_px_producer *p, const struct sm_px_configure *size)
+static int fits(const struct sm_px_producer *p, const struct sm_px_configure *size, size_t capacity)
 {
     const uint64_t *limits = p->channel.value;
     uint64_t x = ((uint64_t)size->width * size->scale + 60) / 120;
     uint64_t y = ((uint64_t)size->height * size->scale + 60) / 120;
     return x <= limits[PX_MAX_WIDTH] && y <= limits[PX_MAX_HEIGHT] &&
-           sm_px_image_bytes(p->capacity, x ? x : 1, y ? y : 1);
+           sm_px_image_bytes(capacity, x ? x : 1, y ? y : 1);
+}
+
+/* A pending pixel operation or Ack can return ESTALE before End.
+ * Require Retired for this window on app-v1. Read it only once. */
+static int await_retired(struct window *w)
+{
+    if (w->retiring)
+        return 0;
+    if (!w->closing)
+        w->closing = now_ms() + 5000;
+    w->retiring = 1;
+    return sophia_app_read(&w->session->app, 0);
 }
 
 static int event(struct window *w, const struct sophia_app_record *e)
@@ -91,16 +140,15 @@ static int event(struct window *w, const struct sophia_app_record *e)
     uint64_t id = w->latest.window;
     if (e->kind == SOPHIA_APP_END) {
         report("COLOUR close serial=%" PRIu64 " reason=End cause=%u", e->serial, e->cause);
-        w->closing = now_ms() + 5000;
-        w->retiring = 1;
-        return sophia_app_read(app, 0);
+        return await_retired(w);
     }
     enum action action;
     if (e->kind == SOPHIA_APP_CONFIGURE) {
         w->latest = (struct sm_px_configure){id, e->serial, e->width, e->height, e->scale};
         report("COLOUR configure serial=%" PRIu64 " width=%u height=%u scale=%u",
                e->serial, e->width, e->height, e->scale);
-        action = fits(&w->session->producer, &w->latest) ? REDRAW : CLOSE;
+        action = fits(w->growth.active, &w->latest,
+                      w->growth.active->channel.value[PX_MAX_SLOT_BYTES]) ? REDRAW : CLOSE;
     } else {
         action = input(&w->controls, e);
         if (e->kind == SOPHIA_APP_FOCUS)
@@ -139,9 +187,12 @@ static int refused(struct window *w, uint32_t error)
             w->backoff *= 2;
         return 0;
     }
-    struct sm_px_producer *p = &w->session->producer;
-    if (error != SOPHIA_9P_ESTALE || p->configure >= w->latest.serial ||
-        sm_px_not_admitted(p, SLOT, w->frame))
+    struct sm_px_producer *p = w->growth.active;
+    if (error != SOPHIA_9P_ESTALE)
+        return -1;
+    if (p->configure >= w->latest.serial)
+        return await_retired(w);
+    if (sm_px_not_admitted(p, SLOT, w->frame))
         return -1;
     report("COLOUR stale frame=%" PRIu64 " configure=%" PRIu64, w->frame, p->configure);
     w->pending_write = 0;
@@ -153,9 +204,23 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
     struct sophia_app_client *app = &w->session->app;
     uint64_t id = w->latest.window;
     /* Retire makes window files stale while app-v1 still owes Retired. */
+    if (r->file == SOPHIA_APP_PIXEL_RING) {
+        if (w->closing)
+            return 0;
+        /* Growth handles an already discarded ring locally. */
+        int rc = growth_reply(&w->growth, r, status);
+        return rc && status && r->remote_error == SOPHIA_9P_ESTALE ? await_retired(w) : rc;
+    }
     if (w->closing && r->file == SOPHIA_APP_FRAMES)
         return 0;
     if (status) {
+        if (r->file == SOPHIA_APP_MAIN && r->op == SOPHIA_APP_WRITE && w->retiring &&
+            r->remote_error == SOPHIA_9P_ENOENT)
+            return sophia_app_read(app, 0); /* Policy ended it before our Retire. */
+        if (r->remote_error == SOPHIA_9P_ESTALE &&
+            ((r->file == SOPHIA_APP_EVENTS && r->op == SOPHIA_APP_WRITE) ||
+             (r->file == SOPHIA_APP_FRAMES && r->op == SOPHIA_APP_READ)))
+            return await_retired(w);
         if (r->file == SOPHIA_APP_FRAMES && r->op == SOPHIA_APP_WRITE)
             return refused(w, r->remote_error);
         return -1;
@@ -163,6 +228,8 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
     if (r->file == SOPHIA_APP_EVENTS) {
         if (r->op == SOPHIA_APP_READ)
             return event(w, &r->record);
+        if (r->op == SOPHIA_APP_WRITE && w->retiring)
+            return 0;
         if (r->op == SOPHIA_APP_WRITE && !w->closing)
             return sophia_app_read(app, id);
         if (r->op == SOPHIA_APP_WRITE && !w->retiring) {
@@ -196,6 +263,8 @@ static int dispatch(struct window *w, const struct sophia_app_result *r, int sta
 int run_window(struct session *s)
 {
     struct window w = {.session = s, .latest = s->first, .frame = 12};
+    w.growth = (struct growth){.session = s, .active = &s->producer,
+                               .other = &s->spare, .number = s->producer.request};
     uint64_t id = w.latest.window;
     struct sophia_app_client *app = &s->app;
     redraw(&w);
@@ -218,18 +287,24 @@ int run_window(struct session *s)
             if (done)
                 return 0;
         }
-        if (draw(&w) || (w.closing && now_ms() >= w.closing))
+        if ((!w.closing && growth_tick(&w.growth)) || draw(&w) || (w.closing && now_ms() >= w.closing))
             return -1;
         if (!w.closing && w.retry && now_ms() >= w.retry && submit(&w))
             return -1;
-        struct pollfd p[] = {interest(app->wire), {s->image, POLLIN, 0}};
-        if (wait_until(p, 2, w.closing ? w.closing : w.retry) < 0)
+        int receiving = !w.closing && w.growth.stage == SOURCE;
+        struct pollfd p[] = {interest(app->wire), {s->image, receiving ? POLLIN : 0, 0}};
+        uint64_t wake = w.closing ? w.closing : w.retry;
+        if (!w.closing && w.growth.deadline && (!wake || w.growth.deadline < wake))
+            wake = w.growth.deadline;
+        if (!w.closing && w.growth.retry && (!wake || w.growth.retry < wake))
+            wake = w.growth.retry;
+        if (wait_until(p, 2, wake) < 0)
             return -1;
         if (p[1].revents & POLLHUP) {
             report("COLOUR disconnected");
             return 0;
         }
-        if (p[1].revents)
+        if (p[1].revents && (!receiving || p[1].revents != POLLIN || growth_source(&w.growth)))
             return -1;
     }
 }

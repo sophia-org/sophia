@@ -6,6 +6,10 @@
 
 mod batch;
 mod candidate;
+#[cfg(feature = "experimental-panel-sheet")]
+pub mod panel_sheet;
+#[cfg(feature = "experimental-panel-transfer")]
+pub mod panel_trial;
 pub use batch::{ContentBatchItem, ShellBatchItem};
 mod custody;
 mod frame_stream;
@@ -1152,7 +1156,10 @@ impl ShellConnection {
     }
 }
 
-/// Borrow the role socket for readiness monitoring only. Do not read, write,
+/// Borrow for readiness monitoring. Only the private r17 sheet profile
+/// additionally permits querying socket type, peer pidfd and the control
+/// socket’s fstat identity to verify the same socket at receipt.
+/// The SDK retains exclusive I/O. Do not read, write,
 /// close, duplicate or change its flags outside the SDK. The connection keeps
 /// ownership; unregister it from an external event loop before dropping it.
 impl AsFd for ShellConnection {

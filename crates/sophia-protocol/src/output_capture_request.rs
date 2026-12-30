@@ -17,7 +17,7 @@ impl OutputCaptureRequest {
         let mut bytes = [0; CAPTURE_REQUEST_LEN];
         for (value, bytes) in [1, self.serial, self.output.raw()]
             .into_iter()
-            .zip(bytes.chunks_exact_mut(8))
+            .zip(bytes.as_chunks_mut::<8>().0)
         {
             bytes.copy_from_slice(&value.to_le_bytes());
         }

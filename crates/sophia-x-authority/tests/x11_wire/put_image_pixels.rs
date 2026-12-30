@@ -102,8 +102,8 @@ impl ImageUploadFixture {
                 },
             )
             .unwrap()
-            .chunks_exact(4)
-            .map(|p| u32::from_le_bytes(p.try_into().unwrap()) & 0x00ffffff)
+            .as_chunks::<4>().0.iter()
+            .map(|p| u32::from_le_bytes(*p) & 0x00ffffff)
             .collect()
     }
 }

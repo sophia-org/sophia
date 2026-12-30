@@ -284,8 +284,8 @@ fn x11_image_text_updates_bounded_xrgb_cpu_pixels() {
     assert!(
         snapshot
             .bytes
-            .chunks_exact(4)
-            .any(|pixel| pixel != [0, 0, 0, 0])
+            .as_chunks::<4>().0.iter()
+            .any(|pixel| *pixel != [0, 0, 0, 0])
     );
     assert_eq!(
         response.transactions[0].target_buffer(),

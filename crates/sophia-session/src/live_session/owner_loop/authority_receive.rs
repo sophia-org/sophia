@@ -80,6 +80,13 @@
             plan.cap(wait, R::Service);
         }
     }
+    // Their deadlines are seconds long, which the maintenance budget covers.
+    if let Some(services) = services.as_ref() {
+        services.visit_poll_fds(|fd| shell_wires.push(fd));
+    }
+    if let Some(components) = active_components {
+        components.visit_service_poll_fds(|fd| shell_wires.push(fd));
+    }
     if let Some(wait) = layout.lock_focus.wait(now) {
         plan.cap(wait, R::Service);
     }

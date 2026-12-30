@@ -49,7 +49,7 @@ impl CaptureRequestQueue {
     pub fn new(fence: PortalExecutionFence) -> Self {
         Self {
             owner: NEXT_OWNER
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
                 .expect("capture request owner identities exhausted"),
             fence,
             state: Mutex::new(State {

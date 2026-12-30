@@ -70,6 +70,8 @@ fn no_role_admits_a_peer_without_its_domain() {
         PolicyRole::Lock,
         PolicyRole::Broker,
         PolicyRole::Shell,
+        PolicyRole::ServiceProvider,
+        PolicyRole::ServiceReader,
     ] {
         let directory = unique_directory("no-domain");
         let peer = current_peer();
@@ -128,7 +130,12 @@ fn a_metadata_bearing_role_admits_only_evidence_carrying_its_role() {
 /// role's domain cannot stand in, and their own admits the exact peer.
 #[test]
 fn blind_roles_admit_only_evidence_carrying_their_role() {
-    for role in [PolicyRole::Wm, PolicyRole::Output, PolicyRole::Lock] {
+    for role in [
+        PolicyRole::Wm,
+        PolicyRole::Output,
+        PolicyRole::Lock,
+        PolicyRole::ServiceProvider,
+    ] {
         let directory = unique_directory("blind-evidence");
         let peer = current_peer();
         let mut endpoint =
@@ -308,11 +315,15 @@ fn every_role_has_its_own_socket_and_environment_variable() {
     ];
 
     let mut names = roles.map(PolicyRole::socket_file_name).to_vec();
+    names.extend([
+        PolicyRole::ServiceProvider.socket_file_name(),
+        PolicyRole::ServiceReader.socket_file_name(),
+    ]);
     names.sort_unstable();
     names.dedup();
     assert_eq!(
         names.len(),
-        roles.len(),
+        roles.len() + 2,
         "socket file names must be distinct"
     );
 
@@ -320,6 +331,11 @@ fn every_role_has_its_own_socket_and_environment_variable() {
     envs.sort_unstable();
     envs.dedup();
     assert_eq!(envs.len(), roles.len(), "socket env vars must be distinct");
+    // A launch is a provider or a reader, never both, so these share a name.
+    for role in [PolicyRole::ServiceProvider, PolicyRole::ServiceReader] {
+        assert_eq!(role.socket_env(), "SOPHIA_SERVICE_9P_SOCKET");
+        assert!(!envs.contains(&role.socket_env()));
+    }
     assert_eq!(PolicyRole::Wm.socket_env(), "SOPHIA_WM_9P_SOCKET");
     assert_eq!(PolicyRole::Shell.socket_env(), "SOPHIA_SHELL_9P_SOCKET");
 

@@ -665,11 +665,8 @@ fn composition_evidence_metrics(
         checksum = evidence_hash(checksum, position.x.to_bits());
         checksum = evidence_hash(checksum, position.y.to_bits());
         nonzero_evidence = nonzero_evidence.saturating_add(1);
-        for bytes in cursor_asset.digest().bytes().chunks_exact(8) {
-            checksum = evidence_hash(
-                checksum,
-                u64::from_le_bytes(bytes.try_into().expect("eight-byte digest chunk")),
-            );
+        for bytes in cursor_asset.digest().bytes().as_chunks::<8>().0 {
+            checksum = evidence_hash(checksum, u64::from_le_bytes(*bytes));
         }
     }
     (nonzero_evidence, checksum)
@@ -709,14 +706,14 @@ fn compose_software_cursor_clipped(
         .chunks_exact(width.saturating_mul(4))
         .enumerate()
     {
-        for (column, color) in pixels.chunks_exact(4).enumerate() {
+        for (column, color) in pixels.as_chunks::<4>().0.iter().enumerate() {
             if color[3] == 0 {
                 continue;
             }
             let x = origin_x.saturating_add(i32::try_from(column).unwrap_or(i32::MAX));
             let y = origin_y.saturating_add(i32::try_from(row).unwrap_or(i32::MAX));
             if rect_contains_point(clip, x, y) {
-                blend_premultiplied_pixel(frame, x, y, color.try_into().expect("four-byte pixel"));
+                blend_premultiplied_pixel(frame, x, y, *color);
             }
         }
     }
@@ -788,18 +785,18 @@ fn cpu_frame_metrics(bytes: &[u8]) -> (usize, u64) {
     // the existing presentation evidence.
     let mut checksum = 0xcbf2_9ce4_8422_2325u64;
     let mut nonzero_pixel_bytes = 0usize;
-    let mut words = bytes.chunks_exact(std::mem::size_of::<u64>());
-    for word_bytes in words.by_ref() {
+    let (words, remainder) = bytes.as_chunks::<8>();
+    for word_bytes in words {
         nonzero_pixel_bytes = nonzero_pixel_bytes.saturating_add(
             word_bytes
                 .iter()
                 .map(|byte| usize::from(*byte != 0))
                 .sum::<usize>(),
         );
-        let word = u64::from_le_bytes(word_bytes.try_into().expect("exact u64 chunk"));
+        let word = u64::from_le_bytes(*word_bytes);
         checksum = (checksum ^ word).wrapping_mul(0x100_0000_01b3);
     }
-    for byte in words.remainder() {
+    for byte in remainder {
         nonzero_pixel_bytes = nonzero_pixel_bytes.saturating_add(usize::from(*byte != 0));
         checksum = (checksum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
     }
@@ -886,7 +883,12 @@ fn compose_layer_clipped(
             continue;
         };
         if layer.buffer.format == LIVE_RENDERER_SCANOUT_FORMAT_ARGB8888 {
-            for (dst, src) in target.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
+            for (dst, src) in target
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(source.as_chunks::<4>().0)
+            {
                 let inverse = u16::from(255 - src[3]);
                 for channel in 0..3 {
                     dst[channel] = (u16::from(src[channel])
