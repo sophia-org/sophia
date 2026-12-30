@@ -1,14 +1,19 @@
-tree 4e7cde666d4230426dbb323bf9913cff90b588e5
-parent 5fcded53adcaf8279612bc7eb3224d49140982f3
-author Mason Austin Green <mason@greenm01.net> 1798603685 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798603807 -0500
+tree f79445d91426ad8f75a0c1cedfd1e640fb3822c4
+parent ba5d8de7a8299dcb5b94a8114a96d7dfb6c90323
+author Mason Austin Green <mason@greenm01.net> 1798636489 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798636489 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazSEIBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLt9QEA+G/GTXE6w+jlBcjKpPQn
- QeVtbOnizsFPlkAPoRpaSQsBAMaCChZpPRF4LIDoBvN4Yo03ioZ98Yagb9+DyuHG
- m3wI
- =8hgH
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUDyhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJ3vwEAiSKwgfe+uCoNaKN3x2Yb
+ ZzzbwAgGh5YvHjqMpgvfShcBAOkYMQpRd07EMsdBQHCfLABvYE0gq64y4sRbbl6O
+ plwC
+ =M9YQ
  -----END PGP SIGNATURE-----
 
-Add a C reader for programs that a namespace recipe starts (t110)
+Add the battery service in contract revision 2 (t110)
+
+A provider publishes one combined battery and a reader follows each
+service separately. Both offer revisions 1 and 2, so an owner that knows
+only revision 1 still serves system facts. sophia_service_init now takes
+a provider's service. The Rust SDK has the matching change.

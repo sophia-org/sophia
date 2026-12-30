@@ -41,6 +41,21 @@ const SDK_SAMPLE: sdk::protocol::State =
         swap: None,
     });
 
+const BATTERY: ServiceState<BatteryFacts> = ServiceState::Available(BatteryFacts {
+    charge_permille: Some(805),
+    flow: Some(BatteryFlow::Discharging),
+    external_power: Some(false),
+    time_left_seconds: None,
+});
+
+const SDK_BATTERY: sdk::protocol::State<sdk::protocol::BatteryFacts> =
+    sdk::protocol::State::Available(sdk::protocol::BatteryFacts {
+        charge_permille: Some(805),
+        flow: Some(sdk::protocol::BatteryFlow::Discharging),
+        external_power: Some(false),
+        time_left_seconds: None,
+    });
+
 enum Program<'a> {
     Idle,
     /// One of the ignored tests below.
@@ -197,7 +212,20 @@ impl Session {
 fn a_value_crosses_two_sandboxes_and_leaves_with_its_provider() {
     // The reader's first connection is refused, then it signs in properly.
     let reader = Program::Child("reader_child");
-    exchange("value", Program::Child("provider_child"), reader, 2);
+    exchange(
+        "value",
+        ServiceId::System,
+        Program::Child("provider_child"),
+        reader,
+        2,
+    );
+}
+
+#[test]
+fn a_battery_crosses_two_sandboxes_and_leaves_with_its_provider() {
+    let provider = Program::Child("battery_provider_child");
+    let reader = Program::Child("battery_reader_child");
+    exchange("battery", ServiceId::Battery, provider, reader, 1);
 }
 
 #[test]
@@ -205,19 +233,37 @@ fn a_value_crosses_two_sandboxes_and_leaves_with_its_provider() {
 fn the_c_and_rust_clients_understand_each_other() {
     let peer = PathBuf::from(std::env::var_os("SOPHIA_SERVICE_C_SDK_PEER").expect("C SDK peer"));
     let reader = Program::Child("reader_child");
-    exchange("c-provider", Program::Peer(&peer), reader, 2);
+    exchange(
+        "c-provider",
+        ServiceId::System,
+        Program::Peer(&peer),
+        reader,
+        2,
+    );
     let provider = Program::Child("provider_child");
-    exchange("c-reader", provider, Program::Peer(&peer), 1);
+    exchange(
+        "c-reader",
+        ServiceId::System,
+        provider,
+        Program::Peer(&peer),
+        1,
+    );
 }
 
-/// Passes `SAMPLE` from one program to the other. The reader connects
-/// `connections` times.
-fn exchange(label: &str, provider: Program<'_>, reader: Program<'_>, connections: usize) {
+/// Passes the service's sample from one program to the other. The reader
+/// connects `connections` times.
+fn exchange(
+    label: &str,
+    service: ServiceId,
+    provider: Program<'_>,
+    reader: Program<'_>,
+    connections: usize,
+) {
     let mut session = Session::new(label);
-    let mut provider = session.launch(ServiceAccess::Provider(ServiceId::System), provider);
+    let mut provider = session.launch(ServiceAccess::Provider(service), provider);
     // This process is not the one launched, and cannot disturb it.
     let _stranger = UnixStream::connect(provider.transport.socket_path()).unwrap();
-    let mut reader = session.launch(ServiceAccess::Reader(vec![ServiceId::System]), reader);
+    let mut reader = session.launch(ServiceAccess::Reader(vec![service]), reader);
 
     let deadline = Instant::now() + Duration::from_secs(15);
     let (mut reader_ends, mut provider_ended, mut published) = (0, false, false);
@@ -231,16 +277,22 @@ fn exchange(label: &str, provider: Program<'_>, reader: Program<'_>, connections
             reader_ends += 1;
         }
         provider_ended = provider.transport.poll(Instant::now()).unwrap() == ServiceTurn::Ended;
-        published |= session.service.state().system.current().1 == SAMPLE;
+        let state = session.service.state();
+        published |= match service {
+            ServiceId::System => state.system.current().1 == SAMPLE,
+            ServiceId::Battery => state.battery.current().1 == BATTERY,
+        };
     }
     assert!(published);
     assert_eq!(reader_ends, connections);
-    assert_eq!(session.service.state().system.readers(), 0);
-    assert_eq!(
-        session.service.state().system.current().1,
-        ServiceState::Waiting
-    );
-    assert_eq!(session.service.state().system.demand(), None);
+    {
+        let state = session.service.state();
+        assert_eq!((state.system.readers(), state.battery.readers()), (0, 0));
+        assert_eq!(state.system.current().1, ServiceState::Waiting);
+        assert_eq!(state.battery.current().1, ServiceState::Waiting);
+        assert_eq!(state.system.demand(), None);
+        assert_eq!(state.battery.demand(), None);
+    }
     session.finish(&mut reader);
     session.finish(&mut provider);
 }
@@ -323,6 +375,38 @@ fn reader_child() {
             }
         }
     });
+}
+
+#[test]
+#[ignore = "run by its parent test inside a provider sandbox"]
+fn battery_provider_child() {
+    let (start, mut session) = sign_in(sdk::protocol::Profile::Provider(
+        sdk::protocol::Service::Battery,
+    ));
+    drive(start, &mut session, |session, now| {
+        if session.publish_at().is_some_and(|at| now >= at) && session.outcome().is_none() {
+            let demand = session.demand().unwrap().generation;
+            session.publish_battery(demand, SDK_BATTERY, now).unwrap();
+        }
+        session.outcome().is_some() && !session.demand().unwrap().active
+    });
+    assert_eq!(session.outcome(), Some(sdk::Outcome::Accepted));
+}
+
+#[test]
+#[ignore = "run by its parent test inside a shell sandbox"]
+fn battery_reader_child() {
+    let (start, mut session) = sign_in(sdk::protocol::Profile::Reader);
+    drive(start, &mut session, |session, _| {
+        match session.battery().map(|battery| battery.state) {
+            None | Some(sdk::protocol::State::Waiting) => false,
+            Some(state) => {
+                assert_eq!(state, SDK_BATTERY);
+                true
+            }
+        }
+    });
+    assert_eq!(session.system(), None, "not granted");
 }
 
 fn sign_in(profile: sdk::protocol::Profile) -> (Instant, sdk::Session) {

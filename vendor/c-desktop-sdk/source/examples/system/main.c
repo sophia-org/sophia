@@ -124,7 +124,7 @@ int main(void) {
   if (login(&root))
     return fail("no services endpoint, or login refused");
   now = now_ms();
-  if (sophia_service_init(&session, &role, root, SOPHIA_SERVICE_READER, now,
+  if (sophia_service_init(&session, &role, root, SOPHIA_SERVICE_READER, 0, now,
                           now + 10000))
     return fail("invalid session");
   for (;;) {

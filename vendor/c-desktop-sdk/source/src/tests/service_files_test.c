@@ -30,7 +30,7 @@ static void load(void) {
     ++record_count;
   }
   fclose(f);
-  assert(record_count == 18); /* A new record needs a check here. */
+  assert(record_count == 29); /* A new record needs a check here. */
 }
 static const struct record *golden(const char *name) {
   size_t i;
@@ -43,6 +43,7 @@ static const struct record *golden(const char *name) {
 static int accepted(const char *name, const void *bytes, size_t size) {
   struct sophia_service_limits limits;
   struct sophia_service_facts facts;
+  struct sophia_service_battery_facts battery;
   struct sophia_service_event event;
   uint64_t generation;
   if (!strcmp(name, "limits"))
@@ -50,6 +51,10 @@ static int accepted(const char *name, const void *bytes, size_t size) {
   if (!strncmp(name, "system_", 7))
     return !sophia_service_decode_system(bytes, size, EPOCH, &generation,
                                          &facts);
+  if (!strncmp(name, "battery_", 8) && strcmp(name, "battery_submitted") &&
+      strcmp(name, "battery_published"))
+    return !sophia_service_decode_battery(bytes, size, EPOCH, &generation,
+                                          &battery);
   return !sophia_service_decode_event(bytes, size, EPOCH, &event);
 }
 static struct sophia_service_facts full(void) {
@@ -96,6 +101,62 @@ static void snapshot_is(const char *name, struct sophia_service_facts facts) {
   assert(!sophia_service_encode_snapshot(EPOCH, 11, 3, &facts, out));
   assert(r->size == sizeof out && !memcmp(out, r->bytes, sizeof out));
 }
+static struct sophia_service_battery_facts charge(void) {
+  struct sophia_service_battery_facts f = {0};
+  f.state = SOPHIA_SERVICE_AVAILABLE;
+  f.present = 15;
+  f.charge_permille = 805;
+  f.flow = SOPHIA_SERVICE_DISCHARGING;
+  f.time_left_seconds = 9240;
+  return f;
+}
+static void battery_is(const char *name,
+                       struct sophia_service_battery_facts want) {
+  const struct record *r = golden(name);
+  struct sophia_service_battery_facts got;
+  uint64_t generation;
+  assert(!sophia_service_decode_battery(r->bytes, r->size, EPOCH, &generation,
+                                        &got));
+  assert(generation == 6 && got.state == want.state &&
+         got.present == want.present &&
+         got.charge_permille == want.charge_permille && got.flow == want.flow &&
+         got.external_power == want.external_power &&
+         got.time_left_seconds == want.time_left_seconds);
+}
+static void battery_snapshot_is(const char *name,
+                                struct sophia_service_battery_facts facts) {
+  const struct record *r = golden(name);
+  unsigned char out[64];
+  assert(!sophia_service_encode_battery_snapshot(EPOCH, 11, 3, &facts, out));
+  assert(r->size == sizeof out && !memcmp(out, r->bytes, sizeof out));
+}
+static void battery_records_match(void) {
+  struct sophia_service_battery_facts f = charge(), none = {0};
+  struct sophia_service_event e;
+  battery_is("battery_available", f);
+  battery_snapshot_is("battery_snapshot", f);
+  f.present = 7;
+  f.flow = SOPHIA_SERVICE_HOLDING;
+  f.external_power = 1;
+  f.time_left_seconds = 0;
+  battery_is("battery_holding", f);
+  none.state = SOPHIA_SERVICE_WAITING;
+  battery_is("battery_waiting", none);
+  none.state = SOPHIA_SERVICE_UNSUPPORTED;
+  battery_is("battery_unsupported", none);
+  battery_snapshot_is("battery_snapshot_unsupported", none);
+
+  e = event("negotiated_battery_provider", SOPHIA_SERVICE_NEGOTIATED);
+  assert(e.revision == 2 && e.profile == SOPHIA_SERVICE_PROVIDER &&
+         e.service == SOPHIA_SERVICE_BATTERY);
+  e = event("negotiated_reader_2", SOPHIA_SERVICE_NEGOTIATED);
+  assert(e.revision == 2 && e.profile == SOPHIA_SERVICE_READER && !e.service);
+  e = event("battery_submitted", SOPHIA_SERVICE_SUBMITTED);
+  assert(e.submission == 11 && e.candidate_kind == 258);
+  e = event("battery_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
+  assert(e.service == SOPHIA_SERVICE_BATTERY && e.generation == 6 &&
+         e.qid_path == 91);
+}
 static void golden_records_match(void) {
   struct sophia_service_facts none = {0}, facts;
   struct sophia_service_limits limits;
@@ -120,21 +181,23 @@ static void golden_records_match(void) {
   snapshot_is("snapshot_first", facts);
 
   e = event("negotiated_provider", SOPHIA_SERVICE_NEGOTIATED);
-  assert(e.profile == SOPHIA_SERVICE_PROVIDER);
+  assert(e.revision == 1 && e.profile == SOPHIA_SERVICE_PROVIDER &&
+         e.service == SOPHIA_SERVICE_SYSTEM);
   e = event("negotiated_reader", SOPHIA_SERVICE_NEGOTIATED);
-  assert(e.profile == SOPHIA_SERVICE_READER);
+  assert(e.revision == 1 && e.profile == SOPHIA_SERVICE_READER);
   event("refused", SOPHIA_SERVICE_REFUSED);
   e = event("submitted", SOPHIA_SERVICE_SUBMITTED);
   assert(e.submission == 11 && e.candidate_kind == 257);
   e = event("object_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
-  assert(e.generation == 6 && e.qid_path == 90);
+  assert(e.service == SOPHIA_SERVICE_SYSTEM && e.generation == 6 &&
+         e.qid_path == 90);
   e = event("demand_active", SOPHIA_SERVICE_DEMAND);
   assert(e.generation == 3 && e.active == 1);
   e = event("demand_inactive", SOPHIA_SERVICE_DEMAND);
   assert(e.generation == 4 && !e.active);
 
   assert(!sophia_service_encode_negotiate(EPOCH, 11, out));
-  assert(!memcmp(out, golden("negotiate")->bytes, 40));
+  assert(!memcmp(out, golden("negotiate_2")->bytes, 40));
   assert(!sophia_service_encode_submit(EPOCH, 11, 88, out));
   assert(!memcmp(out, golden("submit")->bytes, 24));
   assert(!sophia_service_encode_ack(EPOCH, 13, out));
@@ -162,7 +225,7 @@ static void changed_and_shortened_records_are_refused(void) {
     ++cases;
   }
   fclose(f);
-  assert(cases == 61);
+  assert(cases == 90);
   for (i = 0; i < record_count; ++i)
     for (size = 0; size < records[i].size; ++size)
       assert(!accepted(records[i].name, records[i].bytes, size));
@@ -206,6 +269,33 @@ static void values_outside_the_contract_are_not_encoded(void) {
   assert(sophia_service_encode_submit(1, 1, 1025, out));
   assert(sophia_service_encode_ack(1, 0, out));
 }
+static int encodes_battery(struct sophia_service_battery_facts facts) {
+  unsigned char out[64];
+  return !sophia_service_encode_battery_snapshot(EPOCH, 1, 1, &facts, out);
+}
+static void battery_values_outside_the_contract_are_not_encoded(void) {
+  struct sophia_service_battery_facts f = charge();
+  unsigned char out[64];
+  assert(encodes_battery(f));
+  assert(sophia_service_encode_battery_snapshot(EPOCH, 1, 0, &f, out));
+  f.present = 0;
+  assert(!encodes_battery(f));
+  f = charge();
+  f.charge_permille = 1001;
+  assert(!encodes_battery(f));
+  f = charge();
+  f.flow = SOPHIA_SERVICE_FULL;
+  assert(!encodes_battery(f)); /* Nothing is left to wait for. */
+  f = charge();
+  f.flow = 0;
+  assert(!encodes_battery(f));
+  f = charge();
+  f.external_power = 2;
+  assert(!encodes_battery(f));
+  f = charge();
+  f.state = SOPHIA_SERVICE_WAITING;
+  assert(!encodes_battery(f));
+}
 static int api(const char *line, unsigned profile, uint64_t *epoch) {
   return sophia_service_decode_api(line, strlen(line), (uint16_t)profile,
                                    epoch);
@@ -235,8 +325,10 @@ static void the_api_line_is_exact(void) {
 int main(void) {
   load();
   golden_records_match();
+  battery_records_match();
   changed_and_shortened_records_are_refused();
   values_outside_the_contract_are_not_encoded();
+  battery_values_outside_the_contract_are_not_encoded();
   the_api_line_is_exact();
   return 0;
 }

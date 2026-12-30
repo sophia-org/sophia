@@ -1,7 +1,7 @@
 # Host services session
 
-This session reads host facts, such as processor and memory use, or supplies
-them. Sophia fixes which of the two a program may do before it starts.
+This session reads host facts, or supplies them. The services are `system`, for
+processor and memory use, and `battery`. Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
 
@@ -40,10 +40,10 @@ session's storage, and must not move the storage.
 
 ## Read
 
-Call `sophia_service_system` after each dispatch. Show nothing when it returns
-zero. Show facts only in the `SOPHIA_SERVICE_AVAILABLE` state, and only those
-whose `present` bit is set. A clear bit is a fact the host could not measure,
-not zero.
+Call `sophia_service_system`, `sophia_service_battery` or both after each
+dispatch. Show nothing for a call that returns zero. Show facts only in the
+`SOPHIA_SERVICE_AVAILABLE` state, and only those whose `present` bit is set. A
+clear bit is a fact the host could not measure, not zero.
 
 Close a reader that is not in use. Being connected is what makes the provider
 sample.
@@ -51,11 +51,16 @@ sample.
 ## Provide
 
 Wait until `sophia_service_publish_at` gives a time, and sample then. Pass
-`sophia_service_publish` the demand generation you sampled under. Stop sampling
-when `sophia_service_demand` is inactive, and discard earlier readings whenever
-its generation changes. Send `SOPHIA_SERVICE_WAITING` when there is nothing
-current to report, and `SOPHIA_SERVICE_UNSUPPORTED` when this host can never
-supply the service.
+`sophia_service_publish`, or `sophia_service_publish_battery`, the demand
+generation you sampled under. Stop sampling when `sophia_service_demand` is
+inactive, and discard earlier readings whenever its generation changes. Send
+`SOPHIA_SERVICE_WAITING` when there is nothing current to report, and
+`SOPHIA_SERVICE_UNSUPPORTED` when this host can never supply the service.
+
+A `battery` provider submits at least every ten seconds while demand is active
+(`SOPHIA_SERVICE_BATTERY_REFRESH_MS`), and sooner when a fact changes. If it
+cannot read the host's power sources, it does not know that the host has no
+battery: send `SOPHIA_SERVICE_WAITING`, not `SOPHIA_SERVICE_UNSUPPORTED`.
 
 `sophia_service_outcome` says what became of the last candidate. Sample again
 after `SOPHIA_SERVICE_TOO_SOON` or `SOPHIA_SERVICE_STALE_DEMAND`. Do not send

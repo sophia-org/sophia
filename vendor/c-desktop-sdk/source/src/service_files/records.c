@@ -1,6 +1,6 @@
 #include "../sophia_service_files.h"
 #include <string.h>
-enum { HEADER = 32, LIMITS = 1, SYSTEM = 2, ALL_FACTS = 15 };
+enum { HEADER = 32, LIMITS = 1, SYSTEM = 2, BATTERY = 3, ALL_FACTS = 15 };
 
 static uint64_t get(const unsigned char *p, size_t width) {
   uint64_t value = 0;
@@ -63,6 +63,7 @@ static const unsigned char *body(const void *bytes, size_t size, uint64_t epoch,
     length = 24;
     break;
   case LIMITS:
+  case BATTERY:
     length = 32;
     break;
   case SYSTEM:
@@ -140,6 +141,47 @@ int sophia_service_decode_system(const void *bytes, size_t size, uint64_t epoch,
   *out = f;
   return 0;
 }
+static int battery_valid(const struct sophia_service_battery_facts *f) {
+  uint32_t has = f->present;
+  if (f->state < SOPHIA_SERVICE_AVAILABLE ||
+      f->state > SOPHIA_SERVICE_UNSUPPORTED || has > ALL_FACTS ||
+      (f->state == SOPHIA_SERVICE_AVAILABLE) != (has != 0))
+    return 0;
+  if (has & SOPHIA_SERVICE_CHARGE ? f->charge_permille > 1000
+                                  : f->charge_permille != 0)
+    return 0;
+  if (!(has & SOPHIA_SERVICE_FLOW) != !f->flow ||
+      f->flow > SOPHIA_SERVICE_HOLDING)
+    return 0;
+  if (has & SOPHIA_SERVICE_EXTERNAL_POWER ? f->external_power > 1
+                                          : f->external_power != 0)
+    return 0;
+  if (has & SOPHIA_SERVICE_TIME_LEFT)
+    return f->flow == SOPHIA_SERVICE_DISCHARGING ||
+           f->flow == SOPHIA_SERVICE_CHARGING;
+  return !f->time_left_seconds;
+}
+int sophia_service_decode_battery(const void *bytes, size_t size,
+                                  uint64_t epoch, uint64_t *generation,
+                                  struct sophia_service_battery_facts *out) {
+  struct sophia_service_battery_facts f;
+  unsigned kind;
+  const unsigned char *p = body(bytes, size, epoch, &kind);
+  if (!p || !generation || !out || kind != BATTERY || !get(p, 8) ||
+      get(p + 24, 8))
+    return -1;
+  f.state = (uint16_t)get(p + 8, 2);
+  f.charge_permille = (uint16_t)get(p + 10, 2);
+  f.flow = (uint16_t)get(p + 12, 2);
+  f.external_power = (uint16_t)get(p + 14, 2);
+  f.present = (uint32_t)get(p + 16, 4);
+  f.time_left_seconds = (uint32_t)get(p + 20, 4);
+  if (!battery_valid(&f))
+    return -1;
+  *generation = get(p, 8);
+  *out = f;
+  return 0;
+}
 int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
                                 struct sophia_service_event *out) {
   struct sophia_service_event e;
@@ -152,12 +194,16 @@ int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
   e.sequence = get((const unsigned char *)bytes + 24, 8);
   switch (kind) {
   case SOPHIA_SERVICE_NEGOTIATED:
+    e.revision = (uint16_t)get(p, 2);
     e.profile = (uint16_t)get(p + 2, 2);
-    /* A provider names its one service, `system`. A reader names none. */
-    if (get(p, 2) != 1 || get(p + 6, 2) ||
-        (e.profile != SOPHIA_SERVICE_PROVIDER &&
-         e.profile != SOPHIA_SERVICE_READER) ||
-        get(p + 4, 2) != (e.profile == SOPHIA_SERVICE_PROVIDER))
+    e.service = (uint16_t)get(p + 4, 2);
+    if (!e.revision || e.revision > SOPHIA_SERVICE_REVISION || get(p + 6, 2))
+      return -1;
+    /* A provider names its one service, and its revision must have that
+     * service. A reader names none. */
+    if (e.profile == SOPHIA_SERVICE_PROVIDER
+            ? !e.service || e.service > e.revision
+            : e.profile != SOPHIA_SERVICE_READER || e.service)
       return -1;
     break;
   case SOPHIA_SERVICE_REFUSED:
@@ -169,14 +215,18 @@ int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
     e.candidate_kind = (uint16_t)get(p + 8, 2);
     if (!e.submission || get(p + 10, 6) ||
         (e.candidate_kind != SOPHIA_SERVICE_NEGOTIATE &&
-         e.candidate_kind != SOPHIA_SERVICE_SYSTEM_SNAPSHOT))
+         e.candidate_kind != SOPHIA_SERVICE_SYSTEM_SNAPSHOT &&
+         e.candidate_kind != SOPHIA_SERVICE_BATTERY_SNAPSHOT))
       return -1;
     break;
   case SOPHIA_SERVICE_OBJECT_PUBLISHED:
     e.generation = get(p + 8, 8);
     e.qid_path = get(p + 16, 8);
-    if (get(p, 8) != SYSTEM || !e.generation || !e.qid_path)
+    if ((get(p, 8) != SYSTEM && get(p, 8) != BATTERY) || !e.generation ||
+        !e.qid_path)
       return -1;
+    e.service =
+        get(p, 8) == SYSTEM ? SOPHIA_SERVICE_SYSTEM : SOPHIA_SERVICE_BATTERY;
     break;
   case SOPHIA_SERVICE_DEMAND:
     e.generation = get(p, 8);
@@ -205,7 +255,7 @@ int sophia_service_encode_negotiate(uint64_t epoch, uint64_t submission,
     return -1;
   header(out, 40, SOPHIA_SERVICE_NEGOTIATE, epoch, submission);
   put(out + HEADER, 1, 2);
-  put(out + HEADER + 2, 1, 2);
+  put(out + HEADER + 2, SOPHIA_SERVICE_REVISION, 2);
   return 0;
 }
 int sophia_service_encode_snapshot(uint64_t epoch, uint64_t submission,
@@ -228,6 +278,25 @@ int sophia_service_encode_snapshot(uint64_t epoch, uint64_t submission,
   put(p + 32, facts->memory_used_bytes, 8);
   put(p + 40, facts->swap_total_bytes, 8);
   put(p + 48, facts->swap_used_bytes, 8);
+  return 0;
+}
+int sophia_service_encode_battery_snapshot(
+    uint64_t epoch, uint64_t submission, uint64_t demand,
+    const struct sophia_service_battery_facts *facts, unsigned char out[64]) {
+  unsigned char *p;
+  if (!epoch || !submission || !demand || !facts || !out ||
+      !battery_valid(facts))
+    return -1;
+  header(out, SOPHIA_SERVICE_BATTERY_SNAPSHOT_BYTES,
+         SOPHIA_SERVICE_BATTERY_SNAPSHOT, epoch, submission);
+  p = out + HEADER;
+  put(p, demand, 8);
+  put(p + 8, facts->state, 2);
+  put(p + 10, facts->charge_permille, 2);
+  put(p + 12, facts->flow, 2);
+  put(p + 14, facts->external_power, 2);
+  put(p + 16, facts->present, 4);
+  put(p + 20, facts->time_left_seconds, 4);
   return 0;
 }
 int sophia_service_encode_submit(uint64_t epoch, uint64_t submission,

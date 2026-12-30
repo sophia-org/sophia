@@ -8,19 +8,33 @@
 pub const MAX_RECORD_BYTES: usize = 1024;
 /// The least time between two accepted candidates.
 pub const INTERVAL_MS: u64 = 1000;
-/// How long a value may go without a replacement before Session withdraws it.
+/// How long a `system` value may go without a replacement before Session
+/// withdraws it.
 pub const SILENCE_MS: u64 = 3000;
+/// The same for `battery`.
+pub const BATTERY_SILENCE_MS: u64 = 30_000;
+/// The longest a `battery` provider may wait before it submits again.
+pub const BATTERY_REFRESH_MS: u64 = 10_000;
+/// The newest revision. Battery needs revision 2.
+pub const REVISION: u16 = 2;
 
 const HEADER: usize = 32;
 const LIMITS: u64 = 1;
 const SYSTEM: u64 = 2;
+const BATTERY: u64 = 3;
 const NEGOTIATE: u64 = 256;
 const SNAPSHOT: u64 = 257;
+const BATTERY_SNAPSHOT: u64 = 258;
 
 const CPU_BUSY: u64 = 1;
 const LOGICAL_CPUS: u64 = 2;
 const MEMORY: u64 = 4;
 const SWAP: u64 = 8;
+
+const CHARGE: u64 = 1;
+const FLOW: u64 = 2;
+const EXTERNAL_POWER: u64 = 4;
+const TIME_LEFT: u64 = 8;
 
 /// The bytes or values break the contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,6 +66,7 @@ fn put(bytes: &mut [u8], at: usize, width: usize, value: u64) {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Service {
     System,
+    Battery,
 }
 
 /// What Session fixed for this connection before launch.
@@ -96,10 +111,46 @@ impl SystemFacts {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BatteryFlow {
+    Discharging = 1,
+    Charging = 2,
+    Full = 3,
+    /// On external power, but neither charging nor full.
+    Holding = 4,
+}
+
+/// All batteries that power the host, as one. `None` is a fact the provider
+/// could not measure. Never show it as zero.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BatteryFacts {
+    /// Energy left out of the current full capacity, in thousandths.
+    pub charge_permille: Option<u16>,
+    pub flow: Option<BatteryFlow>,
+    pub external_power: Option<bool>,
+    /// The host's estimate until empty while discharging, or until full while
+    /// charging. No other flow has one.
+    pub time_left_seconds: Option<u32>,
+}
+
+impl BatteryFacts {
+    fn check(&self) -> Result<(), Invalid> {
+        let moving = matches!(
+            self.flow,
+            Some(BatteryFlow::Discharging | BatteryFlow::Charging)
+        );
+        check(
+            *self != Self::default()
+                && self.charge_permille.is_none_or(|charge| charge <= 1000)
+                && (moving || self.time_left_seconds.is_none()),
+        )
+    }
+}
+
 /// Only an available service has facts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum State {
-    Available(SystemFacts),
+pub enum State<T = SystemFacts> {
+    Available(T),
     /// No current facts. Some may arrive later.
     Waiting,
     /// The provider says this host cannot supply the service.
@@ -115,7 +166,10 @@ pub struct Limits {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Event {
-    Negotiated(Profile),
+    Negotiated {
+        revision: u16,
+        profile: Profile,
+    },
     /// The owner supports none of the offered revisions.
     Refused,
     /// The owner took custody of a candidate.
@@ -123,7 +177,8 @@ pub enum Event {
         submission: u64,
         candidate_kind: u16,
     },
-    SystemPublished {
+    ObjectPublished {
+        service: Service,
         generation: u64,
         qid_path: u64,
     },
@@ -160,7 +215,7 @@ fn open(bytes: &[u8], epoch: u64) -> Result<(u64, u64, &[u8]), Invalid> {
         16 | 17 => 8,
         18 | 32 => 16,
         19 => 24,
-        LIMITS => 32,
+        LIMITS | BATTERY => 32,
         SYSTEM => 56,
         _ => return Err(Invalid),
     };
@@ -196,41 +251,75 @@ pub fn decode_limits(bytes: &[u8], epoch: u64) -> Result<Limits, Invalid> {
     })
 }
 
+/// A fact without its bit must be zero, so it cannot be shown by mistake.
+fn fact(body: &[u8], bit: u64, at: usize, width: usize) -> Result<Option<u64>, Invalid> {
+    let (present, value) = (get(body, 16, 4) & bit != 0, get(body, at, width));
+    check(present || value == 0)?;
+    Ok(present.then_some(value))
+}
+
+/// Facts come with the available state, and with no other.
+fn state<T>(
+    body: &[u8],
+    facts: T,
+    valid: impl FnOnce(&T) -> Result<(), Invalid>,
+) -> Result<State<T>, Invalid> {
+    match (get(body, 8, 2), get(body, 16, 4)) {
+        (1, _) => {
+            valid(&facts)?;
+            Ok(State::Available(facts))
+        }
+        (2, 0) => Ok(State::Waiting),
+        (3, 0) => Ok(State::Unsupported),
+        _ => Err(Invalid),
+    }
+}
+
+/// Returns the object's generation and state.
+pub fn decode_battery(bytes: &[u8], epoch: u64) -> Result<(u64, State<BatteryFacts>), Invalid> {
+    let (kind, _, body) = open(bytes, epoch)?;
+    check(kind == BATTERY)?;
+    let generation = get(body, 0, 8);
+    check(generation != 0 && get(body, 16, 4) <= 15 && get(body, 24, 8) == 0)?;
+    let flow = match fact(body, FLOW, 12, 2)? {
+        None => None,
+        Some(1) => Some(BatteryFlow::Discharging),
+        Some(2) => Some(BatteryFlow::Charging),
+        Some(3) => Some(BatteryFlow::Full),
+        Some(4) => Some(BatteryFlow::Holding),
+        Some(_) => return Err(Invalid),
+    };
+    let external = fact(body, EXTERNAL_POWER, 14, 2)?;
+    check(external.is_none_or(|value| value <= 1))?;
+    let facts = BatteryFacts {
+        charge_permille: fact(body, CHARGE, 10, 2)?.map(|value| value as u16),
+        flow,
+        external_power: external.map(|value| value == 1),
+        time_left_seconds: fact(body, TIME_LEFT, 20, 4)?.map(|value| value as u32),
+    };
+    Ok((generation, state(body, facts, BatteryFacts::check)?))
+}
+
 /// Returns the object's generation and state.
 pub fn decode_system(bytes: &[u8], epoch: u64) -> Result<(u64, State), Invalid> {
     let (kind, _, body) = open(bytes, epoch)?;
     check(kind == SYSTEM)?;
     let (generation, present) = (get(body, 0, 8), get(body, 16, 4));
     check(generation != 0 && present <= 15 && get(body, 14, 2) == 0 && get(body, 20, 4) == 0)?;
-    // A fact without its bit must be zero, so it cannot be shown by mistake.
-    let fact = |bit, at, width| {
-        let value = get(body, at, width);
-        check(present & bit != 0 || value == 0)?;
-        Ok((present & bit != 0).then_some(value))
-    };
     let usage = |bit, at| {
-        let (total, used) = (fact(bit, at, 8)?, fact(bit, at + 8, 8)?);
+        let (total, used) = (fact(body, bit, at, 8)?, fact(body, bit, at + 8, 8)?);
         Ok(total.zip(used).map(|(total_bytes, used_bytes)| Usage {
             total_bytes,
             used_bytes,
         }))
     };
     let facts = SystemFacts {
-        cpu_busy_permille: fact(CPU_BUSY, 10, 2)?.map(|value| value as u16),
-        logical_cpus: fact(LOGICAL_CPUS, 12, 2)?.map(|value| value as u16),
+        cpu_busy_permille: fact(body, CPU_BUSY, 10, 2)?.map(|value| value as u16),
+        logical_cpus: fact(body, LOGICAL_CPUS, 12, 2)?.map(|value| value as u16),
         memory: usage(MEMORY, 24)?,
         swap: usage(SWAP, 40)?,
     };
-    let state = match (get(body, 8, 2), present) {
-        (1, _) => {
-            facts.check()?;
-            State::Available(facts)
-        }
-        (2, 0) => State::Waiting,
-        (3, 0) => State::Unsupported,
-        _ => return Err(Invalid),
-    };
-    Ok((generation, state))
+    Ok((generation, state(body, facts, SystemFacts::check)?))
 }
 
 /// Returns the event's sequence and value.
@@ -238,12 +327,15 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
     let (kind, sequence, body) = open(bytes, epoch)?;
     let event = match kind {
         16 => {
-            check(get(body, 0, 2) == 1 && get(body, 6, 2) == 0)?;
-            Event::Negotiated(match (get(body, 2, 2), get(body, 4, 2)) {
+            let revision = get(body, 0, 2) as u16;
+            check((1..=REVISION).contains(&revision) && get(body, 6, 2) == 0)?;
+            let profile = match (get(body, 2, 2), get(body, 4, 2)) {
                 (1, 1) => Profile::Provider(Service::System),
+                (1, 2) if revision >= 2 => Profile::Provider(Service::Battery),
                 (2, 0) => Profile::Reader,
                 _ => return Err(Invalid),
-            })
+            };
+            Event::Negotiated { revision, profile }
         }
         17 => {
             check(get(body, 0, 8) == 1)?;
@@ -251,7 +343,7 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
         }
         18 => {
             let (submission, kind) = (get(body, 0, 8), get(body, 8, 8));
-            check(submission != 0 && matches!(kind, NEGOTIATE | SNAPSHOT))?;
+            check(submission != 0 && matches!(kind, NEGOTIATE | SNAPSHOT | BATTERY_SNAPSHOT))?;
             Event::Submitted {
                 submission,
                 candidate_kind: kind as u16,
@@ -259,8 +351,14 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
         }
         19 => {
             let (generation, qid_path) = (get(body, 8, 8), get(body, 16, 8));
-            check(get(body, 0, 8) == SYSTEM && generation != 0 && qid_path != 0)?;
-            Event::SystemPublished {
+            check(generation != 0 && qid_path != 0)?;
+            let service = match get(body, 0, 8) {
+                SYSTEM => Service::System,
+                BATTERY => Service::Battery,
+                _ => return Err(Invalid),
+            };
+            Event::ObjectPublished {
+                service,
                 generation,
                 qid_path,
             }
@@ -289,11 +387,53 @@ fn candidate<const N: usize>(epoch: u64, submission: u64, kind: u64) -> Result<[
     Ok(bytes)
 }
 
-/// Offers revision 1, the only one there is.
+/// Offers every revision up to [`REVISION`].
 pub fn encode_negotiate(epoch: u64, submission: u64) -> Result<[u8; 40], Invalid> {
     let mut bytes = candidate(epoch, submission, NEGOTIATE)?;
     put(&mut bytes, HEADER, 2, 1);
-    put(&mut bytes, HEADER + 2, 2, 1);
+    put(&mut bytes, HEADER + 2, 2, REVISION.into());
+    Ok(bytes)
+}
+
+/// Writes the state, and returns the facts that must follow it.
+fn put_state<T>(body: &mut [u8], state: State<T>) -> Option<T> {
+    let (value, facts) = match state {
+        State::Available(facts) => (1, Some(facts)),
+        State::Waiting => (2, None),
+        State::Unsupported => (3, None),
+    };
+    put(body, 8, 2, value);
+    facts
+}
+
+/// `demand` is the generation of the active demand that `state` answers.
+pub fn encode_battery_snapshot(
+    epoch: u64,
+    submission: u64,
+    demand: u64,
+    state: State<BatteryFacts>,
+) -> Result<[u8; 64], Invalid> {
+    check(demand != 0)?;
+    let mut bytes = candidate(epoch, submission, BATTERY_SNAPSHOT)?;
+    let body = &mut bytes[HEADER..];
+    put(body, 0, 8, demand);
+    let Some(facts) = put_state(body, state) else {
+        return Ok(bytes);
+    };
+    facts.check()?;
+    let mut present = 0;
+    for (bit, at, width, value) in [
+        (CHARGE, 10, 2, facts.charge_permille.map(u64::from)),
+        (FLOW, 12, 2, facts.flow.map(|flow| flow as u64)),
+        (EXTERNAL_POWER, 14, 2, facts.external_power.map(u64::from)),
+        (TIME_LEFT, 20, 4, facts.time_left_seconds.map(u64::from)),
+    ] {
+        if let Some(value) = value {
+            present |= bit;
+            put(body, at, width, value);
+        }
+    }
+    put(body, 16, 4, present);
     Ok(bytes)
 }
 
@@ -308,19 +448,10 @@ pub fn encode_snapshot(
     let mut bytes = candidate(epoch, submission, SNAPSHOT)?;
     let body = &mut bytes[HEADER..];
     put(body, 0, 8, demand);
-    let facts = match state {
-        State::Available(facts) => facts,
-        State::Waiting => {
-            put(body, 8, 2, 2);
-            return Ok(bytes);
-        }
-        State::Unsupported => {
-            put(body, 8, 2, 3);
-            return Ok(bytes);
-        }
+    let Some(facts) = put_state(body, state) else {
+        return Ok(bytes);
     };
     facts.check()?;
-    put(body, 8, 2, 1);
     let mut present = 0;
     if let Some(busy) = facts.cpu_busy_permille {
         present |= CPU_BUSY;

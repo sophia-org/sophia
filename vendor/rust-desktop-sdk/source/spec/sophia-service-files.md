@@ -1,4 +1,4 @@
-# Service files — revision 1
+# Service files — revision 2
 
 **Status: design accepted on 2026-12-29.** The implementation is not accepted
 until the [required evidence](#required-evidence) exists on both Linux and
@@ -9,7 +9,12 @@ records what is built and what has been tested. The
 records the reasons, and the
 [layout](../protocol/sophia-service-files-v1.kdl) gives
 the bytes, with
-[golden records](../protocol/golden/sophia-service-files-v1.records). The first service is `system`: processor, memory and swap use.
+[golden records](../protocol/golden/sophia-service-files-v1.records). The services are `system`, which
+reports processor, memory and swap use, and `battery`, which revision 2
+[adds](notes/decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
+
+Revision 2 changes no record of revision 1. A client that negotiates revision 1
+keeps every rule it had. Text that names no revision applies to both.
 
 A bar that shows processor load or battery charge needs facts from the host.
 Each system supplies them differently. This role gives clients one portable way
@@ -39,7 +44,7 @@ shared tree. Loss of the launch or grant revokes every open fid.
 
 A grant to read a service confers nothing else. In particular, shell content,
 GPU and input permissions do not imply it, and it does not imply them.
-Revision 1 has **no actions**. A client cannot change host state through it.
+The role has **no actions**. A client cannot change host state through it.
 
 ### Authentication
 
@@ -77,9 +82,12 @@ session {
     service-provider "host-facts" "system" {
         executable "/absolute/path/to/provider"
     }
+    service-provider "power" "battery" {
+        executable "/absolute/path/to/battery/provider"
+    }
     shell-component "panel" "bar" {
         executable "/absolute/path/to/bar"
-        services "system"
+        services "system" "battery"
     }
 }
 ```
@@ -135,14 +143,17 @@ gives the steps.
 | Journal for each connection | 64 records and 4,096 bytes |
 | Retained versions of each object | The current one and at most one older pinned one |
 | Interval between accepted candidates | At least 1 second |
-| Silence before a value is withdrawn | 3 seconds |
-| Silence before a provider has failed | 30 seconds |
+| Silence before a value is withdrawn | `system` 3 seconds, `battery` 30 seconds |
+| Silence before a provider has failed | `system` 30 seconds, `battery` 90 seconds |
 | Time from launch to negotiation | 10 seconds |
 
 The two kinds of reader have separate places, so ordinary programs cannot keep a
 bar from reading. A program over the limit is disconnected without a login.
 
-Revision 1 fixes these values. `limits` reports those that a client needs.
+These values are fixed. `limits` reports those that a client needs. It is the
+same object in both revisions because a client may read it before it negotiates,
+so its revision field is 1 and its silence limit is that of `system`. The limits
+of `battery` are those in this table.
 
 ## Files
 
@@ -156,6 +167,7 @@ Revision 1 fixes these values. `limits` reports those that a client needs.
 | `ack` | both | write | One 16-byte cumulative acknowledgement at offset zero |
 | `status` | both | read | One pinned line about this connection |
 | `system` | reader, if granted | read | The state and current facts of `system` |
+| `battery` | reader, if granted | read | The state and current facts of `battery`. Needs revision 2 |
 
 A walk to an ungranted service fails with `ENOENT`, as does a walk to a name
 this contract does not define. The root lists granted services only.
@@ -171,16 +183,23 @@ bounds above. In brief: `submit` transfers custody of one exact record,
 sophia-service-status version=1 epoch=7 selected=none journal_records=0 journal_bytes=0
 ```
 
-`selected` is `none` until negotiation succeeds, then `1`.
+`selected` is `none` until negotiation succeeds, then the selected revision.
 
 ## Negotiation
 
 The client submits one `Negotiate` with its revision range. Session answers
-with `Submitted` and then `Negotiated` or `Refused`, committed together. The
+with `Submitted` and then `Negotiated` or `Refused`, committed together. It
+selects the highest revision that both sides have. The
 client does not request a profile or service: Session reports the profile and
 a provider's service. A reader finds its services in the root. A refusal stays
 readable until its acknowledgement or the acknowledgement deadline, and then
 the connection ends.
+
+A battery provider needs revision 2, and Session refuses one that offers only
+revision 1. A reader that negotiates revision 1 and is granted `battery` is not
+refused, but that service does not exist for it: the root lists the name, opening
+it fails with `EACCES`, nothing announces it and the connection creates no demand
+for it. The rest of the connection works as before.
 
 A provider then receives its first `Demand`. A reader receives an announcement
 for each granted service. Negotiation works during a lock, but those
@@ -297,9 +316,37 @@ after demand becomes active. If a host can supply no other fact, the provider
 waits for the second reading, and its first snapshot includes processor use. Hosts estimate available memory differently.
 Figures are for display and are not comparable between systems.
 
-Revision 1 leaves out temperature, storage, network rates, frequency, load
+The service leaves out temperature, storage, network rates, frequency, load
 average, processes and figures for individual processors. Some need wider
 sandbox access, and some say more about the user's activity.
+
+## The `battery` service
+
+All batteries that power the host count as one. A provider leaves out batteries
+of mice, keyboards, headsets and other devices.
+
+| Fact | Definition |
+| --- | --- |
+| Charge | Energy left, out of the current full capacity, in thousandths. With several batteries, their total energy out of their total capacity |
+| Flow | `discharging`, `charging`, `full`, or `holding`: on external power, but neither charging nor full |
+| External power | Whether the host has power from outside |
+| Time left | The host's estimate in seconds, until empty while discharging or until full while charging. Present only with one of those two flows |
+
+Presence bits follow the rules of `system`. A provider leaves out a time that
+the host has not worked out yet. It does not report zero for it.
+
+A host with no battery is `unsupported`. **A provider that cannot read the
+host's power sources does not know that**, so it submits `waiting` or exits. It
+must not report `unsupported`, which would last until its connection ends.
+
+While demand is active, a provider submits at least every 10 seconds, and sooner
+when a fact changes, within the interval. A withdrawn value can therefore be up
+to 30 seconds old if a provider hangs. A provider that exits loses its value at
+once.
+
+The service does not say which batteries a host has. It leaves out makers,
+models, serial numbers, cycle counts, wear and the charge of each battery. Its
+facts do show when the user plugs in, which is why it needs its own grant.
 
 ## Providers
 
@@ -310,7 +357,14 @@ the provider. It is never passed to a reader.
 On Linux, `system` should need nothing beyond the private `/proc` that every
 protected process already has. On macOS it needs the runtime base of the
 Procage policy. That base refuses `vm.swapusage`, so a macOS provider marks swap
-absent unless its policy grants that one name. A later provider that uses D-Bus
+absent unless its policy grants that one name.
+
+Session does not yet supply the host access that a `battery` provider needs on
+either system. Until it does, that provider cannot read a real battery. The
+[plan](notes/plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
+records that work.
+
+A later provider that uses D-Bus
 needs a filtered connection limited to named services. The session bus itself
 is never bound into a provider.
 
@@ -319,7 +373,7 @@ one failure at most:
 
 - it exits or loses its connection
 - it has not negotiated within 10 seconds
-- it is silent for 30 seconds while demand is active
+- it is silent for the failure limit of its service while demand is active
 
 Session retires a failed launch and reaps its process before it starts another.
 It waits 1 second, then 5, then 30. After a fourth failure it logs that the
@@ -334,7 +388,7 @@ Each replacement gets a new launch and epoch and starts by negotiating. While
 there is none, the service is `waiting`. A provider failure does not affect the
 desktop, its readers' other connections or another provider.
 
-Sophia ships no host provider. They live in a separate repository and use the
+Sophia ships no host provider. Providers live in a separate repository and use the
 public SDK. Sophia's tests use a small generic provider with fixed
 values.
 
@@ -374,5 +428,9 @@ Acceptance requires all of the following from the implementation:
 - independent C and Rust clients that decode the same golden records
 - a `system` provider checked inside its real sandbox on both Linux and macOS.
   Neither is accepted without the other
+- the same for `battery`, on real hardware, with external power removed and
+  restored
+- two providers at once, where the end of one changes nothing for the other
+- a revision 1 client that behaves as it did before revision 2
 
 A synthetic run does not establish behavior on a physical desktop.

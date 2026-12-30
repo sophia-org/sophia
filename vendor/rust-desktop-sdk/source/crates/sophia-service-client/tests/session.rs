@@ -1,8 +1,11 @@
 //! Both profiles against a scripted peer and a supplied clock. The C SDK's
 //! `service_session_test.c` runs the same scenarios.
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
-use sophia_service_client::protocol::{Profile, Service, State, SystemFacts, encode_snapshot};
-use sophia_service_client::{Demand, Error, Outcome, Session, System};
+use sophia_service_client::protocol::{
+    BatteryFacts, BatteryFlow, Profile, Service, State, SystemFacts, encode_battery_snapshot,
+    encode_snapshot,
+};
+use sophia_service_client::{Battery, Demand, Error, Outcome, Session, System};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -44,6 +47,14 @@ fn busy(permille: u16) -> State {
     })
 }
 
+fn charge(permille: u16) -> State<BatteryFacts> {
+    State::Available(BatteryFacts {
+        charge_permille: Some(permille),
+        flow: Some(BatteryFlow::Charging),
+        ..BatteryFacts::default()
+    })
+}
+
 /// The files of one connection, answered only when the test says so.
 struct Peer {
     socket: UnixStream,
@@ -63,6 +74,7 @@ struct Peer {
     refusals: Vec<u32>,
     /// `system`: its bytes, or the error an open gets.
     system: Result<Vec<u8>, u32>,
+    battery: Result<Vec<u8>, u32>,
     pinned: Vec<u8>,
     /// Leaves reads of `system` unanswered.
     stalled: Option<(u16, usize, usize)>,
@@ -96,6 +108,7 @@ impl Peer {
             submitted: vec![],
             refusals: vec![],
             system: Err(11),
+            battery: Err(11),
             pinned: vec![],
             stalled: None,
             stall: false,
@@ -132,6 +145,12 @@ impl Peer {
         // A snapshot has the same body, with the generation in the same place.
         let snapshot = encode_snapshot(7, 1, generation, state).unwrap();
         self.system = Ok(record(2, 0, &snapshot[32..]));
+    }
+
+    fn publish_battery(&mut self, generation: u64, state: State<BatteryFacts>) {
+        let snapshot = encode_battery_snapshot(7, 1, generation, state).unwrap();
+        self.battery = Ok(record(3, 0, &snapshot[32..]));
+        self.event(19, &words(&[3, generation, 190 + generation]));
     }
 
     fn slice(&mut self, tag: u16, bytes: &[u8], offset: usize, count: usize) {
@@ -220,9 +239,14 @@ impl Peer {
                 if name == "transaction" {
                     self.staged.clear();
                 }
-                if name == "system" {
+                if matches!(name.as_str(), "system" | "battery") {
                     self.opens += 1;
-                    match self.system.clone() {
+                    let object = if name == "system" {
+                        &self.system
+                    } else {
+                        &self.battery
+                    };
+                    match object.clone() {
                         Ok(bytes) => self.pinned = bytes,
                         Err(errno) => return self.send(7, tag, &errno.to_le_bytes()),
                     }
@@ -241,8 +265,8 @@ impl Peer {
                         assert!(self.reading.replace((tag, offset, count)).is_none());
                         self.wake();
                     }
-                    "system" if self.stall => self.stalled = Some((tag, offset, count)),
-                    "system" => {
+                    "system" | "battery" if self.stall => self.stalled = Some((tag, offset, count)),
+                    "system" | "battery" => {
                         let pinned = self.pinned.clone();
                         self.slice(tag, &pinned, offset, count);
                     }
@@ -620,6 +644,84 @@ fn a_broken_or_unsupported_owner_ends_the_session() {
         peer.socket.shutdown(std::net::Shutdown::Both).unwrap();
     };
     assert!(matches!(fault(Profile::Reader, lost), Error::Wire(_)));
+}
+
+#[test]
+fn a_battery_provider_publishes_only_its_own_service() {
+    const BATTERY: Profile = Profile::Provider(Service::Battery);
+    // Session assigned another service.
+    assert_eq!(Rig::new(BATTERY, |_| {}).settle(), Err(Error::Protocol));
+
+    let mut rig = Rig::new(BATTERY, |peer| peer.answer.1 = [2, 0, 1, 0, 2, 0, 0, 0]);
+    rig.settle().unwrap();
+    rig.peer.demand(1, 1);
+    rig.settle().unwrap();
+    assert_eq!(rig.publish(1, busy(1)), Err(Error::Invalid));
+    let mut publish = |state| rig.session.publish_battery(1, state, START);
+    let empty = State::Available(BatteryFacts::default());
+    assert_eq!(publish(empty), Err(Error::Invalid));
+    publish(charge(805)).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(rig.session.outcome(), Some(Outcome::Accepted));
+    assert_eq!(
+        rig.peer.submitted[1],
+        encode_battery_snapshot(7, 2, 1, charge(805)).unwrap()
+    );
+
+    let mut rig = ready(PROVIDER);
+    rig.peer.demand(1, 1);
+    rig.settle().unwrap();
+    let refused = rig.session.publish_battery(1, charge(1), START);
+    assert_eq!(refused, Err(Error::Invalid));
+}
+
+#[test]
+fn a_reader_follows_two_services_separately() {
+    let mut rig = Rig::new(Profile::Reader, |peer| {
+        peer.answer.1 = [2, 0, 2, 0, 0, 0, 0, 0];
+    });
+    rig.settle().unwrap();
+    let battery = |generation, state| Some(Battery { generation, state });
+    rig.peer.publish(1, busy(1));
+    rig.peer.announce(1);
+    rig.peer.publish_battery(1, charge(800));
+    rig.settle().unwrap();
+    assert_eq!(rig.session.system().unwrap().state, busy(1));
+    assert_eq!(rig.session.battery(), battery(1, charge(800)));
+
+    // One service's lock retry delays nothing else.
+    rig.peer.system = Err(11);
+    rig.peer.announce(2);
+    rig.settle().unwrap();
+    assert_eq!(rig.session.system(), None);
+    rig.peer.publish_battery(2, charge(801));
+    rig.settle().unwrap();
+    assert_eq!(rig.session.battery(), battery(2, charge(801)));
+    assert_eq!(rig.session.next_wake(), Some(START + 10_000));
+    rig.peer.publish(2, busy(2));
+    rig.at(START + 10_000).unwrap();
+    assert_eq!(rig.session.system().unwrap().state, busy(2));
+    assert_eq!(rig.session.next_wake(), None);
+    // Each service counts its own generations.
+    rig.peer.publish_battery(2, charge(802));
+    assert_eq!(rig.settle(), Err(Error::Protocol));
+    assert_eq!(rig.session.battery(), None);
+}
+
+#[test]
+fn an_announcement_while_a_lock_refuses_the_read_is_not_delayed() {
+    let mut rig = ready(Profile::Reader);
+    rig.peer.announce(1);
+    // The session has asked to open the object, and the answer is a refusal.
+    while rig.peer.opens == 0 {
+        rig.session.dispatch(rig.now, 65536).unwrap();
+        rig.peer.serve();
+    }
+    // The unlock is announced before the refusal arrives.
+    rig.peer.publish(2, busy(2));
+    rig.peer.announce(2);
+    rig.settle().unwrap();
+    assert_eq!(rig.session.system().unwrap().state, busy(2));
 }
 
 #[test]

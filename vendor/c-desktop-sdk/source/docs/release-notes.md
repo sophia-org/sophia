@@ -10,8 +10,8 @@ C consumers and foreign-language bindings before adoption. Do not mix old
 headers with this library or move/reinitialize a session with a live reservation.
 The wire contract is unchanged. [API parity](parity/api.md) maps the Rust controls.
 
-Adds host services clients: a provider publishes facts such as processor and
-memory use, and a reader receives them (Sophia t110). See the
+Adds host services clients: a provider publishes processor and memory use, or
+battery charge, and a reader receives them (Sophia t110). See the
 [guide](guides/service-session.md). `examples/system` prints the figures from a
 program that a namespace recipe started.
 

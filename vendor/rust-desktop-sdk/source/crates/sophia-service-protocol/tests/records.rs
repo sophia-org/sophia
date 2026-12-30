@@ -39,6 +39,9 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
     match name {
         "limits" => decode_limits(bytes, EPOCH).is_ok(),
         name if name.starts_with("system_") => decode_system(bytes, EPOCH).is_ok(),
+        "battery_available" | "battery_holding" | "battery_waiting" | "battery_unsupported" => {
+            decode_battery(bytes, EPOCH).is_ok()
+        }
         _ => decode_event(bytes, EPOCH).is_ok(),
     }
 }
@@ -46,7 +49,7 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
 #[test]
 fn golden_records_match() {
     let golden = golden();
-    assert_eq!(golden.len(), 18, "a new record needs a check here");
+    assert_eq!(golden.len(), 29, "a new record needs a check here");
     assert_eq!(
         decode_limits(&golden["limits"], EPOCH),
         Ok(Limits {
@@ -64,9 +67,47 @@ fn golden_records_match() {
     for (name, event) in [
         (
             "negotiated_provider",
-            Event::Negotiated(Profile::Provider(Service::System)),
+            Event::Negotiated {
+                revision: 1,
+                profile: Profile::Provider(Service::System),
+            },
         ),
-        ("negotiated_reader", Event::Negotiated(Profile::Reader)),
+        (
+            "negotiated_battery_provider",
+            Event::Negotiated {
+                revision: 2,
+                profile: Profile::Provider(Service::Battery),
+            },
+        ),
+        (
+            "negotiated_reader",
+            Event::Negotiated {
+                revision: 1,
+                profile: Profile::Reader,
+            },
+        ),
+        (
+            "negotiated_reader_2",
+            Event::Negotiated {
+                revision: 2,
+                profile: Profile::Reader,
+            },
+        ),
+        (
+            "battery_submitted",
+            Event::Submitted {
+                submission: 11,
+                candidate_kind: 258,
+            },
+        ),
+        (
+            "battery_published",
+            Event::ObjectPublished {
+                service: Service::Battery,
+                generation: 6,
+                qid_path: 91,
+            },
+        ),
         ("refused", Event::Refused),
         (
             "submitted",
@@ -77,7 +118,8 @@ fn golden_records_match() {
         ),
         (
             "object_published",
-            Event::SystemPublished {
+            Event::ObjectPublished {
+                service: Service::System,
                 generation: 6,
                 qid_path: 90,
             },
@@ -101,7 +143,7 @@ fn golden_records_match() {
     }
     assert_eq!(
         encode_negotiate(EPOCH, 11).unwrap()[..],
-        golden["negotiate"]
+        golden["negotiate_2"]
     );
     let first = SystemFacts {
         cpu_busy_permille: None,
@@ -126,6 +168,68 @@ fn golden_records_match() {
     assert_eq!(encode_ack(EPOCH, 13).unwrap()[..], golden["ack"]);
 }
 
+fn charge() -> BatteryFacts {
+    BatteryFacts {
+        charge_permille: Some(805),
+        flow: Some(BatteryFlow::Discharging),
+        external_power: Some(false),
+        time_left_seconds: Some(9240),
+    }
+}
+
+#[test]
+fn battery_records_match() {
+    let golden = golden();
+    let held = BatteryFacts {
+        flow: Some(BatteryFlow::Holding),
+        external_power: Some(true),
+        time_left_seconds: None,
+        ..charge()
+    };
+    for (name, state) in [
+        ("battery_available", State::Available(charge())),
+        ("battery_holding", State::Available(held)),
+        ("battery_waiting", State::Waiting),
+        ("battery_unsupported", State::Unsupported),
+    ] {
+        assert_eq!(decode_battery(&golden[name], EPOCH), Ok((6, state)));
+    }
+    for (name, state) in [
+        ("battery_snapshot", State::Available(charge())),
+        ("battery_snapshot_unsupported", State::Unsupported),
+    ] {
+        assert_eq!(
+            encode_battery_snapshot(EPOCH, 11, 3, state).unwrap()[..],
+            golden[name]
+        );
+    }
+}
+
+#[test]
+fn battery_values_outside_the_contract_are_not_encoded() {
+    let encode = |facts| encode_battery_snapshot(EPOCH, 1, 1, State::Available(facts));
+    assert!(encode(charge()).is_ok());
+    for facts in [
+        BatteryFacts::default(),
+        BatteryFacts {
+            charge_permille: Some(1001),
+            ..charge()
+        },
+        // Nothing is left to wait for.
+        BatteryFacts {
+            flow: Some(BatteryFlow::Full),
+            ..charge()
+        },
+        BatteryFacts {
+            flow: None,
+            ..charge()
+        },
+    ] {
+        assert_eq!(encode(facts), Err(Invalid), "{facts:?}");
+    }
+    assert!(encode_battery_snapshot(EPOCH, 1, 0, State::Waiting).is_err());
+}
+
 #[test]
 fn changed_and_shortened_records_are_refused() {
     let golden = golden();
@@ -145,7 +249,7 @@ fn changed_and_shortened_records_are_refused() {
         assert!(!accepted(name, &bytes), "{line}");
         cases += 1;
     }
-    assert_eq!(cases, 61);
+    assert_eq!(cases, 90);
     for (name, bytes) in &golden {
         for length in 0..bytes.len() {
             assert!(!accepted(name, &bytes[..length]), "{name} at {length}");

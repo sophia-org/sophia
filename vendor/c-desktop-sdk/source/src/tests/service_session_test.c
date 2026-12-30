@@ -55,8 +55,9 @@ struct peer {
   uint32_t refusals[16];
   unsigned refusal_count, refused;
   /* `system`: its bytes, or the error an open gets. */
-  unsigned char system[88], pinned[88];
-  uint32_t system_error;
+  unsigned char system[88], battery[64], pinned[88];
+  size_t pinned_size;
+  uint32_t system_error, battery_error;
   struct reading stalled;
   unsigned stall, opens;
   uint64_t acknowledged;
@@ -154,6 +155,24 @@ static void set_system(uint64_t generation, struct sophia_service_facts f) {
   put(R.peer.system + 16, 0, 8);
   R.peer.system_error = 0;
 }
+static struct sophia_service_battery_facts charge(unsigned permille) {
+  struct sophia_service_battery_facts f;
+  memset(&f, 0, sizeof f);
+  f.state = SOPHIA_SERVICE_AVAILABLE;
+  f.present = SOPHIA_SERVICE_CHARGE | SOPHIA_SERVICE_FLOW;
+  f.charge_permille = (uint16_t)permille;
+  f.flow = SOPHIA_SERVICE_CHARGING;
+  return f;
+}
+static void set_battery(uint64_t generation, unsigned permille) {
+  struct sophia_service_battery_facts f = charge(permille);
+  assert(!sophia_service_encode_battery_snapshot(7, 1, generation, &f,
+                                                 R.peer.battery));
+  put(R.peer.battery + 6, 3, 2);
+  put(R.peer.battery + 16, 0, 8);
+  R.peer.battery_error = 0;
+  event(&R.peer, 19, 3, generation, 190 + generation, 3);
+}
 static const char *name_of(struct peer *p, uint32_t fid) {
   size_t i;
   for (i = 0; i < 4; ++i)
@@ -199,13 +218,16 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
                                                                   : 0u));
     if (!strcmp(name, "transaction"))
       p->staged_size = 0;
-    if (!strcmp(name, "system")) {
+    if (!strcmp(name, "system") || !strcmp(name, "battery")) {
+      int battery = *name == 'b';
+      uint32_t error = battery ? p->battery_error : p->system_error;
       ++p->opens;
-      if (p->system_error) {
-        send_error(p, tag, p->system_error);
+      if (error) {
+        send_error(p, tag, error);
         return;
       }
-      memcpy(p->pinned, p->system, sizeof p->pinned);
+      p->pinned_size = battery ? sizeof p->battery : sizeof p->system;
+      memcpy(p->pinned, battery ? p->battery : p->system, p->pinned_size);
     }
     put(out + 13, p->iounit, 4);
     send_frame(p, 13, tag, out, 17);
@@ -216,11 +238,11 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
       assert(!p->reading.active);
       p->reading = r;
       wake(p);
-    } else if (!strcmp(name, "system")) {
+    } else if (!strcmp(name, "system") || !strcmp(name, "battery")) {
       if (p->stall)
         p->stalled = r;
       else
-        send_slice(p, r, p->pinned, sizeof p->pinned);
+        send_slice(p, r, p->pinned, p->pinned_size);
     } else if (!strcmp(name, "api"))
       send_slice(p, r, p->api, strlen(p->api));
     else {
@@ -317,7 +339,7 @@ static void setup(unsigned profile) {
   assert(!fcntl(fds[1], F_SETFL, O_NONBLOCK));
   R.fd = fds[0];
   R.peer.fd = fds[1];
-  R.peer.system_error = 11;
+  R.peer.system_error = R.peer.battery_error = 11;
   R.peer.ack_count = 16;
   R.peer.answer_kind = 16;
   R.peer.answer =
@@ -326,7 +348,7 @@ static void setup(unsigned profile) {
            "sophia-service-files version=1 role=%s epoch=7 fd_transfer=none\n",
            profile == PROVIDER ? "provider" : "reader");
 }
-static void start(unsigned profile) {
+static void start_as(unsigned profile, unsigned service) {
   struct sophia_9p_handle tag;
   struct sophia_9p_reply reply;
   uint32_t root;
@@ -339,7 +361,10 @@ static void start(unsigned profile) {
   wait_reply(&reply, 105);
   R.now = START;
   assert(!sophia_service_init(&R.session, &R.wire, root, (uint16_t)profile,
-                              START, DEADLINE));
+                              (uint16_t)service, START, DEADLINE));
+}
+static void start(unsigned profile) {
+  start_as(profile, profile == PROVIDER ? SOPHIA_SERVICE_SYSTEM : 0);
 }
 /* Runs both sides until neither has anything to do. */
 static int settle(void) {
@@ -508,7 +533,7 @@ static void an_announcement_during_a_read_prompts_another(void) {
   assert(!settle());
   R.peer.stall = 0;
   assert(R.peer.stalled.active);
-  send_slice(&R.peer, R.peer.stalled, R.peer.pinned, sizeof R.peer.pinned);
+  send_slice(&R.peer, R.peer.stalled, R.peer.pinned, R.peer.pinned_size);
   assert(!settle());
   assert(R.peer.opens == 2 && system_is(2, waiting()));
 }
@@ -651,6 +676,87 @@ static void a_broken_or_unsupported_owner_ends_the_session(void) {
   assert(!shutdown(R.peer.fd, SHUT_RDWR));
   faulted(SOPHIA_SERVICE_WIRE);
 }
+static int publish_battery(struct sophia_service_battery_facts f) {
+  return sophia_service_publish_battery(&R.session, 1, &f, R.now);
+}
+static void a_battery_provider_publishes_only_its_own_service(void) {
+  struct sophia_service_battery_facts f = charge(805), empty = charge(0);
+  unsigned char want[64];
+  setup(PROVIDER); /* Session assigned another service. */
+  start_as(PROVIDER, SOPHIA_SERVICE_BATTERY);
+  faulted(SOPHIA_SERVICE_PROTOCOL);
+
+  setup(PROVIDER);
+  R.peer.answer = (uint64_t)2 << 32 | 1u << 16 | 2;
+  start_as(PROVIDER, SOPHIA_SERVICE_BATTERY);
+  assert(!settle());
+  demand(1, 1);
+  assert(!settle());
+  assert(publish(1, busy(1)) == SOPHIA_SERVICE_INVALID);
+  empty.present = 0;
+  assert(publish_battery(empty) == SOPHIA_SERVICE_INVALID);
+  assert(!publish_battery(f));
+  assert(!settle());
+  assert(sophia_service_outcome(&R.session) == SOPHIA_SERVICE_ACCEPTED);
+  assert(!sophia_service_encode_battery_snapshot(7, 2, 1, &f, want));
+  assert(!memcmp(R.peer.submitted[1], want, sizeof want));
+
+  ready(PROVIDER);
+  demand(1, 1);
+  assert(!settle());
+  assert(publish_battery(f) == SOPHIA_SERVICE_INVALID);
+}
+static int battery_is(uint64_t generation, unsigned permille) {
+  struct sophia_service_battery_facts f;
+  uint64_t g;
+  return sophia_service_battery(&R.session, &g, &f) && g == generation &&
+         f.state == SOPHIA_SERVICE_AVAILABLE && f.charge_permille == permille &&
+         f.flow == SOPHIA_SERVICE_CHARGING;
+}
+static void a_reader_follows_two_services_separately(void) {
+  struct sophia_service_battery_facts f;
+  uint64_t g;
+  setup(READER);
+  R.peer.answer = 2u << 16 | 2;
+  start(READER);
+  assert(!settle());
+  set_system(1, busy(1));
+  announce(1);
+  set_battery(1, 800);
+  assert(!settle());
+  assert(system_is(1, busy(1)) && battery_is(1, 800));
+
+  /* One service's lock retry delays nothing else. */
+  R.peer.system_error = 11;
+  announce(2);
+  assert(!settle());
+  assert(system_hidden());
+  set_battery(2, 801);
+  assert(!settle());
+  assert(battery_is(2, 801) && wakes_at(START + 10000));
+  set_system(2, busy(2));
+  assert(!at(START + 10000));
+  assert(system_is(2, busy(2)) && never_wakes());
+  /* Each service counts its own generations. */
+  set_battery(2, 802);
+  faulted(SOPHIA_SERVICE_PROTOCOL);
+  assert(!sophia_service_battery(&R.session, &g, &f));
+}
+static void
+an_announcement_while_a_lock_refuses_the_read_is_not_delayed(void) {
+  ready(READER);
+  announce(1);
+  /* The session has asked to open the object, and the answer is a refusal. */
+  while (!R.peer.opens) {
+    assert(!sophia_service_dispatch(&R.session, R.now, 65536));
+    serve(&R.peer);
+  }
+  /* The unlock is announced before the refusal arrives. */
+  set_system(2, busy(2));
+  announce(2);
+  assert(!settle());
+  assert(system_is(2, busy(2)));
+}
 static void silence_from_the_owner_is_bounded(void) {
   setup(PROVIDER);
   refuse(9, 11);
@@ -687,6 +793,9 @@ int main(void) {
   negotiation_waits_for_an_earlier_provider();
   small_reads_and_writes_carry_the_same_records();
   a_broken_or_unsupported_owner_ends_the_session();
+  a_battery_provider_publishes_only_its_own_service();
+  a_reader_follows_two_services_separately();
+  an_announcement_while_a_lock_refuses_the_read_is_not_delayed();
   silence_from_the_owner_is_bounded();
   finish();
   return 0;
