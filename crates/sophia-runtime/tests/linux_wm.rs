@@ -137,7 +137,13 @@ fn direct_child_denials_cancellation_and_exit() {
         }
         assert_eq!(ready, [0]);
         let status = fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-        for field in ["NoNewPrivs:\t1", "Seccomp:\t2", "Threads:\t1"] {
+        for field in [
+            "NoNewPrivs:\t1",
+            "Seccomp:\t2",
+            "Threads:\t1",
+            "CapEff:\t0000000000000000",
+            "CapPrm:\t0000000000000000",
+        ] {
             assert!(status.lines().any(|line| line == field), "{field}");
         }
         let fds = fs::read_dir(format!("/proc/{pid}/fd"))

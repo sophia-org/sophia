@@ -1,12 +1,13 @@
 //! Linux ABI boundary for the private, single-process WM comparison.
-//! Build both restrictions in the parent. Nothing runs in the forked child
-//! except the existing descriptor hooks, two syscalls and exec.
+//! Prepare all names, descriptors and kernel policy in the parent.
 use std::fs::File;
 use std::io;
 use std::process::Command;
 
 #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
 mod filter;
+#[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
+mod root;
 
 /// Install last, after stdio and the explicit descriptor handoff. Failure of
 /// either kernel policy fails the spawn. There is no reduced policy.
@@ -14,7 +15,7 @@ pub fn restrict_single_process_on_exec(
     command: &mut Command,
     program: &File,
     loader: &File,
-    libraries: &[File],
+    libraries: &[File; 2],
 ) -> io::Result<()> {
     #[cfg(not(all(target_arch = "x86_64", target_pointer_width = "64")))]
     {
@@ -28,6 +29,7 @@ pub fn restrict_single_process_on_exec(
         let rules = filter::filesystem(program, loader, libraries)?;
         let mut code = filter::syscalls();
         let len = u16::try_from(code.len()).map_err(io::Error::other)?;
+        root::prepare(command, program, loader, libraries)?;
         super::bind_service_on_exec(command);
         // SAFETY: both buffers are owned by Command. No allocation or locking
         // after fork. The kernel copies the filter before the call returns.

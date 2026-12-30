@@ -1,5 +1,4 @@
-//! Disposable private WM on the x86-64 Linux comparison host. This supports
-//! one loader layout and two libraries. Do not discover or grant directories.
+//! Private x86-64 glibc WM. Host library directories stay outside the child.
 use super::{
     LAUNCH_AUTH_FD_ENV, LaunchReservation, ProtectedProcess, ProtectionDomainEvidence,
     ProtectionDomainLaunchError as Error, ProtectionDomainSpec,
@@ -62,17 +61,21 @@ pub(super) fn spawn(
         return Err(failed("requires an ordinary user"));
     }
     let executable = image(program, uid)?;
-    let loader = image(Path::new("/usr/lib/ld-linux-x86-64.so.2"), 0)?;
+    // Resolve the ABI interpreter symlink on the host. Accept only its
+    // root-owned glibc siblings, irrespective of the distribution layout.
+    let interpreter = Path::new("/lib64/ld-linux-x86-64.so.2")
+        .canonicalize()
+        .map_err(failed)?;
+    let loader = image(&interpreter, 0)?;
     let libraries = [
-        image(Path::new("/usr/lib/libc.so.6"), 0)?,
-        image(Path::new("/usr/lib/libm.so.6"), 0)?,
+        image(&interpreter.with_file_name("libc.so.6"), 0)?,
+        image(&interpreter.with_file_name("libm.so.6"), 0)?,
     ];
-    // Exec the same file that was granted, even if its name is replaced.
-    // The loader, ruleset and executable descriptors close at exec.
-    let mut command = Command::new(format!("/proc/self/fd/{}", executable.as_raw_fd()));
+    // These names resolve only after the private root has been installed.
+    let mut command = Command::new("/wm");
     command
-        .arg0(program)
         .env_clear()
+        .env("LD_LIBRARY_PATH", "/lib")
         .env(LAUNCH_AUTH_FD_ENV, launch.as_raw_fd().to_string())
         .env("PROBE_ROLE_FD", role.as_raw_fd().to_string())
         .current_dir("/")
