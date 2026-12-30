@@ -21,6 +21,10 @@ mod darwin_fifo;
 #[cfg(target_os = "macos")]
 mod darwin_launch;
 mod exec_gate;
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+mod single_process;
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+pub use single_process::restrict_single_process_on_exec;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]
 mod exit_handle;
 #[cfg(all(

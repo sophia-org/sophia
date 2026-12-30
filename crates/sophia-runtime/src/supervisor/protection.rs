@@ -13,6 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+mod linux_wm;
 mod owned_filesystem;
 use owned_filesystem::OwnedProtectionFilesystem;
 pub use owned_filesystem::{ProtectionFilesystemEntry, ProtectionFilesystemManifest};
@@ -146,6 +148,15 @@ impl ProtectionDomainSpec {
         let roles = roles.into_iter().collect::<BTreeSet<_>>();
         validate_role_composition(&roles)?;
         Ok(Self::new(ProtectionBackendKind::Bubblewrap, roles))
+    }
+
+    /// Test-only, direct Linux WM. The executable is its only path grant.
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    pub fn linux_wm_probe() -> Self {
+        Self::new(
+            ProtectionBackendKind::LinuxWmProbe,
+            BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
+        )
     }
 
     /// Experimental single-process WM. Grant the candidate and checkpoint
@@ -324,6 +335,8 @@ impl ProtectionDomainSpec {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProtectionBackendKind {
     Bubblewrap,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    LinuxWmProbe,
     #[cfg(all(target_os = "macos", feature = "procage-headless"))]
     ProcageProvider,
     #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
@@ -416,6 +429,14 @@ pub(crate) fn spawn_protected_with_io(
             "private role stream requires Procage".into(),
         ));
     }
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    if domain.backend == ProtectionBackendKind::LinuxWmProbe
+        && channel.as_ref().is_none_or(|c| c.role_stream.is_none())
+    {
+        return Err(ProtectionDomainLaunchError::Spawn(
+            "private Linux WM requires both streams".into(),
+        ));
+    }
     let reservation = channel.as_ref().map(LaunchChannel::reservation);
     if launch
         .environment
@@ -450,11 +471,14 @@ pub(crate) fn spawn_protected_with_io(
         let extra = if let Some(stream) = channel.role_stream {
             // Only the private WM control can use the second slot. It cannot
             // combine the stream with an issuer, a socket or a host resource.
-            let expected = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy])
-                .and_then(|domain| domain.path(ProtectionPath::read_only(&launch.program)))
-                .map_err(|_| {
-                    ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into())
-                })?;
+            let expected = ProtectionDomainSpec::new(
+                domain.backend,
+                BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
+            )
+            .path(ProtectionPath::read_only(&launch.program))
+            .map_err(|_| {
+                ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into())
+            })?;
             if process != SupervisedProcessKind::WindowManager
                 || domain != &expected
                 || extra.is_some()
@@ -470,6 +494,16 @@ pub(crate) fn spawn_protected_with_io(
                 return Err(ProtectionDomainLaunchError::Spawn(
                     "expected only the private WM executable and streams".into(),
                 ));
+            }
+            #[cfg(feature = "experimental-linux-wm")]
+            if domain.backend == ProtectionBackendKind::LinuxWmProbe {
+                return linux_wm::spawn(
+                    Path::new(&launch.program),
+                    channel.child,
+                    stream,
+                    channel.reservation,
+                    domain,
+                );
             }
             configured = configured.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());
             Some(stream.into())

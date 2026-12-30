@@ -1,5 +1,5 @@
 //! Exercise the same policy and checkpoint pair as the Darwin guest under
-//! the stock Linux launcher. No desktop devices or live Session are involved.
+//! the stock and private Linux launchers. No desktop devices or live Session are involved.
 #![cfg(all(target_os = "linux", test))]
 use super::policy_transport_worker::{
     self, PolicyFilesystemQids, PolicyTransportCommand as Command, PolicyTransportEvent as Event,
@@ -8,8 +8,9 @@ use super::policy_transport_worker::{
 use sophia_engine::PolicyProjectionReducer;
 use sophia_protocol::*;
 use sophia_runtime::{
-    ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
-    ProtectionPath, SupervisedProcessKind, authenticated_files::FileAuthenticationFactory,
+    ProcessLaunchSpec, ProcessSupervisor, ProtectionBackendKind, ProtectionDomainRole,
+    ProtectionDomainSpec, ProtectionPath, SupervisedProcessKind,
+    authenticated_files::FileAuthenticationFactory,
 };
 use std::{
     os::unix::net::UnixStream,
@@ -25,10 +26,12 @@ mod interactive;
 mod launch;
 
 fn spec(program: &Path) -> ProcessLaunchSpec {
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy])
-        .unwrap()
-        .path(ProtectionPath::read_only(program))
-        .unwrap();
+    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap();
+    wm_launch(program, domain)
+}
+
+fn wm_launch(program: &Path, domain: ProtectionDomainSpec) -> ProcessLaunchSpec {
+    let domain = domain.path(ProtectionPath::read_only(program)).unwrap();
     ProcessLaunchSpec::new(program)
         .process_group()
         .protection_domain(domain)
@@ -63,9 +66,30 @@ fn a_private_wm_stream_cannot_gain_a_second_resource_or_an_issuer() {
 #[test]
 #[ignore = "requires a paired private WM, profile and action on Linux"]
 fn a_private_wm_recovers_over_bubblewrap() {
+    recover(ProtectionBackendKind::Bubblewrap);
+}
+
+#[cfg(feature = "experimental-linux-wm")]
+#[test]
+#[ignore = "requires a private WM, profile, action and the Linux comparison host"]
+fn native_linux_matches_bubblewrap() {
+    let native = recover(ProtectionBackendKind::LinuxWmProbe);
+    let control = recover(ProtectionBackendKind::Bubblewrap);
+    assert!(native == control, "different frames across launchers");
+}
+
+fn recover(backend: ProtectionBackendKind) -> (Vec<u8>, Vec<u8>) {
     use sophia_config::{
         ConfigGeneration, DesktopAuthority, DesktopProfileActivationKey, desktop_profile_fragment,
         load_prepared_desktop_profile,
+    };
+    eprintln!("WM backend {backend:?}");
+    let domain = match backend {
+        ProtectionBackendKind::Bubblewrap => {
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap()
+        }
+        #[cfg(feature = "experimental-linux-wm")]
+        ProtectionBackendKind::LinuxWmProbe => ProtectionDomainSpec::linux_wm_probe(),
     };
     let profile = PathBuf::from(std::env::var_os("SOPHIA_PRIVATE_PROFILE").unwrap());
     let action = std::env::var("SOPHIA_PRIVATE_ACTION").unwrap();
@@ -84,8 +108,10 @@ fn a_private_wm_recovers_over_bubblewrap() {
         .unwrap()
         .into();
     let mut owner = launch::Owner::new();
-    let mut supervisor =
-        ProcessSupervisor::new(SupervisedProcessKind::WindowManager, spec(program));
+    let mut supervisor = ProcessSupervisor::new(
+        SupervisedProcessKind::WindowManager,
+        wm_launch(program, domain),
+    );
     let mut scene = interactive::Scene::new();
     let mut previous = None;
     let mut expected = None;
@@ -103,6 +129,14 @@ fn a_private_wm_recovers_over_bubblewrap() {
             ProtectionDomainRole::SpatialPolicy,
             previous.as_ref(),
         );
+        let evidence = supervisor.protection_evidence().unwrap();
+        assert_eq!(evidence.backend, backend);
+        assert_eq!(
+            evidence.supervisor_pid != evidence.peer_pid,
+            backend == ProtectionBackendKind::Bubblewrap
+        );
+        assert_eq!(supervisor.child_id(), Some(evidence.supervisor_pid));
+        assert_eq!(supervisor.peer_id(), Some(evidence.peer_pid));
         let auth = owner
             .coordinator
             .endpoint()
@@ -128,12 +162,12 @@ fn a_private_wm_recovers_over_bubblewrap() {
             owner.until("action", |_| session.ready().then_some(()));
             let after = session.frame();
             assert!(before != after, "choose an action that changes the frame");
-            expected = Some(after);
+            expected = Some((before, after));
         } else {
             owner.until("refresh", |_| session.refreshed().then_some(()));
             owner.until("recovery", |_| session.ready().then_some(()));
             assert!(
-                expected.as_ref() == Some(&session.frame()),
+                expected.as_ref().unwrap().1 == session.frame(),
                 "layout or focus changed across replacement"
             );
         }
@@ -152,4 +186,5 @@ fn a_private_wm_recovers_over_bubblewrap() {
         });
         previous = Some(reservation);
     }
+    expected.unwrap()
 }

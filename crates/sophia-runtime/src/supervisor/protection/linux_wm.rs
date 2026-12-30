@@ -1,0 +1,111 @@
+//! Disposable private WM on the x86-64 Linux comparison host. This supports
+//! one loader layout and two libraries. Do not discover or grant directories.
+use super::{
+    LAUNCH_AUTH_FD_ENV, LaunchReservation, ProtectedProcess, ProtectionDomainEvidence,
+    ProtectionDomainLaunchError as Error, ProtectionDomainSpec,
+};
+use crate::supervisor::process::ProcessHandle;
+use rustix::fs::{Mode, OFlags};
+use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{FileExt, MetadataExt};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+fn failed(error: impl std::fmt::Display) -> Error {
+    Error::Spawn(format!("private Linux WM: {error}"))
+}
+
+// Pin the selected inode before opening it for reading. A FIFO, directory,
+// device, script or privileged executable is never a valid client. The
+// supplied test build and its owner must remain trusted during the run.
+fn image(path: &Path, owner: u32) -> Result<File, Error> {
+    let invalid = || Error::InvalidExecutable(path.into());
+    let descriptor = rustix::fs::open(
+        path,
+        OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::PATH,
+        Mode::empty(),
+    )
+    .map_err(failed)?;
+    let descriptor = File::from(descriptor);
+    let metadata = descriptor.metadata().map_err(failed)?;
+    if !metadata.is_file() || metadata.uid() != owner || metadata.mode() & 0o6022 != 0 {
+        return Err(invalid());
+    }
+    let file = File::open(format!("/proc/self/fd/{}", descriptor.as_raw_fd())).map_err(failed)?;
+    let mut header = [0; 20];
+    file.read_exact_at(&mut header, 0).map_err(failed)?;
+    if file.as_raw_fd() < 3
+        || &header[..7] != b"\x7fELF\x02\x01\x01"
+        || header[18..] != 62_u16.to_le_bytes()
+        || !matches!(
+            rustix::fs::fgetxattr(&file, c"security.capability", &mut [0_u8; 64][..]),
+            Err(rustix::io::Errno::NODATA)
+        )
+    {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
+pub(super) fn spawn(
+    program: &Path,
+    launch: UnixStream,
+    role: UnixStream,
+    reservation: LaunchReservation,
+    domain: &ProtectionDomainSpec,
+) -> Result<ProtectedProcess, Error> {
+    let uid = rustix::process::geteuid().as_raw();
+    if uid == 0 || uid != rustix::process::getuid().as_raw() {
+        return Err(failed("requires an ordinary user"));
+    }
+    let executable = image(program, uid)?;
+    let loader = image(Path::new("/usr/lib/ld-linux-x86-64.so.2"), 0)?;
+    let libraries = [
+        image(Path::new("/usr/lib/libc.so.6"), 0)?,
+        image(Path::new("/usr/lib/libm.so.6"), 0)?,
+    ];
+    // Exec the same file that was granted, even if its name is replaced.
+    // The loader, ruleset and executable descriptors close at exec.
+    let mut command = Command::new(format!("/proc/self/fd/{}", executable.as_raw_fd()));
+    command
+        .arg0(program)
+        .env_clear()
+        .env(LAUNCH_AUTH_FD_ENV, launch.as_raw_fd().to_string())
+        .env("PROBE_ROLE_FD", role.as_raw_fd().to_string())
+        .current_dir("/")
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, launch.into(), Some(role.into()))
+        .map_err(failed)?;
+    sophia_linux_peer::restrict_single_process_on_exec(
+        &mut command,
+        &executable,
+        &loader,
+        &libraries,
+    )
+    .map_err(failed)?;
+    let mut child = command.spawn().map_err(failed)?;
+    drop(command);
+    let pid = child.id();
+    let pidfd = sophia_linux_peer::child_exit_handle(pid).map_err(|error| {
+        let _ = child.kill();
+        let _ = child.wait();
+        failed(error)
+    })?;
+    Ok(ProtectedProcess {
+        child: ProcessHandle::LinuxWm(child, pidfd),
+        inside: None,
+        launch_reservation: Some(reservation),
+        evidence: ProtectionDomainEvidence {
+            backend: domain.backend,
+            supervisor_pid: pid,
+            peer_pid: pid,
+            roles: domain.roles.clone(),
+        },
+    })
+}
