@@ -114,15 +114,27 @@ impl ServiceProviders {
     }
 }
 
+impl Drop for ServiceProviders {
+    fn drop(&mut self) {
+        // Withdraw every grant before waiting for even the first process.
+        let now = Instant::now();
+        for provider in &mut self.providers {
+            provider.transport.withdraw_for_shutdown(now);
+        }
+    }
+}
+
 struct ServiceProvider {
     name: ServiceName,
     service: HostServices,
+    // Fields drop in order. Reap the child before closing its stream at
+    // logout. A failed launch still revokes the connection at once in retire.
+    state: State,
     transport: ServiceFileTransport,
     spec: ProcessLaunchSpec,
     policy: LaunchPolicy,
     endpoint: EndpointBudget,
     retry: ServiceRetry,
-    state: State,
 }
 
 /// How often to look for a sound server that has not started.
@@ -173,6 +185,7 @@ impl ServiceProvider {
         Ok(Self {
             name: selection.service,
             service,
+            state: State::Due(Instant::now()),
             transport,
             spec,
             policy: LaunchPolicy {
@@ -183,7 +196,6 @@ impl ServiceProvider {
             },
             endpoint,
             retry: ServiceRetry::default(),
-            state: State::Due(Instant::now()),
         })
     }
 

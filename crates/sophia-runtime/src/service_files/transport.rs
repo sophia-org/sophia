@@ -99,6 +99,15 @@ impl ServiceFileTransport {
         }
     }
 
+    /// Withdraw facts and settle outstanding actions without waking a live
+    /// provider with a broken stream. The owner has stopped polling and will
+    /// drop the transport after reaping the process.
+    pub fn withdraw_for_shutdown(&mut self, now: Instant) {
+        if let Some(connection) = &mut self.connection {
+            connection.withdraw(now);
+        }
+    }
+
     /// End the connection and refuse others until the next `authorize`.
     pub fn revoke(&mut self, now: Instant) {
         self.disconnect(now);
