@@ -33,6 +33,7 @@ test-support = []
 diagnostic-combined-witness = []
 
 [dependencies]
+sophia-containment = { path = "../sophia-containment" }
 sophia-draw = { path = "../sophia-draw", optional = true }
 sophia-renderer-image = { path = "../sophia-renderer-image", optional = true }
 sophia-wake = { path = "../sophia-wake" }

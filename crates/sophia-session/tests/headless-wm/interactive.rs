@@ -67,6 +67,7 @@ impl Scene {
         epoch: u64,
         digest: [u8; 32],
         auth: Box<dyn FileAuthenticationFactory>,
+        policy: Option<std::sync::Arc<[u8]>>,
     ) -> Session<'_> {
         self.0.reducer.connect(epoch).unwrap();
         let worker = PolicyTransportWorker::new_private_files(
@@ -78,6 +79,7 @@ impl Scene {
             self.0.qids.clone(),
             PolicyProfileIdentity::new(epoch, 1, digest).unwrap(),
             auth,
+            policy,
         )
         .unwrap();
         Session {

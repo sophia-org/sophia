@@ -88,7 +88,8 @@ def two_windows(press, click, frame):
 
 
 class PrivateSession:
-    def __init__(self, pd, fork, kernel, wm, profile, scenario=two_windows):
+    def __init__(self, pd, fork, kernel, wm, profile, scenario=two_windows, *, policy_9p=False):
+        self.policy_9p = policy_9p
         self.scenario = scenario
         self.pd, self.fork, self.kernel, self.wm, self.profile = (
             Path(value).resolve(strict=True) for value in (pd, fork, kernel, wm, profile)
@@ -98,7 +99,8 @@ class PrivateSession:
         cargo = subprocess.check_output(["rustup", "which", "cargo"], cwd=HERE, text=True).strip()
         env = dict(os.environ, PATH=f"{Path(cargo).parent}:{os.environ['PATH']}", CARGO_SLOTS="1")
         subprocess.run(["cargo-slot", "sophia-procage", "bash", HERE / "build-private-session",
-                        self.pd, self.fork, Path.cwd()], check=True, env=env, cwd=HERE)
+                        self.pd, self.fork, Path.cwd(), "policy" if self.policy_9p else "wm"],
+                       check=True, env=env, cwd=HERE)
         return Path("session")
 
     def extra_drives(self):
@@ -128,7 +130,7 @@ class PrivateSession:
                 time.sleep(.06)
 
         def frame(epoch, serial, count=2, *, indicators=None, rejected=False):
-            if epoch == 2 and serial == 2:
+            if not self.policy_9p and epoch == 2 and serial == 2:
                 wait(b"WM refreshed 2")
             wait(f"WM frame {epoch} {serial} done".encode())
             lines = Path("serial").read_bytes().splitlines()

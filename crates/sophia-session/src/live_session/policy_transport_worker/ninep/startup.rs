@@ -67,10 +67,12 @@ impl FileStartup {
         limits: WmFileLimits,
         qids: WmQids,
         authentication: Box<dyn FileAuthenticationFactory>,
+        policy: Option<Arc<[u8]>>,
     ) -> Result<Self, String> {
         let cancellation = NinePCancellation::new();
         let owner = WmFiles::awaiting_negotiation(epoch, limits, qids, TypedFileCodec)
-            .map_err(|e| format!("WM file limits: {e:?}"))?;
+            .map_err(|e| format!("WM file limits: {e:?}"))?
+            .with_policy(policy)?;
         let reactor = NinePReactor::adopt_with_authentication(
             stream,
             owner,

@@ -25,10 +25,11 @@ impl super::super::PolicyTransportWorker {
         qids: super::super::PolicyFilesystemQids,
         identity: sophia_protocol::PolicyProfileIdentity,
         authentication: Box<dyn FileAuthenticationFactory>,
+        policy: Option<Arc<[u8]>>,
     ) -> Result<Self, String> {
         let epoch = identity.connection_epoch;
         let adapter = NinePPolicyAdapter {
-            startup: FileStartup::private(stream, epoch, limits, qids.0, authentication)?,
+            startup: FileStartup::private(stream, epoch, limits, qids.0, authentication, policy)?,
         };
         Self::spawn(adapter, epoch, Some(identity.into())).map_err(|e| e.to_string())
     }

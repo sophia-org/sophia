@@ -10,7 +10,7 @@ mod atomic_tests;
 const API: &[u8] = b"sophia-wm-files version=1 output_transport=9p2000.L\n";
 /// The fixed root vocabulary, in the order a listing gives it. Each entry's
 /// cookie is its position plus one.
-const ROOT_ENTRIES: [(&[u8], Node); 8] = [
+const ROOT_ENTRIES: &[(&[u8], Node)] = &[
     (b"api", Node::Api),
     (b"limits", Node::Limits),
     (b"snapshot", Node::Snapshot),
@@ -19,6 +19,9 @@ const ROOT_ENTRIES: [(&[u8], Node); 8] = [
     (b"submit", Node::Submit),
     (b"ack", Node::Ack),
     (b"status", Node::Status),
+    // Keep the optional private entry last so public cookies stay fixed.
+    #[cfg(any(test, target_os = "macos"))]
+    (b"policy", Node::Policy),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,6 +35,8 @@ pub(in super::super) enum Node {
     Submit,
     Ack,
     Status,
+    #[cfg(any(test, target_os = "macos"))]
+    Policy,
 }
 pub(in super::super) struct Snapshot {
     qid: u64,
@@ -58,6 +63,8 @@ pub(in super::super) struct WmFiles<C> {
     connection: Option<ConnectionId>,
     attached: bool,
     revoked: bool,
+    #[cfg(any(test, target_os = "macos"))]
+    policy: Option<Arc<[u8]>>,
     qids: WmQids,
     base: u64,
     codec: C,
@@ -111,6 +118,8 @@ impl<C: PolicyFileCodec> WmFiles<C> {
             connection: None,
             attached: false,
             revoked: false,
+            #[cfg(any(test, target_os = "macos"))]
+            policy: None,
             qids,
             base,
             codec,
@@ -147,6 +156,28 @@ impl<C: PolicyFileCodec> WmFiles<C> {
         owner.selected_capabilities = None;
         Ok(owner)
     }
+    // Only the authenticated private fixture can supply a policy. One
+    // immutable value lives for this connection epoch, including across opens.
+    #[cfg(any(test, target_os = "macos"))]
+    pub(super) fn with_policy(mut self, policy: Option<Arc<[u8]>>) -> Result<Self, String> {
+        if policy
+            .as_ref()
+            .is_some_and(|p| p.is_empty() || p.len() > 1024 * 1024)
+        {
+            return Err("invalid private WM policy size".into());
+        }
+        self.policy = policy;
+        Ok(self)
+    }
+
+    fn entries(&self) -> &'static [(&'static [u8], Node)] {
+        #[cfg(any(test, target_os = "macos"))]
+        if self.policy.is_none() {
+            return &ROOT_ENTRIES[..ROOT_ENTRIES.len() - 1];
+        }
+        ROOT_ENTRIES
+    }
+
     pub(super) fn bind_selected(&mut self, selected: u64) -> Result<(), Errno> {
         if self.revoked {
             return Err(Errno::ESTALE);
@@ -169,6 +200,8 @@ impl<C: PolicyFileCodec> WmFiles<C> {
     }
     pub(super) fn revoke(&mut self) {
         self.revoked = true;
+        #[cfg(any(test, target_os = "macos"))]
+        self.policy.take();
         self.permit = None;
         self.delivery = None;
         self.staging = None;
@@ -389,7 +422,8 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
         }
         match name {
             WalkName::Parent => Ok(Node::Root),
-            WalkName::Child(name) => ROOT_ENTRIES
+            WalkName::Child(name) => self
+                .entries()
                 .iter()
                 .find_map(|&(entry, node)| (entry == name).then_some(node))
                 .ok_or(Errno::ENOENT),
@@ -401,6 +435,8 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
             qid_path = *id;
         }
         let size = match (node, handle) {
+            #[cfg(any(test, target_os = "macos"))]
+            (Node::Policy, _) => self.policy.as_ref().map_or(0, |p| p.len() as u64),
             (Node::Api, _) => API.len() as u64,
             (Node::Status, Some(Handle::Status(line))) => line.len() as u64,
             (Node::Limits, _) => self.limits.len() as u64,
@@ -495,6 +531,12 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
         match (node, handle) {
+            #[cfg(any(test, target_os = "macos"))]
+            (Node::Policy, _) => Ok(slice(
+                self.policy.as_deref().ok_or(Errno::ENOENT)?,
+                offset,
+                count,
+            )),
             (Node::Api, _) => Ok(slice(API, offset, count)),
             (Node::Status, Handle::Status(line)) => Ok(slice(line.as_bytes(), offset, count)),
             (Node::Limits, _) => Ok(slice(&self.limits, offset, count)),
@@ -568,10 +610,11 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
         if *directory != Node::Root {
             return Err(Errno::ENOTDIR);
         }
+        let entries = self.entries();
         let start = usize::try_from(cookie)
             .unwrap_or(usize::MAX)
-            .min(ROOT_ENTRIES.len());
-        Ok(ROOT_ENTRIES[start..]
+            .min(entries.len());
+        Ok(entries[start..]
             .iter()
             .take(max_entries)
             .zip(start as u64 + 1..)

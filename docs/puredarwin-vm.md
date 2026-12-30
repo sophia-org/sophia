@@ -68,6 +68,15 @@ tools/darwin/run wm "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE"
 tools/darwin/run wm-check "$PD" "$PROCAGE" "$KC" "$WM" "$PROFILE"
 ```
 
+The separate `private_wm_policy_session` example uses the same
+experimental feature. Select it with `policy` as the fourth argument to
+`tools/darwin/build-private-session`. A paired driver passes
+`policy_9p=True` and its own restart scenario to `PrivateSession`.
+The client must read and clunk the private `policy` file on the authenticated
+root before handing that root to the WM SDK. Only this pairing omits
+both policy and checkpoint path grants. A restart retains the scene but
+cannot recover private scroll state. See the [containment plan](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#native-resources-and-containment).
+
 Click a visible surface or use Super+h and Super+l to move focus.
 The focused window has a gold border. Press 3 to add a third synthetic
 surface. The WM chooses its position. Pressing 3 again leaves the count

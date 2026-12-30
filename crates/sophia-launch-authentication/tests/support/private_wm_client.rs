@@ -167,6 +167,16 @@ pub(super) fn layout(connection: &mut sophia_launch_client::Authenticated, polic
         files.object(b"api"),
         b"sophia-wm-files version=1 output_transport=9p2000.L\n"
     );
+    let (tag, fid) = files.pipe.walk(files.root, &[b"policy"]).unwrap();
+    assert!(matches!(files.finish(tag), Reply::Walk(qids) if qids.len() == 1));
+    let tag = files.pipe.lopen(fid, 1).unwrap();
+    assert!(matches!(files.finish(tag), Reply::Error(_)));
+    files.close(fid);
+    let fid = files.open(b"policy", 0);
+    assert_eq!(files.read(fid, 0), policy);
+    let tag = files.pipe.read(fid, policy.len() as u64, 1).unwrap();
+    assert!(matches!(files.finish(tag), Reply::Read(bytes) if bytes.is_empty()));
+    files.close(fid);
     let limits = files.object(b"limits");
     let epoch = decode_wm_file_record(&limits, WmFileClass::Object)
         .unwrap()

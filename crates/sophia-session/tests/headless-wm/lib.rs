@@ -62,6 +62,7 @@ mod live_session {
                 self.qids.clone(),
                 identity(epoch, policy),
                 authentication,
+                Some(policy.into()),
             )
             .unwrap();
             Run {

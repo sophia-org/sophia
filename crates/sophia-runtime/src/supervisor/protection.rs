@@ -1,5 +1,9 @@
 use super::inside_process::{InsideProcess, hold_started};
 use super::*;
+pub use sophia_containment::{
+    ProtectionDomainRole, ProtectionDomainSpecError, ProtectionNetworkAccess, ProtectionPathAccess,
+};
+use sophia_containment::{paths_overlap, validate_binding_path, validate_role_composition};
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -21,39 +25,6 @@ pub const PROTECTION_DOMAIN_HOSTNAME: &str = "sophia-domain";
 const NIX_STORE: &str = "/nix/store";
 const BUBBLEWRAP_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 const MINIMUM_BUBBLEWRAP_VERSION: (u32, u32, u32) = (0, 11, 2);
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum ProtectionDomainRole {
-    SpatialPolicy,
-    MetadataShell,
-    MetadataBroker,
-    PortalBroker,
-    ApplicationFrontend,
-    OutputAuthority,
-    LockProvider,
-    /// An ordinary X application confined to one client group. Never shares
-    /// a domain with another role, and no supervised process kind requires
-    /// it, so a supervised role can neither be launched into an application
-    /// domain nor carry one.
-    ConfinedXApplication,
-    /// Custody for a recipe client, not a shell, broker or frontend role.
-    /// In a domain this requires confinement; the explicit host-client path
-    /// uses this custody role without claiming protection evidence.
-    NamespaceClient,
-    /// Publishes one host service and holds no other authority.
-    ServiceProvider,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProtectionNetworkAccess {
-    Denied,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProtectionPathAccess {
-    ReadOnly,
-    ReadWrite,
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProtectionPath {
@@ -158,39 +129,6 @@ impl ProtectionPath {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ProtectionDomainSpecError {
-    NoRoles,
-    ForbiddenRoleComposition {
-        spatial_policy: ProtectionDomainRole,
-        conflicting: ProtectionDomainRole,
-    },
-    /// A role that must be alone in its domain was composed with another.
-    ExclusiveRole {
-        exclusive: ProtectionDomainRole,
-        conflicting: ProtectionDomainRole,
-    },
-    RelativePath(PathBuf),
-    NonNormalizedPath(PathBuf),
-    RootBinding(PathBuf),
-    OverlappingDestination {
-        existing: PathBuf,
-        requested: PathBuf,
-    },
-    InvalidDeviceSource(PathBuf),
-    InvalidDeviceDestination(PathBuf),
-    UnsupportedInheritedFd(i32),
-    FilesystemMaterialization(String),
-}
-
-impl fmt::Display for ProtectionDomainSpecError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{self:?}")
-    }
-}
-
-impl std::error::Error for ProtectionDomainSpecError {}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProtectionDomainSpec {
     pub(super) backend: ProtectionBackendKind,
     roles: BTreeSet<ProtectionDomainRole>,
@@ -226,6 +164,15 @@ impl ProtectionDomainSpec {
         Self::new(
             ProtectionBackendKind::ProcageProvider,
             BTreeSet::from([ProtectionDomainRole::ServiceProvider]),
+        )
+    }
+
+    /// Private WM fixture. The launch carries no host path grants.
+    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+    pub fn procage_wm_probe() -> Self {
+        Self::new(
+            ProtectionBackendKind::ProcageWmProbe,
+            BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
         )
     }
 
@@ -374,66 +321,6 @@ impl ProtectionDomainSpec {
     }
 }
 
-fn validate_role_composition(
-    roles: &BTreeSet<ProtectionDomainRole>,
-) -> Result<(), ProtectionDomainSpecError> {
-    if roles.is_empty() {
-        return Err(ProtectionDomainSpecError::NoRoles);
-    }
-    for exclusive in [
-        ProtectionDomainRole::ConfinedXApplication,
-        ProtectionDomainRole::NamespaceClient,
-        ProtectionDomainRole::ServiceProvider,
-    ] {
-        if roles.contains(&exclusive)
-            && let Some(conflicting) = roles.iter().copied().find(|role| *role != exclusive)
-        {
-            return Err(ProtectionDomainSpecError::ExclusiveRole {
-                exclusive,
-                conflicting,
-            });
-        }
-    }
-    if roles.contains(&ProtectionDomainRole::SpatialPolicy) {
-        for conflicting in [
-            ProtectionDomainRole::MetadataShell,
-            ProtectionDomainRole::MetadataBroker,
-            ProtectionDomainRole::PortalBroker,
-            ProtectionDomainRole::ApplicationFrontend,
-        ] {
-            if roles.contains(&conflicting) {
-                return Err(ProtectionDomainSpecError::ForbiddenRoleComposition {
-                    spatial_policy: ProtectionDomainRole::SpatialPolicy,
-                    conflicting,
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_binding_path(path: &Path) -> Result<(), ProtectionDomainSpecError> {
-    if !path.is_absolute() {
-        return Err(ProtectionDomainSpecError::RelativePath(path.to_path_buf()));
-    }
-    if path == Path::new("/") {
-        return Err(ProtectionDomainSpecError::RootBinding(path.to_path_buf()));
-    }
-    if path
-        .components()
-        .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
-    {
-        return Err(ProtectionDomainSpecError::NonNormalizedPath(
-            path.to_path_buf(),
-        ));
-    }
-    Ok(())
-}
-
-fn paths_overlap(first: &Path, second: &Path) -> bool {
-    first.starts_with(second) || second.starts_with(first)
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProtectionBackendKind {
     Bubblewrap,
@@ -443,6 +330,8 @@ pub enum ProtectionBackendKind {
     ProcageWm,
     #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
     ProcageShellProbe,
+    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+    ProcageWmProbe,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

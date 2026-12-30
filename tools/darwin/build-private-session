@@ -7,10 +7,11 @@ fork=$(cd "$2" && pwd)
 out=$3
 feature=experimental-private-wm-test
 case "${4:-wm}" in
+    policy) example=private_wm_policy_session ;;
     wm) example=private_wm_session ;;
     shell) example=private_shell_session ;;
     provider) example=headless_provider; feature=procage-headless ;;
-    *) echo "expected wm, shell or provider" >&2; exit 2 ;;
+    *) echo "expected wm, policy, shell or provider" >&2; exit 2 ;;
 esac
 # Cargo may update a lockfile for a local patch. Only the copy is writable.
 work="$CARGO_TARGET_DIR/private-wm"

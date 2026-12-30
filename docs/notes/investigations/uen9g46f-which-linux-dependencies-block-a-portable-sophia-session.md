@@ -1083,3 +1083,36 @@ the owner waited 1, 5 and 30 seconds and stopped after the fourth failure.
 The desktop, a second audience and host measurements remain outside this
 check. The Mac workspace gates still encounter the Linux dependencies
 listed above.
+
+## Private WM policy over 9P
+
+2026-12-30, Apple silicon host, two disposable QEMU boots from the
+[full ARM64 bundle](../../puredarwin-vm.md#full-arm64-image). The stock
+control compiled a profile with the shipped library and refused the
+unsupported program grant. The positive case used the existing development
+kernel, strict compiler and Procage fork from the
+[launcher trial](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin).
+No operating system or Procage edits were needed for this experiment.
+
+The private owner encoded just the policy authority in memory. The
+child received the launch and role streams, no candidate pathname,
+checkpoint directory or named endpoint. The paired client read the
+bounded fragment on the authenticated root, closed its temporary fid,
+then used the ordinary WM SDK for activation and settlement.
+
+All four committed frames matched the virtual display. The two 308 by
+344 columns had an eight-pixel gap. Super+l moved focus to the right.
+On replacement the scene kept focus on the right, but both columns
+started eight pixels farther left. Super+h moved focus back to the left
+and restored the original positions. Both launches produced the expected
+sandbox denial and retired. An initial test that assumed replacement
+would reset focus failed. The corrected test checks the retained focus,
+column dimensions, gap and in-bounds placement on every frame.
+
+This proves a private read without path grants for these resources.
+It does not prove checkpoint continuity, a stock protected launch,
+production WM support on Darwin or physical display acceptance.
+
+The original file-based control also passed on the full bundle, including
+47 seconds idle, keyboard and tablet input, checkpoint refresh and exact
+recovery of both rectangles and focus in the replacement launch.
