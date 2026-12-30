@@ -215,6 +215,12 @@ golden records, Session's service state and both SDKs. No profile can name
 `network` yet, and no provider exists. Media, Bluetooth and brightness follow it.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 
+### Session and power actions, proposed 2026-12-30
+
+A [proposed decision](../decisions/k7r2wmze-let-granted-bars-lock-log-out-restart-and-shut-down.md)
+would let a granted bar lock, log out, restart and shut down. Session asks before
+all but the lock. It is not accepted, and no code is written.
+
 ## Ordering and shared acceptance
 
 Close existing popout/lifecycle obligations before broadening their consumers.
