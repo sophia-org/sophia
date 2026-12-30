@@ -444,6 +444,9 @@ fn capture_is_bounded_redacted_and_survives_without_completion_records() {
     capture_line(
         "sophia_config_reload schema=2 status=applied generation=6 digest=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     );
+    let ready = "sophia_live_session_startup schema=2 status=ready elapsed_msec=710 surface=true visual_detail=true presented=true outputs_ready=2/2 recovery_attempts=0";
+    capture_line(ready);
+    capture_line("sophia_live_session_startup schema=2 status=content_ready");
     // Oversized input is counted instead of being allowed to allocate an unbounded queue entry.
     capture_line(&"x".repeat(5000));
     drop(capture);
@@ -463,6 +466,8 @@ fn capture_is_bounded_redacted_and_survives_without_completion_records() {
     assert!(inspection.identities.contains("generation=4"));
     assert!(inspection.identities.contains("generation=5"));
     assert!(inspection.identities.contains("generation=6"));
+    assert!(inspection.identities.contains(ready));
+    assert!(!inspection.identities.contains("status=content_ready"));
     assert!(!inspection.identities.contains("private"));
     assert!(!inspection.identities.contains("peer_pid"));
     assert!(inspection.notable.starts_with("1\t"));

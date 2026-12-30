@@ -42,6 +42,27 @@ pub fn reduced_record(line: &str) -> Option<String> {
         if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
             continue;
         }
+        // The generic filter excludes free-form detail. Only the startup
+        // producer's boolean and bounded counters belong to this proof.
+        let startup = match (name, key) {
+            ("sophia_live_desktop_profile", "sources") => Some(positive_count(value).is_some()),
+            ("sophia_live_session_startup", "visual_detail") => Some(matches!(value, "true" | "false")),
+            ("sophia_live_session_startup", "recovery_attempts") => Some(matches!(value, "0" | "1")),
+            ("sophia_live_session_startup", "outputs_ready") => {
+                Some(value.split_once('/').is_some_and(|(ready, total)| {
+                    matches!((positive_count(ready), positive_count(total)),
+                        (Some(ready), Some(total)) if ready <= total)
+                }))
+            }
+            _ => None,
+        };
+        if let Some(valid) = startup {
+            if valid {
+                result.push(' ');
+                result.push_str(field);
+            }
+            continue;
+        }
         if name == "sophia_x_present_execution" {
             if matches!(
                 key,
@@ -703,6 +724,13 @@ fn atomic_test_field(record: &str, key: &str, value: &str) -> bool {
         }
         _ => false,
     }
+}
+
+fn positive_count(value: &str) -> Option<u32> {
+    if value.starts_with('0') || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
 }
 
 fn layout_probe_field(key: &str, value: &str) -> bool {
