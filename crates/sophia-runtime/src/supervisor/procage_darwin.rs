@@ -232,7 +232,11 @@ pub(super) fn spawn(
                 procage::puredarwin::spawn_program(program, &streams)
             }
             ProtectionBackendKind::ProcageProvider(
-                ServiceId::Battery | ServiceId::Volume | ServiceId::Network,
+                ServiceId::Battery
+                | ServiceId::Volume
+                | ServiceId::Network
+                | ServiceId::Session
+                | ServiceId::Power,
             ) => {
                 return Err(failed("guest cannot enforce this provider's policy"));
             }

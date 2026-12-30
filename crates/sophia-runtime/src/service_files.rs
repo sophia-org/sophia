@@ -24,6 +24,11 @@ pub use filesystem::{ServiceFileAttachment, ServiceFileHandle, ServiceFileNode};
 #[cfg(target_os = "linux")]
 pub use transport::{ServiceFileTransport, ServiceTurn};
 
+/// The newest revision that Session serves. Revision 5 has records only: no
+/// owner here can lock, log out or reach a `power` provider yet, so no client is
+/// offered it.
+const SERVED_REVISION: u16 = 4;
+
 /// Every host service, shared by the providers, the readers and Session. A
 /// change made through one connection is visible to every other at once; its
 /// owner then calls `advance` on each export so that it is announced.
@@ -40,9 +45,10 @@ pub struct HostState {
     actions: VolumeActions,
 }
 
-/// Applies the same call to one service, whatever its facts are.
+/// Applies the same call to one service, whatever its facts are. A service that
+/// is not served has no state, and gives the last value instead.
 macro_rules! service {
-    ($state:expr, $id:expr, $service:ident => $call:expr) => {
+    ($state:expr, $id:expr, $service:ident => $call:expr, $unserved:expr) => {
         match $id {
             ServiceId::System => {
                 let $service = &mut $state.system;
@@ -60,6 +66,7 @@ macro_rules! service {
                 let $service = &mut $state.network;
                 $call
             }
+            ServiceId::Session | ServiceId::Power => $unserved,
         }
     };
 }
@@ -86,11 +93,12 @@ impl HostState {
     }
 
     pub fn demand(&mut self, service: ServiceId) -> Option<ServiceDemand> {
-        service!(self, service, service => service.demand())
+        service!(self, service, service => service.demand(), None)
     }
 
     pub fn expire(&mut self, service: ServiceId, now: Instant) -> ServiceHealth {
-        let health = service!(self, service, service => service.expire(now));
+        let health =
+            service!(self, service, service => service.expire(now), ServiceHealth::Running);
         self.track();
         health
     }
@@ -124,12 +132,12 @@ impl HostState {
         service!(self, service, service => {
             let readers = service.readers();
             service.set_readers(if arrived { readers + 1 } else { readers - 1 }, now);
-        });
+        }, ());
         self.track();
     }
 
     fn provider_ended(&mut self, service: ServiceId, epoch: u64) {
-        service!(self, service, service => service.provider_ended(epoch));
+        service!(self, service, service => service.provider_ended(epoch), ());
         if service == ServiceId::Volume {
             self.actions.provider_ended();
             self.track();
@@ -277,6 +285,13 @@ impl ServiceFileExport {
         limits: ServiceFileLimits,
         service: HostServices,
     ) -> Result<Self, Errno> {
+        if access
+            .services()
+            .iter()
+            .any(|service| service.revision() > SERVED_REVISION)
+        {
+            return Err(Errno::EINVAL);
+        }
         let profile = access.profile();
         let epoch = service.0.epochs.allocate(1)?;
         let limits_bytes = encode_service_file_object(epoch, ServiceFileObject::Limits(limits))
@@ -640,7 +655,7 @@ impl ServiceFileExport {
                     ServiceProfile::Provider(service) => service.revision(),
                     ServiceProfile::Reader => 1,
                 };
-                let revision = maximum_revision.min(SERVICE_FILE_REVISION);
+                let revision = maximum_revision.min(SERVED_REVISION);
                 let supported = revision >= minimum_revision.max(oldest);
                 self.negotiate(supported.then_some(revision), submitted, now)?;
             }
@@ -671,6 +686,9 @@ impl ServiceFileExport {
                 self.service.state().actions.answer(action_id, outcome)?;
                 receipt.commit();
             }
+            ServiceFileCandidate::PowerSnapshot { .. }
+            | ServiceFileCandidate::SessionAction { .. }
+            | ServiceFileCandidate::PowerAction { .. } => return Err(Errno::EACCES),
             snapshot => {
                 let service = match snapshot {
                     ServiceFileCandidate::SystemSnapshot { .. } => ServiceId::System,
@@ -749,7 +767,7 @@ impl ServiceFileExport {
             match self.profile {
                 // An earlier provider connection has not ended yet.
                 ServiceProfile::Provider(id) => {
-                    service!(service, id, service => service.provider_ready(self.epoch, now))
+                    service!(service, id, service => service.provider_ready(self.epoch, now), Err(Errno::EINVAL))
                         .map_err(|_| Errno::EAGAIN)?
                 }
                 ServiceProfile::Reader => {

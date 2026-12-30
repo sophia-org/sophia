@@ -4,16 +4,22 @@
 use crate::BinaryCodecError;
 
 mod battery;
+mod control;
 mod network;
+mod power;
+mod system;
 mod volume;
 pub use battery::*;
+pub use control::*;
 pub use network::*;
+pub use power::*;
+pub use system::*;
 pub use volume::*;
 
 /// The newest revision with a layout. Revision 1 has only `system`, revision 2
-/// adds `battery`, revision 3 adds `volume` and its actions, and revision 4 adds
-/// `network`.
-pub const SERVICE_FILE_REVISION: u16 = 4;
+/// adds `battery`, revision 3 adds `volume` and its actions, revision 4 adds
+/// `network`, and revision 5 adds `session` and `power`.
+pub const SERVICE_FILE_REVISION: u16 = 5;
 pub const SERVICE_FILE_HEADER_BYTES: usize = 32;
 pub const SERVICE_FILE_MAX_RECORD_BYTES: usize = 1024;
 pub const SERVICE_FILE_JOURNAL_RECORDS: u32 = 64;
@@ -23,10 +29,6 @@ pub const SERVICE_FILE_SILENCE_MS: u32 = 3000;
 
 const API_VERSION: u64 = 1;
 const UNSUPPORTED_REVISION: u64 = 1;
-const CPU_BUSY: u64 = 1;
-const LOGICAL_CPUS: u64 = 1 << 1;
-const MEMORY: u64 = 1 << 2;
-const SWAP: u64 = 1 << 3;
 
 fn invalid() -> BinaryCodecError {
     BinaryCodecError::InvalidRecord("service file record")
@@ -54,6 +56,8 @@ pub enum ServiceFileKind {
     Battery = 3,
     Volume = 4,
     Network = 5,
+    Session = 6,
+    Power = 7,
     Negotiated = 16,
     Refused = 17,
     Submitted = 18,
@@ -61,6 +65,7 @@ pub enum ServiceFileKind {
     ActionResult = 20,
     Demand = 32,
     Perform = 33,
+    PerformPower = 34,
     Negotiate = 256,
     SystemSnapshot = 257,
     BatterySnapshot = 258,
@@ -68,6 +73,9 @@ pub enum ServiceFileKind {
     VolumeAction = 260,
     ActionOutcome = 261,
     NetworkSnapshot = 262,
+    PowerSnapshot = 263,
+    SessionAction = 264,
+    PowerAction = 265,
 }
 
 impl ServiceFileKind {
@@ -78,6 +86,8 @@ impl ServiceFileKind {
             3 => Self::Battery,
             4 => Self::Volume,
             5 => Self::Network,
+            6 => Self::Session,
+            7 => Self::Power,
             16 => Self::Negotiated,
             17 => Self::Refused,
             18 => Self::Submitted,
@@ -85,6 +95,7 @@ impl ServiceFileKind {
             20 => Self::ActionResult,
             32 => Self::Demand,
             33 => Self::Perform,
+            34 => Self::PerformPower,
             256 => Self::Negotiate,
             257 => Self::SystemSnapshot,
             258 => Self::BatterySnapshot,
@@ -92,6 +103,9 @@ impl ServiceFileKind {
             260 => Self::VolumeAction,
             261 => Self::ActionOutcome,
             262 => Self::NetworkSnapshot,
+            263 => Self::PowerSnapshot,
+            264 => Self::SessionAction,
+            265 => Self::PowerAction,
             _ => return Err(BinaryCodecError::UnknownMessageKind(value as u16)),
         })
     }
@@ -100,8 +114,10 @@ impl ServiceFileKind {
         match self {
             Self::Negotiated | Self::Refused | Self::Negotiate => 8,
             Self::Submitted | Self::Demand | Self::ActionResult | Self::ActionOutcome => 16,
+            Self::SessionAction | Self::PowerAction | Self::PerformPower => 16,
             Self::ObjectPublished | Self::Perform | Self::VolumeAction => 24,
             Self::Limits | Self::Battery | Self::BatterySnapshot => 32,
+            Self::Session | Self::Power | Self::PowerSnapshot => 32,
             Self::Network | Self::NetworkSnapshot => 40,
             Self::System | Self::SystemSnapshot => 56,
             Self::Volume | Self::VolumeSnapshot => VOLUME_BODY_BYTES,
@@ -211,39 +227,6 @@ const FIXED_LIMITS: [(usize, usize, u64); 7] = [
     (28, 4, SERVICE_FILE_SILENCE_MS as u64),
 ];
 
-/// An amount in use out of a total, in bytes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ServiceUsage {
-    pub total_bytes: u64,
-    pub used_bytes: u64,
-}
-
-/// Facts a provider could measure. `None` is a fact it could not, never zero.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SystemFacts {
-    /// Time not idle across online logical processors, in thousandths.
-    pub cpu_busy_permille: Option<u16>,
-    pub logical_cpus: Option<u16>,
-    pub memory: Option<ServiceUsage>,
-    /// A total of zero means that the host has no swap.
-    pub swap: Option<ServiceUsage>,
-}
-
-impl SystemFacts {
-    fn validate(self) -> Result<(), BinaryCodecError> {
-        let within = |usage: ServiceUsage| usage.used_bytes <= usage.total_bytes;
-        require(
-            self != Self::default()
-                && self.cpu_busy_permille.is_none_or(|busy| busy <= 1000)
-                && self.logical_cpus != Some(0)
-                && self
-                    .memory
-                    .is_none_or(|memory| memory.total_bytes != 0 && within(memory))
-                && self.swap.is_none_or(within),
-        )
-    }
-}
-
 /// A service's state. Only an available service carries facts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceState<T> {
@@ -294,56 +277,6 @@ fn get_fact(body: &[u8], bit: u64, at: usize, width: usize) -> Result<u64, Binar
     Ok(value)
 }
 
-fn put_system(body: &mut [u8], state: ServiceState<SystemFacts>) -> Result<(), BinaryCodecError> {
-    let Some(facts) = put_state(body, state) else {
-        return Ok(());
-    };
-    facts.validate()?;
-    let mut present = 0;
-    if let Some(busy) = facts.cpu_busy_permille {
-        present |= CPU_BUSY;
-        put(body, 10, 2, u64::from(busy));
-    }
-    if let Some(count) = facts.logical_cpus {
-        present |= LOGICAL_CPUS;
-        put(body, 12, 2, u64::from(count));
-    }
-    for (bit, at, usage) in [(MEMORY, 24, facts.memory), (SWAP, 40, facts.swap)] {
-        if let Some(usage) = usage {
-            present |= bit;
-            put(body, at, 8, usage.total_bytes);
-            put(body, at + 8, 8, usage.used_bytes);
-        }
-    }
-    put(body, 16, 4, present);
-    Ok(())
-}
-
-fn get_system(body: &[u8]) -> Result<ServiceState<SystemFacts>, BinaryCodecError> {
-    let present = get(body, 16, 4);
-    require(
-        present <= (CPU_BUSY | LOGICAL_CPUS | MEMORY | SWAP)
-            && get(body, 14, 2) == 0
-            && get(body, 20, 4) == 0,
-    )?;
-    let usage = |bit, at| {
-        let usage = ServiceUsage {
-            total_bytes: get_fact(body, bit, at, 8)?,
-            used_bytes: get_fact(body, bit, at + 8, 8)?,
-        };
-        Ok::<_, BinaryCodecError>((present & bit != 0).then_some(usage))
-    };
-    let busy = get_fact(body, CPU_BUSY, 10, 2)? as u16;
-    let count = get_fact(body, LOGICAL_CPUS, 12, 2)? as u16;
-    let facts = SystemFacts {
-        cpu_busy_permille: (present & CPU_BUSY != 0).then_some(busy),
-        logical_cpus: (present & LOGICAL_CPUS != 0).then_some(count),
-        memory: usage(MEMORY, 24)?,
-        swap: usage(SWAP, 40)?,
-    };
-    get_state(body, facts, |facts| facts.validate())
-}
-
 // A volume record is about a kilobyte, and one exists at a time for each open.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -367,6 +300,18 @@ pub enum ServiceFileObject {
         generation: u64,
         state: ServiceState<NetworkFacts>,
     },
+    Session {
+        generation: u64,
+        /// Changes whenever a bit does.
+        target_generation: u64,
+        state: ServiceState<SessionFacts>,
+    },
+    Power {
+        generation: u64,
+        /// Changes with a bit or the provider.
+        target_generation: u64,
+        state: ServiceState<PowerFacts>,
+    },
 }
 
 pub fn encode_service_file_object(
@@ -379,6 +324,8 @@ pub fn encode_service_file_object(
         ServiceFileObject::Battery { .. } => ServiceFileKind::Battery,
         ServiceFileObject::Volume { .. } => ServiceFileKind::Volume,
         ServiceFileObject::Network { .. } => ServiceFileKind::Network,
+        ServiceFileObject::Session { .. } => ServiceFileKind::Session,
+        ServiceFileObject::Power { .. } => ServiceFileKind::Power,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -422,6 +369,26 @@ pub fn encode_service_file_object(
             put(body, 0, 8, generation);
             put_network(body, state)?;
         }
+        ServiceFileObject::Session {
+            generation,
+            target_generation,
+            state,
+        } => {
+            require(generation != 0 && target_generation != 0)?;
+            put(body, 0, 8, generation);
+            put(body, 24, 8, target_generation);
+            put_session(body, state);
+        }
+        ServiceFileObject::Power {
+            generation,
+            target_generation,
+            state,
+        } => {
+            require(generation != 0 && target_generation != 0)?;
+            put(body, 0, 8, generation);
+            put(body, 24, 8, target_generation);
+            put_power(body, state);
+        }
     }
     Ok(bytes)
 }
@@ -451,6 +418,23 @@ pub fn decode_service_file_object(
                 generation,
                 target_generation,
                 state: get_volume(body)?,
+            }
+        }
+        kind @ (ServiceFileKind::Session | ServiceFileKind::Power) => {
+            let (generation, target_generation) = (get(body, 0, 8), get(body, 24, 8));
+            require(generation != 0 && target_generation != 0)?;
+            if kind == ServiceFileKind::Session {
+                ServiceFileObject::Session {
+                    generation,
+                    target_generation,
+                    state: get_session(body)?,
+                }
+            } else {
+                ServiceFileObject::Power {
+                    generation,
+                    target_generation,
+                    state: get_power(body)?,
+                }
             }
         }
         kind @ (ServiceFileKind::System | ServiceFileKind::Battery | ServiceFileKind::Network) => {
@@ -511,6 +495,20 @@ pub enum ServiceFileCandidate {
         demand_generation: u64,
         state: ServiceState<NetworkFacts>,
     },
+    PowerSnapshot {
+        demand_generation: u64,
+        state: ServiceState<PowerFacts>,
+    },
+    /// From a reader. Session performs it.
+    SessionAction {
+        target_generation: u64,
+        action: SessionAction,
+    },
+    /// From a reader. A provider performs it, after Session has confirmed it.
+    PowerAction {
+        target_generation: u64,
+        action: PowerAction,
+    },
 }
 
 pub fn encode_service_file_candidate(
@@ -526,6 +524,9 @@ pub fn encode_service_file_candidate(
         ServiceFileCandidate::VolumeAction { .. } => ServiceFileKind::VolumeAction,
         ServiceFileCandidate::ActionOutcome { .. } => ServiceFileKind::ActionOutcome,
         ServiceFileCandidate::NetworkSnapshot { .. } => ServiceFileKind::NetworkSnapshot,
+        ServiceFileCandidate::PowerSnapshot { .. } => ServiceFileKind::PowerSnapshot,
+        ServiceFileCandidate::SessionAction { .. } => ServiceFileKind::SessionAction,
+        ServiceFileCandidate::PowerAction { .. } => ServiceFileKind::PowerAction,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -588,6 +589,30 @@ pub fn encode_service_file_candidate(
             put(body, 0, 8, demand_generation);
             put_network(body, state)?;
         }
+        ServiceFileCandidate::PowerSnapshot {
+            demand_generation,
+            state,
+        } => {
+            require(demand_generation != 0)?;
+            put(body, 0, 8, demand_generation);
+            put_power(body, state);
+        }
+        ServiceFileCandidate::SessionAction {
+            target_generation,
+            action,
+        } => {
+            require(target_generation != 0)?;
+            put(body, 0, 8, target_generation);
+            put(body, 8, 2, action as u64);
+        }
+        ServiceFileCandidate::PowerAction {
+            target_generation,
+            action,
+        } => {
+            require(target_generation != 0)?;
+            put(body, 0, 8, target_generation);
+            put(body, 8, 2, action as u64);
+        }
     }
     Ok(bytes)
 }
@@ -610,6 +635,29 @@ pub fn decode_service_file_candidate(
             ServiceFileCandidate::VolumeSnapshot {
                 demand_generation,
                 state: get_volume(body)?,
+            }
+        }
+        ServiceFileKind::PowerSnapshot => {
+            let demand_generation = get(body, 0, 8);
+            require(demand_generation != 0 && get(body, 24, 8) == 0)?;
+            ServiceFileCandidate::PowerSnapshot {
+                demand_generation,
+                state: get_power(body)?,
+            }
+        }
+        kind @ (ServiceFileKind::SessionAction | ServiceFileKind::PowerAction) => {
+            let target_generation = get(body, 0, 8);
+            require(target_generation != 0)?;
+            if kind == ServiceFileKind::SessionAction {
+                ServiceFileCandidate::SessionAction {
+                    target_generation,
+                    action: get_session_action(body)?,
+                }
+            } else {
+                ServiceFileCandidate::PowerAction {
+                    target_generation,
+                    action: get_power_action(body)?,
+                }
             }
         }
         ServiceFileKind::VolumeAction => {
@@ -660,12 +708,19 @@ pub enum ServiceId {
     Volume = 3,
     /// Needs revision 4.
     Network = 4,
+    /// Needs revision 5. Session supplies it, so it has no provider.
+    Session = 5,
+    /// Needs revision 5.
+    Power = 6,
 }
 
 impl ServiceId {
     /// The oldest revision that has this service.
     pub const fn revision(self) -> u16 {
-        self as u16
+        match self {
+            Self::Session | Self::Power => 5,
+            earlier => earlier as u16,
+        }
     }
 
     const fn object(self) -> ServiceFileKind {
@@ -674,6 +729,8 @@ impl ServiceId {
             Self::Battery => ServiceFileKind::Battery,
             Self::Volume => ServiceFileKind::Volume,
             Self::Network => ServiceFileKind::Network,
+            Self::Session => ServiceFileKind::Session,
+            Self::Power => ServiceFileKind::Power,
         }
     }
 }
@@ -716,6 +773,11 @@ pub enum ServiceFileEvent {
         action_id: u64,
         action: VolumeAction,
     },
+    /// The same to a provider of `power`.
+    PerformPower {
+        action_id: u64,
+        action: PowerAction,
+    },
 }
 
 pub fn encode_service_file_event(
@@ -731,6 +793,7 @@ pub fn encode_service_file_event(
         ServiceFileEvent::Demand { .. } => ServiceFileKind::Demand,
         ServiceFileEvent::ActionResult { .. } => ServiceFileKind::ActionResult,
         ServiceFileEvent::Perform { .. } => ServiceFileKind::Perform,
+        ServiceFileEvent::PerformPower { .. } => ServiceFileKind::PerformPower,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -745,7 +808,7 @@ pub fn encode_service_file_event(
             require((1..=SERVICE_FILE_REVISION).contains(&revision))?;
             let (profile, service) = match profile {
                 ServiceProfile::Provider(service) => {
-                    require(revision >= service.revision())?;
+                    require(revision >= service.revision() && service != ServiceId::Session)?;
                     (1, service as u64)
                 }
                 ServiceProfile::Reader => (2, 0),
@@ -791,6 +854,11 @@ pub fn encode_service_file_event(
             put(body, 0, 8, action_id);
             put_action(body, action)?;
         }
+        ServiceFileEvent::PerformPower { action_id, action } => {
+            require(action_id != 0)?;
+            put(body, 0, 8, action_id);
+            put(body, 8, 2, action as u64);
+        }
     }
     Ok(bytes)
 }
@@ -813,6 +881,9 @@ pub fn decode_service_file_event(
                 }
                 (1, 4) if revision >= ServiceId::Network.revision() => {
                     ServiceProfile::Provider(ServiceId::Network)
+                }
+                (1, 6) if revision >= ServiceId::Power.revision() => {
+                    ServiceProfile::Provider(ServiceId::Power)
                 }
                 (2, 0) => ServiceProfile::Reader,
                 _ => return Err(invalid()),
@@ -839,6 +910,8 @@ pub fn decode_service_file_event(
                 3 => ServiceId::Battery,
                 4 => ServiceId::Volume,
                 5 => ServiceId::Network,
+                6 => ServiceId::Session,
+                7 => ServiceId::Power,
                 _ => return Err(invalid()),
             };
             require(generation != 0 && qid_path != 0)?;
@@ -872,70 +945,15 @@ pub fn decode_service_file_event(
                 action: get_action(body)?,
             }
         }
+        ServiceFileKind::PerformPower => {
+            let action_id = get(body, 0, 8);
+            require(action_id != 0)?;
+            ServiceFileEvent::PerformPower {
+                action_id,
+                action: get_power_action(body)?,
+            }
+        }
         _ => return Err(invalid()),
     };
     Ok((header, event))
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ServiceFileSubmit {
-    pub connection_epoch: u64,
-    pub submission_id: u64,
-    pub candidate_bytes: u32,
-}
-
-impl ServiceFileSubmit {
-    fn validate(self) -> Result<(), BinaryCodecError> {
-        require(
-            self.connection_epoch != 0
-                && self.submission_id != 0
-                && (40..=SERVICE_FILE_MAX_RECORD_BYTES as u32).contains(&self.candidate_bytes),
-        )
-    }
-
-    pub fn encode(self) -> Result<[u8; 24], BinaryCodecError> {
-        self.validate()?;
-        let mut bytes = [0; 24];
-        put(&mut bytes, 0, 8, self.connection_epoch);
-        put(&mut bytes, 8, 8, self.submission_id);
-        put(&mut bytes, 16, 4, u64::from(self.candidate_bytes));
-        Ok(bytes)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, BinaryCodecError> {
-        require(bytes.len() == 24 && get(bytes, 20, 4) == 0)?;
-        let submit = Self {
-            connection_epoch: get(bytes, 0, 8),
-            submission_id: get(bytes, 8, 8),
-            candidate_bytes: get(bytes, 16, 4) as u32,
-        };
-        submit.validate()?;
-        Ok(submit)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ServiceFileAck {
-    pub connection_epoch: u64,
-    pub sequence: u64,
-}
-
-impl ServiceFileAck {
-    pub fn encode(self) -> Result<[u8; 16], BinaryCodecError> {
-        require(self.connection_epoch != 0 && self.sequence != 0)?;
-        let mut bytes = [0; 16];
-        put(&mut bytes, 0, 8, self.connection_epoch);
-        put(&mut bytes, 8, 8, self.sequence);
-        Ok(bytes)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, BinaryCodecError> {
-        require(bytes.len() == 16)?;
-        let ack = Self {
-            connection_epoch: get(bytes, 0, 8),
-            sequence: get(bytes, 8, 8),
-        };
-        require(ack.connection_epoch != 0 && ack.sequence != 0)?;
-        Ok(ack)
-    }
 }

@@ -153,6 +153,34 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             sent_bytes_per_second: None,
         })
     };
+    let both = SessionFacts {
+        can_lock: true,
+        can_log_out: true,
+    };
+    let session = |state| {
+        object(ServiceFileObject::Session {
+            generation: 6,
+            target_generation: 2,
+            state,
+        })
+    };
+    let only_off = PowerFacts {
+        can_restart: false,
+        can_shut_down: true,
+    };
+    let power = |state| {
+        object(ServiceFileObject::Power {
+            generation: 6,
+            target_generation: 2,
+            state,
+        })
+    };
+    let power_snapshot = |state| {
+        candidate(ServiceFileCandidate::PowerSnapshot {
+            demand_generation: 3,
+            state,
+        })
+    };
     let negotiated = |revision, profile| event(ServiceFileEvent::Negotiated { revision, profile });
     vec![
         (
@@ -410,6 +438,95 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             "NetworkSnapshot",
             network_snapshot(Waiting),
         ),
+        // Revision 5.
+        ("session_available", "Session", session(Available(both))),
+        (
+            "session_none",
+            "Session",
+            session(Available(SessionFacts::default())),
+        ),
+        ("session_waiting", "Session", session(Waiting)),
+        (
+            "session_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Session,
+                generation: 6,
+                qid_path: 94,
+            }),
+        ),
+        (
+            "lock",
+            "SessionAction",
+            candidate(ServiceFileCandidate::SessionAction {
+                target_generation: 2,
+                action: SessionAction::Lock,
+            }),
+        ),
+        (
+            "log_out",
+            "SessionAction",
+            candidate(ServiceFileCandidate::SessionAction {
+                target_generation: 2,
+                action: SessionAction::LogOut,
+            }),
+        ),
+        ("power_available", "Power", power(Available(only_off))),
+        ("power_waiting", "Power", power(Waiting)),
+        ("power_unsupported", "Power", power(Unsupported)),
+        (
+            "negotiated_power_provider",
+            "Negotiated",
+            negotiated(5, ServiceProfile::Provider(ServiceId::Power)),
+        ),
+        (
+            "power_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Power,
+                generation: 6,
+                qid_path: 95,
+            }),
+        ),
+        (
+            "power_snapshot",
+            "PowerSnapshot",
+            power_snapshot(Available(only_off)),
+        ),
+        (
+            "power_snapshot_none",
+            "PowerSnapshot",
+            power_snapshot(Available(PowerFacts::default())),
+        ),
+        (
+            "power_snapshot_unsupported",
+            "PowerSnapshot",
+            power_snapshot(Unsupported),
+        ),
+        (
+            "restart",
+            "PowerAction",
+            candidate(ServiceFileCandidate::PowerAction {
+                target_generation: 2,
+                action: PowerAction::Restart,
+            }),
+        ),
+        (
+            "shut_down",
+            "PowerAction",
+            candidate(ServiceFileCandidate::PowerAction {
+                target_generation: 2,
+                action: PowerAction::ShutDown,
+            }),
+        ),
+        (
+            "perform_power",
+            "PerformPower",
+            event(ServiceFileEvent::PerformPower {
+                action_id: 2,
+                action: PowerAction::ShutDown,
+            }),
+        ),
     ]
 }
 
@@ -418,12 +535,13 @@ fn reencode(block: &str, bytes: &[u8]) -> Option<Vec<u8>> {
     match block {
         "submit" => Some(ServiceFileSubmit::decode(bytes).ok()?.encode().ok()?.into()),
         "ack" => Some(ServiceFileAck::decode(bytes).ok()?.encode().ok()?.into()),
-        "Limits" | "System" | "Battery" | "Volume" | "Network" => {
+        "Limits" | "System" | "Battery" | "Volume" | "Network" | "Session" | "Power" => {
             let (header, value) = decode_service_file_object(bytes).ok()?;
             encode_service_file_object(header.connection_epoch, value).ok()
         }
         "Negotiate" | "SystemSnapshot" | "BatterySnapshot" | "VolumeSnapshot" | "VolumeAction"
-        | "ActionOutcome" | "NetworkSnapshot" => {
+        | "ActionOutcome" | "NetworkSnapshot" | "PowerSnapshot" | "SessionAction"
+        | "PowerAction" => {
             let (header, value) = decode_service_file_candidate(bytes).ok()?;
             encode_service_file_candidate(header.connection_epoch, header.submission_id, value).ok()
         }
@@ -649,6 +767,10 @@ fn contradictory_facts_are_refused() {
         ("network_available", body + 10, 1),        // speeds without a connection
         ("network_available", body + 16, 2),        // a speed without its bit
         ("network_disconnected", body + 16, 1),     // zero speed without a connection
+        ("negotiated_power_provider", body, 4),     // power on revision 4
+        ("negotiated_power_provider", body + 4, 5), // a provider of session
+        ("session_available", body + 8, 2),         // waiting, with an action
+        ("power_available", body + 8, 3),           // unsupported, with an action
     ] {
         let (block, mut changed) = bytes(name);
         if (name, at) == ("system_available", body + 24) {

@@ -20,6 +20,9 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     file "volume" access="read" profile="reader"
     // Revision 4.
     file "network" access="read" profile="reader"
+    // Revision 5.
+    file "session" access="read" profile="reader"
+    file "power" access="read" profile="reader"
 
     header size=32 {
         field "total_bytes" type="u32" offset=0 min=32 max=1024
@@ -37,6 +40,8 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     object "Battery" kind=3
     object "Volume" kind=4
     object "Network" kind=5
+    object "Session" kind=6
+    object "Power" kind=7
     event "Negotiated" kind=16
     event "Refused" kind=17
     event "Submitted" kind=18
@@ -44,6 +49,7 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     event "ActionResult" kind=20
     event "Demand" kind=32
     event "Perform" kind=33
+    event "PerformPower" kind=34
     candidate "Negotiate" kind=256
     candidate "SystemSnapshot" kind=257
     candidate "BatterySnapshot" kind=258
@@ -51,6 +57,9 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     candidate "VolumeAction" kind=260
     candidate "ActionOutcome" kind=261
     candidate "NetworkSnapshot" kind=262
+    candidate "PowerSnapshot" kind=263
+    candidate "SessionAction" kind=264
+    candidate "PowerAction" kind=265
 
     profile "provider" value=1
     profile "reader" value=2
@@ -62,6 +71,9 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     service "volume" value=3
     // Revision 4.
     service "network" value=4
+    // Revision 5.
+    service "session" value=5
+    service "power" value=6
 
     state "available" value=1
     state "waiting" value=2
@@ -92,6 +104,12 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     connection "wired" value=2
     connection "wifi" value=3
     connection "other" value=4
+
+    // Bits of `can_start`, and the values of `action`, for each service.
+    session-action "lock" bit=0 value=1
+    session-action "log_out" bit=1 value=2
+    power-action "restart" bit=0 value=1
+    power-action "shut_down" bit=1 value=2
 
     action "set_level" value=1
     action "set_mute" value=2
@@ -130,11 +148,12 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
         field "reserved" type="u32" offset=4 value=0
     }
     body "Negotiated" size=8 {
-        field "selected_revision" type="u16" offset=0 min=1 max=4
+        field "selected_revision" type="u16" offset=0 min=1 max=5
         field "profile" type="u16" offset=2 min=1 max=2
         // The provider's one service; zero for a reader. Battery needs
-        // revision 2, volume revision 3 and network revision 4.
-        field "service" type="u16" offset=4 max=4
+        // revision 2, volume revision 3, network revision 4 and power revision
+        // 5. Never session, which has no provider.
+        field "service" type="u16" offset=4 max=6
         field "reserved" type="u16" offset=6 value=0
     }
     body "Refused" size=8 {
@@ -143,11 +162,11 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     }
     body "Submitted" size=16 {
         field "submission_id" type="u64" offset=0 nonzero=#true
-        field "candidate_kind" type="u16" offset=8 min=256 max=262
+        field "candidate_kind" type="u16" offset=8 min=256 max=265
         field "reserved" type="bytes" offset=10 size=6 value=0
     }
     body "ObjectPublished" size=24 {
-        field "object_kind" type="u16" offset=0 min=2 max=5
+        field "object_kind" type="u16" offset=0 min=2 max=7
         field "reserved" type="bytes" offset=2 size=6 value=0
         field "generation" type="u64" offset=8 nonzero=#true
         field "qid_path" type="u64" offset=16 nonzero=#true
@@ -321,6 +340,49 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
         field "reserved2" type="u32" offset=20 value=0
         field "received_bytes_per_second" type="u64" offset=24
         field "sent_bytes_per_second" type="u64" offset=32
+    }
+
+    // Revision 5. A bit of `can_start` is set when that action could be started
+    // now. An available service may have none. Any other state has none.
+    body "Session" size=32 {
+        field "generation" type="u64" offset=0 nonzero=#true
+        field "state" type="u16" offset=8 min=1 max=3
+        field "reserved" type="bytes" offset=10 size=6 value=0
+        field "can_start" type="u32" offset=16 mask=3
+        field "reserved2" type="u32" offset=20 value=0
+        field "target_generation" type="u64" offset=24 nonzero=#true
+    }
+    body "Power" size=32 {
+        field "generation" type="u64" offset=0 nonzero=#true
+        field "state" type="u16" offset=8 min=1 max=3
+        field "reserved" type="bytes" offset=10 size=6 value=0
+        field "can_start" type="u32" offset=16 mask=3
+        field "reserved2" type="u32" offset=20 value=0
+        field "target_generation" type="u64" offset=24 nonzero=#true
+    }
+    body "PowerSnapshot" size=32 {
+        field "demand_generation" type="u64" offset=0 nonzero=#true
+        field "state" type="u16" offset=8 min=1 max=3
+        field "reserved" type="bytes" offset=10 size=6 value=0
+        field "can_start" type="u32" offset=16 mask=3
+        field "reserved2" type="u32" offset=20 value=0
+        field "reserved3" type="u64" offset=24 value=0
+    }
+    body "SessionAction" size=16 {
+        field "target_generation" type="u64" offset=0 nonzero=#true
+        field "action" type="u16" offset=8 min=1 max=2
+        field "reserved" type="bytes" offset=10 size=6 value=0
+    }
+    body "PowerAction" size=16 {
+        field "target_generation" type="u64" offset=0 nonzero=#true
+        field "action" type="u16" offset=8 min=1 max=2
+        field "reserved" type="bytes" offset=10 size=6 value=0
+    }
+    // Provider of `power` only. Its answer is an ActionOutcome.
+    body "PerformPower" size=16 {
+        field "action_id" type="u64" offset=0 nonzero=#true
+        field "action" type="u16" offset=8 min=1 max=2
+        field "reserved" type="bytes" offset=10 size=6 value=0
     }
 
     submit size=24 {

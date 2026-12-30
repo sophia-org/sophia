@@ -220,8 +220,12 @@ A tray comes last, since its Linux protocol has no direct macOS equivalent.
 niltempus accepted the
 [decision](../decisions/k7r2wmze-let-granted-bars-lock-log-out-restart-and-shut-down.md)
 to let a granted bar lock, log out, restart and shut down. Session asks before all
-but the lock. The decision holds the stages. None has started, and stage 1 waits
-for t461.
+but the lock. The decision holds the stages.
+
+Stage 1 is written: contract revision 5, its layout, 17 more golden records, the
+codec and both SDKs. Session still selects revision 4 at most and refuses to open
+either service, so no bar can see or use them. Stage 2 comes next: Session's
+own `session` facts, its question, and the lock and log out actions.
 
 ## Ordering and shared acceptance
 
