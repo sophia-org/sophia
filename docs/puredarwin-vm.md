@@ -51,8 +51,8 @@ devices. Physical input and display acceptance require separate tests.
 
 Use the same Mac tools and pinned disk as above. Follow the
 [Rust launcher setup](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin)
-for the development kernel and strict compiler. Use Procage
-`darwin/native-program-probe` at `2c8188c` for the file grants. Cache the
+for the development kernel, strict compiler and matching Procage fork.
+Use PureDarwin `b6c30b34` with Procage `95702b79`. Cache the
 workspace dependencies before building offline. The runner builds with a
 local Procage patch and a copy of the lockfile in a Cargo slot.
 

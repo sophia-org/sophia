@@ -6,6 +6,32 @@ import subprocess
 
 
 PROGRAM = 'file-read* process-exec* file-map-executable (extension "procage.exec.program")'
+NATIVE_PROGRAM = 'file-read* process-exec* file-map-executable (program-file)'
+
+
+def reference_profile(profile, *, program_file, decimal_ioctl):
+    """Change only the two complete rules whose spelling differs in the guest."""
+    rules = profile.splitlines(keepends=True)
+
+    def replace_rule(old, new):
+        line = (old + "\n").encode("ascii")
+        if rules.count(line) != 1:
+            raise ValueError(f"expected exactly one reference rule {old}")
+        rules[rules.index(line)] = (new + "\n").encode("ascii")
+
+    if program_file:
+        replace_rule(f"(allow {PROGRAM})", f"(allow {NATIVE_PROGRAM})")
+    if decimal_ioctl:
+        replace_rule("(deny file-ioctl (ioctl-command #x80017472))",
+                     f"(deny file-ioctl (ioctl-command {0x80017472}))")
+    return b"".join(rules)
+
+
+def native_program(lib):
+    # Historical version 14 trees used an extension class instead.
+    header = (lib / "sandbox_profile.h").read_text()
+    return "#define SB_FILTER_PROGRAM " in header and "#define SB_PROGRAM_CLASS " not in header
+
 
 # Each profile version adds its own compiler and guest tests to the earlier ones.
 PROFILES = {
@@ -30,13 +56,17 @@ HERE = Path(__file__).resolve().parent
 PROBE = HERE.parent / "probes/procage"
 
 
-def channel_profile():
+def channel_profile(*, program_file, decimal_ioctl):
     """Build the released Procage policy independently of the fork under test."""
     cargo = subprocess.check_output(["rustup", "which", "cargo"], cwd=PROBE, text=True).strip()
     env = dict(os.environ, PATH=f"{Path(cargo).parent}:{os.environ['PATH']}", CARGO_SLOTS="1")
     with open("probe.sb", "xb") as profile:
         subprocess.run(["cargo-slot", "sophia-procage", "cargo", "run", "--locked", "--offline",
                         "--example", "profile"], cwd=PROBE, env=env, stdout=profile, check=True)
+    path = Path("probe.sb")
+    if program_file or decimal_ioctl:
+        path.write_bytes(reference_profile(path.read_bytes(), program_file=program_file,
+                                           decimal_ioctl=decimal_ioctl))
     digest = hashlib.sha256(Path("probe.sb").read_bytes()).hexdigest()
     print(f"Procage channel profile SHA256 {digest}", flush=True)
     return env
@@ -52,7 +82,8 @@ class RustCheck:
         return []
 
     def files(self):
-        env = channel_profile()
+        native = native_program(self.lib)
+        env = channel_profile(program_file=native, decimal_ioctl=native)
         cc = ["clang", "-arch", "arm64", "-mmacosx-version-min=15.0", "-O2", "-I", self.lib]
         subprocess.run([*cc, "-c", self.lib / "sbpl.c", "-o", "sbpl.o"], check=True)
         fixture = HERE.parents[1] / "crates/sophia-runtime/tests/support/launch_channel_probe.c"
@@ -86,6 +117,12 @@ class ProfileCheck:
     def __init__(self, mode, tree, kernel=None):
         self.version, self.tests, self.operation, self.control = PROFILES[mode]
         self.src = Path(tree).resolve(strict=True) / "src"
+        self.native = native_program(self.src / "Libraries/libsandbox")
+        self.program = NATIVE_PROGRAM if self.native else PROGRAM
+        if "program" in self.tests:
+            self.operation = self.program
+        # The hexadecimal parser is a standalone patch in the review series.
+        self.hex_ioctl = "sysctl" in self.tests and (self.src / "Tests/sandbox/ioctl_command.c").is_file()
         self.kernel = Path(kernel).resolve(strict=True) if kernel else None
 
     def extra_drives(self):
@@ -113,18 +150,18 @@ class ProfileCheck:
             subprocess.run([*compiler, *warnings, tests / (test + "_policy.c"), "-o", policy], check=True)
             subprocess.run([*cc, "-I", lib, *warnings, tests / (test + "_guest.c"), "-o", guest], check=True)
             files.extend([policy, guest])
-        if "sysctl" in self.tests:
+        if self.hex_ioctl:
             subprocess.run([*compiler, *warnings, tests / "ioctl_command.c", "-o", "ioctl-command"], check=True)
             files.append("ioctl-command")
         if self.kernel and "signal" in self.tests:
-            channel_profile()
+            channel_profile(program_file=self.native, decimal_ioctl=not self.hex_ioctl)
             subprocess.run([*compiler, *warnings, PROBE / "compare_sbpl.c", "-o", "compare"], check=True)
             files.extend(["compare", "probe.sb"])
         return [(name, name) for name in files]
 
     def command(self):
         commands = [f"/{test}-policy" for test in self.tests]
-        if "sysctl" in self.tests:
+        if self.hex_ioctl:
             commands.append("/ioctl-command")
         if self.kernel:
             commands.extend(f"/{test}-guest /test-sandbox" for test in self.tests if test != "program")
@@ -137,7 +174,7 @@ class ProfileCheck:
                 ])
             if "program" in self.tests:
                 base = "(version 1)(allow default)"
-                denied = f'{base}(allow {PROGRAM})(deny process-exec* (literal "/program-guest"))'
+                denied = f'{base}(allow {self.program})(deny process-exec* (literal "/program-guest"))'
                 commands.extend([
                     f"{{ /test-sandbox -G -p '{base}' /program-guest child control; test $? = 71; }}",
                     f"{{ /test-sandbox -G -p '{denied}' /program-guest child control; test $? = 126; }}",
@@ -159,14 +196,14 @@ class ProfileCheck:
             action = "allow" if "program" in self.tests else "deny"
             commands.append(f"{{ {base}({action} {self.operation})' {guest} child {self.control}; test $? = 71; }}")
             if "program" in self.tests:
-                commands.append(f"{{ /test-sandbox -G -p '(version 1)(allow default)(allow {PROGRAM})' "
+                commands.append(f"{{ /test-sandbox -G -p '(version 1)(allow default)(allow {self.program})' "
                                 f"{guest} child {self.control}; test $? = 71; }}")
         return " && ".join(commands).encode("ascii")
 
     def check(self, log):
         lines = log.splitlines()
         expected = [test.upper() + " policy checks passed" for test in self.tests]
-        if "sysctl" in self.tests:
+        if self.hex_ioctl:
             expected.append("Hexadecimal ioctl command checks passed")
         if self.kernel:
             expected.extend(test.upper() + " guest checks passed" for test in self.tests)
