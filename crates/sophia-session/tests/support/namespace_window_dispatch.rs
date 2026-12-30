@@ -855,3 +855,98 @@ fn recipe_frame_child() {
     let outcome = draw(admitted.role, admitted.root, here, &drawings(), 2);
     assert!(matches!(outcome, Record::Outcome(o) if o.result == OutcomeResult::Accepted));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "parent launches this application through the recipe scheduler"]
+fn recipe_transfer_child() {
+    let view = PathBuf::from(std::env::var_os(NAMESPACE_DIRECTORY_ENV).unwrap());
+    let admitted = log_in();
+    std::env::set_current_dir(view.join("roles")).unwrap();
+    super::images::tests::transfer_client(admitted.role, admitted.root);
+}
+
+/// Pause after the last byte, while the authenticated connection and
+/// its last Configure are still live. Revoke the actual recipe grant.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_completed_transfer_cannot_outlive_its_recipe_or_configure() {
+    use crate::namespace_launch::dispatch::transfer::Case;
+    for case in [Case::Current, Case::Superseded, Case::Revoked] {
+        exercise_publication(case);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn exercise_publication(case: crate::namespace_launch::dispatch::transfer::Case) {
+    let mut f = Fixture::new();
+    let (_bootstrap, launch) = window_child("recipe-transfer", "recipe_transfer_child");
+    let deadline = Instant::now() + LIMIT;
+    let (mut running, reference) = start(&mut f, launch, deadline);
+    let index = running
+        .endpoints
+        .iter()
+        .position(|e| e.listener.endpoint.endpoint.service == reference)
+        .unwrap();
+    let endpoint = running.endpoints.remove(index);
+    let pid = running.peer_id().unwrap();
+    let mut host = image_host(sophia_runtime::EngineInstance::next().unwrap());
+    let mut limits = *host.grant.channel();
+    limits.hello_timeout_ms = 500;
+    limits.validation_timeout_ms = 2000;
+    host.grant = host.grant.for_channel(limits).unwrap();
+    let next = std::sync::atomic::AtomicU32::new(1);
+    host.surface =
+        Arc::new(move || sophia_protocol::SurfaceId::new(next.fetch_add(1, Ordering::Relaxed), 1));
+    let wrapper = sophia_linux_peer::child_exit_handle(running.process_id().unwrap()).unwrap();
+    let account = host.account.clone();
+    let wake = f.wake.notifier();
+    let (complete, ready) = std::sync::mpsc::sync_channel(1);
+    let (release, revoked) = std::sync::mpsc::sync_channel(1);
+    let worker = std::thread::spawn(move || {
+        crate::namespace_launch::dispatch::transfer::run(
+            endpoint,
+            pid,
+            host,
+            wake,
+            deadline,
+            case,
+            || {
+                complete.send(()).unwrap();
+                revoked
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .unwrap();
+            },
+        );
+    });
+    let mut withdrew = false;
+    while !worker.is_finished() {
+        assert!(Instant::now() < deadline, "recipe transfer");
+        f.auth.tick();
+        if ready.try_recv().is_ok() {
+            assert!(!withdrew);
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let mut fds = [PollFd::new(&wrapper, PollFlags::IN)];
+            assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 0);
+            running.names.as_mut().unwrap().revoke_grants();
+            withdrew = true;
+            release.send(()).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    worker.join().unwrap();
+    assert!(withdrew);
+    assert_eq!(account.used(), 0);
+    loop {
+        assert!(Instant::now() < deadline, "application exit");
+        f.auth.tick();
+        let supervisor = running.supervisor.as_mut().unwrap();
+        supervisor.poll().unwrap();
+        if let Some(status) = supervisor.take_exit_status() {
+            assert!(status.success(), "{status:?}");
+            break;
+        }
+    }
+    drop(running);
+    f.reclaimed();
+}

@@ -607,3 +607,7 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[path = "../../tests/support/dispatch_transfer.rs"]
+pub(super) mod transfer;

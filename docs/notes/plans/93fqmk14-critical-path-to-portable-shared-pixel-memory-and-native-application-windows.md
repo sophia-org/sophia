@@ -690,8 +690,11 @@ the fixture private. The next decision is whether a deployable host
 adapter can bound entry work, file references and deferred teardown
 along with the pool. Charge or isolate those costs before admitting
 clients. Preserve the receiver and the same tests across hosts.
-Step 6 still needs authenticated application admission and live
-authority checks. Leave SDK numbers and defaults alone.
+The [authenticated dispatch test](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#publication-after-authenticated-dispatch-on-crunch)
+published only the current reply. With supplied pixels it refused
+both a retired Configure and a revoked recipe after receipt. Step 6
+needs these controls on the same bounded channel with ordinary
+dispatch. Leave SDK numbers and defaults alone.
 
 #### Earlier trials
 

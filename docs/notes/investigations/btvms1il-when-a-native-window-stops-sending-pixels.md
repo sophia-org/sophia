@@ -108,7 +108,57 @@ inputs. The wake test retries manually. The launched application
 dispatcher still selects the existing ring. A public transfer grant,
 SDK records and a bounded host channel remain open.
 
+## Publication after authenticated dispatch on Crunch
+
+On 2026-12-29 three protected recipe clients logged in over 9P,
+created a window, read its Configure and joined the real image
+channel. The [dispatch test](../../../crates/sophia-session/tests/support/dispatch_transfer.rs)
+adopts the application through the existing role owner. It drives
+the connection's poll loop itself to hold a completed transfer before
+publication. It checks the applied admission through
+`check_side_channel`, the channel's actual pixel grant, the window
+surface and the delivered Configure serial. Each launch has a fresh
+connection and one receiver for both frames.
+
+All three runs put frame 1 on the Engine queue and kept a reader.
+Each received the last byte of frame 2 before the final decision.
+The four Configures had the same dimensions.
+
+| Change before publication | Result |
+| --- | --- |
+| None, serial 4 still live | The queue advanced to frame 2 with the expected pixels. |
+| Serial 4 replaced serial 3 while serial 2 was still unanswered | The login and serial 4 still passed. The completed reply to serial 3 failed. |
+| The recipe owner revoked the grant after receipt against serial 4 | The window still reported serial 4, but the live login check returned `ESTALE`. |
+
+Neither refused image reached the queue. All three readers kept
+frame 1 intact and every launch account returned to zero. A second
+Create on a distinct surface followed the fourth acknowledgment.
+The worker observed the peer's exit handle still quiet after each
+decision. The child then exited and Session reclaimed the launch.
+
+Run on Linux with the native Session dependencies and Bubblewrap.
+The outer test launches the ignored child three times. A run with
+zero selected tests gives no evidence.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-session --features native-session --lib a_completed_transfer_cannot_outlive_its_recipe_or_configure -- --nocapture
+```
+
+See `source461/admit461/precise.log` under the [evidence directory](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#evidence).
+The test supplies the host grant template, the 9 by 5 images, offers
+and presentation. A local byte cursor feeds the private receiver.
+The test performs the publication checks on the serving thread.
+The ordinary application dispatcher still uses the ring. Neither the
+[guest driver](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-copy-slots-in-a-linux-guest)
+nor an SDK transfer producer ran in this test.
+
 ## Current resumption
+
+For [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461),
+require the same controls on the bounded host channel with the
+ordinary dispatch loop, including authority loss during a pending
+copy. The guest transport and the authenticated dispatch test still
+run separately.
 
 For [t466](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466),
 use the request, receive and publication steps in `check_repair` for the

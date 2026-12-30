@@ -900,3 +900,44 @@ mod rings;
 
 #[path = "application_transfer.rs"]
 pub(crate) mod transfer;
+
+impl ApplicationImages {
+    pub(in crate::namespace_launch) fn trial_window(
+        &self,
+        name: WindowName,
+    ) -> (PixelGrant, SurfaceId, ImageBudget) {
+        assert!(self.is_open());
+        (self.grant, self.windows[&name].surface, self.budget.clone())
+    }
+}
+
+/// The child uses its real channel and answers each Configure. A second
+/// Create lets the server see that the last acknowledgment has passed.
+pub(in crate::namespace_launch) fn transfer_client(pipe: Pipeline, root: Fid) {
+    let mut app = Application::new(pipe, root);
+    app.join_channel(Path::new("."));
+    for _ in 2..=4 {
+        app.configure();
+    }
+    app.write(
+        app.requests,
+        &AppRequest::Create {
+            request: 2,
+            width: 0,
+            height: 0,
+        }
+        .encode()
+        .unwrap(),
+    );
+    // A pending read holds the application until revocation ends the stream.
+    let pending = app.pipe.read(app.events, 0, 48).unwrap();
+    match app.pipe.wait(pending, Instant::now() + LIMIT) {
+        Ok(Reply::Error(errno)) => assert_eq!(errno.0, 116),
+        Err(sophia_9p_client::pipeline::PipelineError::Io(
+            std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::BrokenPipe,
+        )) => {}
+        other => panic!("revoked application read: {other:?}"),
+    }
+}

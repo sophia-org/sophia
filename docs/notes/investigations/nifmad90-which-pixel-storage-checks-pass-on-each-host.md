@@ -13,8 +13,9 @@ On 2026-12-29 the [single-writer result](#one-writer-with-default-socket-setting
 ruled out the current Unix stream reservation on Crunch. Keep revision
 18 for conformance. The [Linux guest](#protected-copy-slots-in-a-linux-guest)
 passed the native slot, cancellation and last-writer controls. Step 6
-still needs a whole-path cost bound and the real application dispatcher.
-No host qualifies.
+still needs a whole-path cost bound. The [application dispatch test](btvms1il-when-a-native-window-stops-sending-pixels.md#publication-after-authenticated-dispatch-on-crunch)
+checks live authorization with supplied pixels. Both checks must
+pass together on a deployment candidate. No host qualifies.
 
 ## Question
 
