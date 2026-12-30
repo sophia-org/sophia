@@ -9,14 +9,14 @@ tags: [investigation, native-protocol, shell]
 
 ## Scope
 
-Evidence for stages 4 to 6 of the [services plan](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
+Evidence for stages 4 to 7 of the [services plan](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
 ([t110](../../../todo.md)), under the [service files contract](../../sophia-service-files.md).
 The [Darwin results](uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#system-provider-on-darwin)
 cover the provider's supervision on macOS.
 
 ## SDK clients
 
-The pins are C `5fcded53a` and Rust `218e952c6`. Both SDKs decode the same
+The first pins were C `5fcded53a` and Rust `218e952c6`. Both SDKs decode the same
 golden records and 61 malformed ones, and run the same lifecycle scenarios.
 Their full suites passed on Linux.
 
@@ -50,8 +50,41 @@ The guest came from the panel mode of `tools/qemu_session_harness.sh`, with
 temporary edits that added the provider and the kill loop. Those edits are
 not in the tree.
 
+## A C program started by a recipe
+
+The pins moved to C `ba5d8de7a` and Rust `73645ca5d`. The C SDK's
+`examples/system` finds the `service-reader` endpoint by discovery, signs in and
+prints each change.
+
+The guest ran again on December 29 with Session `fea587d75`, the same panel and
+provider, and two observer recipes. Only one recipe granted `services "system"`.
+`sophia launch` started the C program under each.
+
+- With the grant, it printed the same figures as the panel. Each of its 29 lines
+  matches what the panel showed in the same second. The panel cuts off the
+  decimals: 2.0% and 1.5% appear as 2% and 1%.
+- After the provider was killed it printed `waiting`, and the panel was blank
+  for the same second. One second later both had memory without processor use.
+  Both had every figure again two seconds after the kill.
+- Without the grant, discovery listed no such endpoint and the program stopped.
+
+A Session test, `namespace_service_dispatch`, runs the same C source through the
+real recipe launch, discovery and login. It also checks that a reader is demand,
+that revoking its grant ends the connection and the demand, and that a recipe
+without the grant cannot be given the endpoint. Other tests cover the parser, the
+startup refusal without a provider, the shipped names and the reader limit.
+
+### Reader limit
+
+The contract allowed four readers in all. A profile can have four shell
+components, and each can hold one. With ordinary programs in the same four
+places, any of them could keep the bar from reading. The limit is now four for
+components and four more for programs started by a recipe. Each reader costs one
+connection with bounded buffers. The provider's work does not grow with readers.
+
 ## What this does not show
 
 No physical display or GPU renderer was used, and no lock was taken with the
 panel running. The lock rules are covered by the export's own tests and by the
-provider's sandbox check. Ordinary programs cannot read the service yet.
+provider's sandbox check. The recipe route is tested on Linux only. The fifth
+program is refused in a test of the runtime, not in a session.

@@ -138,7 +138,7 @@ The first slice is **`system`**: processor, memory and swap use, read-only.
 | 7 | Ordinary programs read services through a namespace recipe | A small reader in a language other than Rust shows the same figures. The recipe grant, discovery and refusals are tested, and the reader limit is reviewed |
 
 Evidence is recorded for [macOS supervision](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#system-provider-on-darwin)
-and for the [SDKs, the provider and a panel](../investigations/k4wv92qe-does-a-real-panel-show-live-host-figures-through-the-services-role.md).
+and for the [SDKs, the provider, a panel and a C reader](../investigations/k4wv92qe-does-a-real-panel-show-live-host-figures-through-the-services-role.md).
 
 Stage 3 may start on Linux before stage 2 finishes. It cannot be accepted first.
 Stage 2 names only the part of t256 that this work needs. t256 keeps its own
