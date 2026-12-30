@@ -319,7 +319,9 @@ fn verifier_is_consumed_only_by_the_selected_attempt_and_output() {
 
 fn closed(mut peer: UnixStream) {
     use std::io::Read;
-    peer.set_nonblocking(true).unwrap();
+    // A child that another test forks holds a copy of our end until it execs.
+    peer.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
     assert_eq!(peer.read(&mut [0]).unwrap(), 0);
 }
 
