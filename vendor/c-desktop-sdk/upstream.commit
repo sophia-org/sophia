@@ -1,19 +1,14 @@
-tree f79445d91426ad8f75a0c1cedfd1e640fb3822c4
-parent ba5d8de7a8299dcb5b94a8114a96d7dfb6c90323
-author Mason Austin Green <mason@greenm01.net> 1798636489 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798636489 -0500
+tree 0c0ccccf2936b663bd035eb1db444df93b9f70d7
+parent 32a7dc6154b6c261d4dc707c21c5fd91c676ef18
+author Mason Austin Green <mason@greenm01.net> 1798638900 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798638900 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUDyhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJ3vwEAiSKwgfe+uCoNaKN3x2Yb
- ZzzbwAgGh5YvHjqMpgvfShcBAOkYMQpRd07EMsdBQHCfLABvYE0gq64y4sRbbl6O
- plwC
- =M9YQ
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUNNRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIOUwD/UoqTvO1npB0gNoyXIiwI
+ bSPMSs6KvsLdr5UEwB2TOEkBAJqGLhfHlEtIQC2F6s9STKlDX7/1EUSDrHV0Qbsz
+ 09UM
+ =w/BX
  -----END PGP SIGNATURE-----
 
-Add the battery service in contract revision 2 (t110)
-
-A provider publishes one combined battery and a reader follows each
-service separately. Both offer revisions 1 and 2, so an owner that knows
-only revision 1 still serves system facts. sophia_service_init now takes
-a provider's service. The Rust SDK has the matching change.
+Refresh the service contract copy with the battery access rules (t110)

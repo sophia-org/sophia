@@ -1,18 +1,14 @@
-tree 85bb810de3f8fb2906a7b1d14bf5168831ba9dea
-parent 73645ca5d4abed2279d7e75cb43b7192cd70969f
-author Mason Austin Green <mason@greenm01.net> 1798636226 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798636490 -0500
+tree c68f3dd064735df094220daaab14991e45cde702
+parent 7c9ef006148252ce7d227120bf42369c1c7efd0e
+author Mason Austin Green <mason@greenm01.net> 1798638901 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798638901 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUDyxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIKAQD/TnbYu8L8tadk5kxs0XAO
- 072HtZi03mGEW40+44ya5FkA/1XJ02I4FMhHtSY0o78vQ4YY9SdQnXBfRo1kCUsr
- wT8L
- =+t6u
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUNNhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIiPgEArccczzAvPqf0KUyioc90
+ 6Y6+ylUnrC+eagMKXQ515KcA/3mDvNo5dYUg/vbRF+GGRsPabMg9kjz8Qj7fj6j3
+ EQIH
+ =CrJG
  -----END PGP SIGNATURE-----
 
-Add the battery service in contract revision 2 (t110)
-
-A provider publishes one combined battery and a reader follows each
-service separately. Both offer revisions 1 and 2, so an owner that knows
-only revision 1 still serves system facts. The C SDK has the matching change.
+Refresh the service contract copy with the battery access rules (t110)
