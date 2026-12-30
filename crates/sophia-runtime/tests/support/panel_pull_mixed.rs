@@ -501,3 +501,7 @@ fn paired_reader_stall_expires_on_the_owner_clock_without_socket_interest() {
     trial.visit(4, Case::Accept);
     trial.finish(&accounts, 11);
 }
+
+#[cfg(feature = "native-pixel-pull")]
+#[path = "paired_withdrawal.rs"]
+mod paired_withdrawal;
