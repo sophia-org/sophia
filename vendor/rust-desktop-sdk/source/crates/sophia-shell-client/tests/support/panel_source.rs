@@ -73,7 +73,7 @@ fn status_and_release_are_distinct_ordered_receipts() {
     let frame = BINDING.frame(6, RESOURCE);
     let status = status(false);
     let mut phase = Phase::Request(frame);
-    assert!(phase.status(104, &status).is_err());
+    assert!(phase.status(104, &status, false).is_err());
     let q = frame.request(101);
     for at in [0, 8, 16, 24, 40, 48, 56, 64, 72, 80, 95] {
         let mut wrong = q.clone();
@@ -84,8 +84,8 @@ fn status_and_release_are_distinct_ordered_receipts() {
     assert!(phase.notice(99, &q).is_err());
     assert_eq!(phase.notice(100, &q).unwrap(), 101);
     assert!(phase.notice(101, &frame.release(102)).is_err());
-    assert!(phase.status(103, &status).is_err());
-    phase.status(104, &status).unwrap();
+    assert!(phase.status(103, &status, false).is_err());
+    phase.status(104, &status, false).unwrap();
     assert!(phase.notice(104, &frame.return_loan(105, true)).is_err());
     phase.notice(104, &frame.release(105)).unwrap();
     assert!(matches!(phase, Phase::Released));
@@ -143,17 +143,71 @@ fn before_request_only_matching_cancellation_then_return_settles() {
     let frame = BINDING.frame(6, RESOURCE);
     let cancel = status(true);
     let mut phase = Phase::Request(frame);
-    assert!(phase.status(103, &cancel).is_err());
+    assert!(phase.status(103, &cancel, false).is_err());
     assert!(
         Phase::Request(BINDING.frame(7, RESOURCE))
-            .status(104, &cancel)
+            .status(104, &cancel, false)
             .is_err()
     );
-    phase.status(104, &cancel).unwrap();
-    assert!(phase.status(104, &cancel).is_err());
+    phase.status(104, &cancel, false).unwrap();
+    assert!(phase.status(104, &cancel, false).is_err());
     assert!(phase.notice(104, &frame.request(105)).is_err());
     assert!(phase.notice(104, &frame.release(105)).is_err());
     assert!(phase.notice(104, &frame.return_loan(106, true)).is_err());
     phase.notice(104, &frame.return_loan(105, true)).unwrap();
     assert!(matches!(phase, Phase::Released));
+}
+
+#[test]
+fn pair_requires_exact_login_and_never_downgrades() {
+    let mut options = ShellClientOptions {
+        minimum_revision: 19,
+        maximum_revision: 19,
+        required_capabilities: PAIR,
+        handshake_timeout: std::time::Duration::from_secs(5),
+    };
+    let mut negotiated = ShellFileNegotiated {
+        welcome: ShellV1ServerWelcome {
+            selected_revision: 19,
+            connection_epoch: 41,
+            capabilities: PAIR | 2,
+            max_descriptors: 1,
+            max_label_bytes: 1,
+            max_pending_activations: 1,
+        },
+        limits_published: true,
+    };
+    options.validate_role("bar").unwrap();
+    assert!(options.validate_role("launcher").is_err());
+    options.validate_welcome(false, false, &negotiated).unwrap();
+    for bit in 0..64 {
+        negotiated.welcome.capabilities ^= 1 << bit;
+        assert!(options.validate_welcome(false, false, &negotiated).is_err());
+        negotiated.welcome.capabilities ^= 1 << bit;
+    }
+    options.required_capabilities = REQUIRED;
+    assert!(options.validate_welcome(false, false, &negotiated).is_err());
+    options.required_capabilities = PAIR ^ (1 << 28);
+    assert!(options.validate_role("bar").is_err());
+}
+
+#[test]
+fn pair_cancel_on_either_side_of_request_still_owes_the_exact_return() {
+    let frame = BINDING.frame(6, RESOURCE);
+    let cancel = status(true);
+    for requested in [false, true] {
+        let mut phase = Phase::Request(frame);
+        if requested {
+            phase.notice(102, &frame.request(103)).unwrap();
+            assert!(phase.status(104, &cancel, false).is_err());
+        }
+        let mut wrong = cancel.clone();
+        *wrong.last_mut().unwrap() = 1;
+        assert!(phase.status(104, &wrong, true).is_err());
+        phase.status(104, &cancel, true).unwrap();
+        assert!(phase.notice(104, &frame.release(105)).is_err());
+        assert!(phase.notice(104, &frame.return_loan(106, true)).is_err());
+        phase.notice(104, &frame.return_loan(105, true)).unwrap();
+        assert!(matches!(phase, Phase::Released));
+    }
 }

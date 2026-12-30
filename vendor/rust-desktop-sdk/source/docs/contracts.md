@@ -85,3 +85,17 @@ its frame. The second frame retires the first. The peer requires both
 Presented notices, accepts the predecessor return only after the second
 Presented and waits for both that return and stream closure before reporting
 `settled` and `returned`. The last displayed resource stays until disconnect.
+
+## Private bar and popout profile
+
+The [revision 19 profile](../spec/sophia-shell-pull-v1.md) requires
+`0x30040781` and accepts exactly `0x30040783`. One loan covers one
+picture at a time. A scene lists the bar first and changes at most one
+picture. Even a cancelled loan needs a matching source return and write
+receipt before reuse. Ordinary single-surface clients keep their limits.
+
+With `experimental-panel-pull`, call `bind_panel_popout` after the
+allocation grant. Wait for `panel_popout_ready` before painting. On
+dismissal use `release_panel_popout` and retire the old picture in the
+bar-only scene. The separate panel frame codec accepts the pair only
+on this negotiated path.

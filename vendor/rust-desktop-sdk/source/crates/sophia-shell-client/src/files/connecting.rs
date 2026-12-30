@@ -679,6 +679,12 @@ impl Handshake {
                 feature = "experimental-panel-pull"
             ))]
             pull: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-panel-pull"
+            ))]
+            pair_limits: None,
             pipeline: self.pipeline,
             epoch: self.epoch,
             capabilities: welcome.capabilities,

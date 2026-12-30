@@ -407,11 +407,26 @@ impl FileWire {
                 feature = "experimental-panel-pull"
             ))]
             pull: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-panel-pull"
+            ))]
+            pair_limits: inbox.iter().find_map(|item| match item {
+                Inbound::Content(_, ShellContentRecord::Limits(limits))
+                    if welcome.capabilities == super::pull::PAIR | 2 =>
+                {
+                    Some(Box::new(limits.clone()))
+                }
+                _ => None,
+            }),
             pipeline,
             epoch: connection_epoch,
             capabilities: welcome.capabilities,
             // SP1 changes the source only. Keep the actual welcome on the connection.
-            revision: if welcome.selected_revision == 19 && welcome.capabilities == 0x1004_0783 {
+            revision: if welcome.selected_revision == 19
+                && matches!(welcome.capabilities, 0x1004_0783 | 0x3004_0783)
+            {
                 SHELL_FRAME_REVISION
             } else {
                 welcome.selected_revision

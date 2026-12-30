@@ -124,6 +124,18 @@ pub const CONTRACTS: &[(&str, &str)] = &[
         "protocol/golden/sophia-shell-pull-v1.tsv",
     ),
     (
+        "spec/sophia-shell-pull-v1.md",
+        "docs/sophia-shell-pull-v1.md",
+    ),
+    (
+        "spec/sophia-shell-pull-v1.kdl",
+        "protocol/sophia-shell-pull-v1.kdl",
+    ),
+    (
+        "spec/golden/sophia-shell-pull-popout-v1.tsv",
+        "protocol/golden/sophia-shell-pull-popout-v1.tsv",
+    ),
+    (
         "spec/sophia-shared-pixel-memory.md",
         "docs/sophia-shared-pixel-memory.md",
     ),

@@ -74,3 +74,23 @@ PID namespace hides that owner, both process handles must identify the
 same pidfs object. The peer leaves the launch stream open and silent.
 Any failure ends the attempt. The ordinary fixture still requires a
 visible role peer PID.
+
+## Private bar and popout control
+
+On Linux x86-64 use `make check-panel-pair` with the matched golden
+fixture, or pass its path as `PAIR_VECTOR=...`. Only this target compiles
+the private adapter in `panel.h`. It requires revision 19 with exactly
+`0x30040781` and welcome `0x30040783`. Ordinary SFT still requires one surface.
+
+The caller owns authentication, the 4 MiB exclusive mapping, validated
+grants, the open pixel-pull-v1 fid, and the normal journal, deadlines and
+stream. Drive queued 9P operations without blocking. Route matching replies
+before consuming them. Supply the next journal sequence and ACK in order.
+End the writable borrow at offer or abort. Neither dismissal nor presentation
+permits another fill before both the write receipt and matching source return.
+Keep the accepted predecessor until a successful hide or replacement and
+wait for ResourceReleased before reuse. Assign new IDs in increasing order
+across both targets. Cancellation consumes a generation.
+
+These are socket-pair and record controls with supplied allocations and
+frame credit. They do not exercise a live Session, launch, input or display.

@@ -1,4 +1,13 @@
 # Extraction and contract provenance
+
+## Retained bar and popout, 2026-12-30
+
+Signed Sophia commit `f3e8ccccdc5ef6724623cae71d10a87b4e1f3397` supplies
+the lock dismissal rule, revision 19 discovery and negotiation layouts,
+and the [paired discovery and loan records](../spec/golden/sophia-shell-pull-popout-v1.tsv).
+Both surfaces use one authenticated source. Dismissal preserves the last
+presented image identity until a successful bar-only commit retires it.
+
 ## Cancellation before a copy request, 2026-12-30
 
 Signed Sophia commit `02eed2f3ee538e98479a33cb91deff9e76241b64` supplies

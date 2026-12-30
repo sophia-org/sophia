@@ -40,15 +40,28 @@ static size_t scene_size(const struct sophia_sf_candidate *v)
 {
     return 72u + 64u * v->surface_count + 32u * v->placement_count + 48u * v->target_count;
 }
-static int commit_check(const struct sophia_sft_commit *v)
+static int commit_check(const struct sophia_sft_commit *v, int pair)
 {
     const struct sophia_sf_candidate *c = &v->candidate;
     const struct sophia_or_offer *o = &v->image;
     uint8_t offer[SOPHIA_OR_OFFER_BYTES];
     size_t i;
     int found = 0;
-    if (v->has_image > 1 || v->has_retire > 1 || c->surface_count != 1 || sf_validate_candidate(c))
+    if (v->has_image > 1 || v->has_retire > 1 || (!pair && c->surface_count != 1) || sf_validate_candidate(c))
         return 0;
+    if (pair) {
+        if (v->has_image || !c->surface_count || c->surface_count > 2 ||
+            c->surface_count != c->placement_count || c->surfaces[0].role != 1 || c->surfaces[0].edge != 1 ||
+            (c->surface_count == 2 &&
+             (c->surfaces[1].role != 2 || c->surfaces[1].edge != 1 || c->surfaces[1].parent_surface_index ||
+              c->surfaces[1].allocation_id == c->surfaces[0].allocation_id ||
+              c->placements[1].resource_id == c->placements[0].resource_id)))
+            return 0;
+        for (i = 0; i < c->placement_count; ++i)
+            if (c->placements[i].surface_index != i || c->placements[i].destination_x_px ||
+                c->placements[i].destination_y_px)
+                return 0;
+    }
     if (v->has_image) {
         if (sophia_or_offer_encode(offer, o) != SOPHIA_IC_OK || o->slot >= 2 ||
             o->identity.connection_epoch != c->grant_connection_epoch ||
@@ -75,7 +88,7 @@ static int commit_check(const struct sophia_sft_commit *v)
     }
     return 1;
 }
-size_t sophia_sft_record_bytes(const struct sophia_sft_record *r, uint16_t revision)
+static size_t record_bytes(const struct sophia_sft_record *r, uint16_t revision, int pair)
 {
     size_t size;
     uint64_t epoch;
@@ -115,7 +128,7 @@ size_t sophia_sft_record_bytes(const struct sophia_sft_record *r, uint16_t revis
     }
     case SOPHIA_SFT_COMMIT: {
         const struct sophia_sft_commit *v = &r->value.commit;
-        if (!commit_check(v))
+        if (!commit_check(v, pair))
             return 0;
         epoch = v->candidate.grant_connection_epoch;
         size = 48 + scene_size(&v->candidate) + 152u * v->has_image + 24u * v->has_retire;
@@ -135,6 +148,11 @@ size_t sophia_sft_record_bytes(const struct sophia_sft_record *r, uint16_t revis
         return 0;
     }
     return epoch == r->header.epoch && size <= SOPHIA_SFT_MAX_BYTES ? size : 0;
+}
+
+size_t sophia_sft_record_bytes(const struct sophia_sft_record *r, uint16_t revision)
+{
+    return record_bytes(r, revision, 0);
 }
 
 static void commit_put(uint8_t *b, const struct sophia_sft_commit *v)
@@ -164,14 +182,14 @@ static void commit_put(uint8_t *b, const struct sophia_sft_commit *v)
         sf_put(b + at + 16, v->retire.resource_generation, 8);
     }
 }
-int sophia_sft_encode(void *dst, size_t capacity, uint16_t revision,
-                      const struct sophia_sft_record *r, size_t *written)
+static int encode(void *dst, size_t capacity, uint16_t revision, int pair,
+                  const struct sophia_sft_record *r, size_t *written)
 {
     uint8_t *b = dst;
     size_t size;
     if (!dst || !r || !written)
         return -4;
-    size = sophia_sft_record_bytes(r, revision);
+    size = record_bytes(r, revision, pair);
     if (!size)
         return -1;
     if (size > capacity)
@@ -233,7 +251,13 @@ int sophia_sft_encode(void *dst, size_t capacity, uint16_t revision,
     return 0;
 }
 
-static int commit_take(const uint8_t *b, size_t size, struct sophia_sft_commit *v)
+int sophia_sft_encode(void *dst, size_t capacity, uint16_t revision,
+                      const struct sophia_sft_record *r, size_t *written)
+{
+    return encode(dst, capacity, revision, 0, r, written);
+}
+
+static int commit_take(const uint8_t *b, size_t size, struct sophia_sft_commit *v, int pair)
 {
     uint8_t header[80];
     uint64_t scene;
@@ -249,7 +273,8 @@ static int commit_take(const uint8_t *b, size_t size, struct sophia_sft_commit *
         return -1;
     memcpy(header, b, 8);
     memcpy(header + 8, b + 16, 72);
-    if (sf_take_candidate(header, c) || c->surface_count != 1 || scene != scene_size(c))
+    if (sf_take_candidate(header, c) || !c->surface_count || c->surface_count > (pair ? 2 : 1) ||
+        scene != scene_size(c))
         return -1;
     for (i = 0; i < c->surface_count; i++, at += 64)
         if (sf_take_content_surface(b + at, &c->surfaces[i]))
@@ -278,7 +303,7 @@ static int commit_take(const uint8_t *b, size_t size, struct sophia_sft_commit *
     }
     return 0;
 }
-int sophia_sft_decode(const void *src, size_t size, enum sophia_sft_class expected,
+static int decode(const void *src, size_t size, enum sophia_sft_class expected, int pair,
                       uint16_t revision, size_t max_bytes, struct sophia_sft_record *out)
 {
     const uint8_t *b = src;
@@ -336,7 +361,7 @@ int sophia_sft_decode(const void *src, size_t size, enum sophia_sft_class expect
         break;
     }
     case SOPHIA_SFT_COMMIT:
-        if (commit_take(b, body, &r.value.commit))
+        if (commit_take(b, body, &r.value.commit, pair))
             return -1;
         break;
     case SOPHIA_SFT_OUTCOME: {
@@ -353,8 +378,33 @@ int sophia_sft_decode(const void *src, size_t size, enum sophia_sft_class expect
     default:
         return -1;
     }
-    if (sophia_sft_record_bytes(&r, revision) != size)
+    if (record_bytes(&r, revision, pair) != size)
         return -1;
     *out = r;
     return 0;
 }
+
+int sophia_sft_decode(const void *src, size_t size, enum sophia_sft_class expected,
+                      uint16_t revision, size_t max_bytes, struct sophia_sft_record *out)
+{
+    return decode(src, size, expected, 0, revision, max_bytes, out);
+}
+
+#ifdef SOPHIA_PANEL_PAIR
+#include "../st1/panel.h"
+int panel_encode(uint64_t capabilities, const struct sophia_sft_record *r,
+                 void *dst, size_t capacity, size_t *written)
+{
+    if (capabilities != PANEL_WELCOME || !r || r->header.kind != SOPHIA_SFT_COMMIT)
+        return -1;
+    return encode(dst, capacity, SOPHIA_SFT_REVISION, 1, r, written);
+}
+
+int panel_decode(uint64_t capabilities, const void *src, size_t size, struct sophia_sft_record *out)
+{
+    if (capabilities != PANEL_WELCOME || !src || size < 32 ||
+        sf_get((const uint8_t *)src + 6, 2) != SOPHIA_SFT_COMMIT)
+        return -1;
+    return decode(src, size, SOPHIA_SFT_REQUEST, 1, SOPHIA_SFT_REVISION, SOPHIA_SFT_MAX_BYTES, out);
+}
+#endif

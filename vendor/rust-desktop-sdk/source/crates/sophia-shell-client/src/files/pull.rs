@@ -1,4 +1,4 @@
-//! Protected single-panel source. Only the attached bar can opt in. The
+//! Protected panel source. Only the attached bar can opt in. The
 //! connection keeps the source from one complete offer through status and matching return.
 use super::{FileWire, O_RDWR, connect::open_fixed};
 use crate::{ShellClientError as Error, ShellConnection};
@@ -6,12 +6,18 @@ use sophia_9p_client::pipeline::Reply;
 use sophia_9p_records::{Fid, Tag};
 use sophia_image_producer::{ExclusivePanel, OwnedRingSlotFill, PanelLoans, RingUpload};
 use sophia_shell_protocol::{
-    ContentAllocationResult, ContentResourceId,
+    ContentAllocationId, ContentAllocationResult, ContentResourceId,
     pixel_records::{Binding, Frame},
 };
 use std::time::Instant;
 
 pub(super) const REQUIRED: u64 = 0x1004_0781;
+pub(super) const PAIR: u64 = 0x3004_0781;
+pub(super) fn selected(caps: u64) -> bool {
+    caps == REQUIRED | 2 || caps == PAIR | 2
+}
+mod pair;
+use pair::Pair;
 const INVALID: Error = Error::Protocol("panel transfer ordering or binding");
 
 #[derive(Clone, Copy)]
@@ -24,6 +30,7 @@ pub(super) enum Phase {
     Released,
 }
 pub(super) struct Panel {
+    pub(super) pair: Option<Pair>,
     fid: Fid,
     loans: PanelLoans,
     binding: Binding,
@@ -33,8 +40,31 @@ pub(super) struct Panel {
     pub(super) phase: Phase,
 }
 
+fn extent(b: Binding) -> usize {
+    b.width as usize * b.height as usize * 4
+}
 impl Panel {
-    pub(super) fn wrote(&mut self, tag: Tag, reply: &Reply) -> Result<bool, Error> {
+    pub(super) fn status(&mut self, seq: u64, record: &[u8]) -> Result<(), Error> {
+        self.phase.status(seq, record, self.pair.is_some())?;
+        if let Some(pair) = &mut self.pair {
+            pair.status(matches!(self.phase, Phase::Release(_, false)))?;
+        }
+        Ok(())
+    }
+    pub(super) fn observe(&mut self, item: &crate::wire::Inbound) -> Result<(), Error> {
+        if let Some(pair) = &mut self.pair {
+            pair.observe(self.binding, self.topology, item)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn reply(&mut self, tag: Tag, reply: &Reply) -> Result<bool, Error> {
+        if let Some(pair) = &mut self.pair
+            && pair.read == Some(tag)
+        {
+            pair.discovered(self.binding, self.topology, reply)?;
+            return Ok(true);
+        }
         if self.write != Some(tag) {
             return Ok(false);
         }
@@ -50,7 +80,12 @@ impl Panel {
     ) -> bool {
         self.number != 0
             && matches!(self.phase, Phase::Free)
-            && matches_binding(self.binding, self.topology, value)
+            && match (&self.pair, value) {
+                (Some(pair), sophia_shell_protocol::shell_files::ShellFrameRecord::Commit(c)) => {
+                    pair.allows(self.binding, self.topology, c)
+                }
+                _ => matches_binding(self.binding, self.topology, value),
+            }
     }
 }
 
@@ -81,9 +116,12 @@ fn matches_binding(
 }
 
 impl Phase {
-    pub(super) fn status(&mut self, seq: u64, record: &[u8]) -> Result<(), Error> {
+    fn status(&mut self, seq: u64, record: &[u8], pair: bool) -> Result<(), Error> {
         *self = match *self {
             Phase::Request(frame) if frame.status(seq, record, true)? => {
+                Phase::Release(frame, true)
+            }
+            Phase::Status(frame) if pair && frame.status(seq, record, true)? => {
                 Phase::Release(frame, true)
             }
             Phase::Status(frame) if frame.accepted(seq, record)? => Phase::Release(frame, false),
@@ -148,7 +186,12 @@ impl ShellConnection {
         let wire = &mut self.wire;
         let (width, height) = (a.pixel.width, a.pixel.height);
         if self.welcome.selected_revision != 19
-            || wire.capabilities != REQUIRED | 2
+            || !selected(wire.capabilities)
+            || (wire.capabilities == PAIR | 2
+                && (a.parent != ContentAllocationId::default()
+                    || a.scale_generation == 0
+                    || a.scale_numerator == 0
+                    || a.scale_denominator == 0))
             || wire.pull.is_some()
             || a.grant.connection_epoch != wire.epoch
             || a.grant.content_grant_epoch == 0
@@ -167,6 +210,11 @@ impl ShellConnection {
         {
             return Err(INVALID);
         }
+        let pair = if wire.capabilities == PAIR | 2 {
+            Some(Pair::new(a, wire.pair_limits.take().ok_or(INVALID)?)?)
+        } else {
+            None
+        };
         let binding = Binding {
             prefix: *b"SP1",
             grant: a.grant,
@@ -183,13 +231,22 @@ impl ShellConnection {
             O_RDWR,
             deadline,
         )?;
-        let tag = wire.pipeline.read(fid, 0, 88)?;
+        let tag = wire.pipeline.read(
+            fid,
+            0,
+            if wire.capabilities == PAIR | 2 {
+                136
+            } else {
+                88
+            },
+        )?;
         if !matches!(wire.pipeline.wait(tag,deadline)?,Reply::Read(b) if b==binding.discovery(topology))
         {
             return Err(INVALID);
         }
         wire.pull = Some(Panel {
             fid,
+            pair,
             loans: PanelLoans::new(source),
             binding,
             topology,
@@ -203,11 +260,18 @@ impl ShellConnection {
     pub fn panel_fill(&mut self, bytes: usize) -> Result<OwnedRingSlotFill, Error> {
         let p = self.wire.panel_mut()?;
         if !matches!(p.phase, Phase::Free)
-            || bytes != p.binding.width as usize * p.binding.height as usize * 4
+            || (bytes != extent(p.binding)
+                && p.pair
+                    .as_ref()
+                    .and_then(Pair::ready)
+                    .is_none_or(|b| bytes != extent(b)))
         {
             return Err(INVALID);
         }
         let fill = p.loans.lend(bytes).ok_or(INVALID)?;
+        if let Some(pair) = &mut p.pair {
+            pair.fill = pair.ready().map(|b| b.allocation);
+        }
         p.phase = Phase::Filling;
         Ok(fill)
     }
@@ -228,7 +292,20 @@ impl ShellConnection {
     ) -> Result<u64, Error> {
         let wire = &mut self.wire;
         let p = wire.panel_mut()?;
-        let b = p.binding;
+        let b = if (u.allocation, u.allocation_generation)
+            == (p.binding.allocation.id, p.binding.allocation.generation)
+        {
+            p.binding
+        } else {
+            let pair = p.pair.as_ref().ok_or(INVALID)?;
+            pair.ready()
+                .filter(|b| Some(b.allocation) == pair.fill)
+                .ok_or(INVALID)?
+        };
+        let resource = ContentResourceId {
+            id: u.resource,
+            generation: u.resource_generation,
+        };
         if !matches!(p.phase, Phase::Filling)
             || (u.width, u.height) != (b.width, b.height)
             || (u.allocation, u.allocation_generation) != (b.allocation.id, b.allocation.generation)
@@ -236,18 +313,19 @@ impl ShellConnection {
             || u.topology_generation != p.topology
             || u.resource == 0
             || u.resource_generation == 0
+            || fill.pixels_mut().map_err(|_| INVALID)?.len() != extent(b)
+            || p.pair
+                .as_ref()
+                .is_some_and(|pair| !pair.available(resource, b.allocation != p.binding.allocation))
             || !p.loans.reclaim(fill)
         {
             return Err(INVALID);
         }
         p.number = p.number.checked_add(1).ok_or(INVALID)?;
-        let frame = b.frame(
-            p.number,
-            ContentResourceId {
-                id: u.resource,
-                generation: u.resource_generation,
-            },
-        );
+        if let Some(pair) = &mut p.pair {
+            pair.offered(resource, b.allocation, b.allocation != p.binding.allocation);
+        }
+        let frame = b.frame(p.number, resource);
         let packet = frame.offer(p.topology);
         let fid = p.fid;
         let n = p.number;

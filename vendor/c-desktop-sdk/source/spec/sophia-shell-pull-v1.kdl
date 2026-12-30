@@ -46,3 +46,12 @@ profile "sophia-shell-pull-launcher-v1" revision=19 required=0x100009a0 welcome=
     offer "SP1O" sequence="connection" resource-generation="consecutive"
     cancel "SP1R" reason=11 after="ResourceStatus"
 }
+// A single source loan covers both targets. Only this selection permits
+// a second discovery entry, following the bar on the same output.
+profile "sophia-shell-pull-popout-v1" revision=19 required=0x30040781 welcome=0x30040783 {
+    pull "sophia-shell-pull-frames-v1" capacity=4194304 outstanding=1
+    discovery "SP1D" offset=40 entry-size=48 min=1 max=2 order="bar popout"
+    scene "FrameCommit" image=#false retire-max=1 parent="bar" surfaces-max=2
+    cancel "ResourceStatus" status=4 reason=11 next-ordinal=0 admitted-bytes=0
+    release "SP1R" reason=11 after="ResourceStatus"
+}
