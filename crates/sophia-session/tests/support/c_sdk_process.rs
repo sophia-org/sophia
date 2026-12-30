@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const OUTPUT_CAP: u64 = 4 * 1024 * 1024;
 
-pub(super) struct Scratch(pub(super) PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 impl Scratch {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
             "sophia-c-wm-{}-{}",
             std::process::id(),
@@ -120,7 +120,7 @@ impl Drop for Process {
     }
 }
 
-pub(super) fn compile(root: &Path, modules: &[&str], source: &str) -> PathBuf {
+pub(crate) fn compile(root: &Path, modules: &[&str], source: &str) -> PathBuf {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let sdk = repo.join("vendor/c-desktop-sdk/source/src");
     let binary = root.join("sdk-peer");

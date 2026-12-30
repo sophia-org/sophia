@@ -12,7 +12,8 @@ The wire contract is unchanged. [API parity](parity/api.md) maps the Rust contro
 
 Adds host services clients: a provider publishes facts such as processor and
 memory use, and a reader receives them (Sophia t110). See the
-[guide](guides/service-session.md).
+[guide](guides/service-session.md). `examples/system` prints the figures from a
+program that a namespace recipe started.
 
 Adds `SOPHIA_SF_FOCUSED_LABELS`, the focused-window labels a revision 10 bar
 receives with capability bit 22 (Sophia t043). `struct sophia_ss` has grown, so

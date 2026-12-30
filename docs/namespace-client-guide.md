@@ -78,11 +78,14 @@ that name and use it as a reader of the
 complete program:
 
 ```sh
-sophia run --recipe facts -- /absolute/path/to/sophia-system-c
+sophia launch --socket /absolute/session/launch.sock --recipe facts -- /absolute/path/to/sophia-system-c
 ```
 
-It prints one line for each change until you stop it. While it runs, the
-provider samples.
+It reports each change on standard error, which a recorded login keeps. Find its
+launch with `sophia session launches latest`, then read it with
+`sophia session stderr latest --launch=ID --raw`. While it runs, the provider
+samples. `sophia run` cannot start it, because an independent grant includes no
+services.
 
 ## Discover, authenticate, then use the role
 

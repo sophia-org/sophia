@@ -254,6 +254,11 @@ COLOUR_SRC = examples/colour/main.c examples/colour/colour.c examples/colour/win
 $(BUILD)/sophia-colour-c: $(COLOUR_SRC) examples/colour/colour.h $(LIBRARIES) $(BUILD)/libsophia-shared-memory.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(COLOUR_SRC) -L$(BUILD) -lsophia-desktop -lsophia-9p -lsophia-shared-memory $(LDFLAGS) $(LDLIBS) -o $@
 
+# Built by `check`, and launched by Sophia's joined recipe test.
+$(BUILD)/sophia-system-c: examples/system/main.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+check: $(BUILD)/sophia-system-c
+
 $(BUILD)/colour_controls_test: src/tests/colour_controls_test.c examples/colour/colour.c examples/colour/colour.h
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(LDLIBS) -o $@

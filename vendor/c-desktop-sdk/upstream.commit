@@ -1,14 +1,14 @@
-tree e48354c14176407a9296390a95f741962eb36306
-parent bf5924aa6663e7703c1c6f926e49d566306d19d9
-author Mason Austin Green <mason@greenm01.net> 1798601725 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798601725 -0500
+tree 4e7cde666d4230426dbb323bf9913cff90b588e5
+parent 5fcded53adcaf8279612bc7eb3224d49140982f3
+author Mason Austin Green <mason@greenm01.net> 1798603685 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798603807 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazR7/hsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLFtwEAsJjs9NFt+qil2V+KOc9P
- AqoEkqhapRdpgjlniUZixHEA/jvUCTOX3VJfDxKT96st9S2A0SCECbt/+fFs33xe
- N24E
- =kNj1
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazSEIBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLt9QEA+G/GTXE6w+jlBcjKpPQn
+ QeVtbOnizsFPlkAPoRpaSQsBAMaCChZpPRF4LIDoBvN4Yo03ioZ98Yagb9+DyuHG
+ m3wI
+ =8hgH
  -----END PGP SIGNATURE-----
 
-Refresh the service contract copy and its provenance (t110)
+Add a C reader for programs that a namespace recipe starts (t110)

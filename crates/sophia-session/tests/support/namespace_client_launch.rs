@@ -17,6 +17,9 @@ mod portal_dispatch;
 #[path = "namespace_window_dispatch.rs"]
 mod window_dispatch;
 
+#[path = "namespace_service_dispatch.rs"]
+mod service_dispatch;
+
 #[path = "namespace_application_process.rs"]
 mod application_process;
 

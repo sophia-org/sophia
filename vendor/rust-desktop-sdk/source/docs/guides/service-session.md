@@ -5,6 +5,8 @@ them. Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
 
+A shell component or a provider:
+
 1. Find the endpoint. Session sets exactly one of two variables:
    `SOPHIA_SERVICE_9P_SOCKET` names a socket to connect to, and
    `SOPHIA_SERVICE_9P_FD` gives the number of an inherited stream. Treat
@@ -15,6 +17,17 @@ them. Sophia fixes which of the two a program may do before it starts.
    use its one launch channel.
 3. Start the session on that root. Session allows ten seconds from launch to
    the end of negotiation.
+
+## Connect from a recipe
+
+A program that a namespace recipe started has neither variable. Its recipe must
+grant `services`.
+
+1. [Open the namespace](namespace-and-launch.md) and look for a 9P endpoint with
+   interface `service-reader`, version 1. The recipe chooses its path.
+2. Connect with `Namespace::connect`, and authenticate with the user name
+   `namespace-client` and the attach name `service-reader`.
+3. Start the session as a reader.
 
 ## Drive it
 
