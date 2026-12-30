@@ -2,7 +2,7 @@
 id: k7r2wmze
 date: 2026-12-30
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, services, protocol, portability, security]
 ---
 # Let granted bars lock, log out, restart and shut down
@@ -22,7 +22,7 @@ directly:
 The [services role](../../sophia-service-files.md) already has action grants,
 exact targets, one outcome for each action and a rule against repeats, all from
 the [volume decision](v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md).
-This proposal reuses them. Nothing here is built.
+This record reuses them. Nothing here was built when this was accepted.
 
 ## Decision
 
@@ -157,10 +157,12 @@ Stage 1 waits for t461, which is changing Sophia and both SDKs. Stages 2 and 3 a
   question of this kind was reused or tested.
 - Any macOS method.
 
-## Questions for niltempus
+## Acceptance
 
-1. **Should Session also ask before log out from a bar?** Proposed: yes, because it
-   ends running programs after five seconds.
-2. **Should restart and shut down close windows first, as proposed?** The cost is
-   that a refusal by the host can leave a session with its windows closed. Asking
-   the host's bits first makes that rare.
+niltempus accepted this on 2026-12-30 and settled two questions:
+
+1. **Session asks before a log out from a bar**, because it ends running programs
+   after five seconds.
+2. **Restart and shut down ask windows to close first.** A refusal by the host can
+   then leave a session with its windows closed. Checking the host's bits first
+   makes that rare.
