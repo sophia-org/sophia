@@ -228,6 +228,14 @@ impl ShellFileWire {
         epochs: &ContentEpochRegistry,
     ) -> Result<(), ShellTransportError> {
         let Some(pending) = self.listener.as_ref() else {
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            if self.export().parked() {
+                return self.reopen_launcher(epochs);
+            }
             return Ok(());
         };
         let refused = || ShellTransportError::WrongContentGrant;

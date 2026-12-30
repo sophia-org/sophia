@@ -32,7 +32,7 @@ impl WindowExport {
             {
                 File::Channel
             }
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             (File::Window(name), WalkName::Child(super::pull::NAME)) if client.has_pull(name) => {
                 File::Pull(name)
             }
@@ -80,7 +80,7 @@ impl WindowExport {
                     (EVENTS.to_vec(), 1, File::Events(name)),
                     (LABEL.to_vec(), 2, File::Label(name)),
                 ];
-                #[cfg(feature = "test-support")]
+                #[cfg(feature = "native-pixel-pull")]
                 if client.has_pull(name) {
                     files.push((super::pull::NAME.to_vec(), 5, File::Pull(name)));
                 }

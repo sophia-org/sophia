@@ -72,14 +72,17 @@ fn registration_detail(result: Result<(), sophia_runtime::private_transfer::Fail
 #[derive(Default)]
 pub(super) struct Trial {
     #[cfg(all(
-        test,
+        any(test, feature = "native-pixel-pull"),
         target_os = "linux",
         target_arch = "x86_64",
         feature = "experimental-resident-transfer",
         feature = "experimental-native-frame-transaction"
     ))]
     pub(super) pull: Option<sophia_runtime::private_transfer::PullPanel>,
-    #[cfg(all(test, feature = "experimental-native-frame-transaction"))]
+    #[cfg(all(
+        any(test, feature = "native-pixel-pull"),
+        feature = "experimental-native-frame-transaction"
+    ))]
     pub(super) retained: bool,
     cause: Option<&'static str>,
     // Fallback only. A transfer failure or an earlier setup receipt
@@ -124,6 +127,87 @@ impl Trial {
 }
 
 impl ShellComponentConnections {
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn prepare_native_pull(&mut self, slot: usize) -> Result<(), String> {
+        let c = self.connections.get_mut(slot).ok_or("unknown component")?;
+        if !matches!(
+            c.role,
+            ShellComponentRole::Bar | ShellComponentRole::ApplicationLauncher
+        ) {
+            return Err("unsupported native pixel role".into());
+        }
+        c.transport
+            .prepare_panel_listener()
+            .map_err(|e| e.to_string())
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn fund_native_pull(
+        &self,
+        key: ComponentConnectionKey,
+    ) -> Result<sophia_runtime::private_transfer::PullPanel, String> {
+        use sophia_runtime::private_transfer::{Grant, Pull, PullPanel, Receiver, Scope, Target};
+        self.require_phase(key, ComponentConnectionPhase::Reserved)
+            .map_err(|e| e.to_string())?;
+        let connection = &self.connections[key.slot];
+        // Allocate one slot before exec. An allocation later admitted on
+        // this exact connection must fit the slot in both axes and bytes.
+        let capacity = 4 << 20;
+        let grant = Grant {
+            scope: Scope {
+                connection: key.grant.connection_epoch,
+                grant: key.grant.content_grant_epoch,
+                channel: key.grant.content_grant_epoch,
+                target: Target::Component(sophia_protocol::SurfaceId::new(0, 1)),
+            },
+            max_width: 3840,
+            max_height: 2160,
+            capacity,
+            queue_bytes: Receiver::<Pull>::source_charge(capacity)
+                .map_err(|e| format!("source size: {e:?}"))?,
+        };
+        PullPanel::prepare(grant, &connection.panel_budget)
+            .map(|(panel, _)| panel)
+            .map_err(|e| format!("shell intake unavailable: {e:?}"))
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn bind_native_pull(
+        &mut self,
+        key: ComponentConnectionKey,
+        pull: sophia_runtime::private_transfer::PullPanel,
+    ) -> Result<(), String> {
+        self.require_phase(key, ComponentConnectionPhase::Reserved)
+            .map_err(|e| e.to_string())?;
+        let c = &mut self.connections[key.slot];
+        let retained = match c.role {
+            ShellComponentRole::Bar => true,
+            ShellComponentRole::ApplicationLauncher => false,
+            _ => return Err("unsupported native pixel role".into()),
+        };
+        if c.images.is_some() || c.trial.is_some() {
+            return Err("shell already has an image path".into());
+        }
+        c.trial = Some(Trial {
+            pull: Some(pull),
+            retained,
+            ..Trial::default()
+        });
+        Ok(())
+    }
+
     pub(crate) fn check_trial_profile(&self, slot: usize) -> Result<(), &'static str> {
         // No host qualifies yet. Even a build with all experimental
         // features must refuse before creating a listener or launching a bar.
@@ -280,7 +364,7 @@ impl Connection {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let budget = self.panel_budget.clone();
             #[cfg(all(
-                test,
+                any(test, feature = "native-pixel-pull"),
                 target_os = "linux",
                 target_arch = "x86_64",
                 feature = "experimental-resident-transfer",
@@ -354,6 +438,16 @@ impl Connection {
                     "sophia_panel_trial schema=1 status=request connection_epoch={} number={number} output={output} matched_pid={pid}",
                     key.grant.connection_epoch
                 );
+            }
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Ok(None) if trial.request.is_some() && self.transport.panel_request().is_none() => {
+                // A dismissed launcher completed an issued read. The
+                // receiver discarded it, so there is no accepted frame.
+                trial.request = None;
             }
             Ok(Some(Step::Complete)) => {
                 let (number, output, start) = trial

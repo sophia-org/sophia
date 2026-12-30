@@ -37,8 +37,14 @@ impl Tree {
             ] {
                 put(group, file, "0");
             }
-            put(group, "memory.events", "high 0\nmax 0\noom 0\noom_kill 0\n");
-            put(group, "pids.events", "max 0\n");
+            put(
+                group,
+                "memory.events.local",
+                "high 0\nmax 0\noom 0\noom_kill 0\n",
+            );
+            put(group, "pids.events.local", "max 0\n");
+            put(group, "pids.events", "max 0");
+            put(group, "memory.events", "max 0\noom 0\noom_kill 0");
             put(group, "memory.swap.events", "max 0\nfail 0\n");
             put(group, "cgroup.type", "domain");
         }
@@ -104,8 +110,8 @@ fn check_each_controller_and_history() {
             ("memory.swap.max", "1"),
             ("memory.swap.current", "1"),
             ("pids.max", "999"),
-            ("pids.events", "max 1"),
-            ("memory.events", "max 0"),
+            ("pids.events.local", "max 1"),
+            ("memory.events.local", "max 0"),
             ("memory.swap.events", "max 0\nfail 1"),
             ("memory.peak", "536870913"),
             ("memory.current", "536870913"),
@@ -168,7 +174,38 @@ fn event_after_empty_prevents_clean_receipt() {
     let tree = Tree::new("event");
     let mut r = tree.open();
     r.fresh().unwrap();
-    put(&r.leaf, "memory.events", "max 1\noom 0\noom_kill 0");
+    put(&r.leaf, "memory.events.local", "max 1\noom 0\noom_kill 0");
     assert!(r.retire().is_err());
     assert_ne!(r.phase, Phase::Retired);
+}
+
+#[test]
+fn sibling_event_is_not_a_parent_violation() {
+    let tree = Tree::new("siblings");
+    let mut bad = tree.open();
+    let mut good = tree.open();
+    let sibling = tree.0.join("p2");
+    fs::create_dir(&sibling).unwrap();
+    for entry in fs::read_dir(tree.0.join("p1")).unwrap() {
+        let file = entry.unwrap();
+        fs::copy(file.path(), sibling.join(file.file_name())).unwrap();
+    }
+    good.leaf.dir = File::open(sibling).unwrap();
+    for (name, event) in [
+        ("memory.events", "max 1\noom 0\noom_kill 0"),
+        ("pids.events", "max 1"),
+    ] {
+        put(&bad.parent, name, event);
+        put(&bad.leaf, name, event);
+        let local = format!("{name}.local");
+        let clean = bad.leaf.read(&local).unwrap();
+        put(&bad.leaf, &local, event);
+        assert!(bad.retire().is_err());
+        good.fresh().unwrap();
+        put(&bad.parent, &local, event);
+        assert!(good.retire().is_err());
+        put(&bad.parent, &local, &clean);
+        put(&bad.leaf, &local, &clean);
+    }
+    good.retire().unwrap();
 }

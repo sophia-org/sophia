@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// The SHA-256 of each reviewed build, wherever root has installed it.
 ///
 /// Each entry needs the owner's approval of that build.
+#[cfg(any(test, not(feature = "native-pixel-pull")))]
 pub const REVIEWED: &[[u8; 32]] = &[
     // sophia-focus-demo
     [
@@ -57,6 +58,38 @@ impl Version {
 }
 
 impl ReviewedPrograms {
+    /// Only the release builder selects these three exact installed files.
+    /// A missing review never admits binaries from the comparison release.
+    pub(crate) fn for_session() -> Self {
+        #[cfg(not(feature = "native-pixel-pull"))]
+        return Self::new(REVIEWED);
+        #[cfg(feature = "native-pixel-pull")]
+        Self::pull_build([
+            option_env!("SOPHIA_PULL_FOCUS_SHA256"),
+            option_env!("SOPHIA_PULL_COLOUR_C_SHA256"),
+            option_env!("SOPHIA_PULL_COLOUR_RS_SHA256"),
+        ])
+    }
+
+    #[cfg(feature = "native-pixel-pull")]
+    fn pull_build(entries: [Option<&str>; 3]) -> Self {
+        let mut approved = [[0u8; 32]; 3];
+        for (index, entry) in entries.into_iter().enumerate() {
+            let Some(hex) = entry
+                .filter(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            else {
+                return Self::new(&[]);
+            };
+            for (i, byte) in approved[index].iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("checked ASCII hex");
+            }
+            if approved[index] == [0; 32] || approved[..index].contains(&approved[index]) {
+                return Self::new(&[]);
+            }
+        }
+        Self::new(&approved)
+    }
+
     pub fn new(reviewed: &[[u8; 32]]) -> Self {
         Self::owned_by([0, 0], reviewed)
     }

@@ -207,3 +207,11 @@ fn authenticated_shell_revocation_reaps_the_exact_launch_before_replacement() {
 ))]
 #[path = "panel_sheet_start.rs"]
 mod panel_sheet_start;
+
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+#[path = "native_bar_guest.rs"]
+mod native_bar_guest;

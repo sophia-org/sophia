@@ -212,8 +212,8 @@ fn giving_up_one_unsent_offer_leaves_the_other_request_in_step() {
     p.offer(1, 4);
     p.request(4, 1);
     let files = p.f.wire.export_mut();
-    assert_eq!(files.cancel_waiting(1, 4), Err(Errno::ESTALE));
-    files.cancel_waiting(0, 3).unwrap();
+    assert_eq!(files.cancel_waiting(1, 4, None), Err(Errno::ESTALE));
+    files.cancel_waiting(0, 3, None).unwrap();
     p.terminal(3, 4, ContentReason::Cancelled);
     assert_eq!(
         p.f.faults.as_ref().unwrap().try_recv(),
@@ -222,7 +222,7 @@ fn giving_up_one_unsent_offer_leaves_the_other_request_in_step() {
     p.used(0, &next);
     p.submit(0, 5, true);
     assert_eq!(
-        p.f.wire.export_mut().cancel_waiting(0, 3),
+        p.f.wire.export_mut().cancel_waiting(0, 3, None),
         Err(Errno::ESTALE)
     );
     assert_eq!(p.f.wire.export().journal().size(), p.offset);

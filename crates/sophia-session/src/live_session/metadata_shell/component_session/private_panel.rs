@@ -60,7 +60,10 @@ impl Pilot {
     ) -> Option<Self> {
         // Never interpret the old build digest or rehearsal variables as
         // permission for a byte transfer in a GPU loan build.
-        if cfg!(feature = "experimental-panel-loan") {
+        if cfg!(any(
+            feature = "experimental-panel-loan",
+            feature = "native-pixel-pull"
+        )) {
             return None;
         }
         match selection::choose(
@@ -90,7 +93,10 @@ impl Pilot {
     ) -> Option<Self> {
         // Never interpret the old build digest or rehearsal variables as
         // permission for a byte transfer in a GPU loan build.
-        if cfg!(feature = "experimental-panel-loan") {
+        if cfg!(any(
+            feature = "experimental-panel-loan",
+            feature = "native-pixel-pull"
+        )) {
             return None;
         }
         if !cfg!(target_os = "linux")

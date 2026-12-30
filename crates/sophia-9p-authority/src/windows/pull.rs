@@ -1,4 +1,5 @@
-//! Private pull mailbox. AuthenticatedFiles checks the login on wire operations.
+//! A window's pull mailbox. Contract: `docs/sophia-pixel-pull-v1.md`.
+//! AuthenticatedFiles checks the login on wire operations.
 //! The owner checks live side-channel authority, Configure and record contents.
 //! As for events, wake the connection after queueing a reply.
 use super::{Client, EBUSY, PixelGrant, Window, WindowExport, pixel_channel::ChannelState};
@@ -96,7 +97,9 @@ impl WindowExport {
         client.windows.get_mut(&name).ok_or(Errno::ESTALE)
     }
 
-    /// Publish discovery once, after the first Configure was acknowledged.
+    /// Publish discovery once, after the first Configure was acknowledged. Later
+    /// events may have been read since: the first size stays live until a frame
+    /// is accepted.
     pub fn enable_pull(
         &mut self,
         id: ConnectionId,
@@ -108,7 +111,8 @@ impl WindowExport {
         if window.pull.is_some() {
             return Err(EBUSY);
         }
-        if !window.queue.first_configure_acknowledged() || window.queue.last_serial() != 1 {
+        if !window.queue.first_configure_acknowledged() || window.queue.configures.live(1).is_none()
+        {
             return Err(Errno::ESTALE);
         }
         if !framed(&discovery, b"SP1D", 88) {

@@ -292,6 +292,27 @@ impl ShellComponentSession {
             })
             .collect::<Result<Vec<_>>>()?;
         let mut processes = ShellComponentProcesses::new()?;
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        if !cfg!(test) {
+            if selections.iter().any(|component| {
+                component.gpu != ShellGpuMode::Denied
+                    || !matches!(
+                        component.role,
+                        ShellComponentRole::Bar | ShellComponentRole::ApplicationLauncher
+                    )
+            }) {
+                return Err("the protected pixel profile requires a CPU bar or launcher".into());
+            }
+            processes.select_native_pixels(
+                crate::namespace_launch::NativeLimits::from_environment(
+                    "SOPHIA_SHELL_CGROUP_ROOT",
+                )?,
+            )?;
+        }
         for plan in &plans {
             let selected = plan.selection();
             let slot = processes.add_with_transport(

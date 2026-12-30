@@ -70,7 +70,7 @@ impl NativeConnection {
         #[cfg(target_os = "linux")]
         if live
             && let Some((images, owner)) = &mut self.images
-            && images.after(&mut self.windows)
+            && images.after(&mut self.windows)?
         {
             owner.notify();
         }
@@ -154,6 +154,15 @@ impl Owner {
                     let pid = peer
                         .ok_or_else(|| std::io::Error::other("limited application peer absent"))?;
                     limit.check(pid)?;
+                }
+                #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+                if windows
+                    .host
+                    .as_ref()
+                    .is_some_and(|host| host.grant.version() == 19)
+                    && (limit.is_none() || peer.is_none())
+                {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
                 }
                 let notify = wake.clone();
                 let notify = Box::new(move || notify.notify());

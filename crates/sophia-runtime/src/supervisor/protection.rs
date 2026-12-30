@@ -467,7 +467,7 @@ pub(crate) fn spawn_bubblewrap_with_io(
     if launch
         .environment
         .iter()
-        .any(|(key, _)| key == GRANT_ISSUER_FD_ENV)
+        .any(|(key, _)| key == GRANT_ISSUER_FD_ENV || key == "SOPHIA_PIXEL_SOURCE_FD")
     {
         return Err(ProtectionDomainLaunchError::ReservedEnvironment);
     }
@@ -507,6 +507,7 @@ pub(crate) fn spawn_bubblewrap_with_io(
                     required: ProtectionDomainRole::MetadataShell,
                 });
             }
+            configured = configured.env("SOPHIA_PIXEL_SOURCE_FD", source.as_raw_fd().to_string());
             Some(source)
         } else {
             companion

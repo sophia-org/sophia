@@ -1,8 +1,70 @@
-//! The real authentication wrapper with the supplied login in window_login.
-use super::*;
-use sophia_protocol::pixel_ring::{ChannelClosedReason, Family, Record, Role};
+//! The pull file through the public API of a build without `cfg(test)`, behind
+//! the real authentication wrapper with a supplied login.
+use super::admission;
+use sophia_9p::{
+    AttachContext, Connection, ConnectionId, Errno, Fid, Limits, ReadOutcome,
+    authentication::Attempt,
+};
+use sophia_9p_authority::windows::{ImagePath, PixelGrant, PixelWork, WindowExport};
+use sophia_file_authentication::{AuthenticatedFiles, FileAuthentication};
+use sophia_protocol::ClientAdmissionContext;
+use sophia_protocol::application_files::{
+    AppReply, AppRequest, CreateRefusal, WindowAck, WindowName,
+};
+use sophia_protocol::pixel_ring::{Channel, ChannelClosedReason, Epochs, Family, Record, Role};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering::Relaxed},
+};
+use std::time::{Duration, Instant};
 
+#[path = "window_application.rs"]
+mod application;
+use application::Application;
+#[path = "window_pull_served.rs"]
+mod served;
+
+type Answer = Result<Vec<u8>, u32>;
+
+const ID: ConnectionId = ConnectionId(1);
+const ENOENT: u32 = 2;
+const EAGAIN: u32 = 11;
+const EINVAL: u32 = 22;
+const ESTALE: u32 = 116;
 const FILE: &[u8] = b"pixel-pull-v1";
+const WINDOWS: &[u8] = b"windows";
+const EVENTS: &[u8] = b"events";
+const FRAMES: &[u8] = b"frames";
+
+fn ring_grant() -> PixelGrant {
+    let mut endpoint = [0; 64];
+    endpoint[..10].copy_from_slice(b"image.sock");
+    PixelGrant::new(Channel {
+        serial: 0,
+        epochs: Epochs {
+            connection_epoch: 101,
+            content_grant_epoch: 102,
+            channel_generation: 103,
+        },
+        max_slot_bytes: 33_177_600,
+        max_grant_bytes: 268_435_456,
+        max_width: 3840,
+        max_height: 2160,
+        max_slots: 2,
+        hello_timeout_ms: 500,
+        validation_timeout_ms: 200,
+        endpoint_length: 10,
+        endpoint,
+    })
+    .unwrap()
+}
+
+fn read_body(fid: u32) -> Vec<u8> {
+    let mut body = fid.to_le_bytes().to_vec();
+    body.extend(0u64.to_le_bytes());
+    body.extend(4096u32.to_le_bytes());
+    body
+}
 
 fn record<const N: usize>(magic: &[u8; 4]) -> [u8; N] {
     let mut bytes = [0; N];
@@ -34,22 +96,39 @@ impl Application {
         body.extend(bytes);
         self.ask(118, &body)
     }
+    fn create(&mut self, request: u64) -> AppReply {
+        let create = AppRequest::Create {
+            request,
+            width: 0,
+            height: 0,
+        };
+        self.write(1, &create.encode().unwrap()).unwrap();
+        AppReply::decode(&self.read(1).unwrap()).unwrap()
+    }
+    fn login(images: ImagePath) -> Self {
+        let mut app = Self::new(images);
+        app.auth(9).unwrap();
+        app.attach(0, 9).unwrap();
+        app.open_app(0, 1).unwrap();
+        app
+    }
+    fn acknowledge(&mut self, serial: u64) {
+        self.write(3, &WindowAck { serial }.encode().unwrap())
+            .unwrap();
+    }
     fn read(&mut self, fid: u32) -> Answer {
-        let bytes = self.ask(116, &Peer::read_body(fid))?;
+        let bytes = self.ask(116, &read_body(fid))?;
         Ok(bytes[4..].to_vec())
     }
 }
 
-fn ready() -> (Application, WindowName, PixelGrant) {
-    let original = super::super::pixels::grant().with_pull();
+/// A window whose first size, 64 by 32, was sent and not acknowledged.
+fn sized() -> (Application, WindowName, PixelGrant) {
+    let original = ring_grant().with_pull();
     let grant = original.for_channel(*original.channel()).unwrap();
     assert_eq!(original, grant);
     assert_eq!((grant.version(), grant.guarantees()), (19, Some(0)));
-    let mut app = Application::new();
-    app.files.files_mut().expect(ID, ImagePath::Granted(grant));
-    app.auth(9).unwrap();
-    app.attach(0, 9).unwrap();
-    app.open_app(0, 1).unwrap();
+    let mut app = Application::login(ImagePath::Granted(grant));
     for legacy in [b"pixel-channel-v1", b"pixel-channel-v2"] {
         assert_eq!(app.open_path(2, &[legacy], 0), Err(ENOENT));
     }
@@ -58,22 +137,8 @@ fn ready() -> (Application, WindowName, PixelGrant) {
         Record::decode(Role::Application, Family::Channel, &app.read(2).unwrap()).unwrap()
     };
     assert!(matches!(read(&mut app), Record::Channel(_)));
-    let create = |app: &mut Application, request| {
-        app.write(
-            1,
-            &AppRequest::Create {
-                request,
-                width: 0,
-                height: 0,
-            }
-            .encode()
-            .unwrap(),
-        )
-        .unwrap();
-        AppReply::decode(&app.read(1).unwrap()).unwrap()
-    };
     assert!(matches!(
-        create(&mut app, 1),
+        app.create(1),
         AppReply::Refused {
             cause: CreateRefusal::NotPermitted,
             ..
@@ -81,7 +146,7 @@ fn ready() -> (Application, WindowName, PixelGrant) {
     ));
     assert!(app.files.files_mut().channel_opened(ID));
     assert!(matches!(read(&mut app), Record::ChannelReady(_)));
-    let AppReply::Created { window, .. } = create(&mut app, 2) else {
+    let AppReply::Created { window, .. } = app.create(2) else {
         panic!("no window")
     };
     assert_eq!(
@@ -92,14 +157,18 @@ fn ready() -> (Application, WindowName, PixelGrant) {
         .unwrap();
     assert!(app.files.files_mut().configure(ID, window, (64, 32), 120));
     app.read(3).unwrap();
+    (app, window, grant)
+}
+
+fn ready() -> (Application, WindowName, PixelGrant) {
+    let (mut app, window, grant) = sized();
     let files = app.files.files_mut();
     assert_eq!(files.transfer_configure(ID, window, grant, 1), None);
     assert_eq!(
         files.enable_pull(ID, window, grant, record(b"SP1D")),
         Err(Errno::ESTALE)
     );
-    app.write(3, &WindowAck { serial: 1 }.encode().unwrap())
-        .unwrap();
+    app.acknowledge(1);
     assert_eq!(
         app.files.files().transfer_configure(ID, window, grant, 1),
         Some((64, 32))
@@ -120,7 +189,7 @@ fn ready() -> (Application, WindowName, PixelGrant) {
         .unwrap();
     assert_eq!(
         files.enable_pull(ID, window, grant, record(b"SP1D")),
-        Err(EBUSY)
+        Err(Errno(16))
     );
     let qid = app
         .open_path(4, &[WINDOWS, window.as_bytes(), FILE], 2)
@@ -138,7 +207,7 @@ fn pull_releases_only_after_the_last_record_is_read() {
     let mut status = [0; 88];
     status[..8].copy_from_slice(&[88, 0, 0, 0, 1, 0, 33, 0]);
     assert_eq!(app.write(4, &offer), Err(EAGAIN));
-    let mut short = Peer::read_body(4);
+    let mut short = read_body(4);
     short[12..].copy_from_slice(&87u32.to_le_bytes());
     assert_eq!(app.ask(116, &short), Err(EINVAL));
     assert_eq!(app.read(4).unwrap(), record::<88>(b"SP1D"));
@@ -152,13 +221,13 @@ fn pull_releases_only_after_the_last_record_is_read() {
         Err(Errno::ESTALE)
     );
     assert_eq!(
-        files.take_pull_offer(ID, name, super::super::pixels::grant()),
+        files.take_pull_offer(ID, name, ring_grant()),
         Err(Errno::ESTALE)
     );
     assert_eq!(files.take_pull_offer(ID, name, g), Ok(Some(offer)));
     assert_eq!(files.take_pull_offer(ID, name, g), Ok(None));
     assert_eq!(files.queue_pull(ID, name, g, &status), Err(Errno::EINVAL));
-    app.send(116, &Peer::read_body(4));
+    app.send(116, &read_body(4));
     assert!(app.wire.output().is_empty());
     app.files.files_mut().queue_pull(ID, name, g, &q).unwrap();
     assert_eq!(app.files.files().pull_drained(ID, name, g), Ok(false));
@@ -182,7 +251,7 @@ fn pull_releases_only_after_the_last_record_is_read() {
 fn pull_is_bound_to_the_live_window_and_grant() {
     let (mut app, name, g) = ready();
     app.open_path(5, &[WINDOWS, name.as_bytes()], 0).unwrap();
-    let listing = app.ask(40, &Peer::read_body(5)).unwrap();
+    let listing = app.ask(40, &read_body(5)).unwrap();
     for (file, present) in [(FILE, true), (FRAMES, false), (b"pixel-ring-v1", false)] {
         assert_eq!(
             listing.windows(file.len()).any(|part| part == file),
@@ -223,7 +292,7 @@ fn pull_rechecks_login_on_deferred_reads() {
         .take_pull_offer(ID, name, g)
         .unwrap()
         .unwrap();
-    app.send(116, &Peer::read_body(4));
+    app.send(116, &read_body(4));
     app.files
         .files_mut()
         .queue_pull(ID, name, g, &record::<96>(b"SP1Q"))
@@ -233,4 +302,63 @@ fn pull_rechecks_login_on_deferred_reads() {
     let reply = app.wire.output();
     assert_eq!(reply[4], 7);
     assert_eq!(&reply[7..], ESTALE.to_le_bytes());
+}
+
+/// A client may send its Ack and its next read together, so the owner can be
+/// late with the discovery.
+#[test]
+fn discovery_may_follow_later_events_but_not_an_answered_first_size() {
+    for answered in [false, true] {
+        let (mut app, name, g) = sized();
+        let files = app.files.files_mut();
+        assert!(files.publish_keymap(ID, Arc::from(&b"keymap"[..])));
+        files.focus(ID, name, Default::default(), 0).unwrap();
+        assert!(files.configure(ID, name, (80, 40), 120));
+        assert_eq!(
+            files.enable_pull(ID, name, g, record(b"SP1D")),
+            Err(Errno::ESTALE)
+        );
+        for serial in 1..=2 {
+            app.acknowledge(serial);
+            app.read(3).unwrap();
+        }
+        let files = app.files.files_mut();
+        assert_eq!(files.transfer_configure(ID, name, g, 1), Some((64, 32)));
+        assert_eq!(files.transfer_configure(ID, name, g, 3), Some((80, 40)));
+        if answered {
+            assert!(files.accept_transfer(ID, name, g, 3));
+        }
+        let enabled = files.enable_pull(ID, name, g, record(b"SP1D"));
+        assert_eq!(enabled, if answered { Err(Errno::ESTALE) } else { Ok(()) });
+        let opened = app.open_path(4, &[WINDOWS, name.as_bytes(), FILE], 2);
+        assert_eq!(opened.is_ok(), !answered);
+        if !answered {
+            assert_eq!(app.read(4).unwrap(), record::<88>(b"SP1D"));
+        }
+    }
+}
+
+/// The build of an installed desktop. `test-support` keeps rings to compare.
+#[cfg(not(feature = "test-support"))]
+#[test]
+fn a_ring_grant_has_no_pixel_path() {
+    let v2 = PixelGrant::v2(*ring_grant().channel(), 0).unwrap();
+    for grant in [ring_grant(), v2] {
+        let mut app = Application::login(ImagePath::Granted(grant));
+        for name in [
+            &b"pixel-channel-v1"[..],
+            b"pixel-channel-v2",
+            b"pixel-channel-pull-v1",
+        ] {
+            assert_eq!(app.open_path(2, &[name], 0), Err(ENOENT));
+        }
+        assert!(!app.files.files_mut().channel_opened(ID));
+        assert!(matches!(
+            app.create(1),
+            AppReply::Refused {
+                cause: CreateRefusal::NoPixelPath,
+                ..
+            }
+        ));
+    }
 }

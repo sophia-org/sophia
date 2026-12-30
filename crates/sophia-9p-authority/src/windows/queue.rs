@@ -72,7 +72,7 @@ fn is_report(event: &WindowEvent) -> bool {
 }
 
 impl EventQueue {
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "native-pixel-pull")]
     pub(super) fn first_configure_acknowledged(&self) -> bool {
         // Configure is always first. No later serial can be delivered
         // until the client has acknowledged that first transition.

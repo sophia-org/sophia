@@ -68,7 +68,13 @@ impl ImageHost {
                 content_grant_epoch: 1,
                 channel_generation: 1,
             },
-            max_slot_bytes: u64::from(max_width) * u64::from(max_height) * 4,
+            // ResourceStatus has a 4 MiB extent limit. Announce exactly
+            // what this receiver can settle before any allocation.
+            max_slot_bytes: if cfg!(all(feature = "native-pixel-pull", target_arch = "x86_64")) {
+                4 << 20
+            } else {
+                u64::from(max_width) * u64::from(max_height) * 4
+            },
             max_grant_bytes: 256 * 1024 * 1024,
             max_width,
             max_height,
@@ -81,6 +87,8 @@ impl ImageHost {
         };
         // No guarantee of the contract is proved on this host.
         let grant = PixelGrant::v2(limits, 0).expect("fixed limits");
+        #[cfg(all(feature = "native-pixel-pull", target_arch = "x86_64"))]
+        let grant = grant.with_pull();
         let next = AtomicU32::new(FIRST_SURFACE);
         Some(Self {
             grant,
@@ -258,7 +266,12 @@ impl ImageService {
             State::Hello(hello) => {
                 fds.push(PollFd::from_borrowed_fd(hello.socket(), PollFlags::IN))
             }
-            State::Ready(peer) => fds.push(PollFd::from_borrowed_fd(peer.socket(), PollFlags::IN)),
+            State::Ready(peer) => {
+                let interest = PollFlags::IN;
+                #[cfg(all(feature = "native-pixel-pull", target_arch = "x86_64"))]
+                let interest = interest | self.images.pull_interest(&mut fds);
+                fds.push(PollFd::from_borrowed_fd(peer.socket(), interest));
+            }
             State::Waiting | State::Closed => {}
         }
         fds
@@ -282,6 +295,11 @@ impl ImageService {
                     result,
                     full_damage,
                 } => {
+                    #[cfg(all(feature = "native-pixel-pull", target_arch = "x86_64"))]
+                    if self.grant.version() == 19 {
+                        self.images.pull_presented(window, result);
+                        continue;
+                    }
                     self.images.presented(window, frame, result, full_damage);
                     files.frame_presented(id, window, frame, result)
                 }
@@ -292,10 +310,17 @@ impl ImageService {
 
     /// After the application's requests were served. True if Session's owner
     /// has something to take.
-    pub(super) fn after(&mut self, connection: &mut WindowConnection) -> bool {
+    pub(super) fn after(&mut self, connection: &mut WindowConnection) -> io::Result<bool> {
         let (files, id) = connection.files();
         let changed = self.join(files, id, Instant::now());
         let mut told = false;
+        #[cfg(all(feature = "native-pixel-pull", target_arch = "x86_64"))]
+        let events = if self.grant.version() == 19 {
+            self.images.pull_turn(files, id)?
+        } else {
+            self.images.turn(files.files_mut(), id)
+        };
+        #[cfg(not(all(feature = "native-pixel-pull", target_arch = "x86_64")))]
         let events = self.images.turn(files.files_mut(), id);
         // Without a login the connection ends, and all its windows with it.
         if !events.is_empty()
@@ -309,7 +334,7 @@ impl ImageService {
         if self.images.worked() || changed {
             connection.wake().wake();
         }
-        told
+        Ok(told)
     }
 
     /// Accepts one connector and looks at the Hello. True if the channel's

@@ -50,6 +50,12 @@ fn supports_transfer(capabilities: u64) -> bool {
     feature = "experimental-resident-transfer"
 ))]
 use crate::private_transfer::{Pull, PullPanel};
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+mod reopen;
 mod setup;
 use std::os::fd::{AsFd, BorrowedFd};
 
@@ -202,6 +208,12 @@ pub(super) struct Transfer {
     lanes: Vec<Lane>,
     display: display::Display,
     discovery: Vec<u8>,
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    parked: bool,
     opened: bool,
     last: u64,
     generations: std::collections::BTreeMap<u64, (usize, u64)>,
@@ -215,7 +227,7 @@ pub(super) struct Transfer {
 }
 impl Pilot {
     pub(super) fn new(role: &str) -> Self {
-        if role == "bar" {
+        if role == "bar" || (cfg!(feature = "native-pixel-pull") && role == "launcher") {
             Self::Eligible
         } else {
             Self::Off(Default::default())
@@ -365,6 +377,14 @@ impl ShellFiles {
         let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);
         };
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if t.parked {
+            return Err(Errno::ESTALE);
+        }
         if !t.opened {
             return Err(Errno::EACCES);
         }
@@ -548,16 +568,23 @@ impl ShellFiles {
         &mut self,
         index: usize,
         number: u64,
+        store: Option<&mut ContentResourceStore>,
     ) -> Result<(), Errno> {
         let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);
         };
+        if t.uses_store != store.is_some() {
+            return Err(Errno::ESTALE);
+        }
         let lane = t.lanes.get_mut(index).ok_or(Errno::ESTALE)?;
         let w = lane
             .waiting
             .take_if(|w| w.pending.number == number)
             .ok_or(Errno::ESTALE)?;
         lane.rx.skip_panel_offer();
+        if let Some(store) = store {
+            store.skip_panel_generation(w.pending.resource);
+        }
         self.journal.release_reservation(w.place);
         self.terminal(w.pending, ContentReason::Cancelled, None)
     }
@@ -666,12 +693,12 @@ impl ShellFiles {
             self.end_transfer();
             return Err(Errno::EIO);
         }
-        self.terminal(p, reason, store)?;
+        self.terminal(p, reason, store.as_deref_mut())?;
         if outcome.is_err() {
             // An issued transfer failed. The stream is ambiguous, so
             // settle any unrequested work before retiring the channel.
             if let Some((index, number)) = waiting {
-                self.cancel_waiting(index, number)?;
+                self.cancel_waiting(index, number, store)?;
             }
             self.end_transfer();
         }

@@ -219,7 +219,13 @@ impl Worker {
         let (socket, control) = UnixDatagram::pair()?;
         socket.set_nonblocking(true)?;
         let readiness = readiness(&socket)?;
-        let mut launch = Command::new("/usr/bin/sophia-intake");
+        // Build-time only. A login environment cannot redirect a worker
+        // with write access to Session's destinations.
+        let program = option_env!("SOPHIA_INTAKE_PROGRAM").unwrap_or("/usr/bin/sophia-intake");
+        if !std::path::Path::new(program).is_absolute() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut launch = Command::new(program);
         launch
             .env_clear()
             .stdin(Stdio::null())

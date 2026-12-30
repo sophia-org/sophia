@@ -161,3 +161,22 @@ fn panel_default_program_has_separate_size_and_digest_limits() {
     std::fs::remove_file(&path).unwrap();
     assert!(!allowed.check_panel(&path));
 }
+
+#[cfg(feature = "native-pixel-pull")]
+#[test]
+fn release_requires_three_distinct_digests_and_never_reuses_the_ring_allowlist() {
+    let hex = ["11".repeat(32), "22".repeat(32), "33".repeat(32)];
+    let valid = hex.each_ref().map(|s| Some(s.as_str()));
+    let reviewed = ReviewedPrograms::pull_build(valid);
+    assert_eq!(&*reviewed.reviewed, &[[0x11; 32], [0x22; 32], [0x33; 32]]);
+    for bad in [
+        None,
+        Some(""),
+        Some("abcd"),
+        Some(&"x".repeat(64)),
+        Some(&"0".repeat(64)),
+        valid[0],
+    ] {
+        assert!(ReviewedPrograms::pull_build([valid[0], bad, valid[2]]).is_empty());
+    }
+}

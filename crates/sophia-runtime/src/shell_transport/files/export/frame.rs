@@ -37,6 +37,7 @@ impl ShellFiles {
                 || self.image.is_some()
                 || self.descriptor
                 || self.catalog_allowed
+                    != (capabilities == crate::shell_transport::negotiation_panel::LAUNCHER_PULL)
                 || !matches!(self.trial, transfer::Pilot::Eligible)
                 || limits
                     .is_none_or(|l| l.grant.connection_epoch != self.epoch || l.validate().is_err())

@@ -189,9 +189,7 @@ impl ShellComponentProcesses {
                     }
                 }
                 let _ = self.connections.close(key);
-                if let Some(process) = slot.process.as_mut()
-                    && let Err(error) = process.request_termination()
-                {
+                if let Err(error) = slot.stop_process() {
                     failures.push(ComponentProcessEvent::Failed(key, error.to_string()));
                 }
                 continue;
@@ -204,24 +202,45 @@ impl ShellComponentProcesses {
                         auth.registration = Some(started.registration);
                         auth.lease = Some(started.lease);
                         let process = slot.process.insert(started.supervisor);
-                        let result = process
-                            .protection_evidence()
-                            .ok_or_else(|| "missing authenticated shell custody".to_string())
-                            .and_then(|evidence| {
-                                self.connections
-                                    .begin_authenticated_negotiation(
-                                        key,
-                                        evidence,
-                                        Duration::from_secs(5),
-                                        auth.policy,
-                                        started.factory,
-                                    )
-                                    .map_err(|e| e.to_string())
-                            });
+                        #[cfg(not(all(
+                            target_os = "linux",
+                            target_arch = "x86_64",
+                            feature = "native-pixel-pull"
+                        )))]
+                        let result: Result<(), String> = Ok(());
+                        #[cfg(all(
+                            target_os = "linux",
+                            target_arch = "x86_64",
+                            feature = "native-pixel-pull"
+                        ))]
+                        let result = match (self.native.is_some(), started.pull) {
+                            (true, Some((lane, limit))) => {
+                                slot.limit = Some(limit);
+                                self.connections.bind_native_pull(key, lane)
+                            }
+                            (false, None) => Ok(()),
+                            _ => Err("shell pixel launch custody missing".to_owned()),
+                        };
+                        let result = result.and_then(|()| {
+                            process
+                                .protection_evidence()
+                                .ok_or_else(|| "missing authenticated shell custody".to_string())
+                                .and_then(|evidence| {
+                                    self.connections
+                                        .begin_authenticated_negotiation(
+                                            key,
+                                            evidence,
+                                            Duration::from_secs(5),
+                                            auth.policy,
+                                            started.factory,
+                                        )
+                                        .map_err(|e| e.to_string())
+                                })
+                        });
                         if let Err(error) = result {
                             auth.stop();
                             let _ = launches.revoke(started.registration, now);
-                            let _ = process.request_termination();
+                            let _ = slot.stop_process();
                             failures.push(ComponentProcessEvent::Failed(key, error));
                         } else {
                             #[cfg(all(

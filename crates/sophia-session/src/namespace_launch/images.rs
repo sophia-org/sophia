@@ -3,8 +3,12 @@
 //! runs on the thread that serves the application, never on Session's own.
 //! Contract: `docs/sophia-shared-pixel-memory.md`.
 //!
-//! No recipe grants images yet. Linux gives no proved guarantee for them.
+//! The native pull grant gives only the producer source to the client.
+#[cfg(all(feature = "native-pixel-pull", target_arch = "x86_64"))]
+mod pull;
 use super::image_budget::{ImageBudget, ImageCharge};
+#[cfg(all(test, t461_pull, feature = "native-pixel-pull"))]
+pub(in crate::namespace_launch) use pull::DRAINED;
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 use sophia_9p::ConnectionId;
 use sophia_9p_authority::windows::{FrameCopy, PixelGrant, PixelWork, RingWork, WindowExport};
@@ -76,6 +80,8 @@ struct Window {
     surface: SurfaceId,
     images: WindowImages,
     changes: WindowImageChanges,
+    #[cfg(all(feature = "native-pixel-pull", target_arch = "x86_64"))]
+    pull: Option<Box<pull::Lane>>,
     rings: Vec<Ring>,
     /// Oldest first. The newest stays here, for the next Engine.
     accepted: Vec<Accepted>,
@@ -166,6 +172,8 @@ impl ApplicationImages {
                         surface,
                         images: WindowImages::new(surface, move || released()),
                         changes: WindowImageChanges::default(),
+                        #[cfg(all(feature = "native-pixel-pull", target_arch = "x86_64"))]
+                        pull: None,
                         rings: Vec::new(),
                         accepted: Vec::new(),
                     };

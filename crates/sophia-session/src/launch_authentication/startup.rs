@@ -5,6 +5,13 @@ use sophia_runtime::authenticated_files::FileAuthenticationFactory;
 use sophia_runtime::{ProcessSupervisor, SupervisorCommand};
 use std::time::{Duration, Instant};
 
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+mod pull;
+
 pub(crate) struct Recipe {
     pub policy: LaunchPolicy,
     pub uname: Vec<u8>,
@@ -23,6 +30,16 @@ pub(crate) struct Started {
         target_has_atomic = "64"
     ))]
     pub sheet_authority: Option<super::WorkerAuthority>,
+    /// The owner keeps both until the process is reaped, then retires the leaf.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub pull: Option<(
+        sophia_runtime::private_transfer::PullPanel,
+        sophia_linux_peer::launch_limit::LaunchLimit,
+    )>,
     pub lease: SpawnLease,
     pub diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
 }
@@ -35,6 +52,17 @@ pub(crate) struct StartedProcess {
     pub diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
 }
 
+#[cfg_attr(
+    all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ),
+    expect(
+        clippy::large_enum_variant,
+        reason = "one launch result, moved once and never stored"
+    )
+)]
 pub(crate) enum ApplicationStartup {
     Authenticated(Started),
     ProtocolUnavailable(StartedProcess),
@@ -62,6 +90,12 @@ pub(crate) struct Startup {
     finished: bool,
     diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
     early_exit: Option<std::process::ExitStatus>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pull: Option<pull::PullLaunch>,
 }
 
 impl Startup {
@@ -69,6 +103,12 @@ impl Startup {
     /// an outstanding spawn returns and its child has been reaped.
     pub(crate) fn retire(mut self) -> bool {
         let mut waited = true;
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        self.close_pull_gate();
         if let Some(spawning) = self.spawning.take() {
             spawning.cancel();
             loop {
@@ -143,6 +183,12 @@ impl Startup {
             finished: false,
             diagnostic: None,
             early_exit: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "native-pixel-pull"
+            ))]
+            pull: None,
         })
     }
 
@@ -196,6 +242,12 @@ impl Startup {
     }
 
     fn withdraw(&mut self, launches: &mut LaunchCoordinator, now: Instant) {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        self.close_pull_gate();
         if let Some(registration) = self.registration.take() {
             let _ = launches.revoke(registration, now);
         }
@@ -261,6 +313,12 @@ impl Startup {
         }
         self.diagnostic.take();
         self.lease.take();
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        self.pull.take();
         self.finished = true;
         self.failure.take().map_or(Ok(()), Err)
     }
@@ -352,6 +410,12 @@ impl Startup {
         // bounded worker until it reports the real process outcome; retired
         // authority still cannot activate or serve any endpoint.
         if self.spawning.is_some() {
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "native-pixel-pull"
+            ))]
+            self.place_pull(launches)?;
             return Ok(None);
         }
         if now < self.not_before {
@@ -374,6 +438,12 @@ impl Startup {
                 let channel = launches
                     .take_channel(registration, now)
                     .map_err(|e| format!("role channel: {e:?}"))?;
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "native-pixel-pull"
+                ))]
+                let channel = self.attach_pull(channel, &wake)?;
                 self.spawning = Some(ProtectedSpawn::start_using(
                     self.supervisor.take().ok_or("missing role supervisor")?,
                     channel,
@@ -428,6 +498,12 @@ impl Startup {
                     Err(sophia_9p::Errno::EAGAIN) => return Ok(None),
                     Err(error) => return Err(format!("role endpoint: {error:?}")),
                 };
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "native-pixel-pull"
+                ))]
+                let pull = self.finish_pull()?;
                 self.finished = true;
                 Ok(Some(Started {
                     supervisor: self.supervisor.take().expect("started role"),
@@ -440,6 +516,12 @@ impl Startup {
                         target_has_atomic = "64"
                     ))]
                     sheet_authority,
+                    #[cfg(all(
+                        target_os = "linux",
+                        target_arch = "x86_64",
+                        feature = "native-pixel-pull"
+                    ))]
+                    pull,
                     lease: self.lease.take().expect("protected spawn lease"),
                     diagnostic: self.diagnostic.take(),
                 }))

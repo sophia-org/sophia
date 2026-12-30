@@ -784,7 +784,7 @@ impl ShellComponentConnections {
         #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
         if let Some(trial) = &mut connection.trial {
             #[cfg(all(
-                test,
+                any(test, feature = "native-pixel-pull"),
                 target_os = "linux",
                 target_arch = "x86_64",
                 feature = "experimental-resident-transfer",

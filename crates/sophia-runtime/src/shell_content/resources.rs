@@ -294,6 +294,13 @@ impl ContentResourceStore {
         });
     }
 
+    fn is_next_generation(&self, key: ContentResourceId) -> bool {
+        match self.high_water.get(&key.id) {
+            Some(generation) => generation.checked_add(1) == Some(key.generation),
+            None => key.id > self.greatest_id && key.generation == 1,
+        }
+    }
+
     /// Reserve bounded custody for a sealed source. Every successful reservation
     /// needs complete_isb, even if no worker starts; stopping cannot release a
     /// worker's mapping or charge before that handoff.
@@ -309,11 +316,7 @@ impl ContentResourceStore {
         if key.id == 0 || key.generation == 0 {
             return Err(ContentStoreError::Malformed);
         }
-        let fresh = match self.high_water.get(&key.id) {
-            Some(generation) => generation.checked_add(1) == Some(key.generation),
-            None => key.id > self.greatest_id && key.generation == 1,
-        };
-        if !fresh {
+        if !self.is_next_generation(key) {
             return Err(ContentStoreError::Stale);
         }
         if !self.high_water.contains_key(&key.id)

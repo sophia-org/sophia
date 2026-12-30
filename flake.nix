@@ -107,6 +107,23 @@
 
       sophia = buildSophia "";
 
+      # Only the matched Linux profile uses the fixed, isolated copy process.
+      # Reference the store path from Session so it remains in the closure.
+      intake = pkgs.stdenv.mkDerivation {
+        name = "sophia-intake";
+        dontUnpack = true;
+        strictDeps = true;
+        buildInputs = [ pkgs.glibc.static ];
+        buildPhase = ''
+          $CC -std=c11 -static -O2 -Wall -Wextra -Werror \
+            ${./tools/probes/t461/linux/pull/intake.c} -o sophia-intake
+        '';
+        installPhase = "install -Dm755 sophia-intake $out/bin/sophia-intake";
+      };
+      pull = (buildSophia " --features sophia-cli/native-pixel-pull").overrideAttrs (_: {
+        SOPHIA_INTAKE_PROGRAM = "${intake}/bin/sophia-intake";
+      });
+
       # Every workspace crate and feature, as the gate builds them.
       workspaceCommon = common // {
         pname = "sophia-workspace";
@@ -125,6 +142,8 @@
       packages.${system} = {
         inherit sophia;
         default = sophia;
+        sophia-intake = intake;
+        sophia-pull = pull;
         sophia-review = buildSophia " --features sophia-cli/experimental-native-frame-readback,sophia-session/experimental-panel-loan";
         sophia-readback = buildSophia " --features sophia-cli/experimental-native-frame-readback";
         # Sophia's scoped GPU stack, exported for inspection and host checks.

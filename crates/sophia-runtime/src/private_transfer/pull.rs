@@ -72,6 +72,23 @@ impl PullPanel {
         Ok((relay, channel, fd, writer))
     }
 
+    /// Attach to the real launch coordinator's single-use channel. The
+    /// producer may keep aliases, so no local retirement can refund the
+    /// source or its slot after handing the channel to the launch worker.
+    pub fn attach(&mut self, channel: &mut crate::LaunchChannel) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
+        let file = self.source.as_ref().ok_or(io::ErrorKind::AlreadyExists)?;
+        if file.as_raw_fd() < 3 || channel.panel_source.is_some() || self.reservation.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if !self.receiver._queue.expose() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.reservation = Some(channel.reservation());
+        channel.panel_source = self.source.take().map(Into::into);
+        Ok(())
+    }
+
     pub fn bind_supervisor(
         &mut self,
         supervisor: &mut crate::ProcessSupervisor,
@@ -135,6 +152,23 @@ impl PullPanel {
 }
 
 impl Receiver<Pull> {
+    /// Reserve exactly the same page allowance for a source and either destination.
+    pub fn source_charge(capacity: usize) -> Result<u64, Failure> {
+        let extent =
+            sophia_linux_peer::ResidentPixels::extent(capacity).map_err(|_| Failure::Invalid)?;
+        Ok(image_charge(capacity, extent))
+    }
+
+    /// Mark the first possibly successful transfer of a window source.
+    /// Neither helper reap nor closing the producer connection retires it.
+    pub fn expose_window_source(&mut self) -> Result<(), Failure> {
+        if matches!(self.grant.scope.target, Target::Window(_)) && self._queue.expose() {
+            Ok(())
+        } else {
+            Err(Failure::Stale)
+        }
+    }
+
     /// Set up an independently polled channel in the protected guest.
     /// The source allowance replaces the stream reservation. The enclosing
     /// supervisor must separately confine all tasks and source aliases.
@@ -151,13 +185,7 @@ impl Receiver<Pull> {
         released: impl Fn() + Send + Sync + 'static,
         source: Option<ImageCharge>,
     ) -> Result<(Self, std::fs::File, PullExit), Failure> {
-        if grant.queue_bytes
-            != image_charge(
-                grant.capacity,
-                sophia_linux_peer::ResidentPixels::extent(grant.capacity)
-                    .map_err(|_| Failure::Invalid)?,
-            )
-        {
+        if grant.queue_bytes != Self::source_charge(grant.capacity)? {
             return Err(Failure::Invalid);
         }
         let [mut funds] = Funding::resident([grant], budget, None)?;
@@ -343,3 +371,21 @@ impl Pull {
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "../../tests/support/pull_source.rs"]
 mod test_source;
+
+impl<I: Input> Receiver<I> {
+    /// The helper finished, but the opening or Configure retired during the read.
+    /// Its target has no baseline after the write. Preserve the old image
+    /// and force a complete repair before accepting another update.
+    pub fn discard_complete(&mut self, scope: Scope) -> Result<(), Failure> {
+        self.check(scope)?;
+        if !self.incoming.as_ref().is_some_and(Incoming::complete) {
+            return Err(Failure::Incomplete);
+        }
+        let incoming = self.incoming.take().expect("checked completion");
+        debug_assert!(incoming.storage.holds().is_none());
+        self.free.push(incoming.storage);
+        self.history = WindowImageChanges::default();
+        self.repaint = true;
+        Ok(())
+    }
+}

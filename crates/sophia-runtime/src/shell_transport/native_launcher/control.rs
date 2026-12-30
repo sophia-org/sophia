@@ -421,6 +421,14 @@ impl ShellComponentTransport {
             return Err(ShellTransportError::WrongActivation);
         }
         self.native_control.closing = Some((transaction, reason as u16));
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Some(wire) = self.wire.as_mut() {
+            wire.park_launcher(opening.opening);
+        }
         self.flush_native_close(epochs)
     }
 

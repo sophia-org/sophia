@@ -644,8 +644,10 @@ Require real role policy at both admission and publication.
 
 **Step 7 depends on step 6.** Run the t448 workload on the qualified
 profile beside revision 10, including the SDK window and shell joins.
-The SDK window examples currently check records. Their live guest roles
-are shell components. Keep the higher receiver CPU samples visible.
+The [native client guests](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#native-release-clients-on-crunch)
+exercise both SDK windows, Focus, Lom and Bemenu under real protected
+launches. Repeat them together in the matched desktop. Keep the higher
+receiver CPU samples visible.
 No production cutover or revision 10 removal is authorized by these
 tests. Removal belongs to t492.
 

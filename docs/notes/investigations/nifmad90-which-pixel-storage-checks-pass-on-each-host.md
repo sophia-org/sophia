@@ -9,11 +9,46 @@ tags: [investigation, rendering, portability]
 
 ## Current resumption
 
-Use the [protected guest results](#protected-launches-and-mixed-settlement-on-crunch)
+Use the [native clients](#native-release-clients-on-crunch) and
+the [protected guest results](#protected-launches-and-mixed-settlement-on-crunch)
 for the next [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
 checks. Keep the [stream refusal](#one-writer-with-default-socket-settings)
 and [kernel experiment](#protected-copy-slots-in-a-linux-guest) as
 historical evidence. No host has qualified the private profile.
+
+## Native release clients on Crunch
+
+On 2026-12-30 the [native client guests](../../../tools/probes/t461/README.md#native-client-guests)
+used the stock Void Linux 6.18.71_1 kernel. They exercised the protected
+Session launcher, role login and the common 9P pixel file. Each role ran
+in a separate diskless test. The tests supplied display completion.
+They establish neither simultaneous desktop operation nor physical scanout.
+
+* The C and Rust Colour applications and Focus each supplied a first
+  540 × 352 image and a second 480 × 300 image after Configure. The
+  owner checked the pixels and held an earlier reader across replacement.
+  Each exposed source kept its 765,952-byte charge after process exit.
+* Two protected Lom launches each produced two different 1920 × 24
+  pictures using the seconds clock. The first stopped on a signal. The
+  second lost its role connection. Closing the connection before stopping
+  the whole group had left a child for PID 1 in an earlier run. Targeting
+  the confined child lets its supervisor reap it. Check both the wait
+  result and the empty leaf. Disconnect is a failure for the client.
+* Bemenu drew the opening and a changed picture after text input. Two
+  openings shared one process, launch group and source. A fresh process
+  repeated the exercise. The same-output case preserves the open file,
+  offer sequence and resource generations across dismissal.
+* Cancellation before a request once advanced only the wire generation.
+  The next offer then failed in the content store. The store now spends
+  that generation too. Five helper checks cover cancellation before and
+  after a request, stale offers, premature rebind and a missed deadline.
+  A stalled copy cannot authorize source reuse.
+
+The protected build selects the new file for both roles. Capacity stays
+fixed at the initial window allocation, up to 4 MiB. A changed output,
+scale or topology needs a new launcher binding. The desktop login tests
+used a fixed stub. A real login, helper and display-owner pressure,
+and the matched t448 comparison remain open.
 
 ## Protected launches and mixed settlement on Crunch
 

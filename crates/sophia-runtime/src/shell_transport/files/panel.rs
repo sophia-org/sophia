@@ -77,9 +77,13 @@ pub(super) struct Owner {
 impl Owner {
     fn bind<S>(epochs: &ContentEpochRegistry, config: &PanelChannel<S>) -> Result<Self, PanelStop> {
         let grant = config.grant;
-        if epochs.profile(grant) != Some(ContentStoreProfile::Legacy) {
-            return Err(PanelStop::Custody(Errno::EACCES));
-        }
+        let launcher = match epochs.profile(grant) {
+            Some(ContentStoreProfile::Legacy) => false,
+            Some(ContentStoreProfile::NativeLauncher) if cfg!(feature = "native-pixel-pull") => {
+                true
+            }
+            _ => return Err(PanelStop::Custody(Errno::EACCES)),
+        };
         let store = epochs
             .allocations(grant)
             .ok_or(PanelStop::Custody(Errno::ESTALE))?;
@@ -94,9 +98,11 @@ impl Owner {
                 .panel_allocation(site.allocation)
                 .filter(|a| {
                     a.output == site.output
-                        && a.role == 1
-                        && a.edge == 1
-                        && a.native_opening.is_none()
+                        && if launcher {
+                            a.role == 3 && a.native_opening.is_some_and(|opening| opening != 0)
+                        } else {
+                            a.role == 1 && a.edge == 1 && a.native_opening.is_none()
+                        }
                 })
                 .cloned()
                 .ok_or(PanelStop::AllocationLost)
@@ -149,6 +155,14 @@ impl Owner {
         if self.topology != store.facts_generation() {
             return Err(PanelStop::OutputChange);
         }
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if wire.export().parked() {
+            return Ok(());
+        }
         if self
             .allocations
             .iter()
@@ -173,6 +187,17 @@ impl Owner {
         let store = epochs
             .resources_mut(self.grant)
             .ok_or(PanelStop::Custody(Errno::ESTALE))?;
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if wire.export().parked() {
+            return wire
+                .export_mut()
+                .drain_launcher(store, self.topology, now, ms)
+                .map_err(PanelStop::Transfer);
+        }
         let step = wire
             .export_mut()
             .visit_transfer(self.topology, now, ms, Some(store))
@@ -193,6 +218,70 @@ impl Owner {
 }
 
 impl ShellFileWire {
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(in crate::shell_transport) fn park_launcher(&mut self, opening: u64) {
+        if self.panel.as_ref().is_some_and(
+            |owner| matches!(owner.allocations.as_slice(),[a] if a.native_opening == Some(opening)),
+        ) {
+            self.export_mut().park_launcher();
+        }
+    }
+
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) fn reopen_launcher(
+        &mut self,
+        epochs: &ContentEpochRegistry,
+    ) -> Result<(), ShellTransportError> {
+        let Some(mut owner) = self.panel.take() else {
+            return Ok(());
+        };
+        let result = (|| {
+            let refused = || ShellTransportError::WrongContentGrant;
+            let [old] = owner.allocations.as_slice() else {
+                return Err(refused());
+            };
+            let Some(previous) = old.native_opening else {
+                return Err(refused());
+            };
+            if !self.export().parked()
+                || epochs.profile(owner.grant) != Some(ContentStoreProfile::NativeLauncher)
+            {
+                return Err(refused());
+            }
+            owner
+                .check(self, epochs, Instant::now())
+                .map_err(|_| refused())?;
+            let store = epochs.allocations(owner.grant).ok_or_else(refused)?;
+            let snapshots = store.snapshots();
+            let [next] = snapshots.as_slice() else {
+                return Err(refused());
+            };
+            let next = next.clone();
+            if next.role != 3
+                || next.output != old.output
+                || next.scale_generation != old.scale_generation
+                || next.native_opening.is_none_or(|n| n <= previous)
+            {
+                return Err(refused());
+            }
+            owner.allocations[0] = next;
+            let site = owner.site(0, SurfaceId::new(0, 1)).map_err(|_| refused())?;
+            self.export_mut()
+                .reopen_launcher(owner.grant, owner.topology, site)
+                .map_err(|_| refused())
+        })();
+        self.panel = Some(owner);
+        result
+    }
+
     pub(super) fn start_panel<S: Into<super::export::transfer::Feed>>(
         &mut self,
         epochs: &ContentEpochRegistry,
@@ -300,11 +389,38 @@ impl ShellTransportConnection<'_> {
         ms: u64,
     ) -> Result<Option<Step>, PanelStop> {
         let grant = self.state.content_grant();
+        let opening = self
+            .state
+            .native_launcher_state()
+            .map(|(opening, _)| opening);
         let Some(wire) = self.state.wire.as_mut() else {
             return Ok(None);
         };
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        let parked = wire.export().parked();
+        #[cfg(not(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        )))]
+        let parked = false;
         if let Some(owner) = &wire.panel
-            && (self.state.peer_closed || grant != Some(owner.grant))
+            && (self.state.peer_closed
+                || grant != Some(owner.grant)
+                || !parked
+                    && owner.allocations.iter().any(|allocation| {
+                        allocation.native_opening.is_some_and(|id| {
+                            opening.is_none_or(|current| {
+                                current.opening != id
+                                    || current.grant != owner.grant
+                                    || current.output != allocation.output
+                            })
+                        })
+                    }))
         {
             wire.export_mut().end_transfer();
             wire.panel = None;

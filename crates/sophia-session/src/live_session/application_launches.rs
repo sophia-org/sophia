@@ -7,7 +7,7 @@ use crate::namespace_launch::image_service::ImageHost;
 use crate::namespace_launch::issuer::PortalProvider;
 use crate::namespace_launch::native_windows::{NativeControls, NativeWindows};
 #[cfg(target_os = "linux")]
-use crate::namespace_launch::reviewed_programs::{REVIEWED, ReviewedPrograms};
+use crate::namespace_launch::reviewed_programs::ReviewedPrograms;
 use crate::namespace_launch::{
     ApplicationLink, ApplicationProcess, ApplicationRecipeSet, ApplicationWindows,
     NamespaceLaunchService, RecipeLaunchTarget, RecipeXTarget,
@@ -305,6 +305,13 @@ impl LiveApplicationLaunches {
         let parent =
             std::env::var_os("XDG_RUNTIME_DIR").ok_or("recipe runtime directory absent")?;
         let service = NamespaceLaunchService::new(registry.clone(), parent.into());
+        #[cfg(all(target_os = "linux", feature = "native-pixel-pull", not(test)))]
+        let service = {
+            use crate::namespace_launch::{NATIVE_CGROUP_ROOT_ENV, NativeLimits};
+            service.limit_native(NativeLimits::from_environment(NATIVE_CGROUP_ROOT_ENV))
+        };
+        #[cfg(all(target_os = "linux", feature = "native-pixel-pull", test))]
+        let service = service.unlimited_native();
         let display = parse_display_number(&config.display)?;
         let layout = socket_directories::SocketDirectoryLayout::prepare(display)?;
         let mut targets = BTreeMap::new();
@@ -326,7 +333,7 @@ impl LiveApplicationLaunches {
         let engine = sophia_runtime::EngineInstance::next();
         #[cfg(target_os = "linux")]
         let image_host = engine.and_then(|engine| {
-            let programs = ReviewedPrograms::new(REVIEWED);
+            let programs = ReviewedPrograms::for_session();
             ImageHost::for_session(engine, programs)
         });
         for (index, (name, recipe)) in policy.recipes.iter().enumerate() {

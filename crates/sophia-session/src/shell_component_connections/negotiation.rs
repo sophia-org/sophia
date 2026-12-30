@@ -68,7 +68,7 @@ impl ShellComponentConnections {
                     "sophia_panel_trial schema=1 status=protected slot={} connection_epoch={} expected_pid={}",
                     key.slot,key.grant.connection_epoch,evidence.peer_pid
                 );
-                #[cfg(all(test,target_os="linux",target_arch="x86_64",feature="experimental-resident-transfer",feature="experimental-native-frame-transaction"))]
+                #[cfg(all(any(test,feature="native-pixel-pull"),target_os="linux",target_arch="x86_64",feature="experimental-resident-transfer",feature="experimental-native-frame-transaction"))]
                 if let Some(trial)=connection.trial.as_ref().filter(|t| t.pull.is_some()) {
                     return connection.transport.begin_pull_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy,trial.retained);
                 }
@@ -193,7 +193,7 @@ impl ShellComponentConnections {
                 }
                 Err(error) => {
                     #[cfg(all(
-                        test,
+                        any(test, feature = "native-pixel-pull"),
                         target_os = "linux",
                         target_arch = "x86_64",
                         feature = "experimental-resident-transfer",

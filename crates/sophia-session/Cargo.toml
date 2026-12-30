@@ -127,6 +127,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
+native-pixel-pull = ["experimental-resident-transfer", "experimental-native-frame-transaction", "sophia-9p-authority/native-pixel-pull", "sophia-runtime/native-pixel-pull"]
 assistant-login = ["native-session"]
 remote-login = ["native-session", "dep:zeroize"]
 assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]

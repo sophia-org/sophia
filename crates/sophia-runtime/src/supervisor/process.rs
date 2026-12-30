@@ -668,6 +668,22 @@ impl ProcessSupervisor {
 
     /// Signal once without sleeping or transferring the child out of custody.
     pub fn request_termination(&mut self) -> Result<(), ProcessSupervisorError> {
+        self.request_end(false)
+    }
+
+    /// After revoking a confined role, stop its pinned inner process and
+    /// leave the wrapper available to reap it. The ordinary deadline still
+    /// applies to a wrapper which fails to exit.
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn request_confined_termination(&mut self) -> Result<(), ProcessSupervisorError> {
+        self.request_end(true)
+    }
+
+    fn request_end(&mut self, inner_first: bool) -> Result<(), ProcessSupervisorError> {
         if self.termination_deadline.is_some() || self.child.is_none() {
             return Ok(());
         }
@@ -684,6 +700,15 @@ impl ProcessSupervisor {
             .is_some()
         {
             return Ok(());
+        }
+        if inner_first && let Some(inside) = &managed.inside {
+            return inside
+                .end()
+                .map(|_| ())
+                .map_err(|error| ProcessSupervisorError::WaitFailed {
+                    process: self.process,
+                    message: error.to_string(),
+                });
         }
         if self.spec.process_group {
             let pid =

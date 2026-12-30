@@ -1,0 +1,202 @@
+//! A protected shell with a real panel, helper and cgroup leaf. Everything here
+//! needs the disposable guest: `/usr/bin/sophia-intake`, and a fresh tree in
+//! SOPHIA_SHELL_CGROUP_ROOT with p1 to p5.
+use super::*;
+use crate::launch_authentication::{LaunchPolicy, startup::Recipe};
+use crate::live_session::tests::lock_provider_factotum as factotum;
+use crate::namespace_launch::NativeLimits;
+use sophia_protocol::SurfaceId;
+use sophia_runtime::{
+    ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainSpec, SupervisorCommand,
+    image_budget::ImageBudget,
+    private_transfer::{Grant, PanelBudget, Pull, Receiver, Scope, Target},
+};
+use std::time::{Duration, Instant};
+
+const LIMIT: Duration = Duration::from_secs(10);
+/// Well below the ten seconds that a gated child would wait by itself.
+const PROMPT: Duration = Duration::from_secs(2);
+
+fn startup(launches: &LaunchCoordinator, role: ProtectionDomainRole) -> Startup {
+    let process = match role {
+        ProtectionDomainRole::MetadataShell => SupervisedProcessKind::Shell,
+        _ => SupervisedProcessKind::WindowManager,
+    };
+    let spec = ProcessLaunchSpec::new("/usr/bin/sleep")
+        .arg("20")
+        .protection_domain(ProtectionDomainSpec::bubblewrap([role]).unwrap());
+    Startup::new(
+        ProcessSupervisor::new(process, spec),
+        SupervisorCommand::StartProcess {
+            process,
+            delay: Duration::ZERO,
+        },
+        launches.endpoint(),
+        Recipe {
+            policy: LaunchPolicy {
+                principal: 3,
+                namespace: 2,
+                audience: 3,
+                role,
+            },
+            uname: b"shell".to_vec(),
+            aname: b"panel".to_vec(),
+        },
+        Instant::now(),
+    )
+    .unwrap()
+}
+
+fn panel() -> PullPanel {
+    const BYTES: usize = 64 * 32 * 4;
+    let budget = PanelBudget {
+        bytes: ImageBudget::new(16 << 20),
+        sources: ImageBudget::new(1),
+    };
+    let grant = Grant {
+        scope: Scope {
+            connection: 1,
+            grant: 1,
+            channel: 1,
+            target: Target::Component(SurfaceId::new(0, 1)),
+        },
+        max_width: 64,
+        max_height: 32,
+        capacity: BYTES,
+        queue_bytes: Receiver::<Pull>::source_charge(BYTES).unwrap(),
+    };
+    PullPanel::prepare(grant, &budget).unwrap().0
+}
+
+struct Guest {
+    auth: factotum::Fixture,
+    wake: sophia_wake::Wake,
+    limits: NativeLimits,
+    root: std::path::PathBuf,
+}
+
+impl Guest {
+    fn number(&self, leaf: &str, file: &str) -> u64 {
+        let text = std::fs::read_to_string(self.root.join(leaf).join(file)).unwrap();
+        text.trim().parse().unwrap()
+    }
+
+    fn poll(&mut self, role: &mut Startup) -> Result<Option<super::super::Started>, String> {
+        self.auth.tick();
+        role.poll(
+            &mut self.auth.coordinator,
+            self.wake.notifier(),
+            Instant::now(),
+        )
+    }
+
+    /// A launch whose child waits at the gate, which this owner has not seen.
+    fn gated(&mut self) -> Startup {
+        let mut role = startup(&self.auth.coordinator, ProtectionDomainRole::MetadataShell);
+        role.with_pull(panel(), self.limits.reserve().unwrap())
+            .unwrap();
+        let end = Instant::now() + LIMIT;
+        while role.spawning.is_none() {
+            assert!(Instant::now() < end, "the spawn begins");
+            assert!(self.poll(&mut role).unwrap().is_none());
+        }
+        while role
+            .pull
+            .as_mut()
+            .unwrap()
+            .gate
+            .as_mut()
+            .unwrap()
+            .poll()
+            .unwrap()
+            .is_none()
+        {
+            assert!(Instant::now() < end, "the child reaches its gate");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        role
+    }
+
+    /// The error of a launch that ends without a process.
+    fn refused(&mut self, mut role: Startup) -> String {
+        let end = Instant::now() + PROMPT;
+        let error = loop {
+            assert!(Instant::now() < end, "a refused launch ends promptly");
+            match self.poll(&mut role) {
+                Ok(started) => assert!(started.is_none(), "it must not start"),
+                Err(error) => break error,
+            }
+        };
+        assert!(role.finished() && role.supervisor.is_none() && role.pull.is_none());
+        error
+    }
+}
+
+#[test]
+#[ignore = "requires sophia-intake and a fresh SOPHIA_SHELL_CGROUP_ROOT in a guest"]
+fn guest_a_panel_starts_only_inside_its_leaf_and_a_gated_one_can_be_cancelled() {
+    let variable = "SOPHIA_SHELL_CGROUP_ROOT";
+    let mut guest = Guest {
+        auth: factotum::Fixture::new(),
+        wake: sophia_wake::Wake::new().unwrap(),
+        limits: NativeLimits::from_environment(variable).unwrap(),
+        root: std::env::var_os(variable).unwrap().into(),
+    };
+
+    // p1: another role has no panel.
+    let mut other = startup(&guest.auth.coordinator, ProtectionDomainRole::SpatialPolicy);
+    let refused = other.with_pull(panel(), guest.limits.reserve().unwrap());
+    assert_eq!(
+        refused.unwrap_err(),
+        "a pull panel needs a protected metadata shell"
+    );
+
+    // p2: cancelled at the gate.
+    let mut role = guest.gated();
+    role.cancel(
+        &mut guest.auth.coordinator,
+        Instant::now(),
+        "cancelled at the gate".into(),
+    );
+    assert_eq!(guest.refused(role), "cancelled at the gate");
+
+    // p3: retired at the gate, without another turn of the owner.
+    let role = guest.gated();
+    let before = Instant::now();
+    role.retire();
+    assert!(before.elapsed() < PROMPT);
+
+    // p4: a leaf that takes no process.
+    let mut role = guest.gated();
+    let _ = role.pull.as_mut().unwrap().limit.place(0).unwrap_err();
+    assert_eq!(
+        guest.refused(role),
+        "pull launch placement: placement already attempted"
+    );
+    for leaf in ["p1", "p2", "p3", "p4"] {
+        assert_eq!(guest.number(leaf, "pids.peak"), 0, "{leaf}");
+    }
+
+    // p5: started, with its own process in the leaf.
+    let mut role = guest.gated();
+    let end = Instant::now() + LIMIT;
+    let mut started = loop {
+        assert!(Instant::now() < end, "the panel starts");
+        if let Some(started) = guest.poll(&mut role).unwrap() {
+            break started;
+        }
+    };
+    let (mut panel, mut limit) = started.pull.take().unwrap();
+    let inner = started.supervisor.peer_id().unwrap();
+    assert_ne!(Some(inner), started.supervisor.child_id());
+    limit.check_member(inner).unwrap();
+    assert!(guest.number("p5", "pids.current") >= 2);
+    assert!(panel.bind_supervisor(&mut started.supervisor).is_err());
+    started.supervisor.terminate().unwrap();
+    while let Err(error) = limit.retire() {
+        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock, "{error}");
+        assert!(Instant::now() < end, "the leaf empties");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(guest.limits.reserve().is_err(), "no leaf is used twice");
+}

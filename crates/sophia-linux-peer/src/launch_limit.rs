@@ -104,9 +104,13 @@ impl Group {
             self.count("memory.current")? <= memory && self.count("memory.peak")? <= memory,
             "memory limit",
         )?;
-        no_events(&self.read("memory.events")?, &["max", "oom", "oom_kill"])?;
+        // Hierarchical events include siblings. Check each limit at its owner.
+        no_events(
+            &self.read("memory.events.local")?,
+            &["max", "oom", "oom_kill"],
+        )?;
         no_events(&self.read("memory.swap.events")?, &["max", "fail"])?;
-        no_events(&self.read("pids.events")?, &["max"])
+        no_events(&self.read("pids.events.local")?, &["max"])
     }
 }
 

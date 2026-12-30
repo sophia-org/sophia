@@ -791,9 +791,15 @@ fn a_waiting_offer_resumes_on_reader_drop_or_can_be_cancelled_locally() {
         assert_eq!(f.visit(TOPOLOGY, late), Ok(Some(Step::Waiting)));
         assert_eq!(f.wire.export().journal().size(), 560);
         if cancel {
-            assert_eq!(f.wire.export_mut().cancel_waiting(0, 4), Err(Errno::ESTALE));
-            f.wire.export_mut().cancel_waiting(0, 3).unwrap();
-            assert_eq!(f.wire.export_mut().cancel_waiting(0, 3), Err(Errno::ESTALE));
+            assert_eq!(
+                f.wire.export_mut().cancel_waiting(0, 4, None),
+                Err(Errno::ESTALE)
+            );
+            f.wire.export_mut().cancel_waiting(0, 3, None).unwrap();
+            assert_eq!(
+                f.wire.export_mut().cancel_waiting(0, 3, None),
+                Err(Errno::ESTALE)
+            );
             assert_eq!(f.wire.export().journal().size(), 560 + 88 + 96);
             assert!(f.wire.export().disclose_transfer());
         } else {
@@ -812,6 +818,35 @@ fn a_waiting_offer_resumes_on_reader_drop_or_can_be_cancelled_locally() {
             assert!(f.budget.used() < initial);
         }
     }
+}
+
+/// The peer counts every accepted offer as a generation. The store must do
+/// the same when an offer is cancelled before its copy, or the next one fails.
+#[test]
+fn a_cancelled_offer_spends_its_generation_in_the_store_too() {
+    let _resident_slot = resident_test_slot();
+    let (mut f, mut c, root) = Fixture::attach(1024);
+    f.store = Some(crate::ContentResourceStore::new(ContentLimits::prototype(GRANT)).unwrap());
+    let (fid, _tx) = f.open_for(&mut c, root, ImageBudget::new(2));
+    let mut offer = first();
+    for n in 1u8..=3 {
+        offer[32] = n;
+        offer[48] = n;
+        c.write(fid, 0, &offer).unwrap();
+        assert!(matches!(f.reply(&mut c), Reply::Write(128)));
+        let files = f.wire.export_mut();
+        // The wrong owner cannot cancel, and leaves the offer in place.
+        assert_eq!(
+            files.cancel_waiting(0, u64::from(n), None),
+            Err(Errno::ESTALE)
+        );
+        if n < 3 {
+            files
+                .cancel_waiting(0, u64::from(n), f.store.as_mut())
+                .unwrap();
+        }
+    }
+    assert_eq!(f.visit(TOPOLOGY, Instant::now()), Ok(Some(Step::Progress)));
 }
 
 #[path = "panel_slow.rs"]

@@ -28,6 +28,9 @@ mod driver;
 mod semantics;
 #[path = "support/surface.rs"]
 mod surface;
+#[cfg(feature = "native-pixel-pull")]
+#[path = "support/window_pull.rs"]
+mod window_pull;
 
 fn admission(client: u64) -> ClientAdmissionContext {
     ClientAdmissionContext::new(

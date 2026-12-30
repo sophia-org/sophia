@@ -58,6 +58,26 @@ python3 test.py
 
 The older slot and stream experiments below are historical controls.
 
+## Native client guests
+
+Use the same stock kernel and KVM setup described above. Give the runner
+absolute paths to the C and Rust Colour programs, Focus, Lom and Bemenu
+built for the pull profile. Use Lom's minimal configuration with a clock
+that displays seconds. Each command builds a Session test from this
+checkout and boots a separate disposable guest.
+
+```sh
+probe=tools/probes/t461/linux/pull
+bash "$probe/applications.sh" "$colour_c" "$colour_rs" "$focus"
+bash "$probe/applications.sh" --bar "$lom" "$seconds_config"
+bash "$probe/launcher.sh" "$bemenu" /usr/share/fonts/TTF/DejaVuSansMono.ttf
+```
+
+Require both pictures per client, the recorded role and supervisor
+outcomes and empty launch groups. The launcher also has to reopen under
+the original process before a fresh launch. These runs supply the
+display and do not change the running desktop.
+
 ## Portable queue accounting and receiver
 
 From the checkout run the same checks on each Unix host with the

@@ -122,7 +122,12 @@ impl ShellFiles {
                 feature = "experimental-resident-transfer"
             ))]
             Feed::Pull(p) => {
-                if grants.as_slice() != [p.grant]
+                // A fixed launch source may exceed the actual allocation.
+                // The records and the content store still use the exact
+                // extent of that allocation. Never expand a grant here.
+                if !matches!(grants.as_slice(), [site] if site.scope == p.grant.scope
+                    && site.max_width <= p.grant.max_width && site.max_height <= p.grant.max_height
+                    && site.capacity <= p.grant.capacity && site.queue_bytes == p.grant.queue_bytes)
                     || s.prepaid.is_some()
                     || s.store_engine.is_none()
                     || s.sites.len() != 1
@@ -231,6 +236,12 @@ impl ShellFiles {
             lanes,
             display: Default::default(),
             discovery,
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            parked: false,
             opened: false,
             last: 0,
             generations: Default::default(),

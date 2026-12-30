@@ -578,3 +578,11 @@ mod sheet;
 ))]
 #[path = "sheet_interop.rs"]
 mod sheet_interop;
+
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "launcher_reopen.rs"]
+mod launcher_reopen;

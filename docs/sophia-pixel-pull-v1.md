@@ -1,8 +1,9 @@
 # One 9P pixel file for windows and components
 
 This private profile uses the same `pixel-pull-v1` file, records and
-source loan for both roles. It is disabled by default. Sophia does
-not install a helper or grant the profile on any host.
+source loan for both roles. The matched Linux release selects it for both roles.
+An unsupported launch fails closed. The ordinary comparison build keeps
+its earlier protocol. Switching releases is an operator decision.
 
 | Step | Component | Application |
 | --- | --- | --- |
@@ -24,7 +25,7 @@ call on a second transport.
 
 ## Binding an application
 
-Only the test owner can select this grant. The authenticated connection
+Session selects the grant before login for an admitted program. The authenticated connection
 discloses `pixel-channel-pull-v1`. Reuse the application Channel and
 ChannelReady record layouts. Use Hello version 19 before Create, with
 the connection epoch and channel generation from discovery and no fd.
@@ -53,7 +54,7 @@ They disclose no physical output. The topology field is the applicable
 Configure serial. Discovery gives the first serial. Offers must echo the
 serial they answer, even if the dimensions stay the same. Validate the
 live serial, channel, grant, authenticated worker and surface before
-dispatch and again before publication. The test target has one resource
+dispatch and again before publication. The window target has one resource
 ID and increasing generations. Limit a frame to 4 MiB for this status
 layout. A resize beyond the allocation needs new admission.
 

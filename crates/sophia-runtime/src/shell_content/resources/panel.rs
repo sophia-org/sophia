@@ -153,6 +153,25 @@ impl<I: Input> PanelReceiver<I> {
         self.input.invalidate_baseline();
     }
 
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn discard_panel_copy(
+        &mut self,
+        store: &mut ContentResourceStore,
+    ) -> Result<(), Failure> {
+        let (resource, transfer) = self.reservation(store)?;
+        if transfer.stopped.is_some() {
+            return Err(Failure::Stale);
+        }
+        self.input.discard_complete(self.scope)?;
+        self.pending = None;
+        store.abort_finished(resource, ContentReason::Cancelled, None);
+        Ok(())
+    }
+
     fn reservation<'a>(
         &self,
         store: &'a ContentResourceStore,
@@ -247,6 +266,15 @@ impl ContentResourceStore {
         };
         self.events.remove(index);
         true
+    }
+
+    /// The peer spent this generation on an offer that was cancelled before
+    /// any copy began. Spend it here too, or its next one could never begin.
+    pub(crate) fn skip_panel_generation(&mut self, key: ContentResourceId) {
+        if self.is_next_generation(key) {
+            self.greatest_id = self.greatest_id.max(key.id);
+            self.high_water.insert(key.id, key.generation);
+        }
     }
 
     // There is no outstanding worker in this path. Once the owner goes away

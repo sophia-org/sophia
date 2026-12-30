@@ -261,9 +261,16 @@ impl Trial {
             Case::Generation | Case::Topology => return,
             Case::Cancel => {
                 let files = self.f.wire.export_mut();
-                assert_eq!(files.cancel_waiting(0, n - 1), Err(Errno::ESTALE));
-                files.cancel_waiting(0, n).unwrap();
-                assert_eq!(files.cancel_waiting(0, n), Err(Errno::ESTALE));
+                let store = &mut self.f.store;
+                assert_eq!(
+                    files.cancel_waiting(0, n - 1, store.as_mut()),
+                    Err(Errno::ESTALE)
+                );
+                files.cancel_waiting(0, n, store.as_mut()).unwrap();
+                assert_eq!(
+                    files.cancel_waiting(0, n, store.as_mut()),
+                    Err(Errno::ESTALE)
+                );
                 self.terminal(n, ContentReason::Cancelled);
                 return;
             }

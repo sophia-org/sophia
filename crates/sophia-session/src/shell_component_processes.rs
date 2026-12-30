@@ -16,11 +16,32 @@ pub(crate) mod reconnect_fixture;
 struct ProcessSlot {
     key: Option<ComponentConnectionKey>,
     process: Option<ProcessSupervisor>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    limit: Option<sophia_linux_peer::launch_limit::LaunchLimit>,
     #[cfg(feature = "native-session")]
     authentication: Option<authentication::ComponentAuthentication>,
 }
 
 impl ProcessSlot {
+    fn stop_process(&mut self) -> Result<(), ProcessSupervisorError> {
+        let Some(process) = self.process.as_mut() else {
+            return Ok(());
+        };
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if self.limit.is_some() {
+            return process.request_confined_termination();
+        }
+        process.request_termination()
+    }
+
     fn retained(&self) -> bool {
         #[cfg(feature = "native-session")]
         if self
@@ -47,6 +68,12 @@ pub struct ComponentProcessVisit {
 
 pub struct ShellComponentProcesses {
     connections: ShellComponentConnections,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    native: Option<crate::namespace_launch::NativeLimits>,
     slots: [ProcessSlot; MAX_SHELL_COMPONENTS],
     cursor: usize,
 }
@@ -72,6 +99,12 @@ impl ShellComponentProcesses {
     pub fn new() -> Result<Self, ComponentConnectionError> {
         Ok(Self {
             connections: ShellComponentConnections::new()?,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "native-pixel-pull"
+            ))]
+            native: None,
             slots: std::array::from_fn(|_| ProcessSlot::default()),
             cursor: 0,
         })
@@ -99,6 +132,22 @@ impl ShellComponentProcesses {
     pub fn attempt(&self, slot: usize) -> Option<ComponentConnectionKey> {
         self.slots.get(slot).and_then(|s| s.key)
     }
+    /// Select the single protected source path before any component is started.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn select_native_pixels(
+        &mut self,
+        limits: crate::namespace_launch::NativeLimits,
+    ) -> Result<(), String> {
+        if self.native.is_some() || self.slots.iter().any(|slot| slot.key.is_some()) {
+            return Err("native shell launch selection is already fixed".into());
+        }
+        self.native = Some(limits);
+        Ok(())
+    }
     /// Reserve before preparing device policy. A failed preparation burns its
     /// epoch. The actual supervisor is installed before spawning, so a returned
     /// launch/negotiation error cannot discard a still-running child.
@@ -110,6 +159,29 @@ impl ShellComponentProcesses {
     ) -> Result<ComponentConnectionKey, String> {
         if self.slots.get(slot).is_none_or(ProcessSlot::retained) {
             return Err("component process busy or unknown".into());
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        if self.native.is_some() {
+            if self.slots[slot].authentication.is_none()
+                || policy
+                    != (ShellContentAdmissionPolicy::Granted {
+                        discrete_input: true,
+                    })
+            {
+                return Err("protected shell pixel admission is unavailable".into());
+            }
+            self.connections.prepare_native_pull(slot)?;
+            let result = self
+                .reserve_start(slot)
+                .and_then(|key| self.start_reserved(key, prepare, policy));
+            if result.is_err() {
+                self.connections.cancel_panel_listener(slot);
+            }
+            return result;
         }
         let key = self.reserve_start(slot)?;
         self.start_reserved(key, prepare, policy)
@@ -127,6 +199,14 @@ impl ShellComponentProcesses {
         prepare: impl FnOnce(ComponentConnectionKey, &Path) -> Result<ProcessLaunchSpec, String>,
         policy: ShellContentAdmissionPolicy,
     ) -> Result<ComponentConnectionKey, String> {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        if self.native.is_some() {
+            return Err("a native pixel launch cannot use a panel sheet".into());
+        }
         let owner = self.slots.get(slot).ok_or("unknown component")?;
         if owner.retained() || owner.authentication.is_none() {
             return Err("panel sheet requires fresh authentication".into());
@@ -191,6 +271,16 @@ impl ShellComponentProcesses {
             #[cfg(feature = "native-session")]
             if let Some(authentication) = self.slots[slot].authentication.as_mut() {
                 let _pending = authentication.start(spec, policy)?;
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "native-pixel-pull"
+                ))]
+                if let Some(limits) = &self.native {
+                    let limit = limits.reserve().map_err(|e| format!("shell limit: {e}"))?;
+                    let prepared = self.connections.fund_native_pull(key)?;
+                    _pending.with_pull(prepared, limit)?;
+                }
                 #[cfg(all(
                     feature = "experimental-panel-loan",
                     target_os = "linux",
@@ -290,9 +380,7 @@ impl ShellComponentProcesses {
             // retires the registration before allowing another attempt.
             authentication.stop();
         }
-        let signal = slot.process.as_mut().map_or(Ok(()), |p| {
-            p.request_termination().map_err(|e| e.to_string())
-        });
+        let signal = slot.stop_process().map_err(|e| e.to_string());
         revoke.and(signal)
     }
     pub fn visit(&mut self, negotiation_bytes: usize) -> ComponentProcessVisit {
@@ -327,6 +415,18 @@ impl ShellComponentProcesses {
                         key.grant.connection_epoch
                     );
                     slot.process = None;
+                    #[cfg(all(
+                        target_os = "linux",
+                        target_arch = "x86_64",
+                        feature = "native-pixel-pull"
+                    ))]
+                    if let Some(mut limit) = slot.limit.take()
+                        && let Err(reason) = limit.retire()
+                    {
+                        // Each leaf was burned at reservation. Neither this
+                        // failure nor a clean exit re-arms its source credit.
+                        tracing::error!(%reason, "shell launch capacity withheld");
+                    }
                     #[cfg(all(
                         feature = "experimental-panel-loan",
                         target_os = "linux",

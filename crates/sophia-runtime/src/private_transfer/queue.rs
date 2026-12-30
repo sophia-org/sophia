@@ -64,6 +64,19 @@ impl QueueCharge {
         Some(slot)
     }
 
+    /// Once a source has escaped, peer exit alone cannot rule out aliases.
+    /// Without a final custody receipt this debit stays with all ancestors.
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) fn expose(&self) -> bool {
+        self.pending
+            .compare_exchange(LOCAL, 1, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    }
+
     pub(crate) fn covers_queue(&self, budget: &ImageBudget, bytes: u64) -> bool {
         self.pending.load(Ordering::Relaxed) == LOCAL
             && self

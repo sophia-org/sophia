@@ -38,3 +38,11 @@ profile "sophia-shell-pull-frames-v1" revision=19 required=0x10040781 welcome=0x
         event "FrameOutcome" kind=58
     }
 }
+
+// The launcher keeps its catalog and input authority across menu openings.
+profile "sophia-shell-pull-launcher-v1" revision=19 required=0x100009a0 welcome=0x100009a0 {
+    pull "sophia-shell-pull-v1" capacity=4194304
+    reopen "SP1D" fid="same" allocation="fresh" output="same" topology="same"
+    offer "SP1O" sequence="connection" resource-generation="consecutive"
+    cancel "SP1R" reason=11 after="ResourceStatus"
+}

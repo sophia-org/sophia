@@ -39,6 +39,7 @@ sophia-sysv-shm = { path = "../sophia-sysv-shm" }
 sophia-9p-authority = { path = "../sophia-9p-authority" }
 
 [features]
+native-pixel-pull = ["native-session-base", "sophia-session/native-pixel-pull"]
 panel-control-ring = ["sophia-session/panel-control-ring"]
 experimental-sustained-panel-check = ["experimental-sustained-panel","sophia-backend-live/experimental-sustained-panel-check"]
 experimental-sustained-panel = ["experimental-panel-overlay-flip","sophia-backend-live/experimental-sustained-panel"]

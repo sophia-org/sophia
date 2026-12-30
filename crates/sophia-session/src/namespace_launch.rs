@@ -43,6 +43,10 @@ pub mod image_service;
 #[cfg(target_os = "linux")]
 pub mod images;
 pub(crate) mod issuer;
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+mod limited;
+#[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+pub mod native_limits;
 #[cfg(target_os = "linux")]
 pub mod native_windows;
 #[cfg(target_os = "linux")]
@@ -52,6 +56,10 @@ pub use application::{
     ApplicationLink, ApplicationProcess, ApplicationProcessEvent, ApplicationWindows,
     NamespaceApplicationServices,
 };
+#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
+use limited::LimitedLaunch;
+#[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+pub use native_limits::{NATIVE_CGROUP_ROOT_ENV, NativeLimits};
 pub use selection::*;
 pub const NAMESPACE_CLIENT_UNAME: &[u8] = b"namespace-client";
 
@@ -87,29 +95,6 @@ impl Drop for RunningMark {
     fn drop(&mut self) {
         self.set.store(false, Ordering::Release);
         self.wake.notify();
-    }
-}
-
-#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-struct LimitedLaunch {
-    reservation: LaunchLimit,
-    authority: Option<(u32, crate::launch_authentication::WorkerAuthority)>,
-}
-
-#[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-impl LimitedLaunch {
-    fn check(&self, pid: u32) -> std::io::Result<()> {
-        self.reservation.check_member(pid)?;
-        if !self
-            .authority
-            .as_ref()
-            .is_some_and(|(inner, a)| *inner == pid && a.live().unwrap_or(false))
-        {
-            return Err(std::io::Error::other(
-                "limited application lost launch custody",
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -158,6 +143,8 @@ pub struct NamespaceLaunchService {
     registry: Arc<Mutex<NamespaceRegistry>>,
     parent: PathBuf,
     slots: Arc<AtomicUsize>,
+    #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+    native: native_limits::NativeLaunches,
 }
 impl NamespaceLaunchService {
     pub fn new(registry: Arc<Mutex<NamespaceRegistry>>, parent: PathBuf) -> Self {
@@ -165,6 +152,8 @@ impl NamespaceLaunchService {
             registry,
             parent,
             slots: Arc::new(AtomicUsize::new(0)),
+            #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+            native: Default::default(),
         }
     }
     pub fn occupied(&self) -> usize {
@@ -179,23 +168,6 @@ impl NamespaceLaunchService {
     ) -> Result<PendingNamespaceClient, String> {
         self.start_with(request, launches, wake, now, None)
     }
-    /// Session supplies an exclusive, pre-reserved leaf. No recipe or client
-    /// selects a group, and failed placement never retries without limits.
-    #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-    pub fn start_limited(
-        &self,
-        request: ClientLaunchRequest,
-        launches: &mut LaunchCoordinator,
-        wake: sophia_wake::Notifier,
-        now: Instant,
-        limit: LaunchLimit,
-    ) -> Result<PendingNamespaceClient, String> {
-        if request.recipe.policy().profile != NamespaceRecipeProfile::Native {
-            return Err("launch limits require a native recipe".into());
-        }
-        self.begin(request, launches, wake, now, None, Some(limit))
-    }
-
     pub(crate) fn start_with(
         &self,
         request: ClientLaunchRequest,
@@ -283,6 +255,8 @@ impl NamespaceLaunchService {
             .ok_or("recipe has no authenticated endpoint")?
             .1
             .audience;
+        #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+        let limit = self.native_limit(request.recipe.policy().profile, limit)?;
         self.slots
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < MAX_CLIENTS).then_some(n + 1)

@@ -10,9 +10,9 @@ use super::pixel_channel::ChannelState;
 use super::pixels::{FrameCopy, PixelWork, RingWork, Shared, WindowPixels};
 use super::{Client, Node, Window, WindowExport};
 
-// The private transfer trial borrows the application's real Create and
-// Configure history. It has no ring, mapping or public frame records.
-#[cfg(any(test, feature = "test-support"))]
+// A pull uses the window's own Create and Configure history. It has no ring,
+// mapping or public frame records.
+#[cfg(any(test, feature = "native-pixel-pull"))]
 impl WindowExport {
     fn transfer_size(
         &self,
@@ -27,7 +27,7 @@ impl WindowExport {
             return None;
         }
         let window = client.windows.get(&name)?;
-        #[cfg(feature = "test-support")]
+        #[cfg(feature = "native-pixel-pull")]
         if !grant.uses_ring() && serial == 1 && !window.queue.first_configure_acknowledged() {
             return None;
         }
@@ -100,7 +100,7 @@ impl WindowExport {
             return;
         }
         channel.state = ChannelState::Closed(reason);
-        #[cfg(feature = "test-support")]
+        #[cfg(feature = "native-pixel-pull")]
         for window in client.windows.values_mut() {
             window.pull = None;
         }

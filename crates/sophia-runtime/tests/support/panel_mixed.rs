@@ -104,7 +104,10 @@ fn mixed_offers_settle_once_and_keep_the_last_good_image() {
         p.offer(0, base + 10);
         p.request(base + 10, 0);
         p.offer(1, base + 11);
-        p.f.wire.export_mut().cancel_waiting(1, base + 11).unwrap();
+        p.f.wire
+            .export_mut()
+            .cancel_waiting(1, base + 11, None)
+            .unwrap();
         p.terminal(base + 11, 4, ContentReason::Cancelled);
         p.show(base + 10);
         p.accept(base + 12);

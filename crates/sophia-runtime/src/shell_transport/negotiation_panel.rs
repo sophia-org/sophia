@@ -20,6 +20,11 @@ pub(super) const RETAINED: u64 = WELCOME | sophia_protocol::shell_files::SHELL_F
 // through an ordinary negotiation, even when both trials are compiled.
 pub(super) const PULL_REVISION: u16 = 19;
 const PULL: u64 = (WELCOME & !TRANSFER) | (1 << 28);
+const LAUNCHER: u64 = sophia_protocol::SOPHIA_SHELL_CAPABILITY_APPLICATION_CATALOG
+    | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
+    | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT
+    | sophia_protocol::SOPHIA_SHELL_CAPABILITY_NATIVE_LAUNCHER;
+pub(super) const LAUNCHER_PULL: u64 = LAUNCHER | (1 << 28);
 const PULL_RETAINED: u64 = PULL | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
 pub(super) fn pull_profile(caps: u64) -> bool {
     cfg!(all(
@@ -27,6 +32,7 @@ pub(super) fn pull_profile(caps: u64) -> bool {
         target_arch = "x86_64",
         target_os = "linux"
     )) && (caps == PULL
+        || (cfg!(feature = "native-pixel-pull") && caps == LAUNCHER_PULL)
         || (cfg!(feature = "experimental-native-frame-transaction") && caps == PULL_RETAINED))
 }
 pub(super) fn transfer_revision(revision: u16) -> bool {
@@ -79,6 +85,18 @@ pub(super) enum Profile {
 }
 
 impl Profile {
+    fn native(self) -> bool {
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if matches!(self, Self::Pull(_)) {
+            return true;
+        }
+        false
+    }
+
     fn is_transfer(self) -> bool {
         match self {
             #[cfg(all(
@@ -167,7 +185,8 @@ impl ShellComponentTransport {
         profile: Profile,
     ) -> Result<(), ShellTransportError> {
         // A protected peer alone cannot establish the host storage guarantees.
-        if !cfg!(any(test, feature = "test-support")) && profile.is_transfer() {
+        if !cfg!(any(test, feature = "test-support")) && profile.is_transfer() && !profile.native()
+        {
             return Err(ShellTransportError::UnsupportedRevision);
         }
         #[cfg(feature = "experimental-resident-transfer")]
@@ -181,7 +200,10 @@ impl ShellComponentTransport {
                 .reserved_limits
                 .as_ref()
                 .is_none_or(|l| l.grant != self.store_grant)
-            || epochs.profile(self.store_grant) != Some(crate::ContentStoreProfile::Legacy)
+            || !(epochs.profile(self.store_grant) == Some(crate::ContentStoreProfile::Legacy)
+                || (profile.native()
+                    && epochs.profile(self.store_grant)
+                        == Some(crate::ContentStoreProfile::NativeLauncher)))
             || policy != GRANTED
         {
             return Err(ShellTransportError::WrongContentGrant);
@@ -202,7 +224,22 @@ impl ShellComponentTransport {
             .negotiation
             .as_ref()
             .ok_or(ShellTransportError::WrongContentGrant)?;
-        let (revision, welcome) = match owner.panel.ok_or(ShellTransportError::WrongContentGrant)? {
+        let profile = owner.panel.ok_or(ShellTransportError::WrongContentGrant)?;
+        let launcher =
+            epochs.profile(self.store_grant) == Some(crate::ContentStoreProfile::NativeLauncher);
+        let (revision, welcome) = match profile {
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::Pull(false) if launcher => (PULL_REVISION, LAUNCHER_PULL),
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::Pull(true) if launcher => return Err(ShellTransportError::MissingCapability),
             Profile::Bytes => (REVISION, WELCOME),
             #[cfg(all(
                 target_os = "linux",
@@ -236,13 +273,36 @@ impl ShellComponentTransport {
                 .reserved_limits
                 .as_ref()
                 .is_none_or(|l| l.grant != self.store_grant)
-            || epochs.profile(self.store_grant) != Some(crate::ContentStoreProfile::Legacy)
+            || !(epochs.profile(self.store_grant) == Some(crate::ContentStoreProfile::Legacy)
+                || (profile.native()
+                    && epochs.profile(self.store_grant)
+                        == Some(crate::ContentStoreProfile::NativeLauncher)))
             || owner.epoch != epoch
             || owner.policy != policy
             || owner.descriptor
             || owner.frame_transactions
         {
             return Err(ShellTransportError::WrongContentGrant);
+        }
+        if launcher {
+            // Reuse the protected launcher policy. Only this role gets the
+            // catalogue. Its epoch cannot acquire bar or retained-frame bits.
+            let base = sophia_protocol::SOPHIA_SHELL_NATIVE_LAUNCHER_REVISION;
+            let (mut selected, limits) = self.select_native_launcher_negotiation(
+                epoch,
+                policy,
+                ShellV1ClientHello {
+                    minimum_revision: base,
+                    maximum_revision: base,
+                    required_capabilities: LAUNCHER,
+                },
+            )?;
+            if welcome != LAUNCHER_PULL || selected.capabilities != LAUNCHER {
+                return Err(ShellTransportError::MissingCapability);
+            }
+            selected.selected_revision = revision;
+            selected.capabilities = welcome;
+            return Ok((selected, limits));
         }
         // Reuse the exact policy for the five bar functions. There is
         // only one hello on the wire. No r10 source or r13 frame state.

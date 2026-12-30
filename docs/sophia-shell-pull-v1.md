@@ -1,25 +1,26 @@
 # Shell pixel intake, private version 1
 
 Revision 19 uses bit 28 for a fixed producer source and one trusted
-Session intake process per channel. This is a default-off conformance
-profile. No installed host is eligible. The original ring and transfer
-profiles keep their existing meanings.
+Session intake process per channel. The matched Linux release selects the retained profile
+for its bar and the launcher profile for its menu. Comparison builds
+keep their existing wire values.
 
 ## Selection and startup
 
 On the authenticated shell 9P connection, request revision 19 at both
 ends of the range. Accept only the selected profile in the table.
 
-| Bar profile | Required | Welcome at 19 |
+| Shell profile | Required | Welcome at 19 |
 | --- | --- | --- |
-| Pixel intake | `0x10000781` | `0x10000783` |
+| Pixel intake fixture | `0x10000781` | `0x10000783` |
 | Pixel intake and retained frames | `0x10040781` | `0x10040783` |
+| Native launcher | `0x100009a0` | `0x100009a0` |
 
 Reject any mismatch. Never fall back. Use the ordinary revision 8
 content layouts for allocation, resource status and retirement, input,
 journal sequence and cumulative ACK. Keep connection, grant and channel
 authority separate. Preserve the live peer, discrete input policy and
-allocation checks. Neither selection authorizes an owned ring, an image
+allocation checks. No selection authorizes an owned ring, an image
 offer or a pixel stream.
 
 Before producer execution, the trusted launcher reserves a source, two
@@ -67,6 +68,30 @@ every arithmetic operation. Reject stale or malformed records.
 Read the events on the single shell journal. Acknowledge in sequence.
 Source reuse, resource retirement and the final display read are separate.
 Wait for ResourceReleased before reusing a retained identity.
+
+## Reopening a launcher
+
+The launcher keeps its catalog, focus, input, demand and candidate
+permissions. It receives no bar or frame stream authority. The sealed
+producer source has a capacity of 4 MiB. Each opening uses the exact
+extent of the granted allocation within that capacity.
+
+Close disarms offers immediately. An offer still waiting for a
+destination consumes its resource generation and settles with cancelled
+status and release without a request. If Session already issued SP1Q,
+let the original deadline stand. On successful completion discard the
+private result before returning the cancelled loan. Never expose that
+result to a new opening. A failed or uncertain job ends the grant.
+
+Keep the same open file, source and sequence counters. The old SP1D
+remains readable for a discovery already in progress. After settlement,
+grant a fresh allocation for a strictly newer opening on the same
+output, scale and topology. Replace discovery before making that
+allocation result readable. The client reads SP1D again and checks the
+new allocation before lending a full image. A new resource ID starts
+at generation 1. Each reuse advances by exactly one, including after a
+cancelled loan. Retained resources still require their own retirement.
+A change of output or topology requires a fresh protected launch.
 
 ## Publication and retirement
 

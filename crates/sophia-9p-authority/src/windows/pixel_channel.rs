@@ -13,7 +13,7 @@ pub struct PixelGrant {
     channel: Checked<Channel>,
     /// The version 2 guarantee word. None: version 1, which promises them all.
     guarantees: Option<u64>,
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "native-pixel-pull")]
     pull: bool,
 }
 
@@ -28,7 +28,7 @@ impl PixelGrant {
         Ok(Self {
             channel,
             guarantees: None,
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             pull: false,
         })
     }
@@ -47,14 +47,15 @@ impl PixelGrant {
     pub fn for_channel(&self, channel: Channel) -> Result<Self, PixelRingError> {
         Ok(Self {
             guarantees: self.guarantees,
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             pull: self.pull,
             ..Self::new(channel)?
         })
     }
 
-    /// Select only the private pull file for this grant, before login.
-    #[cfg(feature = "test-support")]
+    /// Selects only the pull file for this grant, before login. It promises the
+    /// application no guarantee. Contract: `docs/sophia-pixel-pull-v1.md`.
+    #[cfg(feature = "native-pixel-pull")]
     #[must_use]
     pub fn with_pull(mut self) -> Self {
         self.pull = true;
@@ -63,7 +64,7 @@ impl PixelGrant {
     }
 
     pub(super) fn uses_ring(&self) -> bool {
-        #[cfg(feature = "test-support")]
+        #[cfg(feature = "native-pixel-pull")]
         if self.pull {
             return false;
         }
@@ -71,7 +72,7 @@ impl PixelGrant {
     }
 
     pub fn version(&self) -> u16 {
-        #[cfg(feature = "test-support")]
+        #[cfg(feature = "native-pixel-pull")]
         if self.pull {
             return 19;
         }
@@ -83,7 +84,7 @@ impl PixelGrant {
     }
 
     pub(super) fn channel_file(&self) -> &'static [u8] {
-        #[cfg(feature = "test-support")]
+        #[cfg(feature = "native-pixel-pull")]
         if self.pull {
             return b"pixel-channel-pull-v1";
         }

@@ -30,8 +30,11 @@ impl WindowConnection {
         notify: Box<dyn Fn() + Send>,
     ) -> io::Result<(Self, WindowLink)> {
         // Each window may hold its directory, `events` and `label`, with one
-        // read waiting. The rest is for the root, its files and walks.
-        let (reads, fids) = (MAX_WINDOWS + 8, 3 * MAX_WINDOWS + 16);
+        // read waiting, and with a pull grant its pull file, with another. The
+        // rest is for the root, its files and walks.
+        let pulls = matches!(images, ImagePath::Granted(grant) if !grant.uses_ring());
+        let each = usize::from(pulls);
+        let (reads, fids) = ((1 + each) * MAX_WINDOWS + 8, (3 + each) * MAX_WINDOWS + 16);
         let limits = Limits::new(8192, 1024, reads, fids, 32 * 1024, 1)
             .map_err(|_| io::Error::other("invalid application limits"))?;
         let mut export = WindowExport::new();

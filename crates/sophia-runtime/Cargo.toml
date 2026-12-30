@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
+native-pixel-pull = ["experimental-resident-transfer", "experimental-native-frame-transaction"]
 observer-transport = ["sophia-file-authentication/observer-transport", "sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 panel-control-ring = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 # Default-off SFT store, wire and explicit per-epoch owner negotiation.

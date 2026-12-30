@@ -47,7 +47,7 @@ mod pixel_channel;
 mod pixels;
 #[cfg(unix)]
 mod port;
-#[cfg(feature = "test-support")]
+#[cfg(feature = "native-pixel-pull")]
 mod pull;
 mod queue;
 mod returned;
@@ -126,7 +126,7 @@ enum File {
     Channel,
     Ring(WindowName),
     Frames(WindowName),
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "native-pixel-pull")]
     Pull(WindowName),
 }
 
@@ -172,7 +172,7 @@ struct Window {
     label_due: u64,
     /// None without an image grant.
     pixels: Option<WindowPixels>,
-    #[cfg(feature = "test-support")]
+    #[cfg(feature = "native-pixel-pull")]
     pull: Option<Box<pull::Pull>>,
 }
 
@@ -293,7 +293,7 @@ impl WindowExport {
         admission: sophia_protocol::ClientAdmissionContext,
         images: ImagePath,
     ) -> Result<(), AdmissionRefusal> {
-        #[cfg(feature = "test-support")]
+        #[cfg(feature = "native-pixel-pull")]
         if matches!(images, ImagePath::Granted(grant) if !grant.uses_ring()) {
             return Err(AdmissionRefusal::Invalid);
         }
@@ -719,7 +719,7 @@ impl Export for WindowExport {
         let live = match access.node.file {
             File::Root | File::App | File::Keymap | File::Windows => true,
             File::Channel => client.channel.is_some(),
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             File::Pull(name) => client.has_pull(name),
             File::Ring(name) | File::Frames(name) => {
                 client.ring_grant().is_some() && client.windows.contains_key(&name)
@@ -751,7 +751,7 @@ impl Export for WindowExport {
             File::Label(name) => (number(name) << 3 | 2, false),
             File::Ring(name) => (number(name) << 3 | 3, false),
             File::Frames(name) => (number(name) << 3 | 4, false),
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             File::Pull(name) => (number(name) << 3 | 5, false),
         };
         Entry {
@@ -785,7 +785,7 @@ impl Export for WindowExport {
                 let channel = client.channel.as_mut().ok_or(Errno::ESTALE)?;
                 (&mut channel.open, 0)
             }
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             File::Pull(name) => (&mut client.pull(name)?.open, 2),
             File::Ring(name) | File::Frames(name) => {
                 client.ring_grant().ok_or(Errno::ESTALE)?;
@@ -833,7 +833,7 @@ impl Export for WindowExport {
             return Err(Errno::EINVAL);
         }
         match node.file {
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             File::Pull(name) => self.client(node)?.pull(name)?.read(count),
             File::App => self.read_app(node),
             File::Events(name) => self.read_events(node, name),
@@ -872,7 +872,7 @@ impl Export for WindowExport {
                 let window = self.client(node)?.windows.get_mut(&name);
                 window.ok_or(Errno::ESTALE)?.label = Some(label);
             }
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             File::Pull(name) => self.client(node)?.pull(name)?.offer(data)?,
             File::App => self.write_app(node, data)?,
             File::Events(name) => self.write_events(node, name, data)?,
@@ -900,7 +900,7 @@ impl Export for WindowExport {
             return;
         };
         match node.file {
-            #[cfg(feature = "test-support")]
+            #[cfg(feature = "native-pixel-pull")]
             File::Pull(name) => {
                 if let Ok(pull) = client.pull(name) {
                     pull.open = false;

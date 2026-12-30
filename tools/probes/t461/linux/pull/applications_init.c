@@ -1,0 +1,130 @@
+/* Stock Linux, disposable pull guest only. */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/reboot.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+
+#define CHECK(x) do { if (!(x)) { \
+    dprintf(2, "applications init failed at %d errno=%d %s\n", __LINE__, errno, #x); \
+    if (getpid() == 1) reboot(RB_POWER_OFF); \
+    _exit(70); } } while (0)
+
+static void put(const char *file, const char *val)
+{
+    int fd = open(file, O_WRONLY | O_CLOEXEC);
+    CHECK(fd >= 0 && write(fd, val, strlen(val)) == (ssize_t)strlen(val));
+    CHECK(close(fd) == 0);
+}
+
+static void group(const char *path, const char *count, const char *memory)
+{
+    CHECK(mkdir(path, 0755) == 0 && chdir(path) == 0);
+    put("pids.max", count);
+    put("memory.max", memory);
+    put("memory.swap.max", "0");
+    CHECK(chown("cgroup.procs", 1000, 1000) == 0);
+}
+
+static void empty(const char *path)
+{
+    char line[128];
+    CHECK(chdir(path) == 0);
+    FILE *f;
+    for (int i = 0; ; ++i) {
+        f = fopen("pids.current", "r");
+        CHECK(f && fgets(line, sizeof line, f) && fclose(f) == 0);
+        if (!strcmp(line, "0\n")) break;
+        if (!i || i == 200)
+            dprintf(1, "teardown path=%s attempt=%d tasks=%s", path, i, line);
+        CHECK(i < 200);
+        int status;
+        pid_t orphan;
+        while ((orphan = waitpid(-1, &status, WNOHANG)) > 0)
+            dprintf(1, "teardown orphan=%d status=%d\n", orphan, status);
+        CHECK(orphan == 0 || errno == ECHILD);
+        usleep(10000);
+    }
+    f = fopen("cgroup.procs", "r");
+    CHECK(f && fgetc(f) == EOF && feof(f) && fclose(f) == 0);
+    f = fopen("cgroup.events", "r");
+    CHECK(f && fgets(line, sizeof line, f) && !strcmp(line, "populated 0\n") && fclose(f) == 0);
+}
+
+int main(int argc, char **argv)
+{
+    if (getpid() != 1) return 2;
+    /* Bubblewrap needs a pivotable root. Keep PID 1 across the bind. */
+    if (argc != 2 || strcmp(argv[1], "mounted")) {
+        execl("/reroot", "/reroot", "/newroot", "/init", "mounted", NULL);
+        CHECK(0);
+    }
+    CHECK(mount("proc", "/proc", "proc", 0, NULL) == 0);
+    FILE *file = fopen("/proc/cmdline", "r");
+    char cmd[256];
+    CHECK(file && fgets(cmd, sizeof cmd, file) && fclose(file) == 0);
+    CHECK(strstr(cmd, "sophia.t461=disposable"));
+    struct utsname host;
+    CHECK(uname(&host) == 0 && !strcmp(host.release, "6.18.71_1"));
+    CHECK(mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) == 0);
+    CHECK(mount("none", "/cg", "cgroup2", 0, NULL) == 0);
+    CHECK(mount("tmpfs", "/tmp", "tmpfs", 0, "mode=1777") == 0);
+    put("/cg/cgroup.subtree_control", "+memory +pids");
+    group("/cg/lab", "64", "536870912");
+    put("cgroup.subtree_control", "+memory +pids");
+#ifdef TEST_BAR
+    group("/cg/lab/p1", "24", "134217728");
+    group("/cg/lab/p2", "24", "134217728");
+#else
+    group("/cg/lab/p1", "6", "33554432");
+    group("/cg/lab/p2", "6", "33554432");
+#endif
+    group("/cg/lab/p3", "6", "33554432");
+    group("/cg/lab/owner", "24", "268435456");
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        put("cgroup.procs", "0");
+        struct rlimit files = {256, 256};
+        CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
+        struct rlimit lock = {64 * 1024 * 1024, 64 * 1024 * 1024};
+        CHECK(setrlimit(RLIMIT_MEMLOCK, &lock) == 0 && chdir("/") == 0);
+        CHECK(setgroups(0, NULL) == 0 && setgid(1000) == 0 && setuid(1000) == 0);
+        CHECK(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
+        CHECK(freopen("/dev/null", "r", stdin) != NULL);
+        dprintf(1, "applications guest=%s uid=%d lock=%lu\n", host.release, getuid(),
+                (unsigned long)lock.rlim_cur);
+        execl("/owner", "/owner", "--exact",
+#ifdef TEST_BAR
+              "shell_component_processes::authentication::tests::native_bar_guest::authenticated_bar",
+              "--ignored",
+#else
+              "namespace_launch::tests::window_dispatch::native_colour_clients",
+#endif
+              "--nocapture", "--test-threads=1", NULL);
+        CHECK(0);
+    }
+    int status;
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    empty("/cg/lab/p1");
+    empty("/cg/lab/p2");
+    empty("/cg/lab/p3");
+    empty("/cg/lab");
+    dprintf(1, "applications guest complete owner=0 p1=empty p2=empty p3=empty parent=empty\n");
+    /* Finish the serial transcript before the kernel prints its shutdown line. */
+    CHECK(tcdrain(STDOUT_FILENO) == 0);
+    reboot(RB_POWER_OFF);
+    return 1;
+}
