@@ -103,6 +103,7 @@ fn component_scheduler_spaces_a_service_failure_like_a_refused_start() {
         reservation: None,
         gpu: sophia_config::ShellGpuMode::Denied,
         transport: sophia_config::ShellTransportSelection::NineP2000L,
+        services: Vec::new(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],
@@ -214,6 +215,7 @@ fn selected_component_launches_bind_only_their_socket_and_config() {
                 ),
                 gpu: sophia_config::ShellGpuMode::Denied,
                 transport: sophia_config::ShellTransportSelection::NineP2000L,
+                services: Vec::new(),
             },
             Some(28),
             None,
@@ -314,6 +316,7 @@ fn a_file_selected_component_is_told_only_its_9p_endpoint() {
             reservation: None,
             gpu: sophia_config::ShellGpuMode::Denied,
             transport: sophia_config::ShellTransportSelection::NineP2000L,
+            services: Vec::new(),
         },
         Some(28),
         None,
@@ -359,6 +362,7 @@ fn component_launch_refuses_unadmitted_gpu_and_unbounded_panel() {
         reservation: None,
         gpu: sophia_config::ShellGpuMode::Denied,
         transport: sophia_config::ShellTransportSelection::NineP2000L,
+        services: Vec::new(),
     };
     for thickness in [None, Some(0)] {
         assert!(
@@ -419,6 +423,7 @@ fn joined_session_retains_failed_attempt_until_reap_and_exact_cleanup() {
         reservation: None,
         gpu: sophia_config::ShellGpuMode::Denied,
         transport: sophia_config::ShellTransportSelection::NineP2000L,
+        services: Vec::new(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],
@@ -515,6 +520,7 @@ fn component_scheduler_skips_unready_role_and_bounds_retries() {
         reservation: None,
         gpu: sophia_config::ShellGpuMode::Denied,
         transport: sophia_config::ShellTransportSelection::NineP2000L,
+        services: Vec::new(),
     });
     let mut owner = ShellComponentSession::prepare(
         &selections,

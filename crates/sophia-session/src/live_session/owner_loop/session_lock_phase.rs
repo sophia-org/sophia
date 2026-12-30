@@ -62,6 +62,9 @@ macro_rules! take_seat_for_lock {
             portal_fence.block();
             match session_lock.lock() {
                 Ok(crate::session_lock::SessionLockStart::Started(epoch)) => {
+                    if let Some(services) = services.as_ref() {
+                        services.set_locked(true, Instant::now());
+                    }
                     #[cfg(all(feature = "experimental-panel-loan", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
                     if let Some(components) = shell_components.as_mut() {
                         components.cover_panel_sheets(true, Instant::now());
@@ -370,6 +373,9 @@ macro_rules! service_session_lock {
                 "sophia_live_launch_authentication schema=1 status=unavailable error={error:?}"
             );
         }
+        if let Some(services) = services.as_mut() {
+            services.poll(Instant::now(), authenticated_launches, owner_wake.notifier());
+        }
         let applied = input_sender.applied_control_epoch() >= session_lock_input_epoch;
         match session_lock.phase() {
             crate::session_lock::SessionLockPhase::Locking { epoch, .. } => {
@@ -406,6 +412,9 @@ macro_rules! service_session_lock {
                     );
                     begin_session_lock!("unlock_repaint_failed");
                 } else if session_lock.observe_unlocked(applied) {
+                    if let Some(services) = services.as_ref() {
+                        services.set_locked(false, Instant::now());
+                    }
                     #[cfg(all(feature = "experimental-panel-loan", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
                     if let Some(components) = shell_components.as_mut() {
                         components.cover_panel_sheets(false, Instant::now());

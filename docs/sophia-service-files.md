@@ -1,9 +1,10 @@
 # Service files — revision 1
 
-**Status: design accepted on 2026-12-29. Sophia does not start it yet.** The
-records, the service rules, the files and the Linux endpoint exist, and a test
-passes one value between two protected processes. Session does not launch a
-provider or offer the endpoint. No configuration node or SDK module exists. The
+**Status: design accepted on 2026-12-29. Session starts it on Linux, with
+nothing to run yet.** A Linux session launches the configured provider, and
+gives each component that names a service its reader connection. Tests cover
+that with generic processes. No host provider or SDK module exists, a macOS
+session does not start the role, and no real desktop has run it. The
 [decision](notes/decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
 records the reasons, and the
 [layout](../protocol/sophia-service-files-v1.kdl) gives

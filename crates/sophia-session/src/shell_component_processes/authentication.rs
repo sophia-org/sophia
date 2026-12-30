@@ -5,6 +5,8 @@ use crate::launch_authentication::files::EndpointBudget;
 use crate::launch_authentication::spawn::SpawnLease;
 use crate::launch_authentication::startup::{Recipe, Startup};
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, Phase, Registration};
+use sophia_protocol::service_files::{ServiceFileLimits, ServiceProfile};
+use sophia_runtime::service_files::{ServiceFileTransport, ServiceTurn, SystemService};
 use std::time::Instant;
 
 pub(super) struct ComponentAuthentication {
@@ -15,6 +17,7 @@ pub(super) struct ComponentAuthentication {
     lease: Option<SpawnLease>,
     policy: ShellContentAdmissionPolicy,
     stopping: bool,
+    services: Option<ServiceReader>,
     #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
@@ -22,6 +25,26 @@ pub(super) struct ComponentAuthentication {
         target_has_atomic = "64"
     ))]
     pub(super) sheet_authority: Option<crate::launch_authentication::WorkerAuthority>,
+}
+
+/// A component's second endpoint. Losing it never ends the component.
+struct ServiceReader {
+    transport: ServiceFileTransport,
+    endpoint: EndpointBudget,
+}
+
+impl ServiceReader {
+    fn turn(&mut self, slot: usize, now: Instant) {
+        match self.transport.poll(now) {
+            Ok(ServiceTurn::Waiting | ServiceTurn::Connected) => {}
+            Ok(ServiceTurn::Ended) => crate::session_println!(
+                "sophia_shell_component_services schema=1 status=disconnected slot={slot}"
+            ),
+            Err(error) => crate::session_eprintln!(
+                "sophia_shell_component_services schema=1 status=connection_failed slot={slot} error={error}"
+            ),
+        }
+    }
 }
 
 #[path = "../../tests/support/authenticated_shell_process.rs"]
@@ -38,6 +61,9 @@ impl ComponentAuthentication {
 
     pub(super) fn stop(&mut self) {
         self.stopping = true;
+        if let Some(services) = self.services.as_mut() {
+            services.transport.revoke(Instant::now());
+        }
         #[cfg(all(
             feature = "experimental-panel-loan",
             target_os = "linux",
@@ -47,6 +73,27 @@ impl ComponentAuthentication {
         {
             self.sheet_authority = None;
         }
+    }
+
+    /// Show the component its reader endpoint, and nothing when it has none.
+    pub(super) fn offer_services(
+        &self,
+        mut spec: ProcessLaunchSpec,
+    ) -> Result<ProcessLaunchSpec, String> {
+        let Some(services) = &self.services else {
+            return Ok(spec);
+        };
+        let socket = services.transport.socket_path();
+        let directory = socket.parent().ok_or("service endpoint has no directory")?;
+        let domain = spec
+            .protection_domain
+            .take()
+            .ok_or("component requires protected launch")?
+            .path(ProtectionPath::read_only(directory))
+            .map_err(|e| e.to_string())?;
+        Ok(spec
+            .protection_domain(domain)
+            .env(SOPHIA_SERVICE_9P_SOCKET_ENV, socket))
     }
 
     pub(super) fn start(
@@ -59,7 +106,8 @@ impl ComponentAuthentication {
         }
         self.policy = policy;
         self.stopping = false;
-        Ok(self.pending.insert(Startup::new(
+        let reader = self.services.as_ref().map(|s| s.endpoint.clone());
+        let startup = Startup::new(
             ProcessSupervisor::new(SupervisedProcessKind::Shell, spec),
             SupervisorCommand::StartProcess {
                 process: SupervisedProcessKind::Shell,
@@ -72,7 +120,8 @@ impl ComponentAuthentication {
                 aname: self.recipe.aname.clone(),
             },
             Instant::now(),
-        )?))
+        )?;
+        Ok(self.pending.insert(startup.with_reader(reader)))
     }
 }
 
@@ -141,6 +190,7 @@ impl ShellComponentProcesses {
             lease: None,
             policy: ShellContentAdmissionPolicy::Denied,
             stopping: false,
+            services: None,
             #[cfg(all(
                 feature = "experimental-panel-loan",
                 target_os = "linux",
@@ -150,6 +200,47 @@ impl ShellComponentProcesses {
             sheet_authority: None,
         });
         Ok(())
+    }
+
+    /// Give an authenticated slot a reader endpoint in `directory`, before its
+    /// first launch.
+    pub(crate) fn grant_services(
+        &mut self,
+        slot: usize,
+        service: SystemService,
+        directory: &Path,
+        endpoint: EndpointBudget,
+    ) -> Result<(), String> {
+        let slot = self.slots.get_mut(slot).ok_or("unknown shell slot")?;
+        let auth = slot
+            .authentication
+            .as_mut()
+            .filter(|_| slot.key.is_none())
+            .ok_or("services require authentication selected before launch")?;
+        let transport = ServiceFileTransport::bind(
+            directory,
+            rustix::process::geteuid().as_raw(),
+            ServiceProfile::Reader,
+            ServiceFileLimits::default(),
+            service,
+        )
+        .map_err(|e| e.to_string())?;
+        auth.services = Some(ServiceReader {
+            transport,
+            endpoint,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn visit_service_poll_fds<'a>(
+        &'a self,
+        mut visit: impl FnMut(rustix::event::PollFd<'a>),
+    ) {
+        for auth in self.slots.iter().filter_map(|s| s.authentication.as_ref()) {
+            if let Some(services) = &auth.services {
+                services.transport.visit_poll_fds(&mut visit);
+            }
+        }
     }
 
     pub(crate) fn visit_authenticated(
@@ -233,6 +324,15 @@ impl ShellComponentProcesses {
                             {
                                 auth.sheet_authority = started.sheet_authority;
                             }
+                            if let (Some(services), Some(login)) =
+                                (auth.services.as_mut(), started.reader)
+                                && let Err(error) =
+                                    services.transport.authorize(process, login, now)
+                            {
+                                crate::session_eprintln!(
+                                    "sophia_shell_component_services schema=1 status=unavailable slot={index} error={error}"
+                                );
+                            }
                             crate::session_println!(
                                 "sophia_shell_component schema=1 status=negotiating slot={} connection_epoch={}",
                                 key.slot,
@@ -249,6 +349,15 @@ impl ShellComponentProcesses {
                         failures.push(ComponentProcessEvent::Failed(key, error));
                     }
                 }
+            }
+        }
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if let Some(services) = slot
+                .authentication
+                .as_mut()
+                .and_then(|auth| auth.services.as_mut())
+            {
+                services.turn(index, now);
             }
         }
         let mut visit = self.visit(bytes);
@@ -280,6 +389,9 @@ impl ShellComponentProcesses {
                     let _ = launches.revoke(registration, now);
                 }
                 auth.lease.take();
+                if let Some(services) = auth.services.as_mut() {
+                    services.transport.revoke(now);
+                }
             }
         }
         visit

@@ -296,6 +296,19 @@ pub fn prepare_desktop_session_candidate(
                 }
                 prepared.components.lock_provider = Some(crate::lock_provider::parse(&node)?);
             }
+            "service-provider" => {
+                let provider = crate::service_providers::parse(&node)?;
+                let providers = &mut prepared.components.service_providers;
+                if providers
+                    .iter()
+                    .any(|old| old.id == provider.id || old.service == provider.service)
+                {
+                    return Err(schema_error(
+                        "duplicate service provider identity, or two providers for one service",
+                    ));
+                }
+                providers.push(provider);
+            }
             "control" => {
                 if node.entries().len() != 1 || node.children().is_some() || node.ty().is_some() {
                     return Err(schema_error("control requires one access mode"));
@@ -327,5 +340,6 @@ pub fn prepare_desktop_session_candidate(
         }
     }
     crate::validate_shell_component_reservations(&prepared.components.shell_components)?;
+    crate::service_providers::validate_grants(&prepared.components)?;
     Ok(prepared)
 }

@@ -10,6 +10,8 @@ pub(crate) mod shell_file_peer;
 
 #[path = "lock_provider_factotum.rs"]
 pub(crate) mod lock_provider_factotum;
+#[path = "../../../sophia-launch-authentication/tests/support/service_peer.rs"]
+pub(crate) mod service_peer;
 #[path = "session_unlock_close.rs"]
 mod session_unlock_close;
 

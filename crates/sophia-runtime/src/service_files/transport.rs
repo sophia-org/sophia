@@ -5,6 +5,7 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags};
 use sophia_9p::records::Limits;
 use sophia_9p::{Errno, unix::Server};
 use sophia_protocol::service_files::{ServiceFileLimits, ServiceProfile};
@@ -91,6 +92,17 @@ impl ServiceFileTransport {
 
     fn provider(&self) -> bool {
         matches!(self.profile, ServiceProfile::Provider(_))
+    }
+
+    /// Readiness that ends the owner's wait, given only while a turn would act on it.
+    pub fn visit_poll_fds<'a>(&'a self, mut visit: impl FnMut(PollFd<'a>)) {
+        if let Some(server) = &self.server {
+            server.visit_poll_fds(visit);
+        } else if self.launch.is_some()
+            && let Some(listener) = self.endpoint.accept_readiness()
+        {
+            visit(PollFd::from_borrowed_fd(listener, PollFlags::IN));
+        }
     }
 
     /// End the connection and refuse others until the next `authorize`.

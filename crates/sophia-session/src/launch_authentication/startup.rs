@@ -1,6 +1,7 @@
 //! Nonblocking launch transaction shared by role startup and replacement.
 use super::spawn::{ProtectedSpawn, SpawnFailure, SpawnLease};
 use super::{LaunchCoordinator, LaunchPolicy, Phase, Registration, files::EndpointBudget};
+use sophia_factotum::launch::Audiences;
 use sophia_runtime::authenticated_files::FileAuthenticationFactory;
 use sophia_runtime::{ProcessSupervisor, SupervisorCommand};
 use std::time::{Duration, Instant};
@@ -11,11 +12,17 @@ pub(crate) struct Recipe {
     pub aname: Vec<u8>,
 }
 
+/// Session's audiences for host services. No other role uses either value.
+pub(crate) const SERVICE_READER_AUDIENCE: u64 = 10;
+pub(crate) const SERVICE_PROVIDER_AUDIENCE: u64 = 11;
+
 /// Keep the lease until the supervisor has dropped or reaped its child.
 pub(crate) struct Started {
     pub supervisor: ProcessSupervisor,
     pub registration: Registration,
     pub factory: Box<dyn FileAuthenticationFactory>,
+    /// The login for this launch's service reader endpoint, if it was granted one.
+    pub reader: Option<Box<dyn FileAuthenticationFactory>>,
     #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
@@ -56,6 +63,7 @@ pub(crate) struct Startup {
     grant: Option<sophia_runtime::EndpointGrantLease>,
     host_namespace_client: bool,
     recipe: Recipe,
+    reader: Option<EndpointBudget>,
     not_before: Instant,
     deadline: Instant,
     failure: Option<String>,
@@ -96,6 +104,12 @@ impl Startup {
         self
     }
 
+    /// Let this launch also sign in as a service reader, on its own endpoint.
+    pub(crate) fn with_reader(mut self, endpoint: Option<EndpointBudget>) -> Self {
+        self.reader = endpoint;
+        self
+    }
+
     pub(crate) fn take_early_exit(&mut self) -> Option<std::process::ExitStatus> {
         self.early_exit.take()
     }
@@ -132,6 +146,7 @@ impl Startup {
             grant: None,
             host_namespace_client: false,
             recipe,
+            reader: None,
             not_before,
             deadline: not_before + Duration::from_secs(10),
             failure: None,
@@ -356,9 +371,15 @@ impl Startup {
             if !launches.ready() {
                 return Ok(None);
             }
+            let role = self.recipe.policy.audience;
+            let audiences = match self.reader {
+                Some(_) => Audiences::new(&[role, SERVICE_READER_AUDIENCE]),
+                None => Audiences::new(&[role]),
+            }
+            .map_err(|e| format!("role audiences: {e:?}"))?;
             self.registration = Some(
                 launches
-                    .reserve(self.recipe.policy, now)
+                    .reserve_with_audiences(self.recipe.policy, audiences, now)
                     .map_err(|e| format!("role registration: {e:?}"))?,
             );
         }
@@ -423,11 +444,29 @@ impl Startup {
                     Err(sophia_9p::Errno::EAGAIN) => return Ok(None),
                     Err(error) => return Err(format!("role endpoint: {error:?}")),
                 };
+                let reader = match &self.reader {
+                    Some(endpoint) => {
+                        let custody = launches
+                            .worker_authority_for_audience(
+                                registration,
+                                SERVICE_READER_AUDIENCE,
+                                supervisor,
+                                now,
+                            )
+                            .map_err(|e| format!("reader custody: {e:?}"))?;
+                        let login = endpoint
+                            .bind(custody, b"service".to_vec(), b"reader".to_vec())
+                            .map_err(|e| format!("reader endpoint: {e:?}"))?;
+                        Some(Box::new(login) as Box<dyn FileAuthenticationFactory>)
+                    }
+                    None => None,
+                };
                 self.finished = true;
                 Ok(Some(Started {
                     supervisor: self.supervisor.take().expect("started role"),
                     registration,
                     factory: Box::new(factory),
+                    reader,
                     #[cfg(all(
                         feature = "experimental-panel-loan",
                         target_os = "linux",

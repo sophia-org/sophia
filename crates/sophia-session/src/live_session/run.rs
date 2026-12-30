@@ -545,12 +545,29 @@ fn run_session(
     let mut session_launches = SessionLaunchQueue::default();
     let (mut shell_components, mut component_directory) =
         component_lifecycle::prepare(&config, client_render_devices.as_ref())?;
+    let services = match config.service_provider.as_ref() {
+        Some(_) if config.factotum.is_none() => {
+            return Err("service providers require Factotum launch authentication".into());
+        }
+        Some(selection) => Some(service_provider::ServiceProvider::prepare(
+            selection,
+            &config.wm_socket_path.with_extension("service"),
+            &config.bubblewrap,
+            private_namespace()?,
+            authenticated_launches.endpoint(),
+        )?),
+        None => None,
+    };
     if let Some(components) = shell_components.as_mut() {
         if config.factotum.is_none() {
             return Err("shell components require Factotum launch authentication".into());
         }
         components.authenticate(&authenticated_launches, &mut *namespace_registry.lock()
             .map_err(|_| "Sophia namespace registry lock was poisoned")?)?;
+        // The profile refuses a grant that has no provider.
+        if let (Some(services), Some(directory)) = (services.as_ref(), component_directory.as_deref()) {
+            components.grant_services(services.service(), directory, &authenticated_launches)?;
+        }
     }
     let mut metadata_shell = config
         .shell_process
@@ -786,6 +803,7 @@ fn run_session(
             session_unlock_authenticator,
             authenticated_launches: &mut authenticated_launches,
             lock_namespace,
+            services,
             output_namespace,
             initial_output_realization: startup_realization,
             initial_output_recovery,

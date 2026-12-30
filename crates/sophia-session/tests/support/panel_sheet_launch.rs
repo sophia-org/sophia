@@ -12,6 +12,7 @@ fn bar() -> ShellComponentConfig {
         id: "bar".into(),
         role: ShellComponentRole::Bar,
         transport: Default::default(),
+        services: Vec::new(),
         executable: "/opt/release/bar".into(),
         config: None,
         gpu: ShellGpuMode::Direct,

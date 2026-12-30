@@ -39,6 +39,7 @@ fn sft_requires_an_independent_bar_and_explicit_gpu_readback_support() {
         gpu: ShellGpuMode::Denied,
         reservation: None,
         transport: Default::default(),
+        services: Vec::new(),
     };
     assert!(frame_transactions::validate_selection(&[]).is_err());
     assert!(frame_transactions::validate_selection(std::slice::from_ref(&bar)).is_ok());

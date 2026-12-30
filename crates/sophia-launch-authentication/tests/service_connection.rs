@@ -2,13 +2,14 @@
 //! Factotum and pass one value between them. The children are this test binary.
 #![cfg(target_os = "linux")]
 
+#[path = "support/service_peer.rs"]
+mod service_peer;
 #[path = "support/agent.rs"]
 mod shared;
 
+use service_peer::{Peer, answer, open, read};
 use sophia_9p::Errno;
 use sophia_9p_client::client::{Client, ClientError, ClientLimits};
-use sophia_9p_client::pipeline::{Pipeline, Reply};
-use sophia_9p_client::records::Fid;
 use sophia_launch_authentication::files::EndpointBudget;
 use sophia_launch_authentication::{
     LaunchCoordinator, LaunchPolicy, LaunchService, Phase, Registration,
@@ -243,133 +244,6 @@ fn an_unprotected_process_is_never_authorized() {
             .is_err()
     );
     provider.supervisor.terminate().unwrap();
-}
-
-/// The files of one signed-in connection, from inside a sandbox.
-struct Peer {
-    pipe: Pipeline,
-    root: Fid,
-    events: Fid,
-    epoch: u64,
-    offset: u64,
-    submission: u64,
-}
-
-fn answer(pipe: &mut Pipeline, tag: sophia_9p_client::records::Tag) -> Reply {
-    pipe.wait(tag, Instant::now() + Duration::from_secs(5))
-        .unwrap()
-}
-
-fn open(pipe: &mut Pipeline, root: Fid, name: &[u8], mode: u32) -> Fid {
-    let (tag, fid) = pipe.walk(root, &[name]).unwrap();
-    assert!(matches!(answer(pipe, tag), Reply::Walk(_)));
-    let tag = pipe.lopen(fid, mode).unwrap();
-    assert!(matches!(answer(pipe, tag), Reply::Lopen { .. }));
-    fid
-}
-
-fn write(pipe: &mut Pipeline, fid: Fid, bytes: &[u8]) {
-    let tag = pipe.write(fid, 0, bytes).unwrap();
-    assert_eq!(answer(pipe, tag), Reply::Write(bytes.len() as u32));
-}
-
-fn read(pipe: &mut Pipeline, fid: Fid, offset: u64) -> Vec<u8> {
-    let tag = pipe.read(fid, offset, 4096).unwrap();
-    match answer(pipe, tag) {
-        Reply::Read(bytes) => bytes,
-        other => panic!("{other:?}"),
-    }
-}
-
-impl Peer {
-    fn sign_in(profile: &[u8]) -> Self {
-        let socket = std::env::var_os(SOPHIA_SERVICE_9P_SOCKET_ENV).unwrap();
-        let role = UnixStream::connect(socket).unwrap();
-        let relay = sophia_runtime::inherited_launch_channel().unwrap();
-        let mut login =
-            sophia_launch_client::Client::over(role, relay, b"service", profile).unwrap();
-        while !login.ready() {
-            login.poll().unwrap();
-            login.wait_for_io(Duration::from_millis(10)).unwrap();
-        }
-        let signed_in = login.into_authenticated().unwrap();
-        let (mut pipe, root) = (signed_in.role, signed_in.root);
-        let api = open(&mut pipe, root, b"api", 0);
-        let api = String::from_utf8(read(&mut pipe, api, 0)).unwrap();
-        let epoch = api
-            .split_whitespace()
-            .find_map(|word| word.strip_prefix("epoch="))
-            .unwrap()
-            .parse()
-            .unwrap();
-        let events = open(&mut pipe, root, b"events", 0);
-        let mut peer = Self {
-            pipe,
-            root,
-            events,
-            epoch,
-            offset: 0,
-            submission: 0,
-        };
-        peer.submit(ServiceFileCandidate::Negotiate {
-            minimum_revision: 1,
-            maximum_revision: 1,
-        });
-        peer
-    }
-
-    fn submit(&mut self, value: ServiceFileCandidate) {
-        self.submission += 1;
-        let bytes = encode_service_file_candidate(self.epoch, self.submission, value).unwrap();
-        let control = ServiceFileSubmit {
-            connection_epoch: self.epoch,
-            submission_id: self.submission,
-            candidate_bytes: bytes.len() as u32,
-        };
-        let transaction = open(&mut self.pipe, self.root, b"transaction", 2);
-        write(&mut self.pipe, transaction, &bytes);
-        let submit = open(&mut self.pipe, self.root, b"submit", 1);
-        write(&mut self.pipe, submit, &control.encode().unwrap());
-        for fid in [transaction, submit] {
-            let tag = self.pipe.clunk(fid).unwrap();
-            answer(&mut self.pipe, tag);
-        }
-    }
-
-    /// Wait for the next events, acknowledge them and return them.
-    fn events(&mut self) -> Vec<ServiceFileEvent> {
-        let bytes = read(&mut self.pipe, self.events, self.offset);
-        self.offset += bytes.len() as u64;
-        let (mut rest, mut events, mut sequence) = (&bytes[..], Vec::new(), 0);
-        while !rest.is_empty() {
-            let size = u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize;
-            let (header, event) = decode_service_file_event(&rest[..size]).unwrap();
-            sequence = header.sequence;
-            events.push(event);
-            rest = &rest[size..];
-        }
-        let ack = open(&mut self.pipe, self.root, b"ack", 1);
-        let record = ServiceFileAck {
-            connection_epoch: self.epoch,
-            sequence,
-        };
-        write(&mut self.pipe, ack, &record.encode().unwrap());
-        let tag = self.pipe.clunk(ack).unwrap();
-        answer(&mut self.pipe, tag);
-        events
-    }
-
-    fn demand(&mut self, wanted: bool) -> u64 {
-        loop {
-            for event in self.events() {
-                if let ServiceFileEvent::Demand { generation, active } = event
-                    && active == wanted
-                {
-                    return generation;
-                }
-            }
-        }
-    }
 }
 
 #[test]

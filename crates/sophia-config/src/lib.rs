@@ -14,6 +14,7 @@ pub mod namespace_recipe;
 mod output_candidate;
 mod output_reconcile;
 mod parse;
+mod service_providers;
 mod session_candidate;
 mod shell_components;
 mod shortcut_candidate;
@@ -34,6 +35,7 @@ pub use lock_provider::LockProviderConfig;
 pub use output_candidate::*;
 pub use output_reconcile::*;
 pub use parse::*;
+pub use service_providers::{ServiceName, ServiceProviderConfig};
 pub use session_candidate::*;
 pub use shell_components::{
     MAX_SHELL_COMPONENTS, ShellComponentConfig, ShellComponentEdge, ShellComponentReservation,

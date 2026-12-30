@@ -10,6 +10,9 @@ mod sdk;
 #[path = "authenticated_component_external.rs"]
 mod external;
 
+#[path = "authenticated_shell_services.rs"]
+mod services;
+
 #[path = "authenticated_component_custody.rs"]
 mod custody;
 

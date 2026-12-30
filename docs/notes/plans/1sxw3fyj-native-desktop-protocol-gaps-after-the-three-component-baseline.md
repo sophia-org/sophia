@@ -120,7 +120,8 @@ required. Promotion must name the first bounded service slice.
 The [accepted decision](../decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
 and [contract](../../sophia-service-files.md) define a services role.
 Providers translate existing host services into bounded facts, and granted
-clients read them. They do not replace those services. Nothing is implemented.
+clients read them. They do not replace those services. The contract's status line says what
+is implemented.
 
 niltempus promoted t110 for this slice on 2026-12-29. Its idle and accessibility
 work stays deferred.

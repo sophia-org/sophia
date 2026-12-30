@@ -167,6 +167,7 @@ impl Harness {
                     ShellGpuMode::Denied
                 },
                 transport: sophia_config::ShellTransportSelection::NineP2000L,
+                services: Vec::new(),
             })
             .collect();
         let mut owner = ShellComponentSession::prepare(

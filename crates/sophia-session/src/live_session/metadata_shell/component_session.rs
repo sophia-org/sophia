@@ -250,6 +250,28 @@ impl ShellComponentSession {
         Ok(())
     }
 
+    /// Give each component that names a service its reader endpoint beneath
+    /// `directory`. Follows `authenticate`; the rest keep one endpoint.
+    pub(crate) fn grant_services(
+        &mut self,
+        service: &sophia_runtime::service_files::SystemService,
+        directory: &Path,
+        launches: &crate::launch_authentication::LaunchCoordinator,
+    ) -> Result<()> {
+        for (slot, plan) in self.plans.iter().enumerate() {
+            if !plan.selection().services.is_empty() {
+                self.processes.grant_services(
+                    slot,
+                    service.clone(),
+                    // An identity has no dot, so this is no component's directory.
+                    &directory.join(format!("services.{slot}")),
+                    launches.endpoint(),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// `directory` is the already-created Session-private endpoint parent.
     /// Each role endpoint performs its own ownership/mode validation.
     pub fn prepare(

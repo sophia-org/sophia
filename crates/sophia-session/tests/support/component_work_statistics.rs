@@ -47,6 +47,7 @@ fn only_sheet_selection_omits_serve() {
             gpu: sophia_config::ShellGpuMode::Denied,
             reservation: None,
             transport: sophia_config::ShellTransportSelection::NineP2000L,
+            services: Vec::new(),
         },
         Some(24),
         None,

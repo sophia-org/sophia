@@ -9,6 +9,13 @@ impl ShellComponentSession {
         self.finish_poll(visit, ShellComponentProcesses::turn_connected)
     }
 
+    pub(crate) fn visit_service_poll_fds<'a>(
+        &'a self,
+        visit: impl FnMut(rustix::event::PollFd<'a>),
+    ) {
+        self.processes.visit_service_poll_fds(visit);
+    }
+
     pub fn poll_authenticated(
         &mut self,
         bytes: usize,

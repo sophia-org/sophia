@@ -645,6 +645,7 @@ fn joined_launcher_evidence_requires_exact_current_negotiation() {
         reservation: None,
         gpu: sophia_config::ShellGpuMode::Denied,
         transport: sophia_config::ShellTransportSelection::NineP2000L,
+        services: Vec::new(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],

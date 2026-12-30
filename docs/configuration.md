@@ -1205,6 +1205,24 @@ bar, dock, edge and native-launcher component inventory, as it was with the old
 single-shell selection. It requires a normal session with a Sophia WM.
 Legacy shell command-line selections cannot override this component.
 
+A component reads host facts, such as processor use, only when it names a
+service that a configured provider supplies:
+
+```kdl
+session {
+    service-provider "host-facts" "system" {
+        executable "/absolute/path/to/provider"
+    }
+    shell-component "panel" "bar" {
+        executable "/absolute/path/to/bar-client"
+        services "system"
+    }
+}
+```
+
+[Service files](sophia-service-files.md#configuration) lists the errors that
+refuse a profile. Sophia ships no provider.
+
 A desktop may select a bar and an application launcher independently:
 
 ```kdl
