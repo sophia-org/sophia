@@ -557,9 +557,13 @@ fn sound_reader_child() {
             let is_default = |id| Some(id) == output.default;
             let wanted = changes[step] != Change::Default;
             let mut ids = output.devices.iter().map(|device| device.id);
+            // The host may list its devices before it has chosen a default.
+            let Some(device) = ids.find(|id| is_default(*id) == wanted) else {
+                return false;
+            };
             let action = Action {
                 direction: Direction::Output,
-                device: ids.find(|id| is_default(*id) == wanted).unwrap(),
+                device,
                 change: changes[step],
             };
             match session.act(target, action, now) {
