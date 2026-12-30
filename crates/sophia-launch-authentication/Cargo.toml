@@ -38,3 +38,7 @@ workspace = true
 [[example]]
 name = "private_wm_session"
 required-features = ["experimental-private-wm-test"]
+
+[[example]]
+name = "private_shell_session"
+required-features = ["experimental-private-wm-test"]

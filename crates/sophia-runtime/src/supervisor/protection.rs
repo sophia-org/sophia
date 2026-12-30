@@ -190,7 +190,7 @@ impl std::error::Error for ProtectionDomainSpecError {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProtectionDomainSpec {
-    backend: ProtectionBackendKind,
+    pub(super) backend: ProtectionBackendKind,
     roles: BTreeSet<ProtectionDomainRole>,
     paths: Vec<ProtectionPath>,
     devices: Vec<ProtectionDevice>,
@@ -215,6 +215,15 @@ impl ProtectionDomainSpec {
         Self::new(
             ProtectionBackendKind::ProcageWm,
             BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
+        )
+    }
+
+    /// Test one shell launch with a private role stream and no path grants.
+    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+    pub fn procage_shell_probe() -> Self {
+        Self::new(
+            ProtectionBackendKind::ProcageShellProbe,
+            BTreeSet::from([ProtectionDomainRole::MetadataShell]),
         )
     }
 
@@ -418,6 +427,8 @@ pub enum ProtectionBackendKind {
     Bubblewrap,
     #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
     ProcageWm,
+    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+    ProcageShellProbe,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -482,7 +493,7 @@ pub(crate) fn spawn_protected_with_io(
         });
     }
     #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
-    if domain.backend == ProtectionBackendKind::ProcageWm {
+    if domain.backend != ProtectionBackendKind::Bubblewrap {
         if stderr.is_some()
             || pipes.is_some()
             || exec_gate.is_some()
@@ -491,7 +502,7 @@ pub(crate) fn spawn_protected_with_io(
             || !domain.devices.is_empty()
         {
             return Err(ProtectionDomainLaunchError::Spawn(
-                "unsupported Procage WM launch options".into(),
+                "unsupported Procage launch options".into(),
             ));
         }
         return super::procage_wm::spawn(launch, domain, channel);

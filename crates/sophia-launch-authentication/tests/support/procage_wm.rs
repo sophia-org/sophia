@@ -4,14 +4,13 @@
 #[path = "private_wm_client.rs"]
 mod private_wm_client;
 use super::*;
-use sophia_9p::{
-    Access, AttachContext, Attachment, ConnectionId, Entry, Epoch, Errno, Export, NodeKind,
-    OpenFlags, ReadOutcome, WalkName,
-};
+#[path = "empty_root.rs"]
+mod empty_root;
+use empty_root::Root;
+use sophia_9p::Errno;
 use sophia_runtime::{
     LaunchChannel, ProcessSupervisorError, ProtectionBackendKind, ProtectionPath,
-    SupervisorCommand,
-    authenticated_files::{AuthenticatedFiles, PreparedFileRoot, ProtectedFiles},
+    SupervisorCommand, authenticated_files::AuthenticatedFiles,
 };
 use std::{fs, path::Path};
 
@@ -180,6 +179,51 @@ fn protected_login_requires_fresh_custody_on_restart() {
 
 #[cfg(feature = "experimental-private-wm-test")]
 #[test]
+fn shell_probe_requires_two_private_streams_and_no_other_grants() {
+    let program = std::env::current_exe().unwrap().canonicalize().unwrap();
+    let domain = ProtectionDomainSpec::procage_shell_probe();
+    let spec = ProcessLaunchSpec::new(&program)
+        .process_group()
+        .protection_domain(domain.clone());
+    let shell = SupervisedProcessKind::Shell;
+    let mut missing = ProcessSupervisor::new(shell, spec.clone());
+    assert!(
+        missing
+            .start_with_launch_channel(LaunchChannel::reserve(1).unwrap().1)
+            .is_err()
+    );
+    assert!(missing.protection_evidence().is_none());
+    let extra = domain
+        .clone()
+        .path(ProtectionPath::read_only(&program))
+        .unwrap();
+    for (kind, spec) in [
+        (WM, spec.clone()),
+        (shell, spec.clone().env("PROBE_ROLE_FD", "7")),
+        (
+            shell,
+            spec.clone().env("SOPHIA_SHELL_9P_SOCKET", "/tmp/unused"),
+        ),
+        (shell, spec.clone().arg("--help")),
+        (shell, spec.protection_domain(extra)),
+        (
+            shell,
+            ProcessLaunchSpec::new(program).protection_domain(domain),
+        ),
+    ] {
+        let mut supervisor = ProcessSupervisor::new(kind, spec);
+        let (mut parent, channel) = LaunchChannel::reserve(1).unwrap();
+        parent
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        assert!(supervisor.start_with_private_role_probe(channel).is_err());
+        assert!(supervisor.protection_evidence().is_none());
+        assert_eq!(parent.read(&mut [0]).unwrap(), 0);
+    }
+}
+
+#[cfg(feature = "experimental-private-wm-test")]
+#[test]
 fn private_stream_activates_a_profile_and_commits_a_layout_across_restart() {
     let mut f = Fixture::new("private");
     fs::write(f.root.0.join("policy"), "2").unwrap();
@@ -190,11 +234,11 @@ fn private_stream_activates_a_profile_and_commits_a_layout_across_restart() {
         owner
             .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();
-        assert!(supervisor.start_with_private_wm_probe(channel).is_err());
+        assert!(supervisor.start_with_private_role_probe(channel).is_err());
         assert!(supervisor.protection_evidence().is_none());
         assert_eq!(owner.read(&mut [0]).unwrap(), 0);
         assert!(matches!(
-            supervisor.start_with_private_wm_probe(LaunchChannel::reserve(1).unwrap().1),
+            supervisor.start_with_private_role_probe(LaunchChannel::reserve(1).unwrap().1),
             Err(ProcessSupervisorError::StaleLaunchGeneration)
         ));
     };
@@ -221,7 +265,7 @@ fn private_stream_activates_a_profile_and_commits_a_layout_across_restart() {
     );
     assert!(missing.protection_evidence().is_none());
     exercise_login(f, |supervisor, channel| {
-        Some(supervisor.start_with_private_wm_probe(channel).unwrap())
+        Some(supervisor.start_with_private_role_probe(channel).unwrap())
     });
 }
 
@@ -496,62 +540,4 @@ fn the_client() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-}
-
-#[derive(Default)]
-struct Root(u64);
-
-impl PreparedFileRoot for Root {
-    type Node = ();
-    fn publish(self) -> Attachment<()> {
-        Attachment {
-            root: (),
-            epoch: Epoch(1),
-        }
-    }
-}
-
-impl ProtectedFiles for Root {
-    type Prepared<'a> = Self;
-    fn prepare_authenticated_root(&mut self, _: &AttachContext<'_>) -> Result<Self, Errno> {
-        Ok(Self::default())
-    }
-    fn allocate_auth_qid(&mut self) -> Result<u64, Errno> {
-        self.0 += 1;
-        Ok(self.0)
-    }
-    fn reset_authenticated_root(&mut self, _: ConnectionId) {}
-}
-
-impl Export for Root {
-    type Node = ();
-    type Handle = ();
-    fn attach(&mut self, _: &AttachContext<'_>) -> Result<Attachment<()>, Errno> {
-        Err(Errno::EACCES)
-    }
-    fn check(&mut self, _: &Access<'_, ()>) -> Result<(), Errno> {
-        Ok(())
-    }
-    fn lookup(&mut self, _: &(), _: WalkName<'_>) -> Result<(), Errno> {
-        Err(Errno::ENOENT)
-    }
-    fn describe(&self, _: &(), _: Option<&()>) -> Entry {
-        Entry {
-            kind: NodeKind::Directory,
-            qid_path: 0,
-            qid_version: 0,
-            permissions: 0o500,
-            size: 0,
-        }
-    }
-    fn open(&mut self, _: &(), _: OpenFlags) -> Result<(), Errno> {
-        Err(Errno::EACCES)
-    }
-    fn read(&mut self, _: &(), _: &mut (), _: u64, _: u32) -> Result<ReadOutcome, Errno> {
-        Err(Errno::EACCES)
-    }
-    fn write(&mut self, _: &(), _: &mut (), _: u64, _: &[u8]) -> Result<u32, Errno> {
-        Err(Errno::EACCES)
-    }
-    fn release(&mut self, _: (), _: Option<()>) {}
 }

@@ -821,6 +821,8 @@ Sophia scene in a disposable PureDarwin VM. Use `tools/darwin/run desktop-check`
 to compare guest pixels with the native renderer after virtual clicks and
 keystrokes. The [VM instructions](puredarwin-vm.md)
 cover dependencies, controls and the limits of this experiment.
+The [private shell test](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-private-shell)
+checks launch authentication and retirement without a display.
 
 Anything that claims conformance can prove it, and nobody has to trust
 anybody:

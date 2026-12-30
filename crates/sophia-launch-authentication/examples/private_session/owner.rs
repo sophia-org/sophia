@@ -5,7 +5,6 @@ use sophia_config::{
     load_prepared_desktop_profile, stage_desktop_profile, validate_desktop_profile_fragments,
 };
 use sophia_headless_wm_test::interactive::Scene;
-use sophia_launch_authentication::{LaunchCoordinator, LaunchPolicy, LaunchService, Phase};
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
     ProtectionPath, SupervisedProcessKind,
@@ -15,12 +14,11 @@ use std::{
     io::{self, BufRead, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    time::{Duration, Instant},
 };
 
-#[path = "../../tests/support/agent.rs"]
-mod shared;
-use shared::{Agent, namespaces};
+#[path = "launch.rs"]
+mod launch;
+use launch::{Launch, Owner};
 
 struct Candidate(PathBuf);
 impl Drop for Candidate {
@@ -35,40 +33,8 @@ impl Drop for Directory {
     }
 }
 
-struct Owner {
-    agent: Agent,
-    coordinator: LaunchCoordinator,
-}
-impl Owner {
-    fn poll(&mut self) {
-        self.agent.owner.poll(Instant::now()).unwrap();
-        self.coordinator.poll(Instant::now()).unwrap();
-    }
-
-    fn until<T>(
-        &mut self,
-        what: &str,
-        mut step: impl FnMut(&mut LaunchCoordinator) -> Option<T>,
-    ) -> T {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            assert!(Instant::now() < deadline, "timeout during {what}");
-            self.poll();
-            if let Some(answer) = step(&mut self.coordinator) {
-                return answer;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-}
-
 pub fn run() {
-    let service = LaunchService::default();
-    let mut coordinator = LaunchCoordinator::new(service.clone(), namespaces());
-    let mut agent = Agent::new();
-    assert!(service.publish(Some(agent.ingress.clone())));
-    agent.until(&mut coordinator, LaunchCoordinator::ready);
-    let mut owner = Owner { agent, coordinator };
+    let mut owner = Owner::new();
     let root = Path::new("/tmp")
         .canonicalize()
         .unwrap()
@@ -132,43 +98,13 @@ pub fn run() {
     let mut previous = None;
     for principal in 1.. {
         let role = ProtectionDomainRole::SpatialPolicy;
-        let registration = owner
-            .coordinator
-            .reserve(
-                LaunchPolicy {
-                    principal,
-                    namespace: 1,
-                    audience: 2,
-                    role,
-                },
-                Instant::now(),
-            )
-            .unwrap();
-        owner.until("registration", |c| {
-            (c.phase(registration) == Some(Phase::Ready)).then_some(())
-        });
-        let channel = owner
-            .coordinator
-            .take_channel(registration, Instant::now())
-            .unwrap();
-        let reservation = channel.reservation();
-        let stream = supervisor.start_with_private_wm_probe(channel).unwrap();
-        if let Some(old) = &previous {
-            assert!(!supervisor.has_live_launch(old, role).unwrap());
-        }
-        let custody = supervisor
-            .launch_custody(&reservation, role)
-            .unwrap()
-            .unwrap();
-        owner.until("activation", |c| {
-            c.activate(registration, &mut supervisor, Instant::now())
-                .unwrap()
-                .then_some(())
-        });
-        let worker = owner
-            .coordinator
-            .worker_authority(registration, &mut supervisor, Instant::now())
-            .unwrap();
+        let Launch {
+            registration,
+            reservation,
+            stream,
+            worker,
+            custody,
+        } = owner.start(&mut supervisor, principal, role, previous.as_ref());
         let auth = owner
             .coordinator
             .endpoint()

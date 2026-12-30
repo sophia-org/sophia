@@ -1,4 +1,4 @@
-//! A directly supervised macOS WM. Accept only the local bindings
+//! A directly supervised macOS WM or private shell probe. Accept only the local bindings
 //! needed for a headless launch. No host fallback and no permission fitting.
 use super::process::ProcessHandle;
 use super::protection::ProtectedProcess;
@@ -26,7 +26,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 fn failed(error: impl std::fmt::Display) -> Error {
-    Error::Spawn(format!("Procage WM: {error}"))
+    Error::Spawn(format!("Procage: {error}"))
 }
 
 fn private_dir(path: &Path) -> Result<&Path, Error> {
@@ -154,25 +154,50 @@ pub(super) fn spawn(
     let private = channel.probe_stream.is_some();
     #[cfg(not(feature = "experimental-private-wm-test"))]
     let private = false;
-    let policy = wm_policy(spec, domain, private)?;
+    let policy = match domain.backend {
+        ProtectionBackendKind::ProcageWm => wm_policy(spec, domain, private)?,
+        #[cfg(feature = "experimental-private-wm-test")]
+        ProtectionBackendKind::ProcageShellProbe => {
+            if !private
+                || !spec.process_group
+                || !spec.args.is_empty()
+                || !spec.environment.is_empty()
+                || !domain.paths().is_empty()
+            {
+                return Err(failed("expected only private shell streams"));
+            }
+            let mut policy = Policy::default();
+            policy.base = Base::Runtime;
+            policy.process.exec = Exec::Program;
+            policy
+        }
+        ProtectionBackendKind::Bubblewrap => return Err(failed("wrong backend")),
+    };
     #[cfg(sophia_puredarwin)]
     let (pid, handle) = {
         let role = channel
             .probe_stream
             .as_ref()
-            .ok_or_else(|| failed("private WM stream required"))?;
+            .ok_or_else(|| failed("private role stream required"))?;
         if !spec.args.is_empty() || !spec.process_group {
             return Err(failed("unsupported guest launch"));
         }
-        let child = procage::puredarwin::spawn_private_program(
-            program,
-            &[
-                (LAUNCH_AUTH_FD_ENV, &channel.child),
-                ("PROBE_ROLE_FD", role),
-            ],
-            &spec.environment,
-            &policy,
-        )
+        let streams = [
+            (LAUNCH_AUTH_FD_ENV, &channel.child),
+            ("PROBE_ROLE_FD", role),
+        ];
+        let child = match domain.backend {
+            ProtectionBackendKind::ProcageShellProbe => {
+                procage::puredarwin::spawn_program(program, &streams)
+            }
+            ProtectionBackendKind::ProcageWm => procage::puredarwin::spawn_private_program(
+                program,
+                &streams,
+                &spec.environment,
+                &policy,
+            ),
+            ProtectionBackendKind::Bubblewrap => return Err(failed("wrong backend")),
+        }
         .map_err(failed)?;
         (child.id(), ProcessHandle::Procage(child))
     };
@@ -183,7 +208,7 @@ pub(super) fn spawn(
             || !cage.plan().waivers.is_empty()
             || !cage.rewrites().is_empty()
         {
-            return Err(failed("inexact WM policy"));
+            return Err(failed("inexact Procage policy"));
         }
         let mut command = Command::new(program);
         command
@@ -215,7 +240,7 @@ pub(super) fn spawn(
         inside: None,
         launch_reservation: Some(channel.reservation()),
         evidence: ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::ProcageWm,
+            backend: domain.backend,
             supervisor_pid: pid,
             peer_pid: pid,
             roles: domain.roles().clone(),

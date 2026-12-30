@@ -120,7 +120,7 @@ impl LaunchChannel {
 impl super::ProcessSupervisor {
     /// Test a private role stream bound to one protected launch. No caller
     /// supplies a descriptor, and a failed spawn returns neither endpoint.
-    pub fn start_with_private_wm_probe(
+    pub fn start_with_private_role_probe(
         &mut self,
         mut channel: LaunchChannel,
     ) -> Result<UnixStream, super::ProcessSupervisorError> {

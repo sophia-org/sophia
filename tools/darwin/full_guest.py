@@ -8,7 +8,8 @@ HERE = Path(__file__).resolve().parent
 
 
 class FullGuest:
-    def __init__(self, directory, kernel, verify):
+    def __init__(self, directory, kernel, verify, *, development_control=False):
+        self.development_control = development_control
         self.root = Path(directory).resolve(strict=True)
         hashes = json.loads((self.root / "manifest.json").read_text())
         for name in ["stock.qcow2", "dev.qcow2", "libIOKitCF.dylib"]:
@@ -28,7 +29,7 @@ class FullGuest:
         # Give the VM a stable relative disk name even when the bundle's path
         # contains commas. Keep the relative backing file beside its overlay.
         Path("bundle").symlink_to(self.root, target_is_directory=True)
-        image = "stock" if control else "dev"
+        image = "stock" if control and not self.development_control else "dev"
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
                         "-b", f"bundle/{image}.qcow2", "guest.img"], check=True)
         sbin = Path(subprocess.check_output(

@@ -390,3 +390,37 @@ The last boot checks the original inheritable grant independently.
 
 The [guest results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#rust-launcher-in-puredarwin)
 cover a disposable child. Keep the feature off in ordinary builds.
+
+## Test the private shell
+
+The `private_shell_session` example supervises a single metadata shell
+process. Use a trusted test client that takes no arguments. It must use
+the role stream in `PROBE_ROLE_FD` and the separate launch relay in
+`SOPHIA_LAUNCH_AUTH_FD`. Authenticate as `shell` with the `launcher`
+tree. Walk to `api` on the attached root. The test export has no files.
+Keep the client alive for the owner's custody check after the walk.
+
+On macOS, set `CLIENT` to the absolute canonical path of that client.
+Build the guest owner separately with the [development kernel and
+compiler](#test-the-rust-launcher-in-puredarwin) and Procage fork
+`2c8188c`. Set `OUT` to an absolute temporary directory.
+
+```sh
+export LIBRARY_PATH="$(brew --prefix libxkbcommon)/lib"
+cargo-slot sophia-procage cargo run --locked --offline -p sophia-launch-authentication \
+  --features experimental-private-wm-test --example private_shell_session -- "$CLIENT"
+cargo-slot sophia-procage bash tools/darwin/build-private-session "$PD" "$PROCAGE" "$OUT" shell
+```
+
+Use the full guest's control hook with `development_control=True`.
+Stage `$OUT/session` as `rust-launch`, the ARM64 client as
+`channel-probe` and an empty `probe.sb`. The development owner compiles
+the fixed private-stream policy. The stock kernel cannot enforce it.
+
+Require two launches with distinct registrations, the expected Factotum
+principal and generation on each attach, rejection of WM custody, and
+loss of authority at termination. Reap both children and retire both
+registrations. Check that the first reservation and file factory are
+stale during the second launch. The [results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-shell-attach)
+cover the first authenticated walk. Shell negotiation and image delivery
+need their own checks.

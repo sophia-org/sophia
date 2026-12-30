@@ -855,3 +855,38 @@ WM recovered that layout and responded to a click. The initial trial
 omitted the profile's pointer focus capability and stopped at admission.
 The peer now reads the staged policy settings before negotiating.
 The Mini keeps the logs in `~/.local/state/sophia-mini/puredarwin/rejection/`.
+
+## Protected shell attach
+
+On December 29, 2026, the [private shell test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-private-shell)
+passed on macOS and the development overlay of the full ARM64 image.
+PureDarwin used the kernel and strict compiler from `5fce239` and
+Procage `2c8188c`. An external headless client used the C SDK at
+`331c4aa5`. Both runs recorded the following sequence.
+
+```text
+SHELL admitted 1 api
+SHELL retired 1
+SHELL admitted 2 api
+SHELL retired 2
+```
+
+The owner used the shared 9P server and Factotum launch coordinator.
+Each child held only the metadata shell role. The owner verified the
+namespace, principal and generation after the client's first walk.
+The first registration could no longer authorize access on restart.
+The empty root returned no shell data. No seat, image transport,
+catalog, user login or physical display was involved.
+
+The Mac supervisor tests also rejected a missing private stream, a WM
+launch, extra arguments, a supplied socket or descriptor, a path grant
+and a missing process group. Two other coordinator tests failed on the
+Mac at both the baseline `15cc49b7f` and the trial revision. One needs
+the Linux issuer transport. The other starts `/usr/bin/sleep` with
+Bubblewrap. Both passed on Crunch.
+
+The full Mac workspace gates stopped during compilation. The immutable
+shared buffer crate uses Linux memory seals and `LinuxDontFork`. The
+live backend still needs libseat and libudev, and the native EGL
+renderer has type errors on Darwin. The focused login tests, Darwin
+example builds, workspace formatting and source layout check passed.
