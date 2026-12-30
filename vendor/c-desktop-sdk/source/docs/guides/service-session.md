@@ -1,7 +1,7 @@
 # Host services session
 
 This session reads host facts, or supplies them. The services are `system`, for
-processor and memory use, and `battery`. Sophia fixes which of the two a program may do before it starts.
+processor and memory use, `battery` and `volume`. Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
 
@@ -40,8 +40,8 @@ session's storage, and must not move the storage.
 
 ## Read
 
-Call `sophia_service_system`, `sophia_service_battery` or both after each
-dispatch. Show nothing for a call that returns zero. Show facts only in the
+Call `sophia_service_system`, `sophia_service_battery` and
+`sophia_service_volume`, as you need them, after each dispatch. Show nothing for a call that returns zero. Show facts only in the
 `SOPHIA_SERVICE_AVAILABLE` state, and only those whose `present` bit is set. A
 clear bit is a fact the host could not measure, not zero.
 
@@ -51,8 +51,8 @@ sample.
 ## Provide
 
 Wait until `sophia_service_publish_at` gives a time, and sample then. Pass
-`sophia_service_publish`, or `sophia_service_publish_battery`, the demand
-generation you sampled under. Stop sampling when `sophia_service_demand` is
+`sophia_service_publish`, `sophia_service_publish_battery` or
+`sophia_service_publish_volume` the demand generation you sampled under. Stop sampling when `sophia_service_demand` is
 inactive, and discard earlier readings whenever its generation changes. Send
 `SOPHIA_SERVICE_WAITING` when there is nothing current to report, and
 `SOPHIA_SERVICE_UNSUPPORTED` when this host can never supply the service.
@@ -60,11 +60,38 @@ inactive, and discard earlier readings whenever its generation changes. Send
 A `battery` provider submits at least every ten seconds while demand is active
 (`SOPHIA_SERVICE_BATTERY_REFRESH_MS`), and sooner when a fact changes. If it
 cannot read the host's power sources, it does not know that the host has no
-battery: send `SOPHIA_SERVICE_WAITING`, not `SOPHIA_SERVICE_UNSUPPORTED`.
+battery: send `SOPHIA_SERVICE_WAITING`, not `SOPHIA_SERVICE_UNSUPPORTED`. The
+same holds for `volume`, which may submit every tenth of a second.
 
 `sophia_service_outcome` says what became of the last candidate. Sample again
 after `SOPHIA_SERVICE_TOO_SOON` or `SOPHIA_SERVICE_STALE_DEMAND`. Do not send
 the old values.
+
+## Change the volume
+
+This needs revision 3 and the separate `service-actions` grant. **Sophia itself
+does not offer revision 3 yet.**
+
+A reader calls `sophia_service_act` with the target generation of the `volume` value that
+the user was looking at. `sophia_service_action_status` follows it to one result.
+
+- State a final value. For "a little louder", add to the level you show.
+- `SOPHIA_SERVICE_DONE` says that the host accepted the request, not what the level is.
+  Show only what the next value reports. The host may round a level.
+- **Never send an action again because its result is missing or unknown.** It may
+  have happened. Show the current state and let the user decide.
+- Drop an action that was `SOPHIA_SERVICE_ACTION_STALE`. After `SOPHIA_SERVICE_ACTION_BUSY`, only the user's
+  newest choice may follow.
+- While a slider moves, keep the newest level only, and send it after the last
+  result.
+
+A provider looks at `sophia_service_perform` after each dispatch. Check that the device
+still exists, change that device and no other, and call `sophia_service_answer` within two
+seconds. If the answer is refused with `SOPHIA_SERVICE_BUSY`, keep the outcome and answer
+later. Do not perform the action again.
+
+A device name can name a person, and a muted microphone is only what the host
+reports.
 
 ## After an error
 

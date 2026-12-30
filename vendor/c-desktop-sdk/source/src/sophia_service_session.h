@@ -34,6 +34,20 @@ enum sophia_service_outcome {
   SOPHIA_SERVICE_TOO_SOON,   /* Session was not ready for another one. */
   SOPHIA_SERVICE_STALE_DEMAND /* The demand it answered had changed. */
 };
+/* Where a reader's last action stands. Whatever it says, show only what the
+ * next object reports, and never send the action again by yourself. */
+enum sophia_service_action_status {
+  SOPHIA_SERVICE_ACTION_NONE,
+  SOPHIA_SERVICE_ACTION_PENDING, /* Sent, without a result yet. */
+  /* Session took none of these. */
+  SOPHIA_SERVICE_ACTION_BUSY,        /* Another is outstanding. A user's newer
+                                      * choice may be sent. */
+  SOPHIA_SERVICE_ACTION_STALE,       /* The screen is locked, or the target is
+                                      * no longer what was shown. */
+  SOPHIA_SERVICE_ACTION_NOT_ALLOWED, /* No action grant, or the device does not
+                                      * accept that change. */
+  SOPHIA_SERVICE_ACTION_ENDED        /* See the result. */
+};
 /* How far a reader has got with one service. */
 struct sophia_service_progress {
   uint64_t announced, expected, fetched, retry_at;
@@ -70,10 +84,20 @@ struct sophia_service_session {
   /* What the caller can ask for. */
   unsigned negotiated, ready, demand_active;
   uint64_t demand, interval_end;
-  struct sophia_service_progress progress[2]; /* `system`, then `battery`. */
+  struct sophia_service_progress progress[3]; /* In the order of the ids. */
   enum sophia_service_outcome outcome;
   struct sophia_service_facts system;
   struct sophia_service_battery_facts battery;
+  struct sophia_service_volume_facts volume;
+  uint64_t volume_target;
+  unsigned revision, sending;
+  /* A reader's last action. */
+  uint64_t action;
+  enum sophia_service_action_status action_status;
+  unsigned action_result;
+  /* What a provider must perform, or zero. */
+  uint64_t perform_id;
+  struct sophia_service_action perform;
 };
 /* Borrows an authenticated connection whose only fid is `root`, with room for
  * three requests and five fids. Session fixed `profile` and a provider's
@@ -116,6 +140,10 @@ int sophia_service_system(const struct sophia_service_session *,
 int sophia_service_battery(const struct sophia_service_session *,
                            uint64_t *generation,
                            struct sophia_service_battery_facts *);
+/* The same for `volume`, from revision 3. An action must name `target`. */
+int sophia_service_volume(const struct sophia_service_session *,
+                          uint64_t *generation, uint64_t *target,
+                          struct sophia_service_volume_facts *);
 
 /* Sends one `system` candidate for the demand it was sampled under. An error
  * leaves the session usable unless `error` is set. A candidate is never
@@ -127,6 +155,30 @@ int sophia_service_publish_battery(struct sophia_service_session *,
                                    uint64_t demand,
                                    const struct sophia_service_battery_facts *,
                                    uint64_t now);
+/* The same for a provider of `volume`. Its interval is shorter, so that a slider
+ * can follow. */
+int sophia_service_publish_volume(struct sophia_service_session *,
+                                  uint64_t demand,
+                                  const struct sophia_service_volume_facts *,
+                                  uint64_t now);
+/* The action a provider must perform and then answer. Session waits two seconds
+ * for the answer. Check that the device still exists. */
+int sophia_service_perform(const struct sophia_service_session *, uint64_t *id,
+                           struct sophia_service_action *);
+/* Reports how that action ended, as an enum sophia_service_result. On BUSY,
+ * finish the current candidate first: do not perform the action again. */
+int sophia_service_answer(struct sophia_service_session *, uint64_t id,
+                          unsigned result, uint64_t now);
+/* Sends one action on `volume`. `target` is that of the object that the user was
+ * looking at. It is never repeated: if the connection is lost, show the state
+ * that the next one reports, and let the user decide. */
+int sophia_service_act(struct sophia_service_session *, uint64_t target,
+                       const struct sophia_service_action *, uint64_t now);
+/* Where the last action stands. Fills `result` when it has ended. None after the
+ * session ends, when an unfinished action has no known result. */
+enum sophia_service_action_status
+sophia_service_action_status(const struct sophia_service_session *,
+                             unsigned *result);
 enum sophia_service_outcome
 sophia_service_outcome(const struct sophia_service_session *);
 /* Stops all use of the borrowed connection. The caller closes it. */

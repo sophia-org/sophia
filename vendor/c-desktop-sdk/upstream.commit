@@ -1,14 +1,14 @@
-tree 0c0ccccf2936b663bd035eb1db444df93b9f70d7
-parent 32a7dc6154b6c261d4dc707c21c5fd91c676ef18
-author Mason Austin Green <mason@greenm01.net> 1798638900 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798638900 -0500
+tree 532b8d3eea5df344cfd04416aeb1d52c51622ea1
+parent d4bcb6575b1f3a54930d9a02c2b0e2bd0b7568c6
+author Mason Austin Green <mason@greenm01.net> 1798646240 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798646240 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUNNRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIOUwD/UoqTvO1npB0gNoyXIiwI
- bSPMSs6KvsLdr5UEwB2TOEkBAJqGLhfHlEtIQC2F6s9STKlDX7/1EUSDrHV0Qbsz
- 09UM
- =w/BX
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUp4BsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJd+wD/eHjxUOP8h81DBLMWnNQD
+ gvEMsU4CJFFWaP7xqN75r2wBAJXJOpxtRbiqOSE1b0MUlNlgMNHEwmkX9zUDl/7s
+ 5nEL
+ =Kpf0
  -----END PGP SIGNATURE-----
 
-Refresh the service contract copy with the battery access rules (t110)
+Document the volume service and its actions (t110)

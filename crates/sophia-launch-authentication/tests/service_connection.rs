@@ -281,6 +281,7 @@ fn exchange(
         published |= match service {
             ServiceId::System => state.system.current().1 == SAMPLE,
             ServiceId::Battery => state.battery.current().1 == BATTERY,
+            ServiceId::Volume => unreachable!("revision 3 is not offered"),
         };
     }
     assert!(published);

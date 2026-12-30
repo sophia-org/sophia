@@ -7,14 +7,14 @@
 #define EPOCH 7
 struct record {
   char name[32];
-  unsigned char bytes[128];
+  unsigned char bytes[976];
   size_t size;
 };
-static struct record records[32];
+static struct record records[48];
 static size_t record_count;
 
 static void load(void) {
-  char line[512];
+  char line[2048];
   FILE *f = fopen("spec/golden/sophia-service-files-v1.records", "r");
   assert(f);
   while (fgets(line, sizeof line, f)) {
@@ -30,7 +30,7 @@ static void load(void) {
     ++record_count;
   }
   fclose(f);
-  assert(record_count == 29); /* A new record needs a check here. */
+  assert(record_count == 42); /* A new record needs a check here. */
 }
 static const struct record *golden(const char *name) {
   size_t i;
@@ -44,8 +44,9 @@ static int accepted(const char *name, const void *bytes, size_t size) {
   struct sophia_service_limits limits;
   struct sophia_service_facts facts;
   struct sophia_service_battery_facts battery;
+  struct sophia_service_volume_facts volume;
   struct sophia_service_event event;
-  uint64_t generation;
+  uint64_t generation, target;
   if (!strcmp(name, "limits"))
     return !sophia_service_decode_limits(bytes, size, EPOCH, &limits);
   if (!strncmp(name, "system_", 7))
@@ -55,6 +56,10 @@ static int accepted(const char *name, const void *bytes, size_t size) {
       strcmp(name, "battery_published"))
     return !sophia_service_decode_battery(bytes, size, EPOCH, &generation,
                                           &battery);
+  if (!strcmp(name, "volume_available") || !strcmp(name, "volume_linked") ||
+      !strcmp(name, "volume_waiting"))
+    return !sophia_service_decode_volume(bytes, size, EPOCH, &generation,
+                                         &target, &volume);
   return !sophia_service_decode_event(bytes, size, EPOCH, &event);
 }
 static struct sophia_service_facts full(void) {
@@ -197,6 +202,9 @@ static void golden_records_match(void) {
   assert(e.generation == 4 && !e.active);
 
   assert(!sophia_service_encode_negotiate(EPOCH, 11, out));
+  /* The same record, offering one revision more. */
+  assert(out[34] == 3);
+  out[34] = 2;
   assert(!memcmp(out, golden("negotiate_2")->bytes, 40));
   assert(!sophia_service_encode_submit(EPOCH, 11, 88, out));
   assert(!memcmp(out, golden("submit")->bytes, 24));
@@ -225,7 +233,7 @@ static void changed_and_shortened_records_are_refused(void) {
     ++cases;
   }
   fclose(f);
-  assert(cases == 90);
+  assert(cases == 125);
   for (i = 0; i < record_count; ++i)
     for (size = 0; size < records[i].size; ++size)
       assert(!accepted(records[i].name, records[i].bytes, size));
@@ -296,6 +304,153 @@ static void battery_values_outside_the_contract_are_not_encoded(void) {
   f.state = SOPHIA_SERVICE_WAITING;
   assert(!encodes_battery(f));
 }
+static struct sophia_service_volume_facts sound(void) {
+  struct sophia_service_volume_facts f;
+  memset(&f, 0, sizeof f);
+  f.state = SOPHIA_SERVICE_AVAILABLE;
+  f.output.present = f.output.can_change = 7;
+  f.output.default_device = 5;
+  f.output.level_permille = 420;
+  f.output.device_count = 2;
+  f.output.devices[0].id = 4;
+  strcpy(f.output.devices[0].name, "Speakers");
+  f.output.devices[1].id = 5;
+  strcpy(f.output.devices[1].name, "\xc3\x89" "couteurs");
+  f.input.present = SOPHIA_SERVICE_DEFAULT;
+  f.input.default_device = 5;
+  f.input.device_count = 1;
+  f.input.devices[0].id = 5;
+  strcpy(f.input.devices[0].name, "Microphone");
+  return f;
+}
+static int same_endpoint(const struct sophia_service_endpoint *a,
+                         const struct sophia_service_endpoint *b) {
+  size_t i;
+  for (i = 0; i < SOPHIA_SERVICE_VOLUME_DEVICES; ++i)
+    if (a->devices[i].id != b->devices[i].id ||
+        strcmp(a->devices[i].name, b->devices[i].name))
+      return 0;
+  return a->present == b->present && a->can_change == b->can_change &&
+         a->default_device == b->default_device &&
+         a->level_permille == b->level_permille && a->muted == b->muted &&
+         a->device_count == b->device_count;
+}
+static void volume_is(const char *name,
+                      struct sophia_service_volume_facts want) {
+  const struct record *r = golden(name);
+  struct sophia_service_volume_facts got;
+  uint64_t generation, target;
+  assert(!sophia_service_decode_volume(r->bytes, r->size, EPOCH, &generation,
+                                       &target, &got));
+  assert(generation == 6 && target == 2 && got.state == want.state &&
+         got.linked == want.linked &&
+         same_endpoint(&got.output, &want.output) &&
+         same_endpoint(&got.input, &want.input));
+}
+static void volume_snapshot_is(const char *name,
+                               struct sophia_service_volume_facts f) {
+  const struct record *r = golden(name);
+  unsigned char out[976];
+  assert(!sophia_service_encode_volume_snapshot(EPOCH, 11, 3, &f, out));
+  assert(r->size == sizeof out && !memcmp(out, r->bytes, sizeof out));
+}
+static struct sophia_service_action change(unsigned kind, unsigned value) {
+  struct sophia_service_action a;
+  memset(&a, 0, sizeof a);
+  a.change = (uint16_t)kind;
+  a.direction = SOPHIA_SERVICE_OUTPUT;
+  a.device = 5;
+  a.value = (uint16_t)value;
+  return a;
+}
+static void action_is(const char *name, struct sophia_service_action a) {
+  const struct record *r = golden(name);
+  unsigned char out[56];
+  assert(!sophia_service_encode_action(EPOCH, 11, 2, &a, out));
+  assert(r->size == sizeof out && !memcmp(out, r->bytes, sizeof out));
+}
+static void volume_records_match(void) {
+  struct sophia_service_volume_facts f = sound(), none;
+  struct sophia_service_event e;
+  unsigned char out[48];
+  volume_is("volume_available", f);
+  volume_snapshot_is("volume_snapshot", f);
+  f.linked = 1;
+  volume_is("volume_linked", f);
+  memset(&none, 0, sizeof none);
+  none.state = SOPHIA_SERVICE_WAITING;
+  volume_is("volume_waiting", none);
+  none.state = SOPHIA_SERVICE_UNSUPPORTED;
+  volume_snapshot_is("volume_snapshot_unsupported", none);
+  action_is("set_level", change(SOPHIA_SERVICE_SET_LEVEL, 375));
+  action_is("set_mute", change(SOPHIA_SERVICE_SET_MUTE, 1));
+  action_is("set_default", change(SOPHIA_SERVICE_SET_DEFAULT, 0));
+  assert(!sophia_service_encode_result(EPOCH, 11, 2, SOPHIA_SERVICE_DONE, out));
+  assert(!memcmp(out, golden("outcome_done")->bytes, sizeof out));
+
+  e = event("negotiated_volume_provider", SOPHIA_SERVICE_NEGOTIATED);
+  assert(e.revision == 3 && e.service == SOPHIA_SERVICE_VOLUME);
+  e = event("volume_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
+  assert(e.service == SOPHIA_SERVICE_VOLUME && e.generation == 6 &&
+         e.qid_path == 92);
+  e = event("perform", SOPHIA_SERVICE_PERFORM);
+  assert(e.action_id == 2 && e.action.change == SOPHIA_SERVICE_SET_LEVEL &&
+         e.action.direction == SOPHIA_SERVICE_OUTPUT && e.action.device == 5 &&
+         e.action.value == 375);
+  e = event("result_unknown", SOPHIA_SERVICE_ACTION_RESULT);
+  assert(e.submission == 11 && e.result == SOPHIA_SERVICE_NOT_KNOWN);
+}
+static int encodes_volume(const struct sophia_service_volume_facts *f) {
+  unsigned char out[976];
+  return !sophia_service_encode_volume_snapshot(EPOCH, 1, 1, f, out);
+}
+static int names_a_device(const char *name) {
+  struct sophia_service_volume_facts f = sound();
+  memset(f.input.devices[0].name, 0, sizeof f.input.devices[0].name);
+  memcpy(f.input.devices[0].name, name, strlen(name));
+  return encodes_volume(&f);
+}
+static void volume_values_outside_the_contract_are_not_encoded(void) {
+  struct sophia_service_volume_facts f = sound();
+  struct sophia_service_action a = change(SOPHIA_SERVICE_SET_LEVEL, 1000);
+  unsigned char out[56];
+  assert(encodes_volume(&f));
+#define REFUSES(edit)                                                          \
+  do {                                                                         \
+    f = sound();                                                               \
+    edit;                                                                      \
+    assert(!encodes_volume(&f));                                               \
+  } while (0)
+  REFUSES(f.output.device_count = f.input.device_count = 0);
+  REFUSES(f.state = SOPHIA_SERVICE_WAITING);
+  REFUSES(f.output.level_permille = 1001);
+  REFUSES(f.output.muted = 2);
+  REFUSES(f.output.default_device = 9);
+  REFUSES(f.output.present = 3; f.output.default_device = 0);
+  REFUSES(f.output.present = 6);
+  REFUSES(f.output.devices[0].id = 5);
+  REFUSES(f.output.devices[0].id = 0);
+  REFUSES(f.output.device_count = 9);
+  REFUSES(f.input.can_change = SOPHIA_SERVICE_LEVEL);
+  REFUSES(f.input.can_change = SOPHIA_SERVICE_MUTED);
+  REFUSES(f.linked = 1; f.output.default_device = 4);
+#undef REFUSES
+  assert(names_a_device("Mic \xe2\x82\xac \xf0\x9f\x8e\xa4"));
+  assert(!names_a_device("") && !names_a_device("a\nb"));
+  assert(!names_a_device("\xc2\x85") && !names_a_device("\x7f"));
+  assert(!names_a_device("\xc0\xaf") && !names_a_device("\xc3"));
+  assert(!names_a_device("\xed\xa0\x80") && !names_a_device("\xf5\x80\x80\x80"));
+  assert(!names_a_device("1234567890123456789012345678901234567890123456789"));
+
+  assert(!sophia_service_encode_action(EPOCH, 1, 1, &a, out));
+  a.value = 1001;
+  assert(sophia_service_encode_action(EPOCH, 1, 1, &a, out));
+  a = change(SOPHIA_SERVICE_SET_DEFAULT, 0);
+  a.device = 0;
+  assert(sophia_service_encode_action(EPOCH, 1, 1, &a, out));
+  assert(sophia_service_encode_result(EPOCH, 1, 1, SOPHIA_SERVICE_NOT_KNOWN,
+                                      out));
+}
 static int api(const char *line, unsigned profile, uint64_t *epoch) {
   return sophia_service_decode_api(line, strlen(line), (uint16_t)profile,
                                    epoch);
@@ -326,9 +481,11 @@ int main(void) {
   load();
   golden_records_match();
   battery_records_match();
+  volume_records_match();
   changed_and_shortened_records_are_refused();
   values_outside_the_contract_are_not_encoded();
   battery_values_outside_the_contract_are_not_encoded();
+  volume_values_outside_the_contract_are_not_encoded();
   the_api_line_is_exact();
   return 0;
 }

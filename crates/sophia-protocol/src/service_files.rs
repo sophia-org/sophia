@@ -3,8 +3,12 @@
 //! declared value rules. The export owns admission, epochs, demand and custody.
 use crate::BinaryCodecError;
 
-/// The newest revision. Revision 1 has only the `system` service.
-pub const SERVICE_FILE_REVISION: u16 = 2;
+mod volume;
+pub use volume::*;
+
+/// The newest revision with a layout. Revision 1 has only `system`, revision 2
+/// adds `battery` and revision 3 adds `volume` and its actions.
+pub const SERVICE_FILE_REVISION: u16 = 3;
 pub const SERVICE_FILE_HEADER_BYTES: usize = 32;
 pub const SERVICE_FILE_MAX_RECORD_BYTES: usize = 1024;
 pub const SERVICE_FILE_JOURNAL_RECORDS: u32 = 64;
@@ -47,14 +51,20 @@ pub enum ServiceFileKind {
     Limits = 1,
     System = 2,
     Battery = 3,
+    Volume = 4,
     Negotiated = 16,
     Refused = 17,
     Submitted = 18,
     ObjectPublished = 19,
+    ActionResult = 20,
     Demand = 32,
+    Perform = 33,
     Negotiate = 256,
     SystemSnapshot = 257,
     BatterySnapshot = 258,
+    VolumeSnapshot = 259,
+    VolumeAction = 260,
+    ActionOutcome = 261,
 }
 
 impl ServiceFileKind {
@@ -63,14 +73,20 @@ impl ServiceFileKind {
             1 => Self::Limits,
             2 => Self::System,
             3 => Self::Battery,
+            4 => Self::Volume,
             16 => Self::Negotiated,
             17 => Self::Refused,
             18 => Self::Submitted,
             19 => Self::ObjectPublished,
+            20 => Self::ActionResult,
             32 => Self::Demand,
+            33 => Self::Perform,
             256 => Self::Negotiate,
             257 => Self::SystemSnapshot,
             258 => Self::BatterySnapshot,
+            259 => Self::VolumeSnapshot,
+            260 => Self::VolumeAction,
+            261 => Self::ActionOutcome,
             _ => return Err(BinaryCodecError::UnknownMessageKind(value as u16)),
         })
     }
@@ -78,10 +94,11 @@ impl ServiceFileKind {
     pub const fn body_bytes(self) -> usize {
         match self {
             Self::Negotiated | Self::Refused | Self::Negotiate => 8,
-            Self::Submitted | Self::Demand => 16,
-            Self::ObjectPublished => 24,
+            Self::Submitted | Self::Demand | Self::ActionResult | Self::ActionOutcome => 16,
+            Self::ObjectPublished | Self::Perform | Self::VolumeAction => 24,
             Self::Limits | Self::Battery | Self::BatterySnapshot => 32,
             Self::System | Self::SystemSnapshot => 56,
+            Self::Volume | Self::VolumeSnapshot => VOLUME_BODY_BYTES,
         }
     }
 
@@ -406,6 +423,8 @@ fn get_system(body: &[u8]) -> Result<ServiceState<SystemFacts>, BinaryCodecError
     get_state(body, facts, |facts| facts.validate())
 }
 
+// A volume record is about a kilobyte, and one exists at a time for each open.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceFileObject {
     Limits(ServiceFileLimits),
@@ -417,6 +436,12 @@ pub enum ServiceFileObject {
         generation: u64,
         state: ServiceState<BatteryFacts>,
     },
+    Volume {
+        generation: u64,
+        /// Changes with the devices, a default or the provider, not a level.
+        target_generation: u64,
+        state: ServiceState<VolumeFacts>,
+    },
 }
 
 pub fn encode_service_file_object(
@@ -427,6 +452,7 @@ pub fn encode_service_file_object(
         ServiceFileObject::Limits(_) => ServiceFileKind::Limits,
         ServiceFileObject::System { .. } => ServiceFileKind::System,
         ServiceFileObject::Battery { .. } => ServiceFileKind::Battery,
+        ServiceFileObject::Volume { .. } => ServiceFileKind::Volume,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -455,6 +481,16 @@ pub fn encode_service_file_object(
             put(body, 0, 8, generation);
             put_battery(body, state)?;
         }
+        ServiceFileObject::Volume {
+            generation,
+            target_generation,
+            state,
+        } => {
+            require(generation != 0 && target_generation != 0)?;
+            put(body, 0, 8, generation);
+            put(body, 24, 8, target_generation);
+            put_volume(body, state)?;
+        }
     }
     Ok(bytes)
 }
@@ -477,6 +513,15 @@ pub fn decode_service_file_object(
             limits.validate()?;
             ServiceFileObject::Limits(limits)
         }
+        ServiceFileKind::Volume => {
+            let (generation, target_generation) = (get(body, 0, 8), get(body, 24, 8));
+            require(generation != 0 && target_generation != 0)?;
+            ServiceFileObject::Volume {
+                generation,
+                target_generation,
+                state: get_volume(body)?,
+            }
+        }
         ServiceFileKind::System | ServiceFileKind::Battery => {
             let generation = get(body, 0, 8);
             require(generation != 0)?;
@@ -497,6 +542,8 @@ pub fn decode_service_file_object(
     Ok((header, object))
 }
 
+// A volume record is about a kilobyte, and one exists at a time for each open.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceFileCandidate {
     /// An empty or unsupported range is valid here. The export refuses it.
@@ -512,6 +559,20 @@ pub enum ServiceFileCandidate {
         demand_generation: u64,
         state: ServiceState<BatteryFacts>,
     },
+    VolumeSnapshot {
+        demand_generation: u64,
+        state: ServiceState<VolumeFacts>,
+    },
+    /// From a reader. It names the target generation that the reader showed.
+    VolumeAction {
+        target_generation: u64,
+        action: VolumeAction,
+    },
+    /// From a provider, once for each `Perform`. Never `Unknown`.
+    ActionOutcome {
+        action_id: u64,
+        outcome: ActionOutcome,
+    },
 }
 
 pub fn encode_service_file_candidate(
@@ -523,6 +584,9 @@ pub fn encode_service_file_candidate(
         ServiceFileCandidate::Negotiate { .. } => ServiceFileKind::Negotiate,
         ServiceFileCandidate::SystemSnapshot { .. } => ServiceFileKind::SystemSnapshot,
         ServiceFileCandidate::BatterySnapshot { .. } => ServiceFileKind::BatterySnapshot,
+        ServiceFileCandidate::VolumeSnapshot { .. } => ServiceFileKind::VolumeSnapshot,
+        ServiceFileCandidate::VolumeAction { .. } => ServiceFileKind::VolumeAction,
+        ServiceFileCandidate::ActionOutcome { .. } => ServiceFileKind::ActionOutcome,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -556,6 +620,27 @@ pub fn encode_service_file_candidate(
             put(body, 0, 8, demand_generation);
             put_battery(body, state)?;
         }
+        ServiceFileCandidate::VolumeSnapshot {
+            demand_generation,
+            state,
+        } => {
+            require(demand_generation != 0)?;
+            put(body, 0, 8, demand_generation);
+            put_volume(body, state)?;
+        }
+        ServiceFileCandidate::VolumeAction {
+            target_generation,
+            action,
+        } => {
+            require(target_generation != 0)?;
+            put(body, 0, 8, target_generation);
+            put_action(body, action)?;
+        }
+        ServiceFileCandidate::ActionOutcome { action_id, outcome } => {
+            require(action_id != 0 && outcome != ActionOutcome::Unknown)?;
+            put(body, 0, 8, action_id);
+            put(body, 8, 2, outcome as u64);
+        }
     }
     Ok(bytes)
 }
@@ -571,6 +656,27 @@ pub fn decode_service_file_candidate(
                 minimum_revision: get(body, 0, 2) as u16,
                 maximum_revision: get(body, 2, 2) as u16,
             }
+        }
+        ServiceFileKind::VolumeSnapshot => {
+            let demand_generation = get(body, 0, 8);
+            require(demand_generation != 0 && get(body, 24, 8) == 0)?;
+            ServiceFileCandidate::VolumeSnapshot {
+                demand_generation,
+                state: get_volume(body)?,
+            }
+        }
+        ServiceFileKind::VolumeAction => {
+            let target_generation = get(body, 0, 8);
+            require(target_generation != 0)?;
+            ServiceFileCandidate::VolumeAction {
+                target_generation,
+                action: get_action(body)?,
+            }
+        }
+        ServiceFileKind::ActionOutcome => {
+            let (action_id, outcome) = (get(body, 0, 8), get_outcome(body)?);
+            require(action_id != 0 && outcome != ActionOutcome::Unknown)?;
+            ServiceFileCandidate::ActionOutcome { action_id, outcome }
         }
         ServiceFileKind::SystemSnapshot | ServiceFileKind::BatterySnapshot => {
             let demand_generation = get(body, 0, 8);
@@ -598,6 +704,8 @@ pub enum ServiceId {
     System = 1,
     /// Needs revision 2.
     Battery = 2,
+    /// Needs revision 3.
+    Volume = 3,
 }
 
 impl ServiceId {
@@ -610,6 +718,7 @@ impl ServiceId {
         match self {
             Self::System => ServiceFileKind::System,
             Self::Battery => ServiceFileKind::Battery,
+            Self::Volume => ServiceFileKind::Volume,
         }
     }
 }
@@ -642,6 +751,16 @@ pub enum ServiceFileEvent {
         generation: u64,
         active: bool,
     },
+    /// To a reader, once for each accepted action.
+    ActionResult {
+        submission_id: u64,
+        outcome: ActionOutcome,
+    },
+    /// To a provider. Session numbers actions within the connection.
+    Perform {
+        action_id: u64,
+        action: VolumeAction,
+    },
 }
 
 pub fn encode_service_file_event(
@@ -655,6 +774,8 @@ pub fn encode_service_file_event(
         ServiceFileEvent::Submitted { .. } => ServiceFileKind::Submitted,
         ServiceFileEvent::ObjectPublished { .. } => ServiceFileKind::ObjectPublished,
         ServiceFileEvent::Demand { .. } => ServiceFileKind::Demand,
+        ServiceFileEvent::ActionResult { .. } => ServiceFileKind::ActionResult,
+        ServiceFileEvent::Perform { .. } => ServiceFileKind::Perform,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -702,6 +823,19 @@ pub fn encode_service_file_event(
             put(body, 0, 8, generation);
             put(body, 8, 2, u64::from(active));
         }
+        ServiceFileEvent::ActionResult {
+            submission_id,
+            outcome,
+        } => {
+            require(submission_id != 0)?;
+            put(body, 0, 8, submission_id);
+            put(body, 8, 2, outcome as u64);
+        }
+        ServiceFileEvent::Perform { action_id, action } => {
+            require(action_id != 0)?;
+            put(body, 0, 8, action_id);
+            put_action(body, action)?;
+        }
     }
     Ok(bytes)
 }
@@ -718,6 +852,9 @@ pub fn decode_service_file_event(
                 (1, 1) => ServiceProfile::Provider(ServiceId::System),
                 (1, 2) if revision >= ServiceId::Battery.revision() => {
                     ServiceProfile::Provider(ServiceId::Battery)
+                }
+                (1, 3) if revision >= ServiceId::Volume.revision() => {
+                    ServiceProfile::Provider(ServiceId::Volume)
                 }
                 (2, 0) => ServiceProfile::Reader,
                 _ => return Err(invalid()),
@@ -742,6 +879,7 @@ pub fn decode_service_file_event(
             let service = match get(body, 0, 8) {
                 2 => ServiceId::System,
                 3 => ServiceId::Battery,
+                4 => ServiceId::Volume,
                 _ => return Err(invalid()),
             };
             require(generation != 0 && qid_path != 0)?;
@@ -757,6 +895,22 @@ pub fn decode_service_file_event(
             ServiceFileEvent::Demand {
                 generation,
                 active: active == 1,
+            }
+        }
+        ServiceFileKind::ActionResult => {
+            let submission_id = get(body, 0, 8);
+            require(submission_id != 0)?;
+            ServiceFileEvent::ActionResult {
+                submission_id,
+                outcome: get_outcome(body)?,
+            }
+        }
+        ServiceFileKind::Perform => {
+            let action_id = get(body, 0, 8);
+            require(action_id != 0)?;
+            ServiceFileEvent::Perform {
+                action_id,
+                action: get_action(body)?,
             }
         }
         _ => return Err(invalid()),

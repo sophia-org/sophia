@@ -15,9 +15,12 @@ extern "C" {
 #define SOPHIA_SERVICE_RECORD_BYTES 1024u
 #define SOPHIA_SERVICE_SNAPSHOT_BYTES 88u
 #define SOPHIA_SERVICE_BATTERY_SNAPSHOT_BYTES 64u
-/* The newest revision. Battery needs revision 2. */
-#define SOPHIA_SERVICE_REVISION 2u
-/* The least time between two accepted candidates. */
+#define SOPHIA_SERVICE_VOLUME_SNAPSHOT_BYTES 976u
+#define SOPHIA_SERVICE_ACTION_BYTES 56u
+#define SOPHIA_SERVICE_OUTCOME_BYTES 48u
+/* The newest revision. Battery needs revision 2, and volume revision 3. */
+#define SOPHIA_SERVICE_REVISION 3u
+/* The least time between two accepted `system` or `battery` snapshots. */
 #define SOPHIA_SERVICE_INTERVAL_MS 1000u
 /* How long a `system` value may go unreplaced before Session withdraws it. */
 #define SOPHIA_SERVICE_SILENCE_MS 3000u
@@ -25,19 +28,37 @@ extern "C" {
 #define SOPHIA_SERVICE_BATTERY_SILENCE_MS 30000u
 /* The longest a `battery` provider may wait before it submits again. */
 #define SOPHIA_SERVICE_BATTERY_REFRESH_MS 10000u
+/* The same three for `volume`. */
+#define SOPHIA_SERVICE_VOLUME_INTERVAL_MS 100u
+#define SOPHIA_SERVICE_VOLUME_SILENCE_MS 30000u
+#define SOPHIA_SERVICE_VOLUME_REFRESH_MS 10000u
+/* How long a provider has to answer an action. */
+#define SOPHIA_SERVICE_ACTION_TIMEOUT_MS 2000u
+/* The most devices in one direction, and the longest name. */
+#define SOPHIA_SERVICE_VOLUME_DEVICES 8u
+#define SOPHIA_SERVICE_VOLUME_NAME_BYTES 48u
 
 enum sophia_service_kind {
   SOPHIA_SERVICE_NEGOTIATED = 16,
   SOPHIA_SERVICE_REFUSED = 17,
   SOPHIA_SERVICE_SUBMITTED = 18,
   SOPHIA_SERVICE_OBJECT_PUBLISHED = 19,
+  SOPHIA_SERVICE_ACTION_RESULT = 20,
   SOPHIA_SERVICE_DEMAND = 32,
+  SOPHIA_SERVICE_PERFORM = 33,
   SOPHIA_SERVICE_NEGOTIATE = 256,
   SOPHIA_SERVICE_SYSTEM_SNAPSHOT = 257,
-  SOPHIA_SERVICE_BATTERY_SNAPSHOT = 258
+  SOPHIA_SERVICE_BATTERY_SNAPSHOT = 258,
+  SOPHIA_SERVICE_VOLUME_SNAPSHOT = 259,
+  SOPHIA_SERVICE_VOLUME_ACTION = 260,
+  SOPHIA_SERVICE_ACTION_OUTCOME = 261
 };
 /* A provider serves one of these. A reader's service is zero. */
-enum sophia_service_id { SOPHIA_SERVICE_SYSTEM = 1, SOPHIA_SERVICE_BATTERY = 2 };
+enum sophia_service_id {
+  SOPHIA_SERVICE_SYSTEM = 1,
+  SOPHIA_SERVICE_BATTERY = 2,
+  SOPHIA_SERVICE_VOLUME = 3
+};
 /* Session fixes the profile before launch. */
 enum sophia_service_profile {
   SOPHIA_SERVICE_PROVIDER = 1,
@@ -87,6 +108,60 @@ struct sophia_service_battery_facts {
   /* Until empty while discharging, or until full while charging. */
   uint32_t time_left_seconds;
 };
+/* Bits of an endpoint's `present` and `can_change`. */
+enum sophia_service_volume_fact {
+  SOPHIA_SERVICE_LEVEL = 1,
+  SOPHIA_SERVICE_MUTED = 2,
+  SOPHIA_SERVICE_DEFAULT = 4
+};
+/* A device that the host can make its default. Its nonzero identifier is good
+ * for one direction, while the same provider stays connected. */
+struct sophia_service_device {
+  uint32_t id;
+  /* 1 to 48 bytes of UTF-8 without control characters, then zeros. It can name
+   * a person. */
+  char name[SOPHIA_SERVICE_VOLUME_NAME_BYTES + 1];
+};
+/* The default device of one direction, and those that could replace it. A fact
+ * without its bit is one the host does not have: never show it as zero. */
+struct sophia_service_endpoint {
+  uint32_t present, can_change;
+  uint32_t default_device;
+  uint16_t level_permille; /* The host's own control. Not decibels. */
+  uint16_t muted;          /* No proof that a microphone is off. */
+  uint16_t device_count;
+  struct sophia_service_device devices[SOPHIA_SERVICE_VOLUME_DEVICES];
+};
+/* Everything but `state` is zero unless it is available. */
+struct sophia_service_volume_facts {
+  uint16_t state;
+  uint16_t linked; /* One default serves both, so a choice changes both. */
+  struct sophia_service_endpoint output, input;
+};
+enum sophia_service_direction {
+  SOPHIA_SERVICE_OUTPUT = 1,
+  SOPHIA_SERVICE_INPUT = 2
+};
+enum sophia_service_change {
+  SOPHIA_SERVICE_SET_LEVEL = 1,  /* `value` is up to 1000. */
+  SOPHIA_SERVICE_SET_MUTE = 2,   /* `value` is zero or one. */
+  SOPHIA_SERVICE_SET_DEFAULT = 3 /* `value` is zero. */
+};
+/* States a final value. The contract has no toggle or step. */
+struct sophia_service_action {
+  uint16_t change, direction;
+  uint32_t device;
+  uint16_t value;
+};
+/* How an action ended. It never says what the state now is. */
+enum sophia_service_result {
+  SOPHIA_SERVICE_DONE = 1,        /* The host accepted the request. */
+  SOPHIA_SERVICE_NOT_DONE = 2,    /* Refused: nothing was attempted. */
+  SOPHIA_SERVICE_FAILED = 3,      /* The host reported an error. */
+  SOPHIA_SERVICE_NOT_KNOWN = 4    /* No answer came, and the change may have
+                                   * happened. Do not repeat it. Only Session
+                                   * reports this. */
+};
 /* The two limits an owner may choose. The rest are fixed, and checked. */
 struct sophia_service_limits {
   uint32_t assembly_timeout_ms, ack_progress_timeout_ms;
@@ -94,7 +169,7 @@ struct sophia_service_limits {
 /* Fields outside an event's own kind are zero. */
 struct sophia_service_event {
   uint64_t sequence;
-  uint64_t submission; /* Submitted */
+  uint64_t submission; /* Submitted, ActionResult */
   uint64_t generation; /* ObjectPublished, Demand */
   uint64_t qid_path;   /* ObjectPublished */
   uint16_t kind;
@@ -103,6 +178,9 @@ struct sophia_service_event {
   uint16_t service;        /* Negotiated by a provider, ObjectPublished */
   uint16_t candidate_kind; /* Submitted */
   uint16_t active;         /* Demand */
+  uint16_t result;         /* ActionResult */
+  uint64_t action_id;      /* Perform */
+  struct sophia_service_action action; /* Perform */
 };
 
 /* Checks the whole `api` file against the expected profile. */
@@ -116,6 +194,11 @@ int sophia_service_decode_system(const void *, size_t, uint64_t epoch,
 int sophia_service_decode_battery(const void *, size_t, uint64_t epoch,
                                   uint64_t *generation,
                                   struct sophia_service_battery_facts *);
+/* An action must name `target`. It changes with the devices, a default or the
+ * provider, but not with a level. */
+int sophia_service_decode_volume(const void *, size_t, uint64_t epoch,
+                                 uint64_t *generation, uint64_t *target,
+                                 struct sophia_service_volume_facts *);
 int sophia_service_decode_event(const void *, size_t, uint64_t epoch,
                                 struct sophia_service_event *);
 /* Offers every revision up to SOPHIA_SERVICE_REVISION. */
@@ -129,6 +212,18 @@ int sophia_service_encode_snapshot(uint64_t epoch, uint64_t submission,
 int sophia_service_encode_battery_snapshot(
     uint64_t epoch, uint64_t submission, uint64_t demand,
     const struct sophia_service_battery_facts *, unsigned char out[64]);
+int sophia_service_encode_volume_snapshot(
+    uint64_t epoch, uint64_t submission, uint64_t demand,
+    const struct sophia_service_volume_facts *, unsigned char out[976]);
+/* `target` is that of the object that the client showed. */
+int sophia_service_encode_action(uint64_t epoch, uint64_t submission,
+                                 uint64_t target,
+                                 const struct sophia_service_action *,
+                                 unsigned char out[56]);
+/* Answers one Perform. NOT_KNOWN is not a provider's to report. */
+int sophia_service_encode_result(uint64_t epoch, uint64_t submission,
+                                 uint64_t action_id, unsigned result,
+                                 unsigned char out[48]);
 /* The control that transfers custody of one assembled candidate. */
 int sophia_service_encode_submit(uint64_t epoch, uint64_t submission,
                                  uint32_t length, unsigned char out[24]);

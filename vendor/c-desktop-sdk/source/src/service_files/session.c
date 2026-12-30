@@ -1,6 +1,9 @@
 #include "../sophia_service_session.h"
 #include <string.h>
-enum { API, LIMITS, EVENTS, ACK, SUBMIT, TRANSACTION, SYSTEM, BATTERY };
+enum { API, LIMITS, EVENTS, ACK, SUBMIT, TRANSACTION, SYSTEM, BATTERY, VOLUME };
+enum { SERVICES = 3 };
+/* What the candidate being sent is. */
+enum { OFFER, SNAPSHOT, ACTION, ANSWER };
 /* RECEIPT waits for the receipt and for its acknowledgement to be accepted. */
 enum { IDLE, WALK, OPEN, READ, WRITE, COMMIT, RECEIPT, CLUNK };
 /* Between offers while an earlier provider connection has yet to end. */
@@ -9,9 +12,12 @@ enum { IDLE, WALK, OPEN, READ, WRITE, COMMIT, RECEIPT, CLUNK };
  * wait at once, so this only covers one read too late to be announced again. */
 #define LOCKED_RETRY_MS 10000u
 #define NEVER UINT64_MAX
+/* The wire's numbers, whatever the host's own are. */
+#define WIRE_EACCES 13u
+#define WIRE_EINVAL 22u
 static const char *const names[] = {"api",    "limits",      "events",
                                     "ack",    "submit",      "transaction",
-                                    "system", "battery"};
+                                    "system", "battery",     "volume"};
 
 static uint64_t after(const struct sophia_service_session *s, uint64_t delay) {
   return s->now > NEVER - delay ? NEVER : s->now + delay;
@@ -61,7 +67,10 @@ static void stage(struct sophia_service_session *s, size_t length) {
 static void pause(struct sophia_service_session *s) {
   /* Session's interval began before now. One more millisecond covers a
    * caller's clock that rounds down. */
-  s->interval_end = after(s, SOPHIA_SERVICE_INTERVAL_MS + 1);
+  s->interval_end = after(s, (s->service == SOPHIA_SERVICE_VOLUME
+                                  ? SOPHIA_SERVICE_VOLUME_INTERVAL_MS
+                                  : SOPHIA_SERVICE_INTERVAL_MS) +
+                                 1);
 }
 static uint32_t bounded(size_t count, uint32_t iounit) {
   return count < iounit ? (uint32_t)count : iounit;
@@ -77,7 +86,7 @@ static int behind(const struct sophia_service_progress *p) {
 /* Begins the next read that is due. Returns whether there was one. */
 static int read_next(struct sophia_service_session *s) {
   unsigned i;
-  for (i = 0; i < 2; ++i) {
+  for (i = 0; i < SERVICES; ++i) {
     struct sophia_service_progress *p = &s->progress[i];
     if (behind(p) && (p->retry_at == NEVER || s->now >= p->retry_at)) {
       p->expected = p->announced;
@@ -177,7 +186,7 @@ static int observe(struct sophia_service_session *s,
         e->candidate_kind != (s->buffer[6] | s->buffer[7] << 8))
       return SOPHIA_SERVICE_PROTOCOL;
     s->receipt = e->sequence;
-    if (s->ready) {
+    if (s->sending == SNAPSHOT) {
       s->outcome = SOPHIA_SERVICE_ACCEPTED;
       pause(s);
     }
@@ -187,6 +196,7 @@ static int observe(struct sophia_service_session *s,
         e->service != s->service)
       return SOPHIA_SERVICE_PROTOCOL;
     s->negotiated = 1;
+    s->revision = e->revision;
     return 0;
   case SOPHIA_SERVICE_REFUSED:
     return s->negotiated || !s->receipt ? SOPHIA_SERVICE_PROTOCOL
@@ -203,6 +213,22 @@ static int observe(struct sophia_service_session *s,
       return SOPHIA_SERVICE_PROTOCOL;
     p->announced = e->generation;
     p->retry_at = NEVER;
+    return 0;
+  case SOPHIA_SERVICE_ACTION_RESULT:
+    if (s->action_status != SOPHIA_SERVICE_ACTION_PENDING ||
+        e->submission != s->action ||
+        (s->submission == s->action && !s->receipt))
+      return SOPHIA_SERVICE_PROTOCOL;
+    s->action_status = SOPHIA_SERVICE_ACTION_ENDED;
+    s->action_result = e->result;
+    return 0;
+  case SOPHIA_SERVICE_PERFORM:
+    if (!provider || s->revision < 3)
+      return SOPHIA_SERVICE_PROTOCOL;
+    /* Session has at most one outstanding. A new one means that it gave up on
+     * the last. */
+    s->perform_id = e->action_id;
+    s->perform = e->action;
     return 0;
   default:
     return SOPHIA_SERVICE_PROTOCOL;
@@ -288,8 +314,12 @@ static int finish_read(struct sophia_service_session *s) {
     e = s->file == SYSTEM
             ? sophia_service_decode_system(s->buffer, s->length, s->epoch,
                                            &generation, &s->system)
-            : sophia_service_decode_battery(s->buffer, s->length, s->epoch,
-                                            &generation, &s->battery);
+        : s->file == BATTERY
+            ? sophia_service_decode_battery(s->buffer, s->length, s->epoch,
+                                            &generation, &s->battery)
+            : sophia_service_decode_volume(s->buffer, s->length, s->epoch,
+                                           &generation, &s->volume_target,
+                                           &s->volume);
     /* It may be newer than the announcement that prompted the read, never
      * older. One made since then prompts another read. */
     if (!e && generation < progress_of(s)->expected)
@@ -307,6 +337,25 @@ static int finish_read(struct sophia_service_session *s) {
 static int commit_refused(struct sophia_service_session *s, uint32_t error) {
   if (s->receipt)
     return remote_error(s, error);
+  if (s->sending == ACTION) {
+    if (error == SOPHIA_9P_EAGAIN)
+      s->action_status = SOPHIA_SERVICE_ACTION_BUSY;
+    else if (error == SOPHIA_9P_ESTALE)
+      s->action_status = SOPHIA_SERVICE_ACTION_STALE;
+    else if (error == WIRE_EACCES || error == WIRE_EINVAL)
+      s->action_status = SOPHIA_SERVICE_ACTION_NOT_ALLOWED;
+    else
+      return remote_error(s, error);
+    s->step = CLUNK;
+    return 0;
+  }
+  if (s->sending == ANSWER) {
+    if (error != SOPHIA_9P_ESTALE)
+      return remote_error(s, error);
+    /* Session stopped waiting for it and reported that nothing is known. */
+    s->step = CLUNK;
+    return 0;
+  }
   if (!s->ready && error == SOPHIA_9P_EAGAIN) {
     s->retry_at = after(s, NEGOTIATE_RETRY_MS);
     return 0;
@@ -435,8 +484,7 @@ int sophia_service_init(struct sophia_service_session *s,
       wire->capacity > SOPHIA_9P_REQUESTS || wire->fid_limit < 5 ||
       wire->msize < 512 || wire->msize > 65536 ||
       (profile == SOPHIA_SERVICE_PROVIDER
-           ? service != SOPHIA_SERVICE_SYSTEM &&
-                 service != SOPHIA_SERVICE_BATTERY
+           ? service < SOPHIA_SERVICE_SYSTEM || service > SOPHIA_SERVICE_VOLUME
            : profile != SOPHIA_SERVICE_READER || service))
     return SOPHIA_SERVICE_INVALID;
   bytes = sophia_9p_storage_bytes(wire->offered, wire->capacity);
@@ -453,7 +501,8 @@ int sophia_service_init(struct sophia_service_session *s,
   s->root = root;
   s->profile = profile;
   s->service = service;
-  s->progress[0].retry_at = s->progress[1].retry_at = NEVER;
+  for (i = 0; i < SERVICES; ++i)
+    s->progress[i].retry_at = NEVER;
   s->now = now;
   s->deadline = deadline;
   s->ack_due = NEVER;
@@ -510,7 +559,7 @@ int sophia_service_next_wake(const struct sophia_service_session *s,
   if (!s || !out || s->error)
     return 0;
   at = least(expiry(s), s->retry_at);
-  for (i = 0; i < 2; ++i)
+  for (i = 0; i < SERVICES; ++i)
     if (behind(&s->progress[i]))
       at = least(at, s->progress[i].retry_at);
   if (at == NEVER)
@@ -552,6 +601,16 @@ int sophia_service_battery(const struct sophia_service_session *s,
   *out = s->battery;
   return 1;
 }
+int sophia_service_volume(const struct sophia_service_session *s,
+                          uint64_t *generation, uint64_t *target,
+                          struct sophia_service_volume_facts *out) {
+  if (!s || !generation || !target || !out || s->error || !s->progress[2].has)
+    return 0;
+  *generation = s->progress[2].fetched;
+  *target = s->volume_target;
+  *out = s->volume;
+  return 1;
+}
 /* Whether a candidate for `service` may be sent now. */
 static int admit(struct sophia_service_session *s, unsigned service,
                  uint64_t demand, uint64_t now) {
@@ -566,14 +625,20 @@ static int admit(struct sophia_service_session *s, unsigned service,
     return SOPHIA_SERVICE_STALE;
   return now < s->interval_end ? SOPHIA_SERVICE_BUSY : 0;
 }
-static int offer(struct sophia_service_session *s, uint64_t demand,
-                 size_t length) {
+/* The candidate is already in the buffer. */
+static int send(struct sophia_service_session *s, unsigned sending,
+                size_t length) {
   int e;
-  s->outcome = SOPHIA_SERVICE_PENDING;
-  s->answering = demand;
+  s->sending = sending;
   stage(s, length);
   e = drive(s);
   return e ? fail(s, e) : 0;
+}
+static int offer(struct sophia_service_session *s, uint64_t demand,
+                 size_t length) {
+  s->outcome = SOPHIA_SERVICE_PENDING;
+  s->answering = demand;
+  return send(s, SNAPSHOT, length);
 }
 int sophia_service_publish(struct sophia_service_session *s, uint64_t demand,
                            const struct sophia_service_facts *facts,
@@ -596,6 +661,67 @@ int sophia_service_publish_battery(
                                              demand, facts, s->buffer))
     return SOPHIA_SERVICE_INVALID;
   return offer(s, demand, SOPHIA_SERVICE_BATTERY_SNAPSHOT_BYTES);
+}
+int sophia_service_publish_volume(
+    struct sophia_service_session *s, uint64_t demand,
+    const struct sophia_service_volume_facts *facts, uint64_t now) {
+  int e = admit(s, SOPHIA_SERVICE_VOLUME, demand, now);
+  if (e)
+    return e;
+  if (sophia_service_encode_volume_snapshot(s->epoch, s->submission + 1, demand,
+                                            facts, s->buffer))
+    return SOPHIA_SERVICE_INVALID;
+  return offer(s, demand, SOPHIA_SERVICE_VOLUME_SNAPSHOT_BYTES);
+}
+int sophia_service_perform(const struct sophia_service_session *s, uint64_t *id,
+                           struct sophia_service_action *out) {
+  if (!s || !id || !out || s->error || !s->perform_id)
+    return 0;
+  *id = s->perform_id;
+  *out = s->perform;
+  return 1;
+}
+int sophia_service_answer(struct sophia_service_session *s, uint64_t id,
+                          unsigned result, uint64_t now) {
+  int e = advance(s, now);
+  if (e)
+    return e;
+  if (!id || id != s->perform_id)
+    return SOPHIA_SERVICE_STALE;
+  if (!s->ready || s->step != IDLE)
+    return SOPHIA_SERVICE_BUSY;
+  if (sophia_service_encode_result(s->epoch, s->submission + 1, id, result,
+                                   s->buffer))
+    return SOPHIA_SERVICE_INVALID;
+  s->perform_id = 0;
+  return send(s, ANSWER, SOPHIA_SERVICE_OUTCOME_BYTES);
+}
+int sophia_service_act(struct sophia_service_session *s, uint64_t target,
+                       const struct sophia_service_action *action,
+                       uint64_t now) {
+  int e = advance(s, now);
+  if (e)
+    return e;
+  if (s->profile != SOPHIA_SERVICE_READER || (s->ready && s->revision < 3))
+    return SOPHIA_SERVICE_INVALID;
+  if (s->action_status == SOPHIA_SERVICE_ACTION_PENDING || !s->ready ||
+      s->step != IDLE)
+    return SOPHIA_SERVICE_BUSY;
+  if (sophia_service_encode_action(s->epoch, s->submission + 1, target, action,
+                                   s->buffer))
+    return SOPHIA_SERVICE_INVALID;
+  s->action = s->submission + 1;
+  s->action_status = SOPHIA_SERVICE_ACTION_PENDING;
+  return send(s, ACTION, SOPHIA_SERVICE_ACTION_BYTES);
+}
+enum sophia_service_action_status
+sophia_service_action_status(const struct sophia_service_session *s,
+                             unsigned *result) {
+  if (!s || s->error)
+    return SOPHIA_SERVICE_ACTION_NONE;
+  if (result && s->action_status == SOPHIA_SERVICE_ACTION_ENDED)
+    *result = s->action_result;
+  return s->action_status;
 }
 enum sophia_service_outcome
 sophia_service_outcome(const struct sophia_service_session *s) {
