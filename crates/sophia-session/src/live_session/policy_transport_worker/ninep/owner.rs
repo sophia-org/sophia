@@ -20,9 +20,9 @@ const ROOT_ENTRIES: &[(&[u8], Node)] = &[
     (b"ack", Node::Ack),
     (b"status", Node::Status),
     // Keep the optional private entries last so public cookies stay fixed.
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     (b"policy", Node::Policy),
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     (b"checkpoint", Node::Checkpoint),
 ];
 
@@ -37,9 +37,9 @@ pub(in super::super) enum Node {
     Submit,
     Ack,
     Status,
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     Policy,
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     Checkpoint,
 }
 pub(in super::super) struct Snapshot {
@@ -51,9 +51,9 @@ pub(in super::super) enum Handle {
     Status(Box<str>),
     Snapshot(Arc<Snapshot>),
     Transaction(u64),
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     Pinned(Arc<[u8]>),
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     Upload(checkpoint::Upload),
 }
 
@@ -71,9 +71,9 @@ pub(in super::super) struct WmFiles<C> {
     connection: Option<ConnectionId>,
     attached: bool,
     revoked: bool,
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     policy: Option<Arc<[u8]>>,
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     pub(super) checkpoint: Option<checkpoint::Checkpoint>,
     qids: WmQids,
     base: u64,
@@ -128,9 +128,9 @@ impl<C: PolicyFileCodec> WmFiles<C> {
             connection: None,
             attached: false,
             revoked: false,
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             policy: None,
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             checkpoint: None,
             qids,
             base,
@@ -170,7 +170,7 @@ impl<C: PolicyFileCodec> WmFiles<C> {
     }
     // Only the authenticated private fixture can supply a policy. One
     // immutable value lives for this connection epoch, including across opens.
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     pub(super) fn with_policy(mut self, policy: Option<Arc<[u8]>>) -> Result<Self, String> {
         if policy
             .as_ref()
@@ -183,7 +183,7 @@ impl<C: PolicyFileCodec> WmFiles<C> {
     }
 
     fn entries(&self) -> &'static [(&'static [u8], Node)] {
-        #[cfg(any(test, target_os = "macos"))]
+        #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
         if self.checkpoint.is_none() {
             let private = usize::from(self.policy.is_some());
             return &ROOT_ENTRIES[..ROOT_ENTRIES.len() - 2 + private];
@@ -213,7 +213,7 @@ impl<C: PolicyFileCodec> WmFiles<C> {
     }
     pub(super) fn revoke(&mut self) {
         self.revoked = true;
-        #[cfg(any(test, target_os = "macos"))]
+        #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
         {
             self.policy.take();
             self.checkpoint.take();
@@ -451,11 +451,11 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
             qid_path = *id;
         }
         let size = match (node, handle) {
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             (Node::Policy, _) => self.policy.as_ref().map_or(0, |p| p.len() as u64),
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             (Node::Checkpoint, Some(Handle::Pinned(bytes))) => bytes.len() as u64,
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             (Node::Checkpoint, _) => self
                 .checkpoint
                 .as_ref()
@@ -497,7 +497,7 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
             qid_version: 0,
             permissions: match node {
                 Node::Root => 0o500,
-                #[cfg(any(test, target_os = "macos"))]
+                #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
                 Node::Checkpoint => 0o600,
                 Node::Transaction => 0o600,
                 Node::Submit | Node::Ack => 0o200,
@@ -509,7 +509,7 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<Handle, Errno> {
         let access = flags.access().ok_or(Errno::EINVAL)?;
         let valid = match node {
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             Node::Checkpoint => matches!(access, OpenAccess::Read | OpenAccess::Write),
             Node::Transaction => access == OpenAccess::ReadWrite,
             Node::Submit | Node::Ack => access == OpenAccess::Write,
@@ -519,7 +519,7 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
             return Err(Errno::EACCES);
         }
         match node {
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             Node::Checkpoint => {
                 let file = self.checkpoint.as_mut().ok_or(Errno::ENOENT)?;
                 if access == OpenAccess::Read {
@@ -567,13 +567,13 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
         match (node, handle) {
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             (Node::Policy, _) => Ok(slice(
                 self.policy.as_deref().ok_or(Errno::ENOENT)?,
                 offset,
                 count,
             )),
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             (Node::Checkpoint, Handle::Pinned(bytes)) if self.checkpoint.is_some() => {
                 Ok(slice(bytes, offset, count))
             }
@@ -612,7 +612,7 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
     ) -> Result<u32, Errno> {
         self.expire();
         match (node, handle) {
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             (Node::Checkpoint, Handle::Upload(upload)) => self
                 .checkpoint
                 .as_mut()
@@ -673,7 +673,7 @@ impl<C: PolicyFileCodec> Export for WmFiles<C> {
     }
     fn release(&mut self, _node: Node, handle: Option<Handle>) {
         match handle {
-            #[cfg(any(test, target_os = "macos"))]
+            #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
             Some(ref h @ (Handle::Pinned(_) | Handle::Upload(_))) => {
                 if let Some(file) = self.checkpoint.as_mut() {
                     file.release(matches!(h, Handle::Upload(_)));

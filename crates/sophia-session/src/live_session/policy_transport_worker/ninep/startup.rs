@@ -60,7 +60,7 @@ impl FileStartup {
     }
     /// Adopt a single supervisor-created stream. The private transport
     /// always requires an authentication owner, even in headless tests.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     pub(super) fn private(
         stream: UnixStream,
         epoch: u64,

@@ -1,20 +1,24 @@
 //! Single-launch checkpoint handoff for the private WM fixture.
 //! Only the Session owner can carry a completed value across launches.
 use super::{Arc, EBUSY, Errno};
+#[cfg(any(test, target_os = "macos"))]
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 
 const MAX_BYTES: usize = 1024 * 1024;
 const HEADER: usize = 12;
 
+#[cfg(any(test, target_os = "macos"))]
 #[derive(Clone, Copy, PartialEq)]
 struct Scope {
     principal: u64,
     digest: [u8; 32],
 }
 
+#[cfg(any(test, target_os = "macos"))]
 #[derive(Default)]
 pub(in crate::live_session) struct Store(Option<(Scope, Arc<[u8]>)>);
 
+#[cfg(any(test, target_os = "macos"))]
 pub(in crate::live_session) struct Receipt<'a> {
     store: &'a mut Store,
     scope: Scope,
@@ -23,7 +27,7 @@ pub(in crate::live_session) struct Receipt<'a> {
 
 pub(in crate::live_session) struct Checkpoint {
     current: Arc<[u8]>,
-    complete: SyncSender<(u64, Arc<[u8]>)>,
+    complete: Delivery,
     allowed: Option<u64>,
     reading: bool,
     writing: bool,
@@ -35,6 +39,7 @@ pub(in crate::live_session::policy_transport_worker) struct Upload {
     bytes: Vec<u8>,
 }
 
+#[cfg(any(test, target_os = "macos"))]
 impl Store {
     // This fixture has one namespace, one WM role and a fixed generation.
     // The mutable borrow serializes replacements. Each gets a fresh channel.
@@ -54,7 +59,7 @@ impl Store {
         (
             Checkpoint {
                 current,
-                complete,
+                complete: Delivery::Receipt(complete),
                 allowed: None,
                 reading: false,
                 writing: false,
@@ -68,6 +73,7 @@ impl Store {
     }
 }
 
+#[cfg(any(test, target_os = "macos"))]
 impl Receipt<'_> {
     pub(in crate::live_session) fn collect(&mut self, expected: u64) -> Result<bool, Errno> {
         match self.incoming.try_recv() {
@@ -78,6 +84,65 @@ impl Receipt<'_> {
             Err(TryRecvError::Empty) => Ok(false),
             _ => Err(Errno::ESTALE),
         }
+    }
+}
+
+enum Delivery {
+    #[cfg(any(test, target_os = "macos"))]
+    Receipt(SyncSender<(u64, Arc<[u8]>)>),
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    Live(LiveStore, u64),
+}
+
+impl Delivery {
+    fn publish(&self, _transaction: u64, bytes: Arc<[u8]>) -> Result<(), Errno> {
+        match self {
+            #[cfg(any(test, target_os = "macos"))]
+            Self::Receipt(sender) => sender
+                .try_send((_transaction, bytes))
+                .map_err(|_| Errno::ESTALE),
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+            Self::Live(store, epoch) => {
+                let mut slot = store.0.lock().map_err(|_| Errno::EIO)?;
+                if slot.epoch != *epoch {
+                    return Err(Errno::ESTALE);
+                }
+                slot.bytes = bytes;
+                Ok(())
+            }
+        }
+    }
+}
+
+// Owned by one Session, one WM principal and one immutable profile. Only a
+// complete upload authorized by the worker's committed outcome reaches it.
+// Rotation and publication share a lock so a retired writer cannot win a race.
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+#[derive(Clone, Default)]
+pub(in crate::live_session) struct LiveStore(Arc<std::sync::Mutex<Latest>>);
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+#[derive(Default)]
+struct Latest {
+    epoch: u64,
+    bytes: Arc<[u8]>,
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+impl LiveStore {
+    pub(in crate::live_session) fn begin(&self, epoch: u64) -> Result<Checkpoint, Errno> {
+        let mut slot = self.0.lock().map_err(|_| Errno::EIO)?;
+        if epoch <= slot.epoch {
+            return Err(Errno::ESTALE);
+        }
+        slot.epoch = epoch;
+        Ok(Checkpoint {
+            current: slot.bytes.clone(),
+            complete: Delivery::Live(self.clone(), epoch),
+            allowed: None,
+            reading: false,
+            writing: false,
+        })
     }
 }
 
@@ -137,8 +202,7 @@ impl Checkpoint {
             self.allowed = None;
             let complete: Arc<[u8]> = std::mem::take(&mut upload.bytes).into();
             self.complete
-                .try_send((upload.transaction, complete.clone()))
-                .map_err(|_| Errno::ESTALE)?;
+                .publish(upload.transaction, complete.clone())?;
             self.current = complete;
         }
         Ok(data.len() as u32)

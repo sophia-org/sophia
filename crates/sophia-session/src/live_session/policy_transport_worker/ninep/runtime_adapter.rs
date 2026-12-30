@@ -17,7 +17,7 @@ mod nim_peer_tests;
 pub(super) struct NinePPolicyAdapter {
     startup: FileStartup,
 }
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
 impl super::super::PolicyTransportWorker {
     pub(in crate::live_session) fn new_private_files(
         stream: UnixStream,
@@ -201,7 +201,7 @@ impl PolicyAdapter for NinePPolicyAdapter {
                     )?;
                     // The reactor cannot process a write between publication
                     // of this outcome and authorization of its checkpoint.
-                    #[cfg(any(test, target_os = "macos"))]
+                    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
                     if let Some(file) = reactor.server.export_mut().files_mut().checkpoint.as_mut()
                     {
                         file.outcome(

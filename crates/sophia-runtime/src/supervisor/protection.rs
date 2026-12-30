@@ -150,7 +150,7 @@ impl ProtectionDomainSpec {
         Ok(Self::new(ProtectionBackendKind::Bubblewrap, roles))
     }
 
-    /// Test-only, direct Linux WM. The executable is its only path grant.
+    /// Opt-in, direct Linux WM. The executable is its only path grant.
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     pub fn linux_wm_probe() -> Self {
         Self::new(
@@ -473,7 +473,10 @@ pub(crate) fn spawn_protected_with_io(
             configured = configured.env(GRANT_ISSUER_FD_ENV, issuer.as_raw_fd().to_string());
         }
         let extra = channel.issuer;
-        #[cfg(all(target_os = "linux", feature = "test-support"))]
+        #[cfg(all(
+            target_os = "linux",
+            any(feature = "test-support", feature = "experimental-linux-wm")
+        ))]
         let extra = if let Some(stream) = channel.role_stream {
             // Only the private WM control can use the second slot. It cannot
             // combine the stream with an issuer, a socket or a host resource.

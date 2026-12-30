@@ -78,3 +78,27 @@ fn malformed_or_cancelled_writes_never_replace_the_last_value() {
     assert!(!receipt.collect(7).unwrap());
     assert_eq!(&*file.pin().unwrap(), b"previous");
 }
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+#[test]
+fn replacement_pins_the_latest_complete_value_and_fences_the_old_writer() {
+    let store = LiveStore::default();
+    assert!(matches!(store.begin(0), Err(Errno::ESTALE)));
+    let mut first = store.begin(1).unwrap();
+    save(&mut first, 3, b"first");
+    save(&mut first, 4, b"latest");
+    first.outcome(Some(5));
+    let mut pending = first.start().unwrap();
+    first.write(&mut pending, 0, &header(5, 5)).unwrap();
+    first.write(&mut pending, 12, b"st").unwrap();
+
+    let mut second = store.begin(2).unwrap();
+    let pinned = second.pin().unwrap();
+    assert_eq!(&*pinned, b"latest");
+    assert_eq!(first.write(&mut pending, 14, b"ale"), Err(Errno::ESTALE));
+    assert!(matches!(store.begin(2), Err(Errno::ESTALE)));
+    save(&mut second, 3, b"replacement");
+    assert_eq!(&*pinned, b"latest");
+    assert_eq!(&*store.begin(3).unwrap().pin().unwrap(), b"replacement");
+    assert_eq!(LiveStore::default().begin(1).unwrap().size(), 0);
+}

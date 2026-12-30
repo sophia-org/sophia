@@ -214,3 +214,17 @@ fn wait_for_exit(owner: &mut ProcessSupervisor) {
         std::thread::sleep(Duration::from_millis(1));
     }
 }
+
+#[test]
+fn a_launch_channel_has_only_one_companion() {
+    use sophia_runtime::WmStreamHandoff;
+    let (_, _, issuer) = LaunchChannel::reserve_for_issuer(11).unwrap();
+    let (_, wm) = WmStreamHandoff::pair().unwrap();
+    assert!(wm.attach(issuer).is_err());
+
+    let (_, channel) = LaunchChannel::reserve(12).unwrap();
+    let (_, first) = WmStreamHandoff::pair().unwrap();
+    let (_, second) = WmStreamHandoff::pair().unwrap();
+    let attached = first.attach(channel).unwrap();
+    assert!(second.attach(attached).is_err());
+}
