@@ -107,3 +107,31 @@ impl ShellSessionTransport {
         self.state.connection(&mut self.content_epochs)
     }
 }
+
+/// A revoked file server. No service or subscription is possible through
+/// this handle. Drop it once the supervised peer has exited.
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub struct WithdrawnShellWire {
+    _wire: Box<super::files::ShellFileWire>,
+}
+
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+impl ShellTransportConnection<'_> {
+    /// Terminal shutdown only. Withdraw the export without flushing stale
+    /// replies to a client that is about to receive its termination signal.
+    /// The owner still disconnects the epoch immediately.
+    pub fn withdraw_for_shutdown(&mut self) -> Option<WithdrawnShellWire> {
+        let mut wire = self.state.wire.take()?;
+        wire.export_mut().revoke();
+        self.state.file_qids = wire.export().next_qid();
+        Some(WithdrawnShellWire { _wire: wire })
+    }
+}

@@ -59,6 +59,17 @@ impl ComponentAuthentication {
         self.pending.is_some() || (self.stopping && self.retained())
     }
 
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) fn withdraw_reader(&mut self) -> Option<ServiceFileTransport> {
+        let mut transport = self.services.take()?.transport;
+        transport.withdraw_for_shutdown(Instant::now());
+        Some(transport)
+    }
+
     pub(super) fn stop(&mut self) {
         self.stopping = true;
         if let Some(services) = self.services.as_mut() {

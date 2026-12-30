@@ -506,9 +506,14 @@ fn guest_bemenu_opens_draws_and_exits() {
         let held = menu.frames[0].clone();
         let inner = process.unwrap().1;
         let end = if openings == 2 {
-            let pid = rustix::process::Pid::from_raw(inner as i32).unwrap();
-            rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
-            "terminated"
+            desktop.owner.request_logout(menu.key).unwrap();
+            assert_eq!(
+                desktop.owner.phase(menu.key).unwrap(),
+                ComponentConnectionPhase::Revoked
+            );
+            assert!(desktop.owner.with_connection(menu.key, |_| ()).is_err());
+            desktop.owner.request_logout(menu.key).unwrap();
+            "logout"
         } else {
             desktop.owner.request_stop(menu.key).unwrap();
             "stopped"

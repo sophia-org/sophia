@@ -29,6 +29,12 @@ pub(crate) mod reconnect_fixture;
 #[derive(Default)]
 struct ProcessSlot {
     key: Option<ComponentConnectionKey>,
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    shutdown: Option<retirement::Shutdown>,
     process: Option<ProcessSupervisor>,
     #[cfg(all(
         target_os = "linux",
@@ -487,6 +493,12 @@ impl ShellComponentProcesses {
                         key.slot,
                         key.grant.connection_epoch
                     );
+                    #[cfg(all(
+                        feature = "native-pixel-pull",
+                        target_os = "linux",
+                        target_arch = "x86_64"
+                    ))]
+                    drop(slot.shutdown.take());
                     slot.process = None;
                     #[cfg(all(
                         feature = "experimental-panel-loan",

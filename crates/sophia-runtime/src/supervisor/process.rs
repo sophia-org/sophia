@@ -161,6 +161,12 @@ pub struct ProcessSupervisor {
     process: SupervisedProcessKind,
     spec: ProcessLaunchSpec,
     child: Option<ManagedChild>,
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    awaiting_inner_exit: bool,
     termination_deadline: Option<Instant>,
     exit_status: Option<std::process::ExitStatus>,
     last_launch_generation: u64,
@@ -224,6 +230,12 @@ impl ProcessSupervisor {
             process,
             spec,
             child: None,
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            awaiting_inner_exit: false,
             termination_deadline: None,
             exit_status: None,
             last_launch_generation: 0,
@@ -702,6 +714,26 @@ impl ProcessSupervisor {
                     message: error.to_string(),
                 })?;
         let exited = status.is_some();
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if self.awaiting_inner_exit && (exited || Instant::now() >= deadline) {
+            self.awaiting_inner_exit = false;
+            if !exited && let Some(inside) = &managed.inside {
+                // Give the wrapper one bounded interval to reap the killed
+                // program before falling back to the normal launcher kill.
+                self.termination_deadline = Some(deadline + Duration::from_millis(100));
+                inside
+                    .end()
+                    .map_err(|error| ProcessSupervisorError::WaitFailed {
+                        process: self.process,
+                        message: error.to_string(),
+                    })?;
+                return Ok(false);
+            }
+        }
         // Single-process backends cannot fork. Never use a reaped direct
         // child's PID to select a group. Escalate on the live child alone.
         if matches!(managed.child, ProcessHandle::Native(_))
