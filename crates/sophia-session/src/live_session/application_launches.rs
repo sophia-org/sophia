@@ -460,7 +460,10 @@ impl LiveApplicationLaunches {
                     availability: ServiceAvailability::Available,
                 };
                 let host = host.ok_or("host service owner absent")?;
-                Some((endpoint, service_provider::grant(host, &recipe.services)))
+                Some((
+                    endpoint,
+                    service_provider::grant(host, &recipe.services, &[]),
+                ))
             };
             let objects = portals
                 .entry(context.id)

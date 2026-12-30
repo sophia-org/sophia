@@ -6,9 +6,7 @@ use crate::launch_authentication::spawn::SpawnLease;
 use crate::launch_authentication::startup::{Recipe, Startup};
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, Phase, Registration};
 use sophia_protocol::service_files::ServiceFileLimits;
-use sophia_runtime::service_files::{
-    ServiceAccess, ServiceFileTransport, ServiceGrant, ServiceTurn,
-};
+use sophia_runtime::service_files::{ServiceFileTransport, ServiceGrant, ServiceTurn};
 use std::time::Instant;
 
 pub(super) struct ComponentAuthentication {
@@ -222,7 +220,7 @@ impl ShellComponentProcesses {
         let transport = ServiceFileTransport::bind(
             directory,
             rustix::process::geteuid().as_raw(),
-            ServiceAccess::Reader(grant.services),
+            grant.access(),
             ServiceFileLimits::default(),
             grant.host,
         )

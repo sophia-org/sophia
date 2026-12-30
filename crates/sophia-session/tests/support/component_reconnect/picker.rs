@@ -60,6 +60,7 @@ fn unscanned() -> Harness {
             gpu: ShellGpuMode::Denied,
             transport: sophia_config::ShellTransportSelection::NineP2000L,
             services: Vec::new(),
+            service_actions: Vec::new(),
         });
     h.config.session_profile = PreparedSessionProfile::new(selected).unwrap();
     h.config.application_catalog = Some(sophia_config::ApplicationCatalogConfig {

@@ -22,6 +22,7 @@ fn session_with_config(root: &Path, config: Option<std::path::PathBuf>) -> Shell
         gpu: ShellGpuMode::Denied,
         transport: Default::default(),
         services: Vec::new(),
+        service_actions: Vec::new(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],

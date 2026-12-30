@@ -20,6 +20,7 @@ fn component(id: &str, role: ShellComponentRole, gpu: ShellGpuMode) -> ShellComp
         reservation: None,
         transport: Default::default(),
         services: Vec::new(),
+        service_actions: Vec::new(),
     }
 }
 

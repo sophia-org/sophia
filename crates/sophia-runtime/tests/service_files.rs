@@ -22,6 +22,13 @@ fn facts(busy: u16) -> ServiceState<SystemFacts> {
     })
 }
 
+fn reads(services: &[ServiceId]) -> ServiceAccess {
+    ServiceAccess::Reader {
+        services: services.to_vec(),
+        actions: Vec::new(),
+    }
+}
+
 /// A client that reads its journal in order and remembers where it is.
 struct Peer {
     export: ServiceFileExport,
@@ -33,7 +40,7 @@ struct Peer {
 impl Peer {
     fn new(service: &HostServices, epoch: u64, reader: bool) -> Self {
         let access = if reader {
-            ServiceAccess::Reader(vec![ServiceId::System])
+            reads(&[ServiceId::System])
         } else {
             ServiceAccess::Provider(ServiceId::System)
         };
@@ -299,7 +306,7 @@ fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
 fn an_unsupported_revision_is_refused_and_then_ends_the_connection() {
     let service = HostServices::new(false);
     for (epoch, (minimum_revision, maximum_revision)) in
-        [(3, 4), (0, 0), (1, 0)].into_iter().enumerate()
+        [(4, 5), (0, 0), (1, 0)].into_iter().enumerate()
     {
         let mut reader = Peer::new(&service, epoch as u64 + 1, true);
         reader
@@ -653,13 +660,13 @@ fn two_services_keep_their_own_demand_facts_and_failures() {
     let services = HostServices::new(false);
     let mut system = Peer::new(&services, 1, false);
     let mut provider = Peer::with(&services, 2, ServiceAccess::Provider(ServiceId::Battery));
-    let mut reader = Peer::with(&services, 3, ServiceAccess::Reader(BOTH_SERVICES.to_vec()));
+    let mut reader = Peer::with(&services, 3, reads(&BOTH_SERVICES));
     system.negotiate();
     assert!(
         provider
             .negotiate_up_to(9)
             .contains(&ServiceFileEvent::Negotiated {
-                revision: 2,
+                revision: 3,
                 profile: ServiceProfile::Provider(ServiceId::Battery),
             })
     );
@@ -705,7 +712,7 @@ fn a_reader_sees_only_the_services_it_was_granted() {
         (1, ServiceId::System, "system", &b"battery"[..]),
         (2, ServiceId::Battery, "battery", b"system"),
     ] {
-        let mut reader = Peer::with(&services, epoch, ServiceAccess::Reader(vec![granted]));
+        let mut reader = Peer::with(&services, epoch, reads(&[granted]));
         assert_eq!(published(&reader.negotiate_up_to(2)), [granted]);
         let entries = reader.entries();
         assert!(entries.iter().any(|entry| entry == name));
@@ -725,7 +732,7 @@ fn a_reader_sees_only_the_services_it_was_granted() {
 #[test]
 fn revision_1_has_no_battery() {
     let services = HostServices::new(false);
-    let mut reader = Peer::with(&services, 1, ServiceAccess::Reader(BOTH_SERVICES.to_vec()));
+    let mut reader = Peer::with(&services, 1, reads(&BOTH_SERVICES));
     assert_eq!(published(&reader.negotiate()), [ServiceId::System]);
     assert_eq!(battery(&mut reader), Err(Errno::EACCES));
     assert_eq!(services.state().battery.readers(), 0, "no demand");
@@ -741,4 +748,312 @@ fn revision_1_has_no_battery() {
     provider.submit(offer).unwrap();
     assert_eq!(provider.events()[1].1, ServiceFileEvent::Refused);
     assert_eq!(services.state().battery.demand(), None);
+}
+
+/// Speakers 4 and 5, the second one the default. Only its level can change.
+fn speakers(level: u16) -> VolumeFacts {
+    let device = |id, name| {
+        Some(VolumeDevice {
+            id,
+            name: VolumeName::new(name).unwrap(),
+        })
+    };
+    let mut facts = VolumeFacts::default();
+    facts.output = VolumeEndpoint {
+        default_device: Some(5),
+        level_permille: Some(level),
+        muted: Some(false),
+        can_set_level: true,
+        can_set_default: true,
+        ..facts.output
+    };
+    facts.output.devices[0] = device(4, "Speakers");
+    facts.output.devices[1] = device(5, "Headphones");
+    facts
+}
+
+fn set(change: VolumeChange, device: u32) -> VolumeAction {
+    VolumeAction {
+        direction: VolumeDirection::Output,
+        device,
+        change,
+    }
+}
+
+const LOUDER: VolumeChange = VolumeChange::Level(600);
+
+struct Volume {
+    service: HostServices,
+    provider: Peer,
+    reader: Peer,
+}
+
+fn acts() -> ServiceAccess {
+    ServiceAccess::Reader {
+        services: vec![ServiceId::Volume],
+        actions: vec![ServiceId::Volume],
+    }
+}
+
+impl Volume {
+    fn new() -> Self {
+        let service = HostServices::new(false);
+        let mut provider = Peer::with(&service, 1, ServiceAccess::Provider(ServiceId::Volume));
+        let mut reader = Peer::with(&service, 2, acts());
+        provider.negotiate_up_to(3);
+        reader.negotiate_up_to(3);
+        provider.drain();
+        let mut volume = Self {
+            service,
+            provider,
+            reader,
+        };
+        volume.publish(speakers(400));
+        volume
+    }
+
+    fn publish(&mut self, facts: VolumeFacts) {
+        let demand = self.service.state().demand(ServiceId::Volume).unwrap();
+        self.provider.drain();
+        let state = Available(facts);
+        self.provider
+            .submit(ServiceFileCandidate::VolumeSnapshot {
+                demand_generation: demand.generation,
+                state,
+            })
+            .unwrap();
+        self.provider.drain();
+        self.reader.drain();
+    }
+
+    fn target(&mut self) -> u64 {
+        match decode_service_file_object(&self.reader.read(Node::Volume).unwrap()).unwrap() {
+            (
+                _,
+                ServiceFileObject::Volume {
+                    target_generation, ..
+                },
+            ) => target_generation,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn act(&mut self, target: u64, action: VolumeAction) -> Result<u32, Errno> {
+        self.reader.submit(ServiceFileCandidate::VolumeAction {
+            target_generation: target,
+            action,
+        })
+    }
+
+    /// Everything the provider is asked to do that it has not read before.
+    fn asked(&mut self) -> Vec<(u64, VolumeAction)> {
+        let asked = |event| match event {
+            ServiceFileEvent::Perform { action_id, action } => Some((action_id, action)),
+            _ => None,
+        };
+        self.provider
+            .drain()
+            .into_iter()
+            .filter_map(asked)
+            .collect()
+    }
+
+    fn answer(&mut self, action_id: u64, outcome: ActionOutcome) -> Result<u32, Errno> {
+        self.provider
+            .submit(ServiceFileCandidate::ActionOutcome { action_id, outcome })
+    }
+
+    /// The results that the reader has not read before.
+    fn results(&mut self) -> Vec<(u64, ActionOutcome)> {
+        let result = |event| match event {
+            ServiceFileEvent::ActionResult {
+                submission_id,
+                outcome,
+            } => Some((submission_id, outcome)),
+            _ => None,
+        };
+        self.reader.drain().into_iter().filter_map(result).collect()
+    }
+}
+
+#[test]
+fn an_action_is_performed_once_and_its_result_reaches_the_reader_once() {
+    let mut volume = Volume::new();
+    let target = volume.target();
+    let action = set(LOUDER, 5);
+    volume.act(target, action).unwrap();
+    let submission = volume.reader.submission;
+    assert_eq!(
+        volume.results(),
+        [],
+        "a receipt says nothing about the host"
+    );
+    assert_eq!(volume.act(target, action), Err(Errno::EAGAIN));
+
+    let asked = volume.asked();
+    assert_eq!(asked, [(asked[0].0, action)]);
+    assert_eq!(volume.asked(), []);
+    let id = asked[0].0;
+    assert_eq!(
+        volume.answer(id + 1, ActionOutcome::Done),
+        Err(Errno::ESTALE)
+    );
+    volume.answer(id, ActionOutcome::Done).unwrap();
+    volume.provider.drain();
+    assert_eq!(volume.answer(id, ActionOutcome::Failed), Err(Errno::ESTALE));
+    assert_eq!(volume.results(), [(submission, ActionOutcome::Done)]);
+    assert_eq!(volume.results(), []);
+
+    // The next action has an identity of its own.
+    volume.act(target, set(VolumeChange::Default, 4)).unwrap();
+    assert_ne!(volume.asked()[0].0, id);
+}
+
+#[test]
+fn each_refusal_comes_in_the_order_of_the_contract() {
+    let mut volume = Volume::new();
+    let target = volume.target();
+    for (action, error) in [
+        (set(LOUDER, 4), Errno::EINVAL),
+        (set(LOUDER, 9), Errno::EINVAL),
+        (set(VolumeChange::Default, 9), Errno::EINVAL),
+        (set(VolumeChange::Muted(true), 5), Errno::EINVAL),
+        (
+            VolumeAction {
+                direction: VolumeDirection::Input,
+                ..set(LOUDER, 5)
+            },
+            Errno::EINVAL,
+        ),
+    ] {
+        assert_eq!(volume.act(target, action), Err(error), "{action:?}");
+        assert_eq!(volume.act(target + 1, action), Err(Errno::ESTALE));
+    }
+    assert_eq!(volume.asked(), []);
+
+    // Reading alone is no permission to act, and neither is an old revision.
+    let action = ServiceFileCandidate::VolumeAction {
+        target_generation: target,
+        action: set(LOUDER, 5),
+    };
+    let mut watcher = Peer::with(&volume.service, 3, reads(&[ServiceId::Volume]));
+    watcher.negotiate_up_to(3);
+    watcher.drain();
+    assert_eq!(watcher.submit(action), Err(Errno::EACCES));
+    let mut old = Peer::with(&volume.service, 4, acts());
+    old.negotiate_up_to(2);
+    old.drain();
+    assert_eq!(old.submit(action), Err(Errno::EACCES));
+    assert_eq!(volume.provider.submit(action), Err(Errno::EACCES));
+
+    // Another reader's action is in the way of this one, but not its result.
+    let mut second = Peer::with(&volume.service, 5, acts());
+    second.negotiate_up_to(3);
+    second.drain();
+    second.submit(action).unwrap();
+    assert_eq!(volume.act(target, set(LOUDER, 5)), Err(Errno::EAGAIN));
+    let id = volume.asked()[0].0;
+    volume.answer(id, ActionOutcome::Refused).unwrap();
+    assert_eq!(volume.results(), []);
+    volume.act(target, set(LOUDER, 5)).unwrap();
+}
+
+#[test]
+fn a_target_changes_with_the_devices_and_not_with_a_level() {
+    let mut volume = Volume::new();
+    let target = volume.target();
+    std::thread::sleep(Duration::from_millis(110));
+    volume.publish(speakers(700));
+    assert_eq!(volume.target(), target);
+    let mut other = speakers(700);
+    other.output.default_device = Some(4);
+    std::thread::sleep(Duration::from_millis(110));
+    volume.publish(other);
+    assert_ne!(volume.target(), target);
+    assert_eq!(volume.act(target, set(LOUDER, 5)), Err(Errno::ESTALE));
+}
+
+#[test]
+fn a_lock_withdraws_an_action_that_the_provider_has_not_read() {
+    let mut volume = Volume::new();
+    let target = volume.target();
+    volume.act(target, set(LOUDER, 5)).unwrap();
+    let submission = volume.reader.submission;
+    volume.service.state().set_locked(true, Instant::now());
+    assert_eq!(volume.asked(), [], "nothing to perform once locked");
+    assert_eq!(volume.results(), [(submission, ActionOutcome::Refused)]);
+    assert_eq!(volume.act(target, set(LOUDER, 5)), Err(Errno::ESTALE));
+
+    volume.service.state().set_locked(false, Instant::now());
+    std::thread::sleep(Duration::from_millis(110));
+    volume.publish(speakers(400));
+    assert_eq!(volume.asked(), []);
+    assert_eq!(volume.act(target, set(LOUDER, 5)), Err(Errno::ESTALE));
+
+    // One that it has read may still finish, and its result stays readable.
+    let target = volume.target();
+    volume.act(target, set(LOUDER, 5)).unwrap();
+    let (submission, id) = (volume.reader.submission, volume.asked()[0].0);
+    volume.service.state().set_locked(true, Instant::now());
+    assert_eq!(volume.results(), []);
+    volume.answer(id, ActionOutcome::Done).unwrap();
+    assert_eq!(volume.results(), [(submission, ActionOutcome::Done)]);
+}
+
+#[test]
+fn an_action_without_an_answer_ends_as_unknown() {
+    // The provider reads it and says nothing.
+    let mut volume = Volume::new();
+    let target = volume.target();
+    volume.act(target, set(LOUDER, 5)).unwrap();
+    let (submission, id) = (volume.reader.submission, volume.asked()[0].0);
+    assert_eq!(volume.results(), []);
+    let later = Instant::now() + Duration::from_secs(2);
+    volume.reader.export.advance(later).unwrap();
+    assert_eq!(volume.results(), [(submission, ActionOutcome::Unknown)]);
+    assert_eq!(volume.answer(id, ActionOutcome::Done), Err(Errno::ESTALE));
+
+    // The provider never reads it, and must not find it later.
+    volume.act(target, set(LOUDER, 5)).unwrap();
+    assert_eq!(volume.results(), []);
+    let later = Instant::now() + Duration::from_secs(2);
+    volume.reader.export.advance(later).unwrap();
+    assert_eq!(volume.results().len(), 1);
+    assert_eq!(volume.asked(), []);
+
+    // The provider ends.
+    volume.act(target, set(LOUDER, 5)).unwrap();
+    let submission = volume.reader.submission;
+    volume.asked();
+    volume.provider.export.revoke(Instant::now());
+    assert_eq!(volume.results(), [(submission, ActionOutcome::Unknown)]);
+    assert_eq!(volume.act(target, set(LOUDER, 5)), Err(Errno::ESTALE));
+}
+
+#[test]
+fn a_reader_that_leaves_neither_withdraws_its_action_nor_blocks_the_next() {
+    let mut volume = Volume::new();
+    let target = volume.target();
+    let mut second = Peer::with(&volume.service, 3, acts());
+    second.negotiate_up_to(3);
+    second.drain();
+    volume.act(target, set(LOUDER, 5)).unwrap();
+    volume.reader.export.revoke(Instant::now());
+    let id = volume.asked()[0].0;
+    volume.answer(id, ActionOutcome::Done).unwrap();
+    volume.reader = second;
+    assert_eq!(volume.results(), []);
+    volume.act(target, set(LOUDER, 5)).unwrap();
+}
+
+#[test]
+fn a_waiting_provider_is_woken_once_for_each_action() {
+    let mut volume = Volume::new();
+    let target = volume.target();
+    let now = Instant::now();
+    assert_eq!(volume.provider.export.advance(now), Ok(false));
+    volume.act(target, set(LOUDER, 5)).unwrap();
+    assert_eq!(volume.provider.export.advance(now), Ok(true));
+    assert_eq!(volume.provider.export.advance(now), Ok(false));
+    assert_eq!(volume.asked().len(), 1);
 }

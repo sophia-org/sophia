@@ -46,7 +46,7 @@ impl ServiceFileTransport {
     ) -> Result<Self, PolicyRoleEndpointError> {
         let role = match access {
             ServiceAccess::Provider(_) => PolicyRole::ServiceProvider,
-            ServiceAccess::Reader(_) => PolicyRole::ServiceReader,
+            ServiceAccess::Reader { .. } => PolicyRole::ServiceReader,
         };
         Ok(Self {
             endpoint: PolicyRoleEndpoint::bind_role_for_supervised_uid(directory, role, uid)?,

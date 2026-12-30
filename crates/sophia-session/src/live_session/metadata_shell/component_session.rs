@@ -259,11 +259,16 @@ impl ShellComponentSession {
         launches: &crate::launch_authentication::LaunchCoordinator,
     ) -> Result<()> {
         for (slot, plan) in self.plans.iter().enumerate() {
-            let services = &plan.selection().services;
+            let selection = plan.selection();
+            let services = &selection.services;
             if !services.is_empty() {
                 self.processes.grant_services(
                     slot,
-                    super::super::service_provider::grant(host, services),
+                    super::super::service_provider::grant(
+                        host,
+                        services,
+                        &selection.service_actions,
+                    ),
                     // An identity has no dot, so this is no component's directory.
                     &directory.join(format!("services.{slot}")),
                     launches.endpoint(),

@@ -110,7 +110,7 @@ impl Session {
 
     fn launch(&mut self, access: ServiceAccess, program: Program<'_>) -> Launch {
         let (name, role, kind) = match &access {
-            ServiceAccess::Reader(_) => (
+            ServiceAccess::Reader { .. } => (
                 "reader",
                 ProtectionDomainRole::MetadataShell,
                 SupervisedProcessKind::Shell,
@@ -228,6 +228,14 @@ fn a_battery_crosses_two_sandboxes_and_leaves_with_its_provider() {
     exchange("battery", ServiceId::Battery, provider, reader, 1);
 }
 
+/// The reader changes the level once, and sees the provider report it.
+#[test]
+fn a_volume_change_crosses_two_sandboxes_and_happens_once() {
+    let provider = Program::Child("volume_provider_child");
+    let reader = Program::Child("volume_reader_child");
+    exchange("volume", ServiceId::Volume, provider, reader, 1);
+}
+
 #[test]
 #[ignore = "requires SOPHIA_SERVICE_C_SDK_PEER naming the C SDK's built service_peer"]
 fn the_c_and_rust_clients_understand_each_other() {
@@ -263,7 +271,17 @@ fn exchange(
     let mut provider = session.launch(ServiceAccess::Provider(service), provider);
     // This process is not the one launched, and cannot disturb it.
     let _stranger = UnixStream::connect(provider.transport.socket_path()).unwrap();
-    let mut reader = session.launch(ServiceAccess::Reader(vec![service]), reader);
+    let mut reader = session.launch(
+        ServiceAccess::Reader {
+            services: vec![service],
+            actions: if service == ServiceId::Volume {
+                vec![service]
+            } else {
+                vec![]
+            },
+        },
+        reader,
+    );
 
     let deadline = Instant::now() + Duration::from_secs(15);
     let (mut reader_ends, mut provider_ended, mut published) = (0, false, false);
@@ -281,7 +299,7 @@ fn exchange(
         published |= match service {
             ServiceId::System => state.system.current().1 == SAMPLE,
             ServiceId::Battery => state.battery.current().1 == BATTERY,
-            ServiceId::Volume => unreachable!("revision 3 is not offered"),
+            ServiceId::Volume => matches!(state.volume().current().1, ServiceState::Available(_)),
         };
     }
     assert!(published);
@@ -408,6 +426,77 @@ fn battery_reader_child() {
         }
     });
     assert_eq!(session.system(), None, "not granted");
+}
+
+fn sdk_volume(level: u16) -> sdk::protocol::State<sdk::protocol::VolumeFacts> {
+    let output = sdk::protocol::Endpoint {
+        default: Some(5),
+        level_permille: Some(level),
+        can_set_level: true,
+        devices: vec![sdk::protocol::Device {
+            id: 5,
+            name: "Speakers".into(),
+        }],
+        ..Default::default()
+    };
+    sdk::protocol::State::Available(sdk::protocol::VolumeFacts {
+        output,
+        ..Default::default()
+    })
+}
+
+const SDK_LOUDER: sdk::protocol::Action = sdk::protocol::Action {
+    direction: sdk::protocol::Direction::Output,
+    device: 5,
+    change: sdk::protocol::Change::Level(600),
+};
+
+#[test]
+#[ignore = "run by its parent test inside a provider sandbox"]
+fn volume_provider_child() {
+    let (start, mut session) = sign_in(sdk::protocol::Profile::Provider(
+        sdk::protocol::Service::Volume,
+    ));
+    let (mut level, mut reported, mut performed) = (400, 0, 0);
+    drive(start, &mut session, |session, now| {
+        if let Some(perform) = session.perform() {
+            assert_eq!(perform.action, SDK_LOUDER);
+            let done = sdk::protocol::ActionOutcome::Done;
+            match session.answer(perform.id, done, now) {
+                Ok(()) => (level, performed) = (600, performed + 1),
+                Err(sdk::Error::Busy) => {}
+                Err(error) => panic!("{error:?}"),
+            }
+        }
+        if level != reported && session.publish_at().is_some_and(|at| now >= at) {
+            let demand = session.demand().unwrap().generation;
+            let state = sdk_volume(level);
+            session.publish_volume(demand, &state, now).unwrap();
+            reported = level;
+        }
+        reported == 600 && !session.demand().unwrap().active
+    });
+    assert_eq!(performed, 1);
+}
+
+#[test]
+#[ignore = "run by its parent test inside a shell sandbox"]
+fn volume_reader_child() {
+    let (start, mut session) = sign_in(sdk::protocol::Profile::Reader);
+    let done = sdk::ActionStatus::Ended(sdk::protocol::ActionOutcome::Done);
+    drive(start, &mut session, |session, now| {
+        let Some(volume) = session.volume() else {
+            return false;
+        };
+        let (target, state) = (volume.target_generation, volume.state.clone());
+        if state == sdk_volume(400) && session.action_status().is_none() {
+            match session.act(target, SDK_LOUDER, now) {
+                Ok(()) | Err(sdk::Error::Busy) => {}
+                Err(error) => panic!("{error:?}"),
+            }
+        }
+        state == sdk_volume(600) && session.action_status() == Some(done)
+    });
 }
 
 fn sign_in(profile: sdk::protocol::Profile) -> (Instant, sdk::Session) {

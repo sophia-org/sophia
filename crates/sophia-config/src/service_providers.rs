@@ -24,6 +24,7 @@ use crate::{DesktopComponents, DesktopProfileError};
 pub enum ServiceName {
     System,
     Battery,
+    Volume,
 }
 
 impl ServiceName {
@@ -31,6 +32,7 @@ impl ServiceName {
         match self {
             Self::System => "system",
             Self::Battery => "battery",
+            Self::Volume => "volume",
         }
     }
 }
@@ -59,6 +61,7 @@ fn service(value: Option<&str>) -> Result<ServiceName, DesktopProfileError> {
     match value {
         Some("system") => Ok(ServiceName::System),
         Some("battery") => Ok(ServiceName::Battery),
+        Some("volume") => Ok(ServiceName::Volume),
         _ => Err(invalid("unknown service")),
     }
 }
@@ -80,6 +83,16 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ServiceProviderConfig, DesktopProf
         service,
         executable: executable.into(),
     })
+}
+
+/// A component's `service-actions` setting. Reading a service does not allow
+/// changing it.
+pub(crate) fn parse_actions(node: &KdlNode) -> Result<Vec<ServiceName>, DesktopProfileError> {
+    let services = parse_grants(node)?;
+    if services.iter().any(|name| *name != ServiceName::Volume) {
+        return Err(invalid("service-actions names a service without actions"));
+    }
+    Ok(services)
 }
 
 /// A component's `services` setting.

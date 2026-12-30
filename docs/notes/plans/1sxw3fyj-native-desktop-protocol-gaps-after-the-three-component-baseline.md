@@ -192,7 +192,9 @@ without applications.
 
 Volume is next. The accepted
 [decision](../decisions/v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md)
-sets the rules for actions and the stages for Linux, macOS and FreeBSD. Media,
+sets the rules for actions and the stages for Linux, macOS and FreeBSD. Session
+offers contract revision 3 since 2026-12-30, and no published provider supplies
+`volume` yet. Media,
 network, Bluetooth and brightness follow it.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 

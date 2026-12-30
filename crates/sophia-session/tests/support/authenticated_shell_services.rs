@@ -18,6 +18,7 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
             ServiceGrant {
                 host: service.clone(),
                 services: vec![ServiceId::System],
+                actions: vec![],
             },
             &readers,
             auth.coordinator.endpoint(),

@@ -75,6 +75,7 @@ fn adopt(service: &HostServices, live: bool) -> std::io::Result<(ServiceReader, 
     let reader = ServiceGrant {
         host: service.clone(),
         services: vec![ServiceId::System],
+        actions: vec![],
     }
     .adopt_reader(ours, Box::new(Launch { live }))?;
     Ok((reader, theirs))
