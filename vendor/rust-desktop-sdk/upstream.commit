@@ -1,15 +1,14 @@
-tree fd6fee64ee82ee3ec55717edc0d93ab9d3d25dad
-parent 0993ca2ed2b45d734fe958a9c2bbc5a703887fa9
-parent 5f6ba0ba720b7bab9ff478b7c8f0357dad4e4b20
-author Mason Austin Green <mason@greenm01.net> 1798657180 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798657180 -0500
+tree 96dc48eb4bc1a61ef4226b716f1cc46f898cce90
+parent 5ce15403363bd392c4109b83c58662fa6b62b62e
+author Mason Austin Green <mason@greenm01.net> 1798665064 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798665064 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazVUnBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGKIEQD/S5+kkuBPrdoBwejEUHJ6
- FPbIyyL1Om+2EEyCJIMewRkA/Atec1weK5SvF8/yWtSzMMfi6qhA8OJ0IkesXBaM
- 2c0N
- =EtKu
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazVzaRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGKuxQD/SDSTJN/LZbjugVuPVnAH
+ FT4XNLu81jZoY6Mxor0olUUA/0ekHytaQ3Nk1BZhnh9t4VTjW6J4Jl73WXv+ivYm
+ wN4O
+ =Ke7V
  -----END PGP SIGNATURE-----
 
-Merge the shared 9P pixel path alongside application ring growth (t461).
+Support a retained bar and popout on a shared revision 19 loan (t461)

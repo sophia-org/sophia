@@ -474,7 +474,8 @@ impl LiveContentSession {
                 transport.release_content_allocation(request.allocation_request_id)?;
                 continue;
             }
-            if self.actions.dismissal_expired(request.prior, now) {
+            let covered_popout = request.role == 2 && runtime.session_lock().is_some();
+            if covered_popout || self.actions.dismissal_expired(request.prior, now) {
                 transport.reject_content_allocation(
                     request.allocation_request_id,
                     sophia_runtime::ContentAllocationError::AllocationLost,
@@ -492,6 +493,13 @@ impl LiveContentSession {
                     transport.reject_content_allocation(request.allocation_request_id, error)?
                 }
             }
+        }
+        // Unlock restores the retained scene, so no popout may stay in it.
+        if runtime.session_lock().is_some()
+            && let Some(grant) = transport.content_grant()
+        {
+            self.actions
+                .dismiss_covered(grant, &transport.content_allocation_snapshots(), now);
         }
         self.service_dismissals(
             transport,

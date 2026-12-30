@@ -137,7 +137,30 @@ impl ShellFiles {
                 p.wake
                     .set(s.work.clone().ok_or(Errno::EINVAL)?)
                     .map_err(|_| Errno::EACCES)?;
-                vec![(s.sites[0], p.grant.scope, p.receiver.wrap(Stream::Pull))]
+                let mut receivers =
+                    vec![(s.sites[0], p.grant.scope, p.receiver.wrap(Stream::Pull))];
+                if let Some(child) = p.popout {
+                    if self.capabilities != crate::shell_transport::negotiation_panel::PAIRED_BAR {
+                        return Err(Errno::EACCES.into());
+                    }
+                    let target = SurfaceId::new(1, 1);
+                    // Zero has no wire authority. Install an actual allocation
+                    // only after its parent and budget have been checked.
+                    let dormant = Site {
+                        allocation: [0, 0],
+                        target,
+                        ..s.sites[0]
+                    };
+                    let scope = Scope {
+                        target: Target::Component(target),
+                        ..p.grant.scope
+                    };
+                    receivers.push((dormant, scope, child.wrap(Stream::Pull)));
+                } else if self.capabilities == crate::shell_transport::negotiation_panel::PAIRED_BAR
+                {
+                    return Err(Errno::EACCES.into());
+                }
+                receivers
             }
             Feed::Socket(stream) => {
                 // Check the whole channel before reserving storage or return places.
@@ -226,6 +249,7 @@ impl ShellFiles {
                 rx,
                 frame: 0,
                 waiting: None,
+                needs_full: false,
             });
         }
         self.trial = Pilot::Active(Box::new(Transfer {
@@ -236,6 +260,7 @@ impl ShellFiles {
             lanes,
             display: Default::default(),
             discovery,
+            discovery_due: false,
             #[cfg(all(
                 feature = "native-pixel-pull",
                 target_os = "linux",
@@ -245,6 +270,7 @@ impl ShellFiles {
             opened: false,
             last: 0,
             generations: Default::default(),
+            popout: None,
             id_limit: limits.max_resource_ids as usize,
             uses_store: s.store_engine.is_some(),
             work: s.work,

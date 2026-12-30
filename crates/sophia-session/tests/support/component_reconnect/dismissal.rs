@@ -286,3 +286,135 @@ fn a_component_dismissal_cannot_cross_a_presentation_or_connection_boundary() {
         ContentPointerDisposition::Consumed
     );
 }
+
+fn expect_lost(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    child: &ContentAllocationResult,
+) {
+    h.owner
+        .with_service(key, |_, t| {
+            let ShellContentRecord::AllocationResult(lost) = wire::read(t, peer).1 else {
+                panic!("the popout's owner must learn that it ended")
+            };
+            assert_eq!(
+                (lost.allocation, lost.status, lost.reason),
+                (child.allocation, 4, ContentReason::AllocationLost as u16)
+            );
+            let left = t.content_allocation_snapshots();
+            assert_eq!(left.len(), 1);
+            assert_eq!(left[0].role, 1, "the bar keeps its allocation");
+        })
+        .unwrap();
+}
+
+fn flip(h: &mut Harness) {
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+}
+
+#[test]
+fn a_lock_ends_an_open_popout_and_unlock_shows_only_the_bar() {
+    // Session can service the bar before the cover flips, or only after it.
+    for shown_first in [false, true] {
+        let mut h = Harness::new();
+        let (key, mut peer, child) = open_popout(&mut h);
+        let before = h.backend.runtime().input_projections()[0].content[0].clone();
+        assert_eq!(before.popouts.len(), 1);
+        let bands = h.owner.work_area_bands();
+        h.backend.queue_lock(Some(lock::lock_cover()));
+        if shown_first {
+            flip(&mut h);
+        }
+        h.service_in(&[output()], ComponentPresentation::Covered);
+        expect_lost(&mut h, key, &mut peer, &child);
+        if !shown_first {
+            flip(&mut h);
+        }
+        h.service_in(&[output()], ComponentPresentation::Covered);
+        h.backend.queue_lock(None);
+        flip(&mut h);
+        let after = &h.backend.runtime().input_projections()[0].content[0];
+        assert!(after.popouts.is_empty(), "shown first: {shown_first}");
+        assert!(after.targets.is_empty());
+        assert!(after.authority_current);
+        assert_eq!(after.presentation_epoch, before.presentation_epoch);
+        assert_eq!(h.owner.work_area_bands(), bands);
+        h.service_in(&[output()], ComponentPresentation::Active);
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Connected
+        );
+    }
+}
+
+#[test]
+fn a_covered_bar_cannot_open_a_popout_and_keeps_its_connection() {
+    let mut h = Harness::new();
+    let (key, mut peer, child) = open_popout(&mut h);
+    let binding = h.backend.runtime().input_projections()[0].content[0].clone();
+    h.backend.queue_lock(Some(lock::lock_cover()));
+    h.service_in(&[output()], ComponentPresentation::Covered);
+    expect_lost(&mut h, key, &mut peer, &child);
+    let request = ContentAllocationRequest {
+        allocation_request_id: 3,
+        role: 2,
+        parent: child.parent,
+        parent_presentation_epoch: binding.presentation_epoch,
+        anchor_parent_rect: child.acknowledged_anchor,
+        desired_width: 1,
+        ..wire::panel_request(key.grant, OUTPUT, 1)
+    };
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(
+                t,
+                &mut peer,
+                ShellContentRecord::AllocationRequest(request.clone()),
+            )
+        })
+        .unwrap();
+    h.service_in(&[output()], ComponentPresentation::Covered);
+    h.owner
+        .with_service(key, |_, t| {
+            let ShellContentRecord::AllocationResult(refused) = wire::read(t, &mut peer).1 else {
+                panic!("a refusal")
+            };
+            assert_eq!((refused.allocation_request_id, refused.status), (3, 2));
+            assert_eq!(t.content_allocation_snapshots().len(), 1);
+        })
+        .unwrap();
+    // The same bar opens one again after the unlock.
+    flip(&mut h);
+    h.backend.queue_lock(None);
+    flip(&mut h);
+    let request = ContentAllocationRequest {
+        allocation_request_id: 4,
+        ..request
+    };
+    let again = scale::allocate(&mut h, key, &mut peer, &[output()], &request);
+    assert_eq!(again.status, 1);
+    assert_ne!(again.allocation, child.allocation);
+}
+
+#[test]
+fn a_lock_cancels_a_dismissal_its_owner_has_not_answered() {
+    let mut h = Harness::new();
+    let (key, mut peer, child) = open_popout(&mut h);
+    let popout = outside(&h, &mut ContentCaptureState::default());
+    let event = issue(&mut h, &popout).unwrap();
+    h.backend.queue_lock(Some(lock::lock_cover()));
+    h.service_in(&[output()], ComponentPresentation::Covered);
+    h.owner
+        .with_service(key, |_, t| {
+            for kind in [2, 3] {
+                let ShellContentRecord::Action(action) = wire::read(t, &mut peer).1 else {
+                    panic!("dismissal, then its cancellation")
+                };
+                assert_eq!((action.event_id, action.kind), (event, kind));
+            }
+        })
+        .unwrap();
+    expect_lost(&mut h, key, &mut peer, &child);
+}

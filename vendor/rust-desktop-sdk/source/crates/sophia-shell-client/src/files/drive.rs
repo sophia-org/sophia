@@ -343,7 +343,7 @@ impl FileWire {
                 feature = "experimental-panel-pull"
             ))]
             if let Some(p) = &mut self.pull
-                && p.wrote(tag, &reply)?
+                && p.reply(tag, &reply)?
             {
                 continue;
             }

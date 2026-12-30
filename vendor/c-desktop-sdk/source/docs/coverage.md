@@ -673,3 +673,14 @@ requires `--frames` and checks two presentations and one predecessor
 return. Its [six layout cases](../spec/golden/sophia-shell-transfer-frames-v1.tsv)
 exclude embedded images. Both profiles stay outside the installed
 libraries and default build.
+
+## Private bar and popout profile
+
+The [revision 19 profile](../spec/sophia-shell-pull-v1.md) requires
+`0x30040781` and accepts exactly `0x30040783`. One loan covers one
+picture at a time. A scene lists the bar first and changes at most one
+picture. Even a cancelled loan needs a matching source return and write
+receipt before reuse. Ordinary single-surface clients keep their limits.
+
+Run `make check-panel-pair` for the private [C adapter](../src/st1/README.md).
+The caller supplies the authenticated connection, allocations and journal.

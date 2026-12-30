@@ -14,6 +14,7 @@ ends of the range. Accept only the selected profile in the table.
 | --- | --- | --- |
 | Pixel intake fixture | `0x10000781` | `0x10000783` |
 | Pixel intake and retained frames | `0x10040781` | `0x10040783` |
+| Retained bar with one optional popout | `0x30040781` | `0x30040783` |
 | Native launcher | `0x100009a0` | `0x100009a0` |
 
 Reject any mismatch. Never fall back. Use the ordinary revision 8
@@ -23,8 +24,8 @@ authority separate. Preserve the live peer, discrete input policy and
 allocation checks. No selection authorizes an owned ring, an image
 offer or a pixel stream.
 
-Before producer execution, the trusted launcher reserves a source, two
-Session destinations, the helper and bounded outstanding work. Bind
+Before producer execution, the trusted launcher reserves one source,
+two Session destinations per possible target, the helper and bounded outstanding work. Bind
 that reservation to one protected launch and the same byte and source
 accounts used at admission. Give the producer only its own pixel storage.
 No pixel descriptor or payload goes over 9P. The Linux experiment uses
@@ -45,7 +46,8 @@ identities, generations, sequences and numbers, zero reserved fields and
 every arithmetic operation. Reject stale or malformed records.
 
 1. **SP1D** describes one allocation and output, their generations,
-   topology and pixel size. Its length is 88 bytes. A change outside the
+   topology and pixel size. Its length is 88 bytes with one target.
+   The popout selection also permits the second entry below. A change outside the
    fixed reservation requires a fresh admission.
 2. **SP1O** lends a finished image. Match the target and topology. Use
    strictly increasing offer numbers and increasing generations on reuse
@@ -68,6 +70,61 @@ every arithmetic operation. Reject stale or malformed records.
 Read the events on the single shell journal. Acknowledge in sequence.
 Source reuse, resource retirement and the final display read are separate.
 Wait for ResourceReleased before reusing a retained identity.
+
+## A bar with one popout
+
+Bit 29 selects the two-target profile together with bits 28 and 18.
+It changes neither window nor launcher permissions. No other mask
+permits a second target. Keep one connection, file, 4 MiB producer
+source, helper, outstanding loan and frame stream. Reserve four private
+destinations before launch, two for each target. The two targets have
+independent readers and repair histories. Before every offer paint the
+complete target into the source, even if damage is small.
+
+The permanent first target is a top bar with role 1 and edge 1. A second target must be a
+popout with role 2, edge 1, parent index 0 and the acknowledged anchor
+on the same output, scale and topology. Check its
+parent, allocation limits, coverage, extent and budget before granting
+it. A refusal leaves the bar usable. Grant at most one popout at a time.
+Install discovery before making the allocation result readable. Read
+up to 136 bytes at offset zero on the existing fid after each grant.
+Require 88 bytes for the bar alone or 136 for the same bar followed by
+a distinct 48-byte popout entry. Match the entire entry to the grant.
+A discovery read racing withdrawal may still receive the matching
+two-entry record for that grant. Session accepts no further copies
+for the withdrawn allocation. Never infer a new grant from a read.
+
+Use one increasing offer number across both targets. Bind each resource
+ID permanently to one target. New IDs increase across both targets.
+The first generation is 1. Each later use
+advances by one, including after cancellation and across popout openings.
+No second offer is allowed until release. Use full damage on a new
+allocation. Cancel a loan still waiting for a destination after two
+seconds. A requested copy keeps its own two-second deadline.
+
+The stream stays bound to the bar. Commit the complete scene in bar,
+then optional popout order. Include one full placement for each surface
+in that order and the current click targets for both. Name only accepted
+resources of the matching target and allocation. Each commit changes at
+most one picture and may retire at most one predecessor. When both
+surfaces need updates, alternate, starting with a newly opened popout.
+Preserve unchanged target identities and bounds across updates.
+Associate input with the presented scene. Discard input for a dismissed
+allocation, even if the next popout has the same dimensions.
+
+To close, settle any popout loan, commit the existing bar alone with
+retirement of the popout picture, then await presentation and resource
+release before releasing the allocation. No new pixel loan is needed.
+For a dismissed popout, including at lock, Session withdraws input and
+visibility immediately. A pending loan or a valid offer racing the most
+recent dismissal consumes its number and generation. Cancel it before
+SP1Q, or discard a confirmed completed copy after SP1Q. In either case
+send ResourceStatus 4, reason 11, zero ordinal and admitted bytes,
+then SP1R reason 11. Never release an uncertain loan. Reject a scene
+racing dismissal with a terminal outcome and renewed credit. The bar
+remains live. A separately accepted picture unused by a rejected or
+cancelled scene still needs an explicit retirement. Older or unknown
+allocations give no authority. Reopening requires a fresh allocation.
 
 ## Reopening a launcher
 
@@ -106,7 +163,7 @@ Hold charges until confirmed helper exit and the last reader. Bound the
 producer and its aliases separately within the protected launch. A
 helper exit gives no receipt for resources still held by the producer.
 
-Only the second selection permits retained frame transactions. Use
+Only the two retained bar selections permit frame transactions. Use
 the revision 13 frame layouts listed in the KDL, the ordinary submission
 receipt and the same journal. Enforce stream identity, one credit,
 outcome and close rules. Reference only accepted CPU resources of this
@@ -121,3 +178,10 @@ The four rows in `sophia-shell-pull-v1.tsv` use authority IDs 41, target
 1. The request covers 184320 bytes. Its sequence is 9, status is 10 and
 release is 11. These equal IDs are fixture values. The retained selection
 reuses the frame examples from `sophia-shell-transfer-frames-v1.tsv`.
+
+The additional `sophia-shell-pull-popout-v1.tsv` rows use connection
+41, grant 42, channel 43, topology 5 and output 8 generation 3. The bar
+is allocation 1 generation 1 at 1920 by 24. The popout is allocation 2
+generation 1 at 340 by 280. Offer 2 lends resource 3 generation 1 for
+the popout. The whole request covers 380800 bytes at sequence 12.
+Status is 13 and release is 14.

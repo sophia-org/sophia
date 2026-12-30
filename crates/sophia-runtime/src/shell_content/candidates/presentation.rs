@@ -158,6 +158,10 @@ impl ContentCandidateStore {
             .remove(&output)
             .expect("validated submission");
         if !self.revoked {
+            #[cfg(feature = "experimental-native-frame-transaction")]
+            if let Some(shown) = &mut self.streams.shown {
+                *shown = std::array::from_fn(|i| candidate.placements.get(i).map(|p| p.resource));
+            }
             self.response_credits -= 1;
             self.outcome(
                 candidate.transaction,

@@ -242,16 +242,36 @@ impl Worker {
         images: [&mut ResidentPixels; 2],
         retired: impl FnOnce() + Send + 'static,
     ) -> io::Result<(Self, File, Exit)> {
-        let [a, b] = images;
-        if a.visible != b.visible {
+        Self::launch(images, retired)
+    }
+
+    /// The same single lane for two surfaces with two images each. All four
+    /// share one source and one job at a time, and any failure ends them all.
+    pub fn start_four(
+        images: [&mut ResidentPixels; 4],
+        retired: impl FnOnce() + Send + 'static,
+    ) -> io::Result<(Self, File, Exit)> {
+        Self::launch(images, retired)
+    }
+
+    // The helper takes its destination count from the number of arguments.
+    fn launch<const N: usize>(
+        images: [&mut ResidentPixels; N],
+        retired: impl FnOnce() + Send + 'static,
+    ) -> io::Result<(Self, File, Exit)> {
+        const { assert!(N == 2 || N == 4) };
+        let length = images[0].visible;
+        if images.iter().any(|image| image.visible != length) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let placement = placement::Placement::prepare()?;
         let identity = Arc::new(());
-        let source = fixed_file(a.visible, false)?;
+        let source = fixed_file(length, false)?;
         let read = File::open(format!("/proc/self/fd/{}", source.as_raw_fd()))?;
-        let first = a.give_to_worker(&identity, 0)?;
-        let second = b.give_to_worker(&identity, 1)?;
+        let mut files = Vec::with_capacity(N);
+        for (index, image) in (0..).zip(images) {
+            files.push(image.give_to_worker(&identity, index)?);
+        }
         let (socket, control) = record_pair()?;
         let readiness = readiness(&socket)?;
         // Build-time only. A login environment cannot redirect a worker
@@ -266,20 +286,16 @@ impl Worker {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let fds = [
-            control.as_raw_fd(),
-            read.as_raw_fd(),
-            first.as_raw_fd(),
-            second.as_raw_fd(),
-        ];
+        let mut fds = vec![control.as_raw_fd(), read.as_raw_fd()];
+        fds.extend(files.iter().map(AsRawFd::as_raw_fd));
         if fds.iter().any(|&fd| fd <= 2) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         launch
-            .args(fds.map(|n| n.to_string()))
-            .arg(a.visible.to_string());
+            .args(fds.iter().map(ToString::to_string))
+            .arg(length.to_string());
         // SAFETY: only async-signal-safe placement and descriptor calls. Their owners stay
-        // live through spawn. The helper closes both destination handles
+        // live through spawn. The helper closes every destination handle
         // after mapping and before acknowledging initialization.
         unsafe {
             launch.pre_exec(move || {
@@ -287,7 +303,7 @@ impl Worker {
                     group.enter()?;
                 }
                 crate::mark_non_stdio_cloexec()?;
-                for fd in fds {
+                for &fd in &fds {
                     if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                         return Err(io::Error::last_os_error());
                     }
@@ -470,3 +486,5 @@ impl Drop for Worker {
 
 #[path = "../../../tests/support/intake_exit.rs"]
 mod exit_tests;
+#[path = "../../../tests/support/intake_worker.rs"]
+mod worker_tests;

@@ -123,9 +123,10 @@
         '';
         installPhase = "install -Dm755 sophia-intake $out/bin/sophia-intake";
       };
-      pull = (buildSophia " --features sophia-cli/native-pixel-pull").overrideAttrs (_: {
+      pullWith = feature: (buildSophia " --features sophia-cli/${feature}").overrideAttrs (_: {
         SOPHIA_INTAKE_PROGRAM = "${intake}/bin/sophia-intake";
       });
+      pull = pullWith "native-pixel-pull";
 
       # Every workspace crate and feature, as the gate builds them.
       workspaceCommon = common // {
@@ -149,6 +150,8 @@
         inherit sophia;
         sophia-intake = intake;
         sophia-pull = pull;
+        # Requires a bar that negotiates both retained surfaces.
+        sophia-pull-popout = pullWith "native-pixel-popout";
         sophia-review = buildSophia " --features sophia-cli/experimental-native-frame-readback,sophia-session/experimental-panel-loan";
         sophia-readback = buildSophia " --features sophia-cli/experimental-native-frame-readback";
         # Sophia's scoped GPU stack, exported for inspection and host checks.

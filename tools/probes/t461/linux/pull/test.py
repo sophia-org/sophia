@@ -19,7 +19,7 @@ now = time.monotonic_ns
 libc = ctypes.CDLL(None, use_errno=True)
 
 @contextlib.contextmanager
-def fixture(n=4096, kind=socket.SOCK_DGRAM, bad=None):
+def fixture(n=4096, kind=socket.SOCK_DGRAM, bad=None, dests=2):
     with contextlib.ExitStack() as stack:
         a, b = socket.socketpair(socket.AF_UNIX, kind)
         stack.callback(a.close)
@@ -42,14 +42,15 @@ def fixture(n=4096, kind=socket.SOCK_DGRAM, bad=None):
             return fd
         def readonly(fd):
             return keep(os.open(f"/proc/self/fd/{fd}", os.O_RDONLY))
-        src, x, y = map(make, range(3))
-        files = [readonly(src), x, y]
-        if bad == "alias": files[2] = keep(os.dup(x))
+        src, *out = map(make, range(dests + 1))
+        files = [readonly(src), *out]
+        if bad == "alias": files[2] = keep(os.dup(out[0]))
         if bad == "source-alias": files[1] = src
         if bad == "rw": files[0] = src
-        if bad == "ro": files[2] = readonly(y)
+        if bad == "ro": files[2] = readonly(out[1])
+        if isinstance(bad, tuple): files[bad[1]] = keep(os.dup(files[bad[0]]))
         if not bad:
-            for dest in (x,y):
+            for dest in out:
                 buf = stack.enter_context(mmap.mmap(dest, n))
                 addr = ctypes.addressof(ctypes.c_char.from_buffer(buf))
                 # Large chunk-boundary checks exercise copying only. Both small targets are pinned.
@@ -67,7 +68,7 @@ def fixture(n=4096, kind=socket.SOCK_DGRAM, bad=None):
                 assert p.wait(timeout=2) == 2, bad
             else:
                 assert a.recv(128) == bytes(48)
-            yield a, p, src, x, y
+            yield a, p, src, *out
         finally:
             if p.poll() is None:
                 p.kill()
@@ -107,6 +108,19 @@ def positive(kind, n):
         assert request(a,seq=3) == (3,3,0,0,0)
         assert p.wait(timeout=2) == 1
 
+def four(kind, n):
+    with fixture(n, kind, dests=4) as (a, p, src, *out):
+        want = [b'Z'*n] * 4
+        for seq, dest in enumerate((3,0,2,1,3), 1):
+            data = bytes([seq,seq,seq,255]) * (n // 4)
+            os.pwrite(src, data, 0)
+            assert request(a,seq=seq,dest=dest,h=n//16) == (seq,0,n,1,1+(n>MiB))
+            want[dest] = data
+            assert [os.pread(fd,n,0) for fd in out] == want
+        assert request(a,seq=6,dest=4) == (6,3,0,0,0)
+        assert p.wait(timeout=2) == 1
+        assert [os.pread(fd,n,0) for fd in out] == want
+
 if __name__ == "__main__":
     for kind in (socket.SOCK_DGRAM, socket.SOCK_SEQPACKET):
         positive(kind, 4096)
@@ -120,8 +134,21 @@ if __name__ == "__main__":
             pass
     print("PASS",len(startup),"setup refusals")
 
+    for kind in (socket.SOCK_DGRAM, socket.SOCK_SEQPACKET):
+        four(kind, 4096)
+        four(kind, MiB + 16)
+    print("PASS four destinations, each job writes only its own")
+    pairs = [(i,j) for j in range(2,5) for i in range(1,j)]
+    for bad in pairs + ["unsealed3", "unsealed4", "source-alias", "rw", "ro", "capacity"]:
+        with fixture(bad=bad, dests=4):
+            pass
+    for dests in (0,1,3,5,6):
+        with fixture(bad="count", dests=dests):
+            pass
+    print("PASS setup refusals with four and every other destination count")
+
     maximum = 2**64 - 1
-    invalid = [dict(seq=0), dict(seq=2), dict(dest=2), dict(fmt=0), dict(fmt=3),
+    invalid = [dict(seq=0), dict(seq=2), dict(dest=2), dict(dest=3), dict(fmt=0), dict(fmt=3),
                dict(stride=0), dict(stride=15), dict(x=1), dict(y=256), dict(w=0),
                dict(h=0), dict(y=255,h=2), dict(reserved=1)]
     invalid.extend({field: maximum} for field in ("x","y","w","h","stride"))
@@ -169,3 +196,22 @@ if __name__ == "__main__":
                 assert p.wait(timeout=2) == 1
                 assert os.pread(x,n,0) == bytes(expected[2]) + b'Z'*(n-expected[2])
     print("PASS test-only injected expiry after one chunk, at completion, and short read")
+
+    # The filter itself: one wrong bit in the address, length or access kills.
+    import signal
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        BIN = str(Path(tmp) / "filter")
+        wrong = ["ADDR=(1ul<<32)", "ADDR=(1ul<<24)", "SIZE=4096", "ACCESS=PROT_EXEC"]
+        for flag in ["ADDR=0", *wrong]:
+            subprocess.run(["cc","-std=c11","-static","-O2","-Wall","-Wextra","-Werror","-D"+flag,
+                            base/"intake.c",base/"test_filter.c","-Wl,--wrap=mprotect","-o",BIN],check=True)
+            for dests in (2,4):
+                for dest in range(dests):
+                    with fixture(dests=dests) as (a,p,src,*out):
+                        a.send(job(dest=dest))
+                        if flag == "ADDR=0":
+                            assert REPLY.unpack(a.recv(128))[1] == 0
+                            continue
+                        assert p.wait(timeout=2) == -signal.SIGSYS, (flag,dests,dest)
+                        assert all(os.pread(fd,4096,0) == b'Z'*4096 for fd in out)
+    print("PASS filter kills a wrong address, length or access for two and four")

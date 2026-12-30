@@ -69,11 +69,11 @@ impl ShellClientOptions {
             target_arch = "x86_64",
             feature = "experimental-panel-pull"
         ))]
-        if self.required_capabilities & (1 << 28) != 0
+        if self.required_capabilities & (3 << 28) != 0
             && (role != "bar"
                 || self.minimum_revision != 19
                 || self.maximum_revision != 19
-                || self.required_capabilities != pull::REQUIRED)
+                || !matches!(self.required_capabilities, pull::REQUIRED | pull::PAIR))
         {
             return Err(ShellClientError::MissingCapability);
         }
@@ -287,6 +287,12 @@ pub(crate) struct FileWire {
         feature = "experimental-panel-pull"
     ))]
     pull: Option<pull::Panel>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-panel-pull"
+    ))]
+    pair_limits: Option<Box<sophia_shell_protocol::ContentLimits>>,
     pipeline: Pipeline,
     epoch: u64,
     /// The negotiated capabilities: which snapshot feeds may be announced.
@@ -524,7 +530,7 @@ impl FileWire {
         if let Some(error) = &self.fatal {
             return Err(error.clone());
         }
-        self.staged.clear();
+        self.cancel_encoded();
         self.encode_unit(outbound)
     }
 
@@ -851,11 +857,27 @@ impl FileWire {
     }
 
     pub(crate) fn commit_encoded(&mut self) {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
+            pair.commit();
+        }
         self.service_pending |= !self.staged.is_empty();
         self.pending.extend(self.staged.drain(..));
     }
 
     pub(crate) fn cancel_encoded(&mut self) {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
+            pair.cancel();
+        }
         self.staged.clear();
     }
 }

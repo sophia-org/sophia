@@ -19,13 +19,16 @@ pub(super) fn validate_negotiated(
         feature = "experimental-panel-pull"
     ))]
     if value.welcome.selected_revision == 19
-        || (caps | options.required_capabilities) & (1 << 28) != 0
+        || (caps | options.required_capabilities) & (3 << 28) != 0
     {
         return if options.minimum_revision == 19
             && options.maximum_revision == 19
             && value.welcome.selected_revision == 19
-            && options.required_capabilities == super::pull::REQUIRED
-            && caps == super::pull::REQUIRED | 2
+            && matches!(
+                options.required_capabilities,
+                super::pull::REQUIRED | super::pull::PAIR
+            )
+            && caps == options.required_capabilities | 2
             && value.limits_published
         {
             Ok(())
@@ -129,7 +132,7 @@ impl FileWire {
             target_arch = "x86_64",
             feature = "experimental-panel-pull"
         ))]
-        if self.capabilities == super::pull::REQUIRED | 2
+        if super::pull::selected(self.capabilities)
             && !self.pull.as_ref().is_some_and(|p| p.allows(value))
         {
             return Err(ShellClientError::MissingCapability);
@@ -152,6 +155,23 @@ impl FileWire {
         }
         self.cancel_encoded();
         let header = self.next_header(value.kind());
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-panel-pull"
+        ))]
+        if self.capabilities == super::pull::PAIR | 2 {
+            let bytes = encode_panel_frame_record(header, value, self.revision)?;
+            if bytes.len() > self.frame_max_bytes {
+                return Err(ShellClientError::InvalidArgument(
+                    "frame exceeds granted candidate bytes",
+                ));
+            }
+            if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
+                pair.stage(value);
+            }
+            return Ok(self.stage_records(vec![bytes]));
+        }
         if shell_frame_record_bytes(header, value, self.revision)? > self.frame_max_bytes {
             return Err(ShellClientError::InvalidArgument(
                 "frame exceeds granted candidate bytes",

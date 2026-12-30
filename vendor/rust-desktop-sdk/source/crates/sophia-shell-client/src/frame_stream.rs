@@ -103,13 +103,21 @@ impl FrameStream {
         connection: &mut ShellConnection,
         record: &ShellFrameRecord,
     ) -> Result<Admission, ShellClientError> {
-        self.check_submit(record)?;
+        self.check_surfaces(record, connection.welcome().capabilities == 0x3004_0783)?;
         let admission = connection.enqueue_frame(record)?;
         self.submitted(record);
         Ok(admission)
     }
 
     pub(crate) fn check_submit(&self, record: &ShellFrameRecord) -> Result<(), ShellClientError> {
+        self.check_surfaces(record, false)
+    }
+
+    fn check_surfaces(
+        &self,
+        record: &ShellFrameRecord,
+        pair: bool,
+    ) -> Result<(), ShellClientError> {
         if self.state != FrameStreamState::Open {
             return Err(ShellClientError::InvalidArgument(
                 "frame stream is not open",
@@ -126,7 +134,7 @@ impl FrameStream {
             || candidate.output != key.output
             || candidate.facts_generation != key.facts_generation
             || candidate.pacing_permit != key.stream_id
-            || candidate.surfaces.len() != 1
+            || !(candidate.surfaces.len() == 1 || pair && candidate.surfaces.len() == 2)
             || candidate.surfaces[0].allocation != key.allocation
             || candidate.candidate_generation <= self.last_candidate
         {

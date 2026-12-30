@@ -159,7 +159,7 @@ fn key_words(key: ShellFrameStreamKey) -> [u64; 8] {
     ]
 }
 
-fn record_bytes(value: &ShellFrameRecord) -> Result<usize, ShellFilePayloadError> {
+fn record_bytes(value: &ShellFrameRecord, panel: bool) -> Result<usize, ShellFilePayloadError> {
     nonzero(&[value.transaction().raw()])?;
     let body = match value {
         ShellFrameRecord::Open { key, .. } | ShellFrameRecord::Close { key, .. } => {
@@ -210,7 +210,7 @@ fn record_bytes(value: &ShellFrameRecord) -> Result<usize, ShellFilePayloadError
             }
             64
         }
-        ShellFrameRecord::Commit(v) => commit::body_bytes(v)?,
+        ShellFrameRecord::Commit(v) => commit::body_bytes(v, panel)?,
         ShellFrameRecord::Outcome {
             outcome,
             stream_id,
@@ -261,7 +261,7 @@ pub fn shell_frame_record_bytes(
     revision: u16,
 ) -> Result<usize, ShellFilePayloadError> {
     envelope(header, value, revision)?;
-    record_bytes(value)
+    record_bytes(value, false)
 }
 
 /// Encode into one allocation; no scene-row copy or temporary candidate buffer.
@@ -270,7 +270,27 @@ pub fn encode_shell_frame_record(
     value: &ShellFrameRecord,
     revision: u16,
 ) -> Result<Vec<u8>, ShellFilePayloadError> {
-    let size = shell_frame_record_bytes(header, value, revision)?;
+    encode(header, value, revision, false)
+}
+
+/// Encode retained panels only after exact r19 bit-29 negotiation.
+/// The underlying SFT envelope still uses SHELL_FRAME_REVISION.
+pub fn encode_panel_frame_record(
+    header: ShellFileHeader,
+    value: &ShellFrameRecord,
+    revision: u16,
+) -> Result<Vec<u8>, ShellFilePayloadError> {
+    encode(header, value, revision, true)
+}
+
+fn encode(
+    header: ShellFileHeader,
+    value: &ShellFrameRecord,
+    revision: u16,
+    panel: bool,
+) -> Result<Vec<u8>, ShellFilePayloadError> {
+    envelope(header, value, revision)?;
+    let size = record_bytes(value, panel)?;
     let mut bytes = Vec::with_capacity(size);
     bytes.extend_from_slice(&(size as u32).to_le_bytes());
     bytes.extend_from_slice(&SHELL_FILE_API_VERSION.to_le_bytes());
@@ -349,4 +369,4 @@ pub fn encode_shell_frame_record(
     Ok(bytes)
 }
 
-pub use decode::decode_shell_frame_record;
+pub use decode::{decode_panel_frame_record, decode_shell_frame_record};

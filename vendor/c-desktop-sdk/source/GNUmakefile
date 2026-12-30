@@ -325,3 +325,11 @@ check-launcher-pull: $(BUILD)/launcher_pull_test
 $(BUILD)/launcher_pull_test: src/tests/launcher_pull_test.c src/tests/shell_session_peer.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 endif
+
+# Private Linux two-target controls. No change to installed libraries or profiles.
+PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
+.PHONY: check-panel-pair
+check-panel-pair: $(BUILD)/panel-pair-test
+	$< $(PAIR_VECTOR)
+$(BUILD)/panel-pair-test: src/tests/panel_pair_test.c src/st1/producer.c src/st1/panel_frame.c src/shell_files/frame.c src/st1/panel.h src/st1/producer.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG -DSOPHIA_PANEL_PAIR $(filter %.c,$^) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@

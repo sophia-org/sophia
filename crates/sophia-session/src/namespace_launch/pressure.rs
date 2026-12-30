@@ -16,9 +16,17 @@ const PERIOD: Duration = Duration::from_millis(250);
 const FRESH: Duration = Duration::from_secs(2);
 const HEALTHY: u8 = 4;
 const KIB: u64 = 1024;
-// The maximum new lane needs one source and two destinations. Include a
-// page allowance per extent. Budget admission still computes exact charges.
-pub(crate) const NEW_LANE: u64 = 3 * ((4 << 20) + 65536);
+// A paired bar adds a second destination pair, never a second source.
+const EXTENT: u64 = (4 << 20) + 65536;
+pub(crate) const NEW_LANE: u64 = 3 * EXTENT;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) const NEW_BAR: u64 = 5 * EXTENT;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) const SHELL_LAUNCH: u64 = if cfg!(feature = "native-pixel-popout") {
+    NEW_BAR
+} else {
+    NEW_LANE
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Role {

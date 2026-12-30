@@ -31,6 +31,7 @@ fn fixed(bytes: &[u8], len: usize) -> Result<(), ShellFilePayloadError> {
 }
 
 fn commit(
+    panel: bool,
     bytes: &[u8],
     transaction: TransactionId,
 ) -> Result<ShellFrameCommit, ShellFilePayloadError> {
@@ -57,10 +58,10 @@ fn commit(
     let surfaces = usize::from(u16_at(scene, 64)?);
     let placements = usize::from(u16_at(scene, 66)?);
     let targets = usize::from(u16_at(scene, 68)?);
-    if surfaces != 1 || placements > 32 || targets > 64 {
+    if !(surfaces == 1 || panel && surfaces == 2) || placements > 32 || targets > 64 {
         return Err(ShellFilePayloadError::Value);
     }
-    fixed(scene, 72 + 64 + placements * 32 + targets * 48)?;
+    fixed(scene, 72 + surfaces * 64 + placements * 32 + targets * 48)?;
     let candidate = decode_content_candidate(scene)?;
     let image = if flags & 1 != 0 {
         let RingControl::Offer(offer) = RingControl::decode(&bytes[scene_end..scene_end + 152])
@@ -96,6 +97,27 @@ fn commit(
 /// limit (at most 8192), checked before any scene allocation. Capability and
 /// current authority must be checked by the connection before calling this.
 pub fn decode_shell_frame_record(
+    bytes: &[u8],
+    expected: ShellFileClass,
+    revision: u16,
+    max_bytes: usize,
+) -> Result<ShellFrameRecord, ShellFilePayloadError> {
+    decode(false, bytes, expected, revision, max_bytes)
+}
+
+/// Decode the retained r19 bit-29 profile only after exact negotiation.
+/// The caller must still verify live allocations, geometry and resources.
+pub fn decode_panel_frame_record(
+    bytes: &[u8],
+    expected: ShellFileClass,
+    revision: u16,
+    max_bytes: usize,
+) -> Result<ShellFrameRecord, ShellFilePayloadError> {
+    decode(true, bytes, expected, revision, max_bytes)
+}
+
+fn decode(
+    panel: bool,
     bytes: &[u8],
     expected: ShellFileClass,
     revision: u16,
@@ -159,7 +181,7 @@ pub fn decode_shell_frame_record(
                 reason: u16_at(body, 58)?,
             }
         }
-        ShellFileKind::FrameCommit => ShellFrameRecord::Commit(commit(body, transaction)?),
+        ShellFileKind::FrameCommit => ShellFrameRecord::Commit(commit(panel, body, transaction)?),
         ShellFileKind::FrameOutcome => {
             fixed(body, 116)?;
             let crate::ShellContentRecord::CandidateOutcome(outcome) =
@@ -182,6 +204,6 @@ pub fn decode_shell_frame_record(
         _ => return Err(ShellFileCodecError::Kind.into()),
     };
     envelope(record.header, &value, revision)?;
-    record_bytes(&value)?;
+    record_bytes(&value, panel)?;
     Ok(value)
 }

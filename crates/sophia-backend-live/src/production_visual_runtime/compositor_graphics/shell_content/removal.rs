@@ -55,7 +55,28 @@ impl LiveProductionVisualRuntime {
         }
         // Do not rewrite a candidate before its original presentation has
         // settled. Admission/queued custody is not a presentation witness.
-        let Some(epoch) = self.shell_content_presentation_epoch(key.0, grant, candidate) else {
+        let epoch = self.shell_content_presentation_epoch(key.0, grant, candidate);
+        // The cover shows no shell content, so nothing needs a repaint. Unlock
+        // composes this frame again, and must find it without the popout. A
+        // candidate the cover overtook gets its first presentation then.
+        if self.session_lock.is_some() {
+            let owned = self.shell_content.get_mut(&key).expect("checked owner");
+            let presented = epoch.or(owned.retained_content_epoch);
+            let covered = self.tab_frames.get(&key.0).is_some_and(|list| {
+                list.commands.iter().any(|command| {
+                    matches!(command, sophia_engine::CompositorDisplayCommand::Rect(rect)
+                        if matches!(rect.node, CompositorNodeId::SessionLock { .. }))
+                })
+            });
+            if presented.is_none() && !covered {
+                return Ok(false);
+            }
+            remove_popout(&mut owned.frame, allocation, surface);
+            owned.retained_content_epoch = presented;
+            owned.interaction_revoked = false;
+            return Ok(true);
+        }
+        let Some(epoch) = epoch else {
             return Ok(false);
         };
         if self.shell_retirement_claims(key).next().is_some() {
@@ -71,15 +92,7 @@ impl LiveProductionVisualRuntime {
             .get_mut(&key)
             .expect("checked owner")
             .frame;
-        frame.images.retain(|image| {
-            !matches!(image.node,
-            CompositorNodeId::ShellContent { surface: s, .. } if s == surface)
-        });
-        frame
-            .targets
-            .retain(|target| target.allocation != allocation);
-        frame.allocations.retain(|row| row.0 != allocation);
-        frame.popouts.retain(|p| p.allocation != allocation);
+        remove_popout(frame, allocation, surface);
         self.shell_content
             .get_mut(&key)
             .expect("retained parent")
@@ -218,4 +231,20 @@ impl LiveProductionVisualRuntime {
             })
         })
     }
+}
+
+fn remove_popout(
+    frame: &mut LiveShellContentFrame,
+    allocation: sophia_protocol::ContentAllocationId,
+    surface: u16,
+) {
+    frame.images.retain(|image| {
+        !matches!(image.node,
+        CompositorNodeId::ShellContent { surface: s, .. } if s == surface)
+    });
+    frame
+        .targets
+        .retain(|target| target.allocation != allocation);
+    frame.allocations.retain(|row| row.0 != allocation);
+    frame.popouts.retain(|p| p.allocation != allocation);
 }

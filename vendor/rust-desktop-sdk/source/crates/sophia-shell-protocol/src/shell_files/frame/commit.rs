@@ -1,9 +1,36 @@
 use super::*;
 use crate::shell::encoding::content::{content_candidate_bytes, put_candidate};
 
-pub(super) fn body_bytes(value: &ShellFrameCommit) -> Result<usize, ShellFilePayloadError> {
+pub(super) fn body_bytes(
+    value: &ShellFrameCommit,
+    panel: bool,
+) -> Result<usize, ShellFilePayloadError> {
     let scene = &value.candidate;
-    if scene.surfaces.len() != 1
+    if panel {
+        let count = scene.surfaces.len();
+        if value.image.is_some()
+            || !(1..=2).contains(&count)
+            || scene.placements.len() != count
+            || scene.surfaces[0].role != 1
+            || scene.surfaces.iter().any(|s| s.edge != 1)
+            || (count == 2
+                && (scene.surfaces[1].role != 2
+                    || scene.surfaces[1].parent_surface_index != 0
+                    || scene.surfaces[1].allocation == scene.surfaces[0].allocation
+                    || scene.placements[1].resource.id == scene.placements[0].resource.id))
+            || scene.placements.iter().enumerate().any(|(i, p)| {
+                usize::from(p.surface_index) != i
+                    || p.destination_x_px != 0
+                    || p.destination_y_px != 0
+            })
+            || scene
+                .targets
+                .iter()
+                .any(|t| usize::from(t.surface_index) >= count)
+        {
+            return Err(ShellFilePayloadError::Value);
+        }
+    } else if scene.surfaces.len() != 1
         || scene.placements.iter().any(|p| p.surface_index != 0)
         || scene.targets.iter().any(|t| t.surface_index != 0)
     {

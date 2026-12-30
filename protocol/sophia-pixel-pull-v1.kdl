@@ -1,9 +1,10 @@
 // Private bindings. Field layouts are shared with the bar profile.
 profile "sophia-pixel-pull-v1" {
-    records "sophia-shell-pull-v1" file="pixel-pull-v1" targets=1
+    records "sophia-shell-pull-v1" file="pixel-pull-v1"
     outcome "ResourceStatus" size=88 layout="sophia-shell-files-v1" kind=33
-    component revision=19 path="pixel-pull-v1" responses="events"
-    application hello-version=19 channel="pixel-channel-pull-v1" guarantees=0 {
+    component revision=19 path="pixel-pull-v1" responses="events" targets=1
+    component revision=19 profile="sophia-shell-pull-popout-v1" responses="events" max-targets=2
+    application hello-version=19 channel="pixel-channel-pull-v1" guarantees=0 targets=1 {
         control "windows/<name>/pixel-pull-v1" offset=0 replies=4 outstanding=1
         bootstrap "SP1D" size=88 source-fds=1
         alias "allocation" fields="window-number 1"

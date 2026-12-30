@@ -25,6 +25,7 @@ pub(crate) struct Queue(SyncSender<Job>);
 struct Job {
     grant: Grant,
     budget: PanelBudget,
+    paired: bool,
     reply: SyncSender<Prepared>,
     cancelled: Arc<AtomicBool>,
     deadline: Instant,
@@ -32,11 +33,19 @@ struct Job {
 }
 
 impl Job {
+    fn projection(&self) -> u64 {
+        if self.paired {
+            pressure::NEW_BAR
+        } else {
+            pressure::NEW_LANE
+        }
+    }
+
     fn live(&self) -> Result<(), String> {
         if self.cancelled.load(Ordering::Acquire) || Instant::now() >= self.deadline {
             return Err("panel preparation expired".into());
         }
-        pressure::check(Role::Shell, pressure::NEW_LANE).map_err(|e| e.to_string())
+        pressure::check(Role::Shell, self.projection()).map_err(|e| e.to_string())
     }
 
     fn prepare(&self, limits: &NativeLimits) -> Prepared {
@@ -44,9 +53,13 @@ impl Job {
         let limit = limits.reserve().map_err(|e| format!("shell limit: {e}"))?;
         self.live()?;
         let _projection =
-            pressure::project(Role::Shell, pressure::NEW_LANE).map_err(|e| e.to_string())?;
-        let (panel, _) = PullPanel::prepare(self.grant, &self.budget)
-            .map_err(|e| format!("shell intake unavailable: {e:?}"))?;
+            pressure::project(Role::Shell, self.projection()).map_err(|e| e.to_string())?;
+        let (panel, _) = if self.paired {
+            PullPanel::prepare_with_popout(self.grant, &self.budget)
+        } else {
+            PullPanel::prepare(self.grant, &self.budget)
+        }
+        .map_err(|e| format!("shell intake unavailable: {e:?}"))?;
         Ok((panel, limit))
     }
 }
@@ -72,7 +85,7 @@ impl Queue {
 }
 
 pub(super) struct Preparation {
-    plan: Option<(SyncSender<Job>, Grant, PanelBudget)>,
+    plan: Option<(SyncSender<Job>, Grant, PanelBudget, bool)>,
     answer: Option<Receiver<Prepared>>,
     cancelled: Arc<AtomicBool>,
 }
@@ -84,9 +97,13 @@ impl Drop for Preparation {
 }
 
 impl Startup {
-    pub(crate) fn prepare_pull(&mut self, queue: &Queue, (grant, budget): (Grant, PanelBudget)) {
+    pub(crate) fn prepare_pull(
+        &mut self,
+        queue: &Queue,
+        (grant, budget, paired): (Grant, PanelBudget, bool),
+    ) {
         self.preparing = Some(Preparation {
-            plan: Some((queue.0.clone(), grant, budget)),
+            plan: Some((queue.0.clone(), grant, budget, paired)),
             answer: None,
             cancelled: Arc::new(AtomicBool::new(false)),
         });
@@ -99,11 +116,12 @@ impl Startup {
         let Some(task) = &mut self.preparing else {
             return Ok(true);
         };
-        if let Some((send, grant, budget)) = task.plan.take() {
+        if let Some((send, grant, budget, paired)) = task.plan.take() {
             let (reply, answer) = mpsc::sync_channel(1);
             send.try_send(Job {
                 grant,
                 budget,
+                paired,
                 reply,
                 deadline: self.deadline,
                 cancelled: task.cancelled.clone(),

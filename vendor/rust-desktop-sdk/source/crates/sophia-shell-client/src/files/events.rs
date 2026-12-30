@@ -671,7 +671,7 @@ impl FileWire {
             target_arch = "x86_64",
             feature = "experimental-panel-pull"
         ))]
-        if self.capabilities == super::pull::REQUIRED | 2
+        if super::pull::selected(self.capabilities)
             && self.ack_ready.checked_add(1) != Some(sequence)
         {
             return Err(ShellClientError::Protocol("panel journal gap"));
@@ -707,10 +707,12 @@ impl FileWire {
             target_arch = "x86_64",
             feature = "experimental-panel-pull"
         ))]
-        if let Some(p) = &mut self.pull
-            && matches!(event, Event::ResourceStatus(..))
-        {
-            p.phase.status(sequence, &record)?;
+        if let Some(p) = &mut self.pull {
+            match &event {
+                Event::ResourceStatus(..) => p.status(sequence, &record)?,
+                Event::Inbound(item) => p.observe(item)?,
+                _ => {}
+            }
         }
         if matches!(event, Event::Image(_)) {
             return self.apply_event(sequence, event, inbox, true);

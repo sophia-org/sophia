@@ -82,6 +82,47 @@ impl ContentActionLedger {
         Ok(notification_sent.then_some(event_id))
     }
 
+    /// A lock cover ends every popout now, including one already waiting for
+    /// its owner. The invalidated allocation is the owner's notification.
+    pub(in crate::live_session::metadata_shell) fn dismiss_covered(
+        &mut self,
+        grant: sophia_protocol::ContentGrant,
+        allocations: &[sophia_runtime::ContentAllocationSnapshot],
+        now: u64,
+    ) {
+        for popout in allocations.iter().filter(|a| a.role == 2) {
+            if let Some(pending) = self
+                .dismissals
+                .iter_mut()
+                .find(|p| p.action.allocation == popout.allocation)
+            {
+                pending.deadline_msec = pending.deadline_msec.min(now);
+            } else if self.dismissals.len() < self.dismissals.capacity() {
+                self.dismissals.push(PendingDismissal {
+                    action: ContentAction {
+                        grant,
+                        output: popout.output,
+                        candidate_generation: 0,
+                        presentation_epoch: 0,
+                        interaction_generation: 0,
+                        allocation: popout.allocation,
+                        target_id: 0,
+                        target_generation: 0,
+                        action_id: 0,
+                        event_id: 0,
+                        kind: 2,
+                        reason: ContentReason::None as u16,
+                    },
+                    deadline_msec: now,
+                    acknowledged: false,
+                    notification_sent: false,
+                    cancellation_sent: false,
+                    withdrawal_error_reported: false,
+                });
+            }
+        }
+    }
+
     pub(in crate::live_session::metadata_shell) fn dismissal_expired(
         &self,
         allocation: sophia_protocol::ContentAllocationId,
