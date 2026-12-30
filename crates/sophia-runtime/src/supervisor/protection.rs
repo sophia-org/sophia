@@ -673,6 +673,17 @@ fn visible_store() -> Option<&'static Path> {
         .then_some(store)
 }
 
+// Both layouts stay inside the existing read-only /usr grant. Never copy
+// an arbitrary host symlink into the sandbox.
+fn lib64_target(link: Option<&Path>) -> &'static str {
+    match link {
+        Some(path) if path == Path::new("usr/lib64") || path == Path::new("/usr/lib64") => {
+            "usr/lib64"
+        }
+        _ => "usr/lib",
+    }
+}
+
 fn bubblewrap_arguments(
     launch: &ProcessLaunchSpec,
     domain: &ProtectionDomainSpec,
@@ -743,15 +754,7 @@ fn bubblewrap_arguments(
         "usr/lib".into(),
         "/lib".into(),
         "--symlink".into(),
-        // Both layouts are inside the existing read-only /usr grant.
-        // Debian keeps the interpreter link in /usr/lib64, Void in /usr/lib.
-        match std::fs::read_link("/lib64").as_deref() {
-            Ok(path) if path == Path::new("usr/lib64") || path == Path::new("/usr/lib64") => {
-                "usr/lib64"
-            }
-            _ => "usr/lib",
-        }
-        .into(),
+        lib64_target(std::fs::read_link("/lib64").ok().as_deref()).into(),
         "/lib64".into(),
         "--dir".into(),
         "/etc".into(),
