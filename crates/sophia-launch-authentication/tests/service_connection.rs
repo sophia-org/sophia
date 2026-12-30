@@ -5,6 +5,8 @@
 
 #[path = "support/agent.rs"]
 mod shared;
+#[path = "../../sophia-session/src/live_session/service_provider/volume.rs"]
+mod volume;
 
 use sophia_9p::Errno;
 use sophia_9p_client::client::{Client, ClientError, ClientLimits};
@@ -62,6 +64,8 @@ enum Program<'a> {
     Child(&'a str),
     /// The C SDK's `service_peer`.
     Peer(&'a Path),
+    /// `sophia-volume`, with what Session grants it.
+    Volume(&'a Path),
 }
 
 struct Session {
@@ -130,7 +134,7 @@ impl Session {
         )
         .unwrap();
         let executable = match program {
-            Program::Peer(peer) => peer.to_owned(),
+            Program::Peer(program) | Program::Volume(program) => program.to_owned(),
             _ => std::env::current_exe().unwrap(),
         };
         let domain = ProtectionDomainSpec::bubblewrap([role])
@@ -146,13 +150,18 @@ impl Session {
                 .arg(child)
                 .arg("--nocapture"),
             Program::Peer(_) => ProcessLaunchSpec::new(&executable).arg(name),
+            Program::Volume(_) => ProcessLaunchSpec::new(&executable),
             Program::Idle => ProcessLaunchSpec::new("/usr/bin/sleep").arg("30"),
         };
-        let mut supervisor = ProcessSupervisor::new(
-            kind,
-            spec.env(SOPHIA_SERVICE_9P_SOCKET_ENV, transport.socket_path())
-                .protection_domain(domain),
-        );
+        let mut spec = spec
+            .env(SOPHIA_SERVICE_9P_SOCKET_ENV, transport.socket_path())
+            .protection_domain(domain);
+        if let Program::Volume(_) = program {
+            let directory = volume::directory().expect("a runtime directory");
+            let granted = volume::grant(spec, &directory).unwrap();
+            spec = granted.expect("a running sound server");
+        }
+        let mut supervisor = ProcessSupervisor::new(kind, spec);
         let id = self
             .coordinator
             .reserve(
@@ -256,6 +265,34 @@ fn the_c_and_rust_clients_understand_each_other() {
         Program::Peer(&peer),
         1,
     );
+}
+
+/// Changes the sound, so it needs a private sound server. The provider's own
+/// repository starts one with simulated devices in `checks/with-simulated-sound`.
+#[test]
+#[ignore = "requires SOPHIA_VOLUME_PROVIDER and SIMULATED_SOUND"]
+fn the_volume_provider_obeys_a_reader_from_its_sandbox() {
+    assert!(std::env::var_os("SIMULATED_SOUND").is_some());
+    let program = PathBuf::from(std::env::var_os("SOPHIA_VOLUME_PROVIDER").expect("provider"));
+    let mut session = Session::new("sound");
+    let mut provider = session.launch(
+        ServiceAccess::Provider(ServiceId::Volume),
+        Program::Volume(&program),
+    );
+    let access = ServiceAccess::Reader {
+        services: vec![ServiceId::Volume],
+        actions: vec![ServiceId::Volume],
+    };
+    let mut reader = session.launch(access, Program::Child("sound_reader_child"));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while reader.transport.poll(Instant::now()).unwrap() != ServiceTurn::Ended {
+        assert!(Instant::now() < deadline, "reader did not finish");
+        session.tick();
+        let turn = provider.transport.poll(Instant::now()).unwrap();
+        assert!(turn != ServiceTurn::Ended, "provider left");
+    }
+    session.finish(&mut reader);
+    provider.supervisor.terminate().unwrap();
 }
 
 /// Passes the service's sample from one program to the other. The reader
@@ -496,6 +533,51 @@ fn volume_reader_child() {
             }
         }
         state == sdk_volume(600) && session.action_status() == Some(done)
+    });
+}
+
+#[test]
+#[ignore = "run by its parent test inside a shell sandbox"]
+fn sound_reader_child() {
+    use sdk::protocol::{Action, Change, Direction};
+    let (start, mut session) = sign_in(sdk::protocol::Profile::Reader);
+    let done = sdk::ActionStatus::Ended(sdk::protocol::ActionOutcome::Done);
+    let changes = [Change::Level(330), Change::Mute(true), Change::Default];
+    let (mut step, mut sent) = (0, None);
+    drive(start, &mut session, |session, now| {
+        let Some(volume) = session.volume() else {
+            return false;
+        };
+        let sdk::protocol::State::Available(facts) = &volume.state else {
+            return false;
+        };
+        let (target, output) = (volume.target_generation, &facts.output);
+        assert_eq!(output.devices.len(), 2);
+        let Some(device) = sent else {
+            let is_default = |id| Some(id) == output.default;
+            let wanted = changes[step] != Change::Default;
+            let mut ids = output.devices.iter().map(|device| device.id);
+            let action = Action {
+                direction: Direction::Output,
+                device: ids.find(|id| is_default(*id) == wanted).unwrap(),
+                change: changes[step],
+            };
+            match session.act(target, action, now) {
+                Ok(()) => sent = Some(action.device),
+                Err(sdk::Error::Busy | sdk::Error::Stale) => {}
+                Err(error) => panic!("{error:?}"),
+            }
+            return false;
+        };
+        let reached = match changes[step] {
+            Change::Level(level) => output.level_permille == Some(level),
+            Change::Mute(muted) => output.muted == Some(muted),
+            Change::Default => output.default == Some(device),
+        };
+        if reached && session.action_status() == Some(done) {
+            (step, sent) = (step + 1, None);
+        }
+        step == changes.len()
     });
 }
 
