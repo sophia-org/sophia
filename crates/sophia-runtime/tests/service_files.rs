@@ -31,14 +31,18 @@ struct Peer {
 }
 
 impl Peer {
-    fn new(service: &SystemService, epoch: u64, reader: bool) -> Self {
-        let profile = if reader {
-            ServiceProfile::Reader
+    fn new(service: &HostServices, epoch: u64, reader: bool) -> Self {
+        let access = if reader {
+            ServiceAccess::Reader(vec![ServiceId::System])
         } else {
-            ServiceProfile::Provider(ServiceId::System)
+            ServiceAccess::Provider(ServiceId::System)
         };
+        Self::with(service, epoch, access)
+    }
+
+    fn with(service: &HostServices, epoch: u64, access: ServiceAccess) -> Self {
         let mut export =
-            ServiceFileExport::new(profile, ServiceFileLimits::default(), service.clone()).unwrap();
+            ServiceFileExport::new(&access, ServiceFileLimits::default(), service.clone()).unwrap();
         let context = AttachContext {
             connection: ConnectionId(epoch),
             peer: None,
@@ -154,9 +158,13 @@ impl Peer {
     }
 
     fn negotiate(&mut self) -> Vec<ServiceFileEvent> {
+        self.negotiate_up_to(1)
+    }
+
+    fn negotiate_up_to(&mut self, maximum_revision: u16) -> Vec<ServiceFileEvent> {
         self.submit(ServiceFileCandidate::Negotiate {
             minimum_revision: 1,
-            maximum_revision: 1,
+            maximum_revision,
         })
         .unwrap();
         self.drain()
@@ -193,14 +201,14 @@ impl Peer {
 }
 
 struct Pair {
-    service: SystemService,
+    service: HostServices,
     provider: Peer,
     reader: Peer,
 }
 
 /// A provider and one reader, negotiated and with nothing left to read.
 fn pair() -> Pair {
-    let service = SystemService::new(false);
+    let service = HostServices::new(false);
     let mut provider = Peer::new(&service, 1, false);
     let mut reader = Peer::new(&service, 2, true);
     provider.negotiate();
@@ -222,7 +230,7 @@ fn pair() -> Pair {
 
 #[test]
 fn each_profile_sees_only_its_own_files() {
-    let service = SystemService::new(false);
+    let service = HostServices::new(false);
     let mut provider = Peer::new(&service, 1, false);
     let mut reader = Peer::new(&service, 2, true);
     let common = ["api", "limits", "events", "transaction", "submit", "ack"];
@@ -255,7 +263,7 @@ fn each_profile_sees_only_its_own_files() {
 
 #[test]
 fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
-    let service = SystemService::new(false);
+    let service = HostServices::new(false);
     let mut provider = Peer::new(&service, 1, false);
     let mut reader = Peer::new(&service, 2, true);
     assert_eq!(reader.system(), Err(Errno::EACCES), "not negotiated");
@@ -263,7 +271,10 @@ fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
         provider.negotiate()[..],
         [
             ServiceFileEvent::Submitted { .. },
-            ServiceFileEvent::Negotiated(ServiceProfile::Provider(ServiceId::System)),
+            ServiceFileEvent::Negotiated {
+                revision: 1,
+                profile: ServiceProfile::Provider(ServiceId::System)
+            },
             ServiceFileEvent::Demand {
                 generation: 1,
                 active: false
@@ -274,8 +285,11 @@ fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
         reader.negotiate()[..],
         [
             ServiceFileEvent::Submitted { .. },
-            ServiceFileEvent::Negotiated(ServiceProfile::Reader),
-            ServiceFileEvent::SystemPublished { generation: 1, .. }
+            ServiceFileEvent::Negotiated {
+                revision: 1,
+                profile: ServiceProfile::Reader
+            },
+            ServiceFileEvent::ObjectPublished { generation: 1, .. }
         ]
     ));
     assert_eq!(reader.system(), Ok((1, Waiting)));
@@ -283,9 +297,9 @@ fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
 
 #[test]
 fn an_unsupported_revision_is_refused_and_then_ends_the_connection() {
-    let service = SystemService::new(false);
+    let service = HostServices::new(false);
     for (epoch, (minimum_revision, maximum_revision)) in
-        [(2, 3), (0, 0), (1, 0)].into_iter().enumerate()
+        [(3, 4), (0, 0), (1, 0)].into_iter().enumerate()
     {
         let mut reader = Peer::new(&service, epoch as u64 + 1, true);
         reader
@@ -294,7 +308,7 @@ fn an_unsupported_revision_is_refused_and_then_ends_the_connection() {
                 maximum_revision,
             })
             .unwrap();
-        assert_eq!(service.state().readers(), 0);
+        assert_eq!(service.state().system.readers(), 0);
         let events = reader.events();
         assert!(matches!(events[1].1, ServiceFileEvent::Refused));
         assert_eq!(
@@ -315,7 +329,7 @@ fn an_accepted_snapshot_is_open_to_readers_at_once() {
     assert_eq!(p.reader.system(), Ok((2, facts(250))));
     assert!(matches!(
         p.reader.drain()[..],
-        [ServiceFileEvent::SystemPublished { generation: 2, .. }]
+        [ServiceFileEvent::ObjectPublished { generation: 2, .. }]
     ));
 }
 
@@ -323,7 +337,7 @@ fn an_accepted_snapshot_is_open_to_readers_at_once() {
 fn an_announcement_names_the_object_that_open_returns() {
     let mut p = pair();
     p.provider.snapshot(2, facts(250)).unwrap();
-    let [(_, ServiceFileEvent::SystemPublished { qid_path, .. })] = p.reader.events()[..] else {
+    let [(_, ServiceFileEvent::ObjectPublished { qid_path, .. })] = p.reader.events()[..] else {
         panic!("one announcement");
     };
     let handle = p.reader.export.open(&Node::System, READ).unwrap();
@@ -342,12 +356,17 @@ fn a_slow_reader_skips_to_the_newest_state_and_keeps_its_pin() {
 
     // Three changes while the announcement is unacknowledged.
     let later = Instant::now() + Duration::from_secs(1);
-    p.service.state().submit(1, 2, facts(260), later).unwrap();
     p.service
         .state()
+        .system
+        .submit(1, 2, facts(260), later)
+        .unwrap();
+    p.service
+        .state()
+        .system
         .submit(1, 2, facts(270), later + Duration::from_secs(1))
         .unwrap();
-    p.service.state().provider_ended(1);
+    p.service.state().system.provider_ended(1);
     assert!(p.reader.events().is_empty(), "one announcement at a time");
 
     // The pin still reads what it opened. A new open cannot reach it.
@@ -373,7 +392,7 @@ fn a_slow_reader_skips_to_the_newest_state_and_keeps_its_pin() {
     p.reader.acknowledge(events[0].0).unwrap();
     let next = p.reader.drain();
     let [
-        ServiceFileEvent::SystemPublished {
+        ServiceFileEvent::ObjectPublished {
             generation: announced,
             ..
         },
@@ -394,9 +413,9 @@ fn an_exact_repeat_is_accepted_without_effect_even_after_demand_ends() {
     let (handle, control) = p.provider.stage(9, value);
     p.provider.control(Node::Submit, &control).unwrap();
     p.service.state().set_locked(true, Instant::now());
-    let before = p.service.state().current();
+    let before = p.service.state().system.current();
     p.provider.control(Node::Submit, &control).unwrap();
-    assert_eq!(p.service.state().current(), before);
+    assert_eq!(p.service.state().system.current(), before);
     p.provider.export.release(Node::Transaction, Some(handle));
 
     let receipts = |events: &[ServiceFileEvent]| {
@@ -422,9 +441,9 @@ fn an_exact_repeat_is_accepted_without_effect_even_after_demand_ends() {
 #[test]
 fn a_refused_candidate_leaves_no_receipt_and_spends_no_identity() {
     let mut p = pair();
-    let before = p.service.state().current();
+    let before = p.service.state().system.current();
     assert_eq!(p.provider.snapshot(1, facts(1)), Err(Errno::ESTALE));
-    assert_eq!(p.service.state().current(), before);
+    assert_eq!(p.service.state().system.current(), before);
     assert!(p.provider.drain().is_empty());
     p.provider.submission -= 1;
     p.provider.snapshot(2, facts(1)).unwrap();
@@ -472,7 +491,7 @@ fn a_lock_hides_the_service_and_ends_demand() {
     for reader in [&mut p.reader, &mut late] {
         assert!(matches!(
             reader.drain()[..],
-            [ServiceFileEvent::SystemPublished { .. }]
+            [ServiceFileEvent::ObjectPublished { .. }]
         ));
         assert_eq!(reader.system().unwrap().1, Waiting);
     }
@@ -525,14 +544,14 @@ fn a_closed_connection_returns_what_it_lent() {
     assert_eq!(p.provider.read(Node::Api), Err(Errno::ESTALE));
     assert_eq!(p.reader.system().unwrap().1, Waiting);
     next.negotiate();
-    assert!(p.service.state().demand().unwrap().active);
+    assert!(p.service.state().system.demand().unwrap().active);
 
     drop(p.reader);
-    assert_eq!(p.service.state().readers(), 0);
-    assert!(!p.service.state().demand().unwrap().active);
+    assert_eq!(p.service.state().system.readers(), 0);
+    assert!(!p.service.state().system.demand().unwrap().active);
     // Dropping the old export again must not end its replacement.
     drop(p.provider);
-    assert!(p.service.state().demand().is_some());
+    assert!(p.service.state().system.demand().is_some());
 }
 
 #[test]
@@ -550,9 +569,9 @@ fn a_reader_that_stops_acknowledging_is_ended_alone() {
         .advance(start + Duration::from_secs(2))
         .unwrap();
     assert!(p.reader.export.is_revoked());
-    assert_eq!(p.service.state().readers(), 1);
+    assert_eq!(p.service.state().system.readers(), 1);
     assert_eq!(other.system().unwrap().1, facts(250));
-    assert!(p.service.state().demand().unwrap().active);
+    assert!(p.service.state().system.demand().unwrap().active);
 }
 
 #[test]
@@ -602,4 +621,124 @@ fn malformed_and_misaddressed_controls_are_refused() {
         p.provider.export.open(&Node::Transaction, BOTH).err(),
         Some(EBUSY)
     );
+}
+
+const BOTH_SERVICES: [ServiceId; 2] = [ServiceId::System, ServiceId::Battery];
+
+fn charge(permille: u16) -> ServiceState<BatteryFacts> {
+    Available(BatteryFacts {
+        charge_permille: Some(permille),
+        ..BatteryFacts::default()
+    })
+}
+
+fn battery(peer: &mut Peer) -> Result<ServiceState<BatteryFacts>, Errno> {
+    let bytes = peer.read(Node::Battery)?;
+    match decode_service_file_object(&bytes).unwrap() {
+        (_, ServiceFileObject::Battery { state, .. }) => Ok(state),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn published(events: &[ServiceFileEvent]) -> Vec<ServiceId> {
+    let published = |event: &ServiceFileEvent| match event {
+        ServiceFileEvent::ObjectPublished { service, .. } => Some(*service),
+        _ => None,
+    };
+    events.iter().filter_map(published).collect()
+}
+
+#[test]
+fn two_services_keep_their_own_demand_facts_and_failures() {
+    let services = HostServices::new(false);
+    let mut system = Peer::new(&services, 1, false);
+    let mut provider = Peer::with(&services, 2, ServiceAccess::Provider(ServiceId::Battery));
+    let mut reader = Peer::with(&services, 3, ServiceAccess::Reader(BOTH_SERVICES.to_vec()));
+    system.negotiate();
+    assert!(
+        provider
+            .negotiate_up_to(9)
+            .contains(&ServiceFileEvent::Negotiated {
+                revision: 2,
+                profile: ServiceProfile::Provider(ServiceId::Battery),
+            })
+    );
+    assert_eq!(published(&reader.negotiate_up_to(2)), BOTH_SERVICES);
+    system.drain();
+    provider.drain();
+
+    // Each provider answers its own demand, and only for its own service.
+    provider
+        .submit(ServiceFileCandidate::BatterySnapshot {
+            demand_generation: 2,
+            state: charge(805),
+        })
+        .unwrap();
+    provider.drain();
+    assert_eq!(provider.snapshot(2, facts(1)), Err(Errno::EACCES));
+    assert_eq!(published(&reader.drain()), [ServiceId::Battery]);
+    assert_eq!(battery(&mut reader), Ok(charge(805)));
+    assert_eq!(reader.system().unwrap().1, Waiting);
+
+    // Both files may be open at once, and one provider's end clears one value.
+    system.snapshot(2, facts(250)).unwrap();
+    let pinned = reader.export.open(&Node::System, READ).unwrap();
+    assert_eq!(battery(&mut reader), Ok(charge(805)));
+    reader.export.release(Node::System, Some(pinned));
+    provider.export.revoke(Instant::now());
+    assert_eq!(battery(&mut reader), Ok(Waiting));
+    assert_eq!(reader.system().unwrap().1, facts(250));
+
+    services.state().set_locked(true, Instant::now());
+    assert_eq!(battery(&mut reader), Err(Errno::EAGAIN));
+    assert_eq!(reader.system(), Err(Errno::EAGAIN));
+    services.state().set_locked(false, Instant::now());
+    reader.export.revoke(Instant::now());
+    assert_eq!(services.state().system.readers(), 0);
+    assert_eq!(services.state().battery.readers(), 0);
+}
+
+#[test]
+fn a_reader_sees_only_the_services_it_was_granted() {
+    let services = HostServices::new(false);
+    for (epoch, granted, name, other) in [
+        (1, ServiceId::System, "system", &b"battery"[..]),
+        (2, ServiceId::Battery, "battery", b"system"),
+    ] {
+        let mut reader = Peer::with(&services, epoch, ServiceAccess::Reader(vec![granted]));
+        assert_eq!(published(&reader.negotiate_up_to(2)), [granted]);
+        let entries = reader.entries();
+        assert!(entries.iter().any(|entry| entry == name));
+        assert_eq!(
+            reader.export.lookup(&Node::Root, WalkName::Child(other)),
+            Err(Errno::ENOENT)
+        );
+        let ungranted = match granted {
+            ServiceId::System => Node::Battery,
+            ServiceId::Battery => Node::System,
+        };
+        assert_eq!(reader.read(ungranted), Err(Errno::EACCES));
+    }
+}
+
+/// A client written for revision 1 must never receive a record it cannot decode.
+#[test]
+fn revision_1_has_no_battery() {
+    let services = HostServices::new(false);
+    let mut reader = Peer::with(&services, 1, ServiceAccess::Reader(BOTH_SERVICES.to_vec()));
+    assert_eq!(published(&reader.negotiate()), [ServiceId::System]);
+    assert_eq!(battery(&mut reader), Err(Errno::EACCES));
+    assert_eq!(services.state().battery.readers(), 0, "no demand");
+    assert_eq!(services.state().system.readers(), 1);
+    reader.export.revoke(Instant::now());
+    assert_eq!(services.state().system.readers(), 0);
+
+    let mut provider = Peer::with(&services, 2, ServiceAccess::Provider(ServiceId::Battery));
+    let offer = ServiceFileCandidate::Negotiate {
+        minimum_revision: 1,
+        maximum_revision: 1,
+    };
+    provider.submit(offer).unwrap();
+    assert_eq!(provider.events()[1].1, ServiceFileEvent::Refused);
+    assert_eq!(services.state().battery.demand(), None);
 }

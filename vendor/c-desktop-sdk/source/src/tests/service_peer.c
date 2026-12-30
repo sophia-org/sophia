@@ -83,8 +83,8 @@ int main(int argc, char **argv) {
   }
   assert(!sophia_service_init(
       &s, &role, sophia_la_root(&login),
-      provider ? SOPHIA_SERVICE_PROVIDER : SOPHIA_SERVICE_READER, now_ms(),
-      deadline));
+      provider ? SOPHIA_SERVICE_PROVIDER : SOPHIA_SERVICE_READER,
+      provider ? SOPHIA_SERVICE_SYSTEM : 0, now_ms(), deadline));
   for (;;) {
     struct pollfd fd = interest(&role);
     assert(now_ms() < deadline && poll(&fd, 1, 10) >= 0);

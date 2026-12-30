@@ -149,7 +149,7 @@ pub struct RecipeLaunchTarget {
     /// Present when the recipe grants a host service.
     pub services: Option<(
         ApprovedEndpoint,
-        sophia_runtime::service_files::SystemService,
+        sophia_runtime::service_files::ServiceGrant,
     )>,
     pub portal: (ApprovedEndpoint, Arc<PortalObjectRecipient>),
     pub bubblewrap: PathBuf,

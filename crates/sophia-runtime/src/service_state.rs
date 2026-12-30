@@ -6,12 +6,23 @@ use std::time::{Duration, Instant};
 
 use sophia_9p::Errno;
 use sophia_protocol::service_files::{
-    SERVICE_FILE_INTERVAL_MS, SERVICE_FILE_SILENCE_MS, ServiceState,
+    SERVICE_FILE_INTERVAL_MS, SERVICE_FILE_SILENCE_MS, ServiceId, ServiceState,
 };
 
 const INTERVAL: Duration = Duration::from_millis(SERVICE_FILE_INTERVAL_MS as u64);
-const SILENCE: Duration = Duration::from_millis(SERVICE_FILE_SILENCE_MS as u64);
-const FAILED_SILENCE: Duration = Duration::from_secs(30);
+
+/// How long a provider may be silent before its facts are withdrawn, and
+/// before it has failed. A battery changes slowly, and reading it costs power.
+const fn silence(service: ServiceId) -> (Duration, Duration) {
+    match service {
+        ServiceId::System => (
+            Duration::from_millis(SERVICE_FILE_SILENCE_MS as u64),
+            Duration::from_secs(30),
+        ),
+        ServiceId::Battery => (Duration::from_secs(30), Duration::from_secs(90)),
+    }
+}
+
 const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_secs(1),
     Duration::from_secs(5),
@@ -54,6 +65,8 @@ pub enum ServiceHealth {
 
 #[derive(Debug)]
 pub struct GrantedService<T> {
+    silence: Duration,
+    failed_silence: Duration,
     locked: bool,
     readers: usize,
     provider: Option<Provider>,
@@ -62,8 +75,11 @@ pub struct GrantedService<T> {
 }
 
 impl<T: Copy> GrantedService<T> {
-    pub fn new(locked: bool) -> Self {
+    pub fn new(service: ServiceId, locked: bool) -> Self {
+        let (silence, failed_silence) = silence(service);
         Self {
+            silence,
+            failed_silence,
             locked,
             readers: 0,
             provider: None,
@@ -170,10 +186,10 @@ impl<T: Copy> GrantedService<T> {
             return ServiceHealth::Running;
         };
         let silent = now.saturating_duration_since(provider.heard());
-        if silent >= SILENCE && matches!(self.state, ServiceState::Available(_)) {
+        if silent >= self.silence && matches!(self.state, ServiceState::Available(_)) {
             self.replace(ServiceState::Waiting);
         }
-        if silent >= FAILED_SILENCE {
+        if silent >= self.failed_silence {
             ServiceHealth::Failed
         } else {
             ServiceHealth::Running
@@ -183,9 +199,9 @@ impl<T: Copy> GrantedService<T> {
     pub fn deadline(&self) -> Option<Instant> {
         let provider = self.provider.filter(|provider| provider.demand.active)?;
         let limit = if matches!(self.state, ServiceState::Available(_)) {
-            SILENCE
+            self.silence
         } else {
-            FAILED_SILENCE
+            self.failed_silence
         };
         Some(provider.heard() + limit)
     }

@@ -11,7 +11,7 @@ use sophia_protocol::namespace_view::ServiceReference;
 use sophia_runtime::{
     authenticated_files::FileAuthentication,
     inspection::{INSPECTION_IDLE_CHECK, InspectionAcceptor, InspectionConnection},
-    service_files::{ServiceReader, SystemService},
+    service_files::{ServiceGrant, ServiceReader},
 };
 use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
@@ -37,7 +37,7 @@ enum Owner {
         epoch: u64,
     },
     Services {
-        service: SystemService,
+        service: ServiceGrant,
         provider: sophia_wake::Notifier,
     },
     Application {
@@ -355,7 +355,7 @@ impl RunningNamespaceClient {
     pub fn serve_services(
         &mut self,
         reference: &ServiceReference,
-        service: SystemService,
+        service: ServiceGrant,
         wake: sophia_wake::Notifier,
     ) -> Result<(), String> {
         if !reference.is_valid()

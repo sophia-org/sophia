@@ -3,7 +3,7 @@
 use super::*;
 use sophia_portal::recipient_object::PortalObjectRecipient;
 use sophia_protocol::namespace_view::ServiceReference;
-use sophia_runtime::{inspection::InspectionAcceptor, service_files::SystemService};
+use sophia_runtime::{inspection::InspectionAcceptor, service_files::ServiceGrant};
 use std::process::{Child, ExitStatus};
 
 #[derive(Default)]
@@ -12,7 +12,7 @@ pub struct NamespaceApplicationServices {
     pub portal: Option<(ServiceReference, Arc<PortalObjectRecipient>)>,
     pub application: Option<(ServiceReference, ApplicationWindows)>,
     /// The host services that the recipe grants.
-    pub host: Option<(ServiceReference, SystemService)>,
+    pub host: Option<(ServiceReference, ServiceGrant)>,
 }
 
 /// How the windows of native applications reach Session.

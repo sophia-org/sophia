@@ -148,7 +148,44 @@ Stage 3 may start on Linux before stage 2 finishes. It cannot be accepted first.
 Stage 2 names only the part of t256 that this work needs. t256 keeps its own
 order, with PureDarwin first, and its wider exits. No date is implied.
 
-Battery follows as another read-only service. Media and volume wait for a
+### Battery, 2026-12-30
+
+niltempus accepted the [battery decision](../decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
+
+| Stage | Work | Exit |
+| --- | --- | --- |
+| 1 | Revision 2 of the contract, in Sophia and both SDKs | Shared golden records, revision 1 clients unchanged, refusals and both silence limits tested, pins updated |
+| 2 | Linux provider and its launch access | Real figures on the x13 inside the sandbox, with the charger in and out, and `unsupported` on a host without a battery |
+| 3 | macOS provider and its launch access | The same on the M1 MacBook Air, and `unsupported` on the Mac mini |
+| 4 | Lom's battery module | A disposable session shows live figures and hides them when the provider stops |
+
+Stages 2 and 3 are accepted together.
+
+Stage 1 is built. Session runs one provider for each configured service, and
+both SDKs read and publish `battery`.
+
+Stages 2 and 3 are built. Session gives a Linux provider the listed power files
+and nothing else beneath `/sys`. On macOS only a battery provider may look up
+`com.apple.PowerManagement.control`. A test in the real sandbox denies that
+lookup to a `system` provider. The provider is `sophia-battery` in
+`sophia-services`, whose record holds the full results. Its author reports:
+
+| Host | On external power | On battery |
+| --- | --- | --- |
+| x13, Linux | 991 thousandths, holding | 990 thousandths, discharging |
+| MacBook Air, macOS | 620 thousandths, charging, 5,400 seconds left | 650 thousandths, discharging |
+
+The host with no battery on each system, crunch and the Mac mini, reported
+`unsupported`. The x13's kernel gives no time estimate, so none is shown.
+
+Stage 4 is built. In a QEMU guest on crunch, Lom showed the kernel's simulated
+battery through Session and `sophia-battery`: on battery power, charging, then
+plugged in. The text left the bar each time the provider was killed, returned
+after each of the three retries, and stayed away after the fourth failure. CPU
+and memory figures continued throughout. Lom has not been checked with a real
+battery or on a physical display.
+
+Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 

@@ -52,7 +52,7 @@ struct SessionLoopStartup<'a> {
     session_unlock_authenticator: Option<Box<dyn crate::session_lock_input::SessionUnlockAuthenticator>>,
     authenticated_launches: &'a mut crate::launch_authentication::LaunchCoordinator,
     lock_namespace: Option<sophia_protocol::NamespaceId>,
-    services: Option<service_provider::ServiceProvider>,
+    services: Option<service_provider::ServiceProviders>,
     output_namespace: Option<sophia_protocol::NamespaceId>,
     initial_output_realization: Option<sophia_config::DesktopOutputReconciliation>,
     initial_output_recovery: output_replacement::OutputRecovery,

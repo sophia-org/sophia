@@ -3,8 +3,9 @@ use sophia_9p::{
     ConnectionId, Errno, Fid, ReadOutcome, authentication::Attempt, export::AttachContext,
     unix::Wake,
 };
+use sophia_protocol::service_files::ServiceId;
 use sophia_runtime::authenticated_files::{FileAuthentication, FileAuthenticationFactory};
-use sophia_runtime::service_files::{ServiceReader, SystemService};
+use sophia_runtime::service_files::{HostServices, ServiceGrant, ServiceReader};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
@@ -69,15 +70,19 @@ impl FileAuthenticationFactory for Launch {
 }
 
 /// The peer's end comes back too, so that its connection stays open.
-fn adopt(service: &SystemService, live: bool) -> std::io::Result<(ServiceReader, UnixStream)> {
+fn adopt(service: &HostServices, live: bool) -> std::io::Result<(ServiceReader, UnixStream)> {
     let (ours, theirs) = UnixStream::pair().unwrap();
-    let reader = service.adopt_reader(ours, Box::new(Launch { live }))?;
+    let reader = ServiceGrant {
+        host: service.clone(),
+        services: vec![ServiceId::System],
+    }
+    .adopt_reader(ours, Box::new(Launch { live }))?;
     Ok((reader, theirs))
 }
 
 #[test]
 fn four_programs_read_and_each_place_comes_back() {
-    let service = SystemService::new(false);
+    let service = HostServices::new(false);
     for _ in 0..8 {
         assert!(adopt(&service, false).is_err(), "a launch that has ended");
     }
@@ -92,5 +97,5 @@ fn four_programs_read_and_each_place_comes_back() {
     drop(reader);
     assert!(adopt(&service, true).is_err());
     // Nobody signed in, so none of them was demand.
-    assert_eq!(service.state().readers(), 0);
+    assert_eq!(service.state().system.readers(), 0);
 }

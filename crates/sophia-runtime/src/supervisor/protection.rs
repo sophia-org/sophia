@@ -172,8 +172,14 @@ impl ProtectionDomainSpec {
     /// One provider, one inherited role stream and the launch relay. No paths.
     #[cfg(all(target_os = "macos", feature = "procage-headless"))]
     pub fn procage_provider() -> Self {
+        Self::procage_service(sophia_protocol::service_files::ServiceId::System)
+    }
+
+    /// The Session owner selects the service before the provider starts.
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    pub fn procage_service(service: sophia_protocol::service_files::ServiceId) -> Self {
         Self::new(
-            ProtectionBackendKind::ProcageProvider,
+            ProtectionBackendKind::ProcageProvider(service),
             BTreeSet::from([ProtectionDomainRole::ServiceProvider]),
         )
     }
@@ -338,7 +344,7 @@ pub enum ProtectionBackendKind {
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     LinuxWmProbe,
     #[cfg(all(target_os = "macos", feature = "procage-headless"))]
-    ProcageProvider,
+    ProcageProvider(sophia_protocol::service_files::ServiceId),
     #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
     ProcageWm,
     #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]

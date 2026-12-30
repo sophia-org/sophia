@@ -157,7 +157,7 @@ struct PersistentXtermSessionConfig {
     /// depends on it: without it, or while it is down, the cover is a fill.
     lock_provider: Option<sophia_config::LockProviderConfig>,
     /// The provider of `system`, the only service there is.
-    service_provider: Option<sophia_config::ServiceProviderConfig>,
+    service_providers: Vec<sophia_config::ServiceProviderConfig>,
     shell_config: Option<std::path::PathBuf>,
     shell_panel_thickness: Option<u16>,
     shell_content_enabled: bool,

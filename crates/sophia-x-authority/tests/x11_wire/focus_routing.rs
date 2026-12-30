@@ -290,12 +290,18 @@ mod focus_between_namespaces {
     use super::*;
     use std::io::Write;
 
-    /// GetInputFocus, and the focus events before its reply: the core code or
-    /// the XI2 event plus 100, and the window.
-    fn focus(client: &mut XtestClient) -> (Vec<(u16, u32)>, u32) {
-        client.stream.write_all(&[43, 0, 1, 0]).unwrap();
+    /// The focus events up to the reply of a GetInputFocus sent once `awaited`
+    /// of them are here: the core code or the XI2 event plus 100, and the
+    /// window. Session's acknowledgement is for the window that gains the focus.
+    /// The one that loses it is told through its own queue, maybe later.
+    fn focus(client: &mut XtestClient, awaited: usize) -> (Vec<(u16, u32)>, u32) {
         let mut events = Vec::new();
+        let mut asked = false;
         loop {
+            if !asked && events.len() >= awaited {
+                client.stream.write_all(&[43, 0, 1, 0]).unwrap();
+                asked = true;
+            }
             let record = read_x_reply(&mut client.stream, client.order);
             let long = |at: usize| read_u32(client.order, &record[at..at + 4]);
             match record[0] & 0x7f {
@@ -330,16 +336,16 @@ mod focus_between_namespaces {
             let (a, a_surface) = window(&mut fixture, &mut one);
             let (b, b_surface) = window(&mut fixture, &mut two);
             fixture.focus(a_surface);
-            assert_eq!(focus(&mut one), (told_in(a), a));
+            assert_eq!(focus(&mut one, 2), (told_in(a), a));
             for turn in 0..2 {
                 fixture.focus(b_surface);
-                let (events, holder) = focus(&mut one);
+                let (events, holder) = focus(&mut one, 2);
                 assert_eq!(events, told_out(a), "apart {apart}, turn {turn}");
                 assert_eq!(holder, if apart { a } else { b }, "nothing of another namespace");
-                assert_eq!(focus(&mut two), (told_in(b), b), "apart {apart}, turn {turn}");
+                assert_eq!(focus(&mut two, 2), (told_in(b), b), "apart {apart}, turn {turn}");
                 fixture.focus(a_surface);
-                assert_eq!(focus(&mut one), (told_in(a), a), "apart {apart}, turn {turn}");
-                assert_eq!(focus(&mut two).0, told_out(b), "apart {apart}, turn {turn}");
+                assert_eq!(focus(&mut one, 2), (told_in(a), a), "apart {apart}, turn {turn}");
+                assert_eq!(focus(&mut two, 2).0, told_out(b), "apart {apart}, turn {turn}");
             }
         }
     }
@@ -352,19 +358,19 @@ mod focus_between_namespaces {
             let (a, a_surface) = window(&mut fixture, &mut one);
             let (b, b_surface) = window(&mut fixture, &mut two);
             fixture.focus(a_surface);
-            assert_eq!(focus(&mut one).0, told_in(a));
+            assert_eq!(focus(&mut one, 2).0, told_in(a));
             fixture.clear_focus(a_surface);
-            assert_eq!(focus(&mut one), (told_out(a), X_SETUP_DEFAULT_ROOT));
+            assert_eq!(focus(&mut one, 2), (told_out(a), X_SETUP_DEFAULT_ROOT));
             fixture.focus(a_surface);
-            assert_eq!(focus(&mut one), (told_in(a), a));
+            assert_eq!(focus(&mut one, 2), (told_in(a), a));
             // The other client's window has it when it goes.
             fixture.focus(b_surface);
-            assert_eq!(focus(&mut two).0, told_in(b));
+            assert_eq!(focus(&mut two, 2).0, told_in(b));
             fixture.clear_focus(b_surface);
-            assert_eq!(focus(&mut two).0, told_out(b));
-            assert_eq!(focus(&mut one).0, told_out(a));
+            assert_eq!(focus(&mut two, 2).0, told_out(b));
+            assert_eq!(focus(&mut one, 2).0, told_out(a));
             fixture.focus(a_surface);
-            assert_eq!(focus(&mut one), (told_in(a), a), "apart {apart}");
+            assert_eq!(focus(&mut one, 2), (told_in(a), a), "apart {apart}");
         }
     }
 
@@ -378,9 +384,9 @@ mod focus_between_namespaces {
             let (_, b_surface) = window(&mut fixture, &mut two);
             fixture.focus(a_surface);
             fixture.focus(b_surface);
-            focus(&mut one);
+            focus(&mut one, 4);
             fixture.focus(sibling_surface);
-            assert_eq!(focus(&mut one), (told_in(sibling), sibling), "apart {apart}, not {a}");
+            assert_eq!(focus(&mut one, 2), (told_in(sibling), sibling), "apart {apart}, not {a}");
         }
     }
 
@@ -393,18 +399,18 @@ mod focus_between_namespaces {
         let property = [&mut one, &mut two].map(|client| intern(client, "_NET_ACTIVE_WINDOW"));
         assert_eq!(active_window(&mut two, property[1]), Some(0));
         fixture.focus(b_surface);
-        focus(&mut one);
-        focus(&mut two);
+        focus(&mut one, 1);
+        focus(&mut two, 1);
         // The first keeps its own last window: that another has it is not said.
         assert_eq!(active_window(&mut one, property[0]), Some(a));
         assert_eq!(active_window(&mut two, property[1]), Some(b));
         fixture.focus(a_surface);
-        focus(&mut one);
-        focus(&mut two);
+        focus(&mut one, 1);
+        focus(&mut two, 1);
         assert_eq!(active_window(&mut one, property[0]), Some(a));
         assert_eq!(active_window(&mut two, property[1]), Some(b));
         fixture.clear_focus(a_surface);
-        focus(&mut one);
+        focus(&mut one, 1);
         assert_eq!(active_window(&mut one, property[0]), Some(0));
         assert_eq!(active_window(&mut two, property[1]), Some(b));
     }

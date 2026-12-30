@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use rustix::event::PollFd;
 use sophia_9p::records::Limits;
 use sophia_9p::{Errno, unix::Server};
-use sophia_protocol::service_files::{ServiceFileLimits, ServiceProfile};
+use sophia_protocol::service_files::{ServiceFileLimits, ServiceId};
 
-use super::{ServiceFileExport, SystemService};
+use super::{HostServices, ServiceAccess, ServiceFileExport};
 use crate::authenticated_files::{
     AuthenticatedFiles, FileAuthentication, FileAuthenticationFactory,
 };
@@ -32,14 +32,14 @@ pub(super) struct ServiceConnection {
 impl ServiceConnection {
     pub(super) fn adopt(
         stream: UnixStream,
-        profile: ServiceProfile,
+        access: &ServiceAccess,
         limits: ServiceFileLimits,
-        service: SystemService,
+        service: HostServices,
         launch: &mut dyn FileAuthenticationFactory,
         deadline: Instant,
         now: Instant,
     ) -> io::Result<Self> {
-        let files = ServiceFileExport::new(profile, limits, service).map_err(failed)?;
+        let files = ServiceFileExport::new(access, limits, service).map_err(failed)?;
         let limits =
             Limits::new(65_536, 512, 16, 32, 131_072, 1).map_err(|_| failed(Errno::EINVAL))?;
         let mut server = Server::new(AuthenticatedFiles::pending(files), limits)?;
@@ -97,18 +97,26 @@ impl ServiceConnection {
 pub struct ServiceReader {
     connection: ServiceConnection,
     launch: Box<dyn FileAuthenticationFactory>,
-    service: SystemService,
+    service: HostServices,
     closed: bool,
 }
 
-impl SystemService {
+/// The services that one recipe grants, and nothing about any other.
+#[derive(Clone)]
+pub struct ServiceGrant {
+    pub host: HostServices,
+    pub services: Vec<ServiceId>,
+}
+
+impl ServiceGrant {
     pub fn adopt_reader(
         &self,
         stream: UnixStream,
         mut launch: Box<dyn FileAuthenticationFactory>,
     ) -> io::Result<ServiceReader> {
         let now = Instant::now();
-        self.0
+        self.host
+            .0
             .recipe_readers
             .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < RECIPE_READERS).then_some(count + 1)
@@ -116,9 +124,9 @@ impl SystemService {
             .map_err(|_| io::Error::other("service reader capacity"))?;
         let connection = ServiceConnection::adopt(
             stream,
-            ServiceProfile::Reader,
+            &ServiceAccess::Reader(self.services.clone()),
             ServiceFileLimits::default(),
-            self.clone(),
+            self.host.clone(),
             launch.as_mut(),
             now + NEGOTIATION,
             now,
@@ -127,11 +135,11 @@ impl SystemService {
             Ok(connection) => Ok(ServiceReader {
                 connection,
                 launch,
-                service: self.clone(),
+                service: self.host.clone(),
                 closed: false,
             }),
             Err(error) => {
-                self.0.recipe_readers.fetch_sub(1, Ordering::AcqRel);
+                self.host.0.recipe_readers.fetch_sub(1, Ordering::AcqRel);
                 Err(error)
             }
         }

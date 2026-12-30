@@ -8,7 +8,7 @@ use sophia_protocol::{
     ClientAuthenticationMethod,
     service_files::{ServiceFileCandidate, ServiceState, SystemFacts},
 };
-use sophia_runtime::service_files::SystemService;
+use sophia_runtime::service_files::HostServices;
 use sophia_runtime::{LAUNCH_AUTH_FD_ENV, ProtectionDomainRole, SERVICE_FD_ENV};
 use std::{
     os::unix::net::UnixStream,
@@ -143,7 +143,7 @@ pub fn run() {
     let mut agent = shared::Agent::new();
     assert!(service.publish(Some(agent.ingress.clone())));
     agent.until(&mut coordinator, LaunchCoordinator::ready);
-    let system = SystemService::new(false);
+    let system = HostServices::new(false);
     let mut session = HeadlessSession::new(
         coordinator,
         system.clone(),
@@ -158,18 +158,18 @@ pub fn run() {
     )
     .unwrap();
     until(&mut agent, &mut session, |_| {
-        system.state().demand().is_some()
+        system.state().system.demand().is_some()
     });
-    assert!(!system.state().demand().unwrap().active);
-    system.state().set_readers(1, Instant::now());
+    assert!(!system.state().system.demand().unwrap().active);
+    system.state().system.set_readers(1, Instant::now());
     until(&mut agent, &mut session, |_| {
-        system.state().current().1 == sample(250)
+        system.state().system.current().1 == sample(250)
     });
     published(&mut session, 1);
 
     let locked = Instant::now();
     system.state().set_locked(true, locked);
-    assert_eq!(system.state().current().1, ServiceState::Waiting);
+    assert_eq!(system.state().system.current().1, ServiceState::Waiting);
     println!("PROVIDER locked");
     // Preserve the one-second minimum between accepted samples.
     until(&mut agent, &mut session, |_| {
@@ -177,7 +177,7 @@ pub fn run() {
     });
     system.state().set_locked(false, Instant::now());
     until(&mut agent, &mut session, |_| {
-        system.state().current().1 == sample(500)
+        system.state().system.current().1 == sample(500)
     });
     println!("PROVIDER resumed");
 
@@ -195,25 +195,25 @@ pub fn run() {
         }
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(system.state().demand().is_none());
-    assert_eq!(system.state().current().1, ServiceState::Waiting);
+    assert!(system.state().system.demand().is_none());
+    assert_eq!(system.state().system.current().1, ServiceState::Waiting);
     until(&mut agent, &mut session, |s| s.retry_at().is_some());
     println!("PROVIDER retired 1");
     until(&mut agent, &mut session, |_| {
-        system.state().current().1 == sample(750)
+        system.state().system.current().1 == sample(750)
     });
     published(&mut session, 2);
     until(&mut agent, &mut session, |_| {
-        system.state().current().1 == ServiceState::Waiting
+        system.state().system.current().1 == ServiceState::Waiting
     });
-    assert!(system.state().demand().unwrap().active);
+    assert!(system.state().system.demand().unwrap().active);
     println!("PROVIDER expired");
 
     // Advance the owner clock to the 30-second failure deadline.
-    let failed = system.state().deadline().unwrap();
+    let failed = system.state().system.deadline().unwrap();
     let start = Instant::now();
     assert!(matches!(session.poll(failed), Err(Error::Silent)));
-    assert!(system.state().demand().is_none());
+    assert!(system.state().system.demand().is_none());
     println!("PROVIDER silent");
     session.stop().unwrap();
     while !session.stopped() {

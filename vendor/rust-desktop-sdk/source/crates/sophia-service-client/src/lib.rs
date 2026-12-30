@@ -8,9 +8,9 @@
 pub use sophia_service_protocol as protocol;
 
 use protocol::{
-    Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES, Profile, SILENCE_MS, State, decode_api,
-    decode_event, decode_limits, decode_system, encode_ack, encode_negotiate, encode_snapshot,
-    encode_submit,
+    BatteryFacts, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES, Profile, SILENCE_MS, Service,
+    State, SystemFacts, decode_api, decode_battery, decode_event, decode_limits, decode_system,
+    encode_ack, encode_battery_snapshot, encode_negotiate, encode_snapshot, encode_submit,
 };
 use sophia_9p_client::pipeline::{IoBudget, IoInterest, Pipeline, PipelineError, Reply};
 use sophia_9p_records::{Fid, QidKind, Tag};
@@ -34,7 +34,7 @@ pub enum Error {
     Protocol,
     /// Negotiation or a reply took too long.
     Deadline,
-    /// Session does not support revision 1.
+    /// Session supports no revision that this client does.
     Refused,
     Closed,
     /// The caller's clock went backward. The session is unchanged.
@@ -54,7 +54,7 @@ impl std::fmt::Display for Error {
             Self::Remote(errno) => write!(f, "service request refused with error {errno}"),
             Self::Protocol => f.write_str("service files broke their contract"),
             Self::Deadline => f.write_str("service files did not answer in time"),
-            Self::Refused => f.write_str("service files do not support revision 1"),
+            Self::Refused => f.write_str("service files support no revision that this client does"),
             Self::Closed => f.write_str("service session is closed"),
             Self::ClockRegression => f.write_str("the supplied clock went backward"),
             Self::Invalid => f.write_str("invalid service request"),
@@ -87,11 +87,30 @@ pub struct Demand {
     pub active: bool,
 }
 
-/// The current `system` object.
+/// The current object of one service.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct System {
+pub struct Object<T> {
     pub generation: u64,
-    pub state: State,
+    pub state: State<T>,
+}
+
+pub type System = Object<SystemFacts>;
+pub type Battery = Object<BatteryFacts>;
+
+/// How far a reader has got with one service.
+#[derive(Default)]
+struct Progress {
+    announced: u64,
+    /// The newest announcement when the current read began.
+    expected: u64,
+    fetched: u64,
+    retry_at: Option<u64>,
+}
+
+impl Progress {
+    fn behind(&self) -> bool {
+        self.announced > self.fetched
+    }
 }
 
 /// What became of the last candidate. Only `Accepted` changed the service.
@@ -112,7 +131,7 @@ enum File {
     Ack,
     Submit,
     Transaction,
-    System,
+    Service(Service),
 }
 
 impl File {
@@ -124,7 +143,8 @@ impl File {
             Self::Ack => b"ack",
             Self::Submit => b"submit",
             Self::Transaction => b"transaction",
-            Self::System => b"system",
+            Self::Service(Service::System) => b"system",
+            Self::Service(Service::Battery) => b"battery",
         }
     }
 
@@ -197,12 +217,13 @@ pub struct Session {
     demand: Option<Demand>,
     interval_end: u64,
     outcome: Option<Outcome>,
-    announced: u64,
-    /// The newest announcement when the current read began.
-    expected: u64,
-    fetched: u64,
+    /// In the order of [`SERVICES`].
+    progress: [Progress; 2],
     system: Option<System>,
+    battery: Option<Battery>,
 }
+
+const SERVICES: [Service; 2] = [Service::System, Service::Battery];
 
 impl Session {
     /// Takes over an authenticated connection whose only fid is `root`.
@@ -266,10 +287,9 @@ impl Session {
             demand: None,
             interval_end: 0,
             outcome: None,
-            announced: 0,
-            expected: 0,
-            fetched: 0,
+            progress: Default::default(),
             system: None,
+            battery: None,
         };
         session.drive()?;
         Ok(session)
@@ -303,7 +323,12 @@ impl Session {
         if self.error.is_some() {
             return None;
         }
-        [self.expiry(), self.retry_at].into_iter().flatten().min()
+        let reads = self.progress.iter().filter(|service| service.behind());
+        [self.expiry(), self.retry_at]
+            .into_iter()
+            .chain(reads.map(|service| service.retry_at))
+            .flatten()
+            .min()
     }
 
     /// A provider's newest demand. Sample only while it is active.
@@ -323,14 +348,38 @@ impl Session {
         self.outcome
     }
 
-    /// Sends one candidate for the demand it was sampled under. Every error
-    /// here leaves the session usable, unless [`Self::error`] is set.
+    /// Sends one `system` candidate for the demand it was sampled under. Every
+    /// error here leaves the session usable, unless [`Self::error`] is set.
     ///
     /// A candidate is never repeated. If the connection is lost, sign in
     /// again and sample afresh.
     pub fn publish(&mut self, demand: u64, state: State, now: u64) -> Result<(), Error> {
+        self.offer(Service::System, demand, now, |epoch, submission| {
+            encode_snapshot(epoch, submission, demand, state).map(Vec::from)
+        })
+    }
+
+    /// As [`Self::publish`], for a provider of `battery`.
+    pub fn publish_battery(
+        &mut self,
+        demand: u64,
+        state: State<BatteryFacts>,
+        now: u64,
+    ) -> Result<(), Error> {
+        self.offer(Service::Battery, demand, now, |epoch, submission| {
+            encode_battery_snapshot(epoch, submission, demand, state).map(Vec::from)
+        })
+    }
+
+    fn offer(
+        &mut self,
+        service: Service,
+        demand: u64,
+        now: u64,
+        encode: impl FnOnce(u64, u64) -> Result<Vec<u8>, Invalid>,
+    ) -> Result<(), Error> {
         self.advance(now)?;
-        if !matches!(self.profile, Profile::Provider(_)) {
+        if self.profile != Profile::Provider(service) {
             return Err(Error::Invalid);
         }
         if !self.ready || self.step != Step::Idle {
@@ -346,19 +395,23 @@ impl Session {
         if now < self.interval_end {
             return Err(Error::Busy);
         }
-        let candidate = encode_snapshot(self.epoch, self.submission + 1, demand, state)
-            .map_err(|_| Error::Invalid)?;
+        let candidate = encode(self.epoch, self.submission + 1).map_err(|_| Error::Invalid)?;
         self.outcome = None;
         self.answering = demand;
         self.stage(&candidate);
         self.drive().map_err(|error| self.fail(error))
     }
 
-    /// A reader's current value. `None` until the first one arrives, during a
+    /// A reader's current `system` value. `None` until the first one arrives, during a
     /// lock that hid it and after the session ends. Show nothing then, and
     /// show facts only for `State::Available`.
     pub fn system(&self) -> Option<System> {
         self.system.filter(|_| self.error.is_none())
+    }
+
+    /// The same for `battery`. Always `None` if Session selected revision 1.
+    pub fn battery(&self) -> Option<Battery> {
+        self.battery.filter(|_| self.error.is_none())
     }
 
     /// Does the I/O that is ready, within one byte budget and 32 replies. It
@@ -450,11 +503,16 @@ impl Session {
             return Ok(());
         }
         if self.step == Step::Idle {
-            if self.announced <= self.fetched || self.retry_at.is_some_and(|at| self.now < at) {
+            let now = self.now;
+            let next = self.progress.iter_mut().zip(SERVICES).find(|(service, _)| {
+                service.behind() && service.retry_at.is_none_or(|at| now >= at)
+            });
+            let Some((progress, service)) = next else {
                 return Ok(());
-            }
-            self.expected = self.announced;
-            self.begin(File::System);
+            };
+            progress.expected = progress.announced;
+            progress.retry_at = None;
+            self.begin(File::Service(service));
         }
         let wire = self.wire.as_mut().ok_or(Error::Closed)?;
         self.tag = Some(match self.step {
@@ -575,9 +633,20 @@ impl Session {
                     (_, errno) => return Err(Error::Remote(errno)),
                 }
             }
-            (Step::Open, Reply::Error(errno)) if self.file == File::System && errno.0 == EAGAIN => {
-                self.system = None;
-                self.retry_at = Some(self.now.saturating_add(LOCKED_RETRY_MS));
+            (Step::Open, Reply::Error(errno))
+                if errno.0 == EAGAIN && matches!(self.file, File::Service(_)) =>
+            {
+                if let File::Service(service) = self.file {
+                    match service {
+                        Service::System => self.system = None,
+                        Service::Battery => self.battery = None,
+                    }
+                    let progress = &mut self.progress[service as usize];
+                    // One announced since then ends the wait at once.
+                    if progress.announced == progress.expected {
+                        progress.retry_at = Some(self.now.saturating_add(LOCKED_RETRY_MS));
+                    }
+                }
                 self.step = Step::Clunk;
             }
             (Step::Clunk, Reply::Clunk) => match self.file {
@@ -618,7 +687,7 @@ impl Session {
                 self.iounit = iounit;
                 self.step = Step::Write;
             }
-            File::Api | File::Limits | File::System => {
+            File::Api | File::Limits | File::Service(_) => {
                 self.iounit = iounit;
                 self.buffer.clear();
                 self.step = Step::Read;
@@ -633,16 +702,28 @@ impl Session {
             File::Limits => {
                 decode_limits(&self.buffer, self.epoch)?;
             }
-            _ => {
-                let (generation, state) = decode_system(&self.buffer, self.epoch)?;
+            File::Service(service) => {
+                let generation = match service {
+                    Service::System => {
+                        let (generation, state) = decode_system(&self.buffer, self.epoch)?;
+                        self.system = Some(Object { generation, state });
+                        generation
+                    }
+                    Service::Battery => {
+                        let (generation, state) = decode_battery(&self.buffer, self.epoch)?;
+                        self.battery = Some(Object { generation, state });
+                        generation
+                    }
+                };
                 // It may be newer than the announcement that prompted the read,
                 // never older. One made since then prompts another read.
-                if generation < self.expected {
+                let progress = &mut self.progress[service as usize];
+                if generation < progress.expected {
                     return Err(Error::Protocol);
                 }
-                self.fetched = generation;
-                self.system = Some(System { generation, state });
+                progress.fetched = generation;
             }
+            _ => return Err(Error::Protocol),
         }
         Ok(())
     }
@@ -687,7 +768,7 @@ impl Session {
                     self.pause();
                 }
             }
-            Event::Negotiated(profile)
+            Event::Negotiated { profile, .. }
                 if !self.negotiated && self.receipt.is_some() && profile == self.profile =>
             {
                 self.negotiated = true;
@@ -702,11 +783,17 @@ impl Session {
             {
                 self.demand = Some(Demand { generation, active });
             }
-            Event::SystemPublished { generation, .. }
-                if self.negotiated && !provider && generation > self.announced =>
+            Event::ObjectPublished {
+                service,
+                generation,
+                ..
+            } if self.negotiated
+                && !provider
+                && generation > self.progress[service as usize].announced =>
             {
-                self.announced = generation;
-                self.retry_at = None;
+                let progress = &mut self.progress[service as usize];
+                progress.announced = generation;
+                progress.retry_at = None;
             }
             _ => return Err(Error::Protocol),
         }

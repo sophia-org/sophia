@@ -71,7 +71,7 @@ fn a_mistaken_provider_or_grant_refuses_the_profile() {
             "two-providers",
             format!("{PROVIDER}\n{}", PROVIDER.replace("facts", "other")),
         ),
-        ("unknown-service", PROVIDER.replace("system", "battery")),
+        ("unknown-service", PROVIDER.replace("system", "volume")),
         ("no-service", PROVIDER.replace(" \"system\"", "")),
         ("bad-identity", PROVIDER.replace("\"facts\"", "\"a.b\"")),
         ("relative", PROVIDER.replace("/opt/facts", "facts")),
@@ -112,4 +112,20 @@ fn a_mistaken_provider_or_grant_refuses_the_profile() {
             "{label}: {error}"
         );
     }
+}
+
+#[test]
+fn a_component_may_read_two_services_from_two_providers() {
+    let battery = "service-provider \"power\" \"battery\" { executable \"/opt/power\"; }";
+    let grant = component("bar", "services \"system\" \"battery\"");
+    let body = format!("{PROVIDER}\n{battery}\n{grant}");
+    let components = session(&body, "two").unwrap().components;
+    assert_eq!(
+        components.shell_components[0].services,
+        [ServiceName::System, ServiceName::Battery]
+    );
+    assert_eq!(
+        components.service_providers[1].service,
+        ServiceName::Battery
+    );
 }

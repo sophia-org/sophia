@@ -1,7 +1,7 @@
 # Host services session
 
-This session reads host facts, such as processor and memory use, or supplies
-them. Sophia fixes which of the two a program may do before it starts.
+This session reads host facts, or supplies them. The services are `system`, for
+processor and memory use, and `battery`. Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
 
@@ -37,8 +37,8 @@ caller owns the clock. The session owns the connection.
 
 ## Read
 
-Call `system` after each dispatch. Show nothing when it returns `None`. Show
-facts only for `State::Available`, and only those that are `Some`. `None` is a
+Call `system`, `battery` or both after each dispatch. Show nothing for a call
+that returns `None`. Show facts only for `State::Available`, and only those that are `Some`. `None` is a
 fact the host could not measure, not zero.
 
 Drop a reader that is not in use. Being connected is what makes the provider
@@ -46,11 +46,16 @@ sample.
 
 ## Provide
 
-Wait until `publish_at` gives a time, and sample then. Pass `publish` the
-demand generation you sampled under. Stop sampling when `demand` is inactive,
+Wait until `publish_at` gives a time, and sample then. Pass `publish`,
+or `publish_battery`, the demand generation you sampled under. Stop sampling when `demand` is inactive,
 and discard earlier readings whenever its generation changes. Send
 `State::Waiting` when there is nothing current to report, and
 `State::Unsupported` when this host can never supply the service.
+
+A `battery` provider submits at least every ten seconds while demand is active
+(`BATTERY_REFRESH_MS`), and sooner when a fact changes. If it cannot read the
+host's power sources, it does not know that the host has no battery: send
+`State::Waiting`, not `State::Unsupported`.
 
 `outcome` says what became of the last candidate. Sample again after `TooSoon`
 or `Stale`. Do not send the old values.

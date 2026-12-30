@@ -19,6 +19,7 @@ pub enum ServiceFileNode {
     Submit,
     Ack,
     System,
+    Battery,
     Status,
 }
 
@@ -26,7 +27,17 @@ use ServiceFileNode as Node;
 
 pub(super) const NODES: u64 = Node::Status as u64 + 1;
 
-const ENTRIES: [(&[u8], Node); 8] = [
+impl Node {
+    fn service(self) -> Option<ServiceId> {
+        match self {
+            Node::System => Some(ServiceId::System),
+            Node::Battery => Some(ServiceId::Battery),
+            _ => None,
+        }
+    }
+}
+
+const ENTRIES: [(&[u8], Node); 9] = [
     (b"api", Node::Api),
     (b"limits", Node::Limits),
     (b"events", Node::Events),
@@ -34,6 +45,7 @@ const ENTRIES: [(&[u8], Node); 8] = [
     (b"submit", Node::Submit),
     (b"ack", Node::Ack),
     (b"system", Node::System),
+    (b"battery", Node::Battery),
     (b"status", Node::Status),
 ];
 
@@ -41,7 +53,7 @@ pub struct ServiceFileHandle(Handle);
 
 enum Handle {
     Plain,
-    System(Arc<Object>),
+    Service(ServiceId, Arc<Object>),
     Transaction(u64),
     /// The line as it stood when this fid opened.
     Status(String),
@@ -57,13 +69,17 @@ fn slice(bytes: &[u8], offset: u64, count: u32) -> Vec<u8> {
 impl ServiceFileExport {
     fn entries(&self) -> impl Iterator<Item = (&'static [u8], Node)> {
         let reader = self.profile == ServiceProfile::Reader;
-        ENTRIES
-            .into_iter()
-            .filter(move |(_, node)| reader || *node != Node::System)
+        ENTRIES.into_iter().filter(move |(_, node)| {
+            node.service().is_none_or(|service| {
+                reader && self.told.iter().any(|told| told.service == service)
+            })
+        })
     }
 
     fn status(&self) -> String {
-        let selected = if self.negotiated() { "1" } else { "none" };
+        let selected = self
+            .selected()
+            .map_or("none".into(), |revision| revision.to_string());
         let journal = self.journal.position();
         format!(
             "sophia-service-status version=1 epoch={} selected={selected} journal_records={} journal_bytes={}\n",
@@ -123,10 +139,14 @@ impl Export for ServiceFileExport {
             (Node::Limits, _) => self.limits_bytes.len(),
             (Node::Events, _) => self.journal.size() as usize,
             (Node::Status, Some(Handle::Status(line))) => line.len(),
-            (Node::System, handle) => {
+            (Node::System | Node::Battery, handle) => {
                 let object = match handle {
-                    Some(Handle::System(object)) => Some(object),
-                    _ => self.object.as_ref(),
+                    Some(Handle::Service(_, object)) => Some(object),
+                    _ => self
+                        .told
+                        .iter()
+                        .find(|told| Some(told.service) == node.service())
+                        .and_then(|told| told.object.as_ref()),
                 };
                 object.map_or(0, |object| {
                     qid_path = object.qid;
@@ -169,16 +189,22 @@ impl Export for ServiceFileExport {
             return Err(Errno::EACCES);
         }
         let handle = match node {
-            Node::System => {
-                if !self.negotiated() || self.profile != ServiceProfile::Reader {
+            Node::System | Node::Battery => {
+                let service = node.service().ok_or(Errno::EACCES)?;
+                if !self.speaks(service) || self.profile != ServiceProfile::Reader {
                     return Err(Errno::EACCES);
                 }
-                if self.object_open {
+                let index = self
+                    .told
+                    .iter()
+                    .position(|told| told.service == service)
+                    .ok_or(Errno::EACCES)?;
+                if self.told[index].object_open {
                     return Err(EBUSY);
                 }
-                let object = self.newest()?.ok_or(Errno::EAGAIN)?;
-                self.object_open = true;
-                Handle::System(object)
+                let object = self.newest(index)?.ok_or(Errno::EAGAIN)?;
+                self.told[index].object_open = true;
+                Handle::Service(service, object)
             }
             Node::Transaction => {
                 if self.phase == Phase::Refused {
@@ -218,7 +244,7 @@ impl Export for ServiceFileExport {
             (Node::Limits, _) => &self.limits_bytes,
             (Node::Events, _) => return self.reads.read(&self.journal, offset, count),
             (Node::Status, Handle::Status(line)) => line.as_bytes(),
-            (Node::System, Handle::System(object)) => &object.bytes,
+            (Node::System | Node::Battery, Handle::Service(_, object)) => &object.bytes,
             (Node::Transaction, Handle::Transaction(id)) => {
                 &self.staged(*id).ok_or(Errno::ESTALE)?.bytes
             }
@@ -280,7 +306,11 @@ impl Export for ServiceFileExport {
 
     fn release(&mut self, _node: Node, handle: Option<ServiceFileHandle>) {
         match handle.map(|handle| handle.0) {
-            Some(Handle::System(_)) => self.object_open = false,
+            Some(Handle::Service(service, _)) => {
+                if let Some(told) = self.told(service) {
+                    told.object_open = false;
+                }
+            }
             Some(Handle::Transaction(id)) if self.staged(id).is_some() => {
                 self.staging = None;
                 self.staged_submitted = false;

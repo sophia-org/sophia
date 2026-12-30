@@ -34,12 +34,17 @@ enum sophia_service_outcome {
   SOPHIA_SERVICE_TOO_SOON,   /* Session was not ready for another one. */
   SOPHIA_SERVICE_STALE_DEMAND /* The demand it answered had changed. */
 };
+/* How far a reader has got with one service. */
+struct sophia_service_progress {
+  uint64_t announced, expected, fetched, retry_at;
+  unsigned has;
+};
 /* Fixed caller storage and private state. Do not move or modify it while the
  * session is in use. */
 struct sophia_service_session {
   struct sophia_9p_client *wire;
   uint32_t root;
-  uint16_t profile;
+  uint16_t profile, service;
   int error, wire_error;
   uint32_t remote_error;
   uint64_t epoch, now, deadline;
@@ -63,18 +68,22 @@ struct sophia_service_session {
   struct sophia_9p_handle ack_tag;
   uint64_t ack_due, acking, acknowledged;
   /* What the caller can ask for. */
-  unsigned negotiated, ready, demand_active, has_system;
-  uint64_t demand, interval_end, announced, expected, fetched;
+  unsigned negotiated, ready, demand_active;
+  uint64_t demand, interval_end;
+  struct sophia_service_progress progress[2]; /* `system`, then `battery`. */
   enum sophia_service_outcome outcome;
   struct sophia_service_facts system;
+  struct sophia_service_battery_facts battery;
 };
 /* Borrows an authenticated connection whose only fid is `root`, with room for
- * three requests and five fids. Session fixed `profile` before launch: naming
- * another one fails. `deadline` covers discovery and negotiation. Session
+ * three requests and five fids. Session fixed `profile` and a provider's
+ * `service` before launch: naming another one fails. A reader's `service` is
+ * zero. `deadline` covers discovery and negotiation. Session
  * itself allows ten seconds from launch. */
 int sophia_service_init(struct sophia_service_session *,
                         struct sophia_9p_client *, uint32_t root,
-                        uint16_t profile, uint64_t now, uint64_t deadline);
+                        uint16_t profile, uint16_t service, uint64_t now,
+                        uint64_t deadline);
 /* Does the I/O that is ready, within one byte budget and 32 replies. It never
  * waits. Poll the wire's descriptor for input, and for output while
  * sophia_service_wants_write. */
@@ -98,17 +107,26 @@ int sophia_service_demand(const struct sophia_service_session *,
  * demand or the last candidate is unfinished. */
 int sophia_service_publish_at(const struct sophia_service_session *,
                               uint64_t *);
-/* A reader's current value. None until the first one arrives, during a lock
- * that hid it and after the session ends. Show nothing then, and show facts
- * only for SOPHIA_SERVICE_AVAILABLE. */
+/* A reader's current `system` value. None until the first one arrives, during a
+ * lock that hid it and after the session ends. Show nothing then, and show
+ * facts only for SOPHIA_SERVICE_AVAILABLE. */
 int sophia_service_system(const struct sophia_service_session *,
                           uint64_t *generation, struct sophia_service_facts *);
+/* The same for `battery`. There is never one if Session selected revision 1. */
+int sophia_service_battery(const struct sophia_service_session *,
+                           uint64_t *generation,
+                           struct sophia_service_battery_facts *);
 
-/* Sends one candidate for the demand it was sampled under. An error leaves
- * the session usable unless `error` is set. A candidate is never repeated: if
- * the connection is lost, sign in again and sample afresh. */
+/* Sends one `system` candidate for the demand it was sampled under. An error
+ * leaves the session usable unless `error` is set. A candidate is never
+ * repeated: if the connection is lost, sign in again and sample afresh. */
 int sophia_service_publish(struct sophia_service_session *, uint64_t demand,
                            const struct sophia_service_facts *, uint64_t now);
+/* The same for a provider of `battery`. */
+int sophia_service_publish_battery(struct sophia_service_session *,
+                                   uint64_t demand,
+                                   const struct sophia_service_battery_facts *,
+                                   uint64_t now);
 enum sophia_service_outcome
 sophia_service_outcome(const struct sophia_service_session *);
 /* Stops all use of the borrowed connection. The caller closes it. */

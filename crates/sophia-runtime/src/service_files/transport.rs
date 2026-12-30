@@ -7,10 +7,10 @@ use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags};
 use sophia_9p::Errno;
-use sophia_protocol::service_files::{ServiceFileLimits, ServiceProfile};
+use sophia_protocol::service_files::ServiceFileLimits;
 
-use super::SystemService;
 use super::connection::{NEGOTIATION, ServiceConnection};
+use super::{HostServices, ServiceAccess};
 use crate::authenticated_files::FileAuthenticationFactory;
 use crate::{PolicyRole, PolicyRoleEndpoint, PolicyRoleEndpointError, ProcessSupervisor};
 
@@ -26,9 +26,9 @@ pub enum ServiceTurn {
 
 pub struct ServiceFileTransport {
     endpoint: PolicyRoleEndpoint,
-    profile: ServiceProfile,
+    access: ServiceAccess,
     limits: ServiceFileLimits,
-    service: SystemService,
+    service: HostServices,
     /// Creates a login only while its own launch is alive.
     launch: Option<Box<dyn FileAuthenticationFactory>>,
     connection: Option<ServiceConnection>,
@@ -40,17 +40,17 @@ impl ServiceFileTransport {
     pub fn bind(
         directory: impl AsRef<Path>,
         uid: u32,
-        profile: ServiceProfile,
+        access: ServiceAccess,
         limits: ServiceFileLimits,
-        service: SystemService,
+        service: HostServices,
     ) -> Result<Self, PolicyRoleEndpointError> {
-        let role = match profile {
-            ServiceProfile::Provider(_) => PolicyRole::ServiceProvider,
-            ServiceProfile::Reader => PolicyRole::ServiceReader,
+        let role = match access {
+            ServiceAccess::Provider(_) => PolicyRole::ServiceProvider,
+            ServiceAccess::Reader(_) => PolicyRole::ServiceReader,
         };
         Ok(Self {
             endpoint: PolicyRoleEndpoint::bind_role_for_supervised_uid(directory, role, uid)?,
-            profile,
+            access,
             limits,
             service,
             launch: None,
@@ -85,7 +85,7 @@ impl ServiceFileTransport {
     }
 
     fn provider(&self) -> bool {
-        matches!(self.profile, ServiceProfile::Provider(_))
+        matches!(self.access, ServiceAccess::Provider(_))
     }
 
     /// Readiness that ends the owner's wait, given only while a turn would act on it.
@@ -148,7 +148,7 @@ impl ServiceFileTransport {
             .ok_or_else(|| io::Error::from_raw_os_error(Errno::EACCES.0 as i32))?;
         self.connection = Some(ServiceConnection::adopt(
             stream,
-            self.profile,
+            &self.access,
             self.limits,
             self.service.clone(),
             launch.as_mut(),

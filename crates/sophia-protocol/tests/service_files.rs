@@ -56,6 +56,31 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         }),
         ..full()
     };
+    let charge = BatteryFacts {
+        charge_permille: Some(805),
+        flow: Some(BatteryFlow::Discharging),
+        external_power: Some(false),
+        time_left_seconds: Some(9_240),
+    };
+    let held = BatteryFacts {
+        flow: Some(BatteryFlow::Holding),
+        external_power: Some(true),
+        time_left_seconds: None,
+        ..charge
+    };
+    let battery = |state| {
+        object(ServiceFileObject::Battery {
+            generation: 6,
+            state,
+        })
+    };
+    let battery_snapshot = |state| {
+        candidate(ServiceFileCandidate::BatterySnapshot {
+            demand_generation: 3,
+            state,
+        })
+    };
+    let negotiated = |revision, profile| event(ServiceFileEvent::Negotiated { revision, profile });
     vec![
         (
             "limits",
@@ -68,14 +93,12 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         (
             "negotiated_provider",
             "Negotiated",
-            event(ServiceFileEvent::Negotiated(ServiceProfile::Provider(
-                ServiceId::System,
-            ))),
+            negotiated(1, ServiceProfile::Provider(ServiceId::System)),
         ),
         (
             "negotiated_reader",
             "Negotiated",
-            event(ServiceFileEvent::Negotiated(ServiceProfile::Reader)),
+            negotiated(1, ServiceProfile::Reader),
         ),
         ("refused", "Refused", event(ServiceFileEvent::Refused)),
         (
@@ -89,7 +112,8 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         (
             "object_published",
             "ObjectPublished",
-            event(ServiceFileEvent::SystemPublished {
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::System,
                 generation: 6,
                 qid_path: 90,
             }),
@@ -157,6 +181,56 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             .unwrap()
             .to_vec(),
         ),
+        // Revision 2. The records above keep their bytes.
+        ("battery_available", "Battery", battery(Available(charge))),
+        ("battery_holding", "Battery", battery(Available(held))),
+        ("battery_waiting", "Battery", battery(Waiting)),
+        ("battery_unsupported", "Battery", battery(Unsupported)),
+        (
+            "negotiated_battery_provider",
+            "Negotiated",
+            negotiated(2, ServiceProfile::Provider(ServiceId::Battery)),
+        ),
+        (
+            "negotiated_reader_2",
+            "Negotiated",
+            negotiated(2, ServiceProfile::Reader),
+        ),
+        (
+            "battery_submitted",
+            "Submitted",
+            event(ServiceFileEvent::Submitted {
+                submission_id: SUBMISSION,
+                candidate_kind: ServiceFileKind::BatterySnapshot,
+            }),
+        ),
+        (
+            "battery_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Battery,
+                generation: 6,
+                qid_path: 91,
+            }),
+        ),
+        (
+            "negotiate_2",
+            "Negotiate",
+            candidate(ServiceFileCandidate::Negotiate {
+                minimum_revision: 1,
+                maximum_revision: 2,
+            }),
+        ),
+        (
+            "battery_snapshot",
+            "BatterySnapshot",
+            battery_snapshot(Available(charge)),
+        ),
+        (
+            "battery_snapshot_unsupported",
+            "BatterySnapshot",
+            battery_snapshot(Unsupported),
+        ),
     ]
 }
 
@@ -165,11 +239,11 @@ fn reencode(block: &str, bytes: &[u8]) -> Option<Vec<u8>> {
     match block {
         "submit" => Some(ServiceFileSubmit::decode(bytes).ok()?.encode().ok()?.into()),
         "ack" => Some(ServiceFileAck::decode(bytes).ok()?.encode().ok()?.into()),
-        "Limits" | "System" => {
+        "Limits" | "System" | "Battery" => {
             let (header, value) = decode_service_file_object(bytes).ok()?;
             encode_service_file_object(header.connection_epoch, value).ok()
         }
-        "Negotiate" | "SystemSnapshot" => {
+        "Negotiate" | "SystemSnapshot" | "BatterySnapshot" => {
             let (header, value) = decode_service_file_candidate(bytes).ok()?;
             encode_service_file_candidate(header.connection_epoch, header.submission_id, value).ok()
         }
@@ -341,17 +415,23 @@ fn contradictory_facts_are_refused() {
     };
     let body = SERVICE_FILE_HEADER_BYTES;
     for (name, at, value) in [
-        ("system_available", body + 8, 2),    // waiting, with facts
-        ("system_available", body + 16, 0),   // available, with no facts
-        ("system_available", body + 16, 14),  // processor use without its bit
-        ("system_waiting", body + 8, 1),      // available, with no facts
-        ("system_waiting", body + 10, 1),     // a fact without its bit
-        ("system_available", body + 24, 0),   // memory in use exceeds the total
-        ("negotiated_reader", body + 4, 1),   // a reader assigned a service
-        ("negotiated_provider", body + 4, 0), // a provider without one
-        ("limits", 16, 1),                    // an object with a submission
-        ("demand_active", 16, 1),             // an event with a submission
-        ("negotiate", 24, 1),                 // a candidate with a sequence
+        ("system_available", body + 8, 2),        // waiting, with facts
+        ("system_available", body + 16, 0),       // available, with no facts
+        ("system_available", body + 16, 14),      // processor use without its bit
+        ("system_waiting", body + 8, 1),          // available, with no facts
+        ("system_waiting", body + 10, 1),         // a fact without its bit
+        ("system_available", body + 24, 0),       // memory in use exceeds the total
+        ("negotiated_reader", body + 4, 1),       // a reader assigned a service
+        ("negotiated_provider", body + 4, 0),     // a provider without one
+        ("limits", 16, 1),                        // an object with a submission
+        ("demand_active", 16, 1),                 // an event with a submission
+        ("negotiate", 24, 1),                     // a candidate with a sequence
+        ("battery_waiting", body + 8, 1),         // available, with no facts
+        ("battery_available", body + 8, 2),       // waiting, with facts
+        ("battery_available", body + 12, 0),      // a present flow without a value
+        ("battery_available", body + 12, 3),      // time left when full
+        ("battery_available", body + 16, 13),     // flow without its bit
+        ("negotiated_battery_provider", body, 1), // battery on revision 1
     ] {
         let (block, mut changed) = bytes(name);
         if (name, at) == ("system_available", body + 24) {

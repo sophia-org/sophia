@@ -23,6 +23,16 @@ use crate::{DesktopComponents, DesktopProfileError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceName {
     System,
+    Battery,
+}
+
+impl ServiceName {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Battery => "battery",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,6 +58,7 @@ fn positional(node: &KdlNode) -> bool {
 fn service(value: Option<&str>) -> Result<ServiceName, DesktopProfileError> {
     match value {
         Some("system") => Ok(ServiceName::System),
+        Some("battery") => Ok(ServiceName::Battery),
         _ => Err(invalid("unknown service")),
     }
 }

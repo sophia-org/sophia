@@ -71,7 +71,7 @@ use sophia_launch_authentication::{
     LaunchCoordinator, LaunchPolicy, LaunchService,
     headless::{Error as OwnerError, HeadlessSession},
 };
-use sophia_runtime::service_files::SystemService;
+use sophia_runtime::service_files::HostServices;
 use std::time::Instant;
 
 fn owner(role: ProtectionDomainRole) -> Result<(shared::Agent, HeadlessSession), OwnerError> {
@@ -88,7 +88,7 @@ fn owner(role: ProtectionDomainRole) -> Result<(shared::Agent, HeadlessSession),
     };
     let session = HeadlessSession::new(
         coordinator,
-        SystemService::new(false),
+        HostServices::new(false),
         std::env::current_exe().unwrap().join("missing"),
         policy,
         Instant::now(),

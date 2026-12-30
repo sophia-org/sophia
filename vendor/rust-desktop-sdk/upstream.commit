@@ -1,14 +1,14 @@
-tree 4d6d9e13028b7b84a3cd237374c336d3c00cb065
-parent 218e952c6708e990a6296e2d6f9176a39641466c
-author Mason Austin Green <mason@greenm01.net> 1798603686 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798603686 -0500
+tree c68f3dd064735df094220daaab14991e45cde702
+parent 7c9ef006148252ce7d227120bf42369c1c7efd0e
+author Mason Austin Green <mason@greenm01.net> 1798638901 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798638901 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazSDpxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLaVAD/W55wPkrbvW4myp+mceys
- ENd/fGzlzmlh2TaGkmyC07MBAKtYHehYv/yR506ixFViWstf/3918jkhG2vtoPR9
- w4IK
- =Vfac
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUNNhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIiPgEArccczzAvPqf0KUyioc90
+ 6Y6+ylUnrC+eagMKXQ515KcA/3mDvNo5dYUg/vbRF+GGRsPabMg9kjz8Qj7fj6j3
+ EQIH
+ =CrJG
  -----END PGP SIGNATURE-----
 
-Say how a program from a namespace recipe reads services (t110)
+Refresh the service contract copy with the battery access rules (t110)

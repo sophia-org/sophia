@@ -254,15 +254,16 @@ impl ShellComponentSession {
     /// `directory`. Follows `authenticate`; the rest keep one endpoint.
     pub(crate) fn grant_services(
         &mut self,
-        service: &sophia_runtime::service_files::SystemService,
+        host: &sophia_runtime::service_files::HostServices,
         directory: &Path,
         launches: &crate::launch_authentication::LaunchCoordinator,
     ) -> Result<()> {
         for (slot, plan) in self.plans.iter().enumerate() {
-            if !plan.selection().services.is_empty() {
+            let services = &plan.selection().services;
+            if !services.is_empty() {
                 self.processes.grant_services(
                     slot,
-                    service.clone(),
+                    super::super::service_provider::grant(host, services),
                     // An identity has no dot, so this is no component's directory.
                     &directory.join(format!("services.{slot}")),
                     launches.endpoint(),

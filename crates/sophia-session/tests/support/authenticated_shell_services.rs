@@ -2,16 +2,26 @@
 //! reader endpoint. The component is this test binary, in its real sandbox.
 use super::*;
 use crate::live_session::tests::service_peer;
+use sophia_protocol::service_files::ServiceId;
+use sophia_runtime::service_files::HostServices;
 use std::os::unix::net::UnixStream;
 
 #[test]
 fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
     let mut auth = factotum::Fixture::new();
     let (mut owner, directory) = owner(&auth.coordinator);
-    let service = SystemService::new(false);
+    let service = HostServices::new(false);
     let readers = directory.with_extension("services");
     owner
-        .grant_services(0, service.clone(), &readers, auth.coordinator.endpoint())
+        .grant_services(
+            0,
+            ServiceGrant {
+                host: service.clone(),
+                services: vec![ServiceId::System],
+            },
+            &readers,
+            auth.coordinator.endpoint(),
+        )
         .unwrap();
     let wake = sophia_wake::Wake::new().unwrap();
     let program = std::env::current_exe().unwrap();
@@ -41,7 +51,7 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
     let deadline = Instant::now() + Duration::from_secs(10);
     // The child is a reader, leaves, uses its bar connection and returns.
     for expected in [1, 0, 1] {
-        while service.state().readers() != expected {
+        while service.state().system.readers() != expected {
             assert!(Instant::now() < deadline, "readers {expected}");
             auth.tick();
             let visit = owner.visit_authenticated(
@@ -65,7 +75,7 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
 
     // Retiring the launch ends both connections at once.
     owner.request_stop(key).unwrap();
-    assert_eq!(service.state().readers(), 0);
+    assert_eq!(service.state().system.readers(), 0);
     assert_eq!(owner.phase(key).unwrap(), ComponentConnectionPhase::Revoked);
     while owner.process_retained(key) {
         assert!(Instant::now() < deadline, "reaped");
