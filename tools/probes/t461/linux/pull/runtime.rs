@@ -116,15 +116,23 @@ impl Lane {
         Self::open_grant(g)
     }
     fn open_grant(g: Grant) -> Self {
-        let budget = ImageBudget::new(3 * g.queue_bytes);
+        Self::open_on(g, ImageBudget::new(3 * g.queue_bytes))
+    }
+    fn open_on(g: Grant, budget: ImageBudget) -> Self {
         let (rx, source, exit) = Receiver::<Pull>::pull(g, &budget, || {}).unwrap();
         check(&budget, 3 * g.queue_bytes);
         let pid = exit.pid();
         assert!(pid > 1 && pid != std::process::id());
         // Startup inherits the owner envelope. Move the trusted child before any job.
-        fs::write("/cg/lab/helpers/cgroup.procs", pid.to_string()).unwrap();
+        // With placement enabled the child must already be in its own leaf.
+        let leaf = if fs::exists("/placed").unwrap() {
+            "owner/intake"
+        } else {
+            fs::write("/cg/lab/helpers/cgroup.procs", pid.to_string()).unwrap();
+            "helpers"
+        };
         assert!(
-            group("helpers", "cgroup.procs")
+            group(leaf, "cgroup.procs")
                 .lines()
                 .any(|s| s == pid.to_string())
         );
@@ -430,6 +438,8 @@ fn backing_controls() {
 }
 
 mod pressure;
+#[path = "runtime_pressure.rs"]
+mod pressed;
 mod timing;
 
 fn main() {
@@ -446,8 +456,15 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("pressure-producer") {
         return pressure::producer();
     }
+    if std::env::args().nth(1).as_deref() == Some("alias") {
+        return pressed::alias();
+    }
     if let Ok(h) = fs::read_to_string("/timing") {
         timing::run(h.trim().parse().unwrap());
+    } else if fs::exists("/placed").unwrap() {
+        return pressed::placed();
+    } else if fs::exists("/pressed").unwrap() {
+        pressed::run();
     } else {
         backing_controls();
         repair(1, 24);

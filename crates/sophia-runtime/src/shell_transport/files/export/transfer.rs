@@ -562,6 +562,30 @@ impl ShellFiles {
         Ok(state)
     }
 
+    /// Only unissued pull work may be refused under pressure. Existing
+    /// copies keep their original deadline, including a dismissed menu.
+    pub(in crate::shell_transport) fn refuse_waiting_pull(
+        &mut self,
+        store: &mut ContentResourceStore,
+    ) -> Result<bool, Errno> {
+        let Pilot::Active(t) = &self.trial else {
+            return Ok(false);
+        };
+        if !t.pull || t.sent.is_some() {
+            return Ok(false);
+        }
+        if let Some((index, number)) = t
+            .lanes
+            .iter()
+            .enumerate()
+            .find_map(|(i, l)| l.waiting.as_ref().map(|w| (i, w.pending.number)))
+        {
+            self.cancel_waiting(index, number, Some(store))?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// The owner may stop waiting for a destination. This is legal only
     /// before the request. A delayed decision cannot cancel its successor.
     pub(in crate::shell_transport) fn cancel_waiting(

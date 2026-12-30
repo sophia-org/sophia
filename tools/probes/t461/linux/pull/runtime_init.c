@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,11 +61,32 @@ int main(int argc, char **argv)
     group("/cg/lab", "32", "335544320");
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/helpers", "4", "33554432");
-    if (access("/timing", F_OK) != 0 && access("/mixed", F_OK) != 0 && access("/workload", F_OK) != 0) {
+    bool placed = access("/placed", F_OK) == 0;
+    if (placed) {
+        /* Built below, inside the owner envelope. */
+    } else if (access("/pressed", F_OK) == 0) {
+        /* Any new charge here sleeps in the kernel for up to two seconds.
+           One group per attempt. A used group keeps precharged pages per CPU
+           that can satisfy the next helper without a new charge. */
+        for (int i = 0; i < 32; ++i) {
+            char leaf[32];
+            snprintf(leaf, sizeof leaf, "/cg/lab/pressed%d", i);
+            group(leaf, "2", "33554432");
+            put("memory.high", "0");
+        }
+    } else if (access("/timing", F_OK) != 0 && access("/mixed", F_OK) != 0 && access("/workload", F_OK) != 0) {
         group("/cg/lab/load", "2", "33554432");
         put("memory.high", "8388608");
     }
     group("/cg/lab/owner", "24", "268435456");
+    if (placed) {
+        put("cgroup.subtree_control", "+memory +pids");
+        group("/cg/lab/owner/intake", "4", "33554432");
+        /* The trusted fixture turns pressure on after its first helper. */
+        CHECK(chown("memory.high", 1000, 1000) == 0);
+        group("/cg/lab/owner/session", "20", "234881024");
+        CHECK(setenv("SOPHIA_INTAKE_CGROUP_ROOT", "/cg/lab/owner/intake", 1) == 0);
+    }
     file = fopen("/proc/sys/kernel/io_uring_disabled", "r");
     CHECK(file && fgets(cmd, sizeof cmd, file) && fclose(file) == 0);
     CHECK(!strcmp(cmd, "0\n"));

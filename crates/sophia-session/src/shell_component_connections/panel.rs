@@ -425,10 +425,17 @@ impl Connection {
         let now = Instant::now();
         #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
         trial.observe_backing(key);
+        #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+        let critical = {
+            use crate::namespace_launch::pressure::{self, Role};
+            pressure::stop_new_reads(Role::Shell)
+        };
+        #[cfg(not(all(target_os = "linux", feature = "native-pixel-pull")))]
+        let critical = false;
         let step = self
             .transport
             .connection(epochs)
-            .service_panel_transfer(now, content_now_msec());
+            .service_panel_under_pressure(now, content_now_msec(), critical);
         match step {
             Ok(Some(Step::Progress)) if trial.request.is_none() => {
                 // Access to this identity means a matched protected stream

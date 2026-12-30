@@ -106,7 +106,17 @@ impl NativeLimits {
             }
             *next += 1;
         };
-        let limit = LaunchLimit::reserve(&self.root, &name, self.parent, limits(&leaf)?)?;
+        let leaf_limits = limits(&leaf)?;
+        let limit = match super::pressure::baseline(&self.root)? {
+            Some(counters) => LaunchLimit::reserve_recovered(
+                &self.root,
+                &name,
+                self.parent,
+                leaf_limits,
+                counters,
+            )?,
+            None => LaunchLimit::reserve(&self.root, &name, self.parent, leaf_limits)?,
+        };
         *next += 1;
         Ok(limit)
     }

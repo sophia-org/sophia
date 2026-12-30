@@ -2,8 +2,9 @@
 //! renew a validation deadline, or release a source or an image.
 use std::{
     io,
+    path::{Path, PathBuf},
     sync::{
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -134,9 +135,111 @@ impl Snapshot {
     }
 }
 
+// A projection covers allocation in progress as well as jobs which have
+// finished since the last usage sample. Never spend one observation twice.
+// The byte ledger independently covers every actual allocation and reader.
+#[derive(Default)]
+struct Book {
+    outstanding: u64,
+    observed: u64,
+    counters: [Option<[u64; 3]>; 2],
+}
+
 struct Monitor {
+    roots: [PathBuf; 2],
+    book: Mutex<Book>,
+    completed: AtomicU64,
+    critical: [Snapshot; 2],
     started: Instant,
     views: [Snapshot; 2],
+}
+
+impl Monitor {
+    fn new(started: Instant, root: &Path) -> Self {
+        Self {
+            started,
+            roots: [root.join("native"), root.join("shell")],
+            book: Mutex::default(),
+            completed: AtomicU64::default(),
+            critical: Default::default(),
+            views: Default::default(),
+        }
+    }
+
+    fn hold(&self, role: Role, bytes: u64) -> io::Result<Projection<'_>> {
+        let mut book = self.book.try_lock().map_err(|_| suspended())?;
+        let total = book.outstanding.checked_add(bytes).ok_or_else(suspended)?;
+        if !self.views[role as usize].accepts(self.started.elapsed(), total) {
+            return Err(suspended());
+        }
+        book.outstanding = total;
+        Ok(Projection {
+            monitor: self,
+            bytes,
+        })
+    }
+
+    fn baseline(&self, root: &Path) -> io::Result<Option<[u64; 3]>> {
+        let Some(i) = self.roots.iter().position(|r| r == root) else {
+            // A fixture with no matching monitored role must still satisfy
+            // strict launch limits, including zero historical counters.
+            return Ok(None);
+        };
+        let book = self.book.try_lock().map_err(|_| suspended())?;
+        if !self.views[i].accepts(
+            self.started.elapsed(),
+            book.outstanding.saturating_add(NEW_LANE),
+        ) {
+            return Err(suspended());
+        }
+        book.counters[i].map(Some).ok_or_else(suspended)
+    }
+}
+
+pub(crate) struct Projection<'a> {
+    monitor: &'a Monitor,
+    bytes: u64,
+}
+
+impl Drop for Projection<'_> {
+    fn drop(&mut self) {
+        self.monitor
+            .completed
+            .fetch_add(self.bytes, Ordering::Release);
+    }
+}
+
+fn suspended() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "pixel admission suspended by memory pressure",
+    )
+}
+
+pub(crate) fn project(role: Role, bytes: u64) -> io::Result<Option<Projection<'static>>> {
+    match WATCH.get() {
+        Some(Ok(m)) => m.hold(role, bytes).map(Some),
+        None if cfg!(test) => Ok(None),
+        _ => Err(suspended()),
+    }
+}
+
+pub(super) fn baseline(root: &Path) -> io::Result<Option<[u64; 3]>> {
+    match WATCH.get() {
+        Some(Ok(m)) => m.baseline(root),
+        None if cfg!(test) => Ok(None),
+        _ => Err(suspended()),
+    }
+}
+
+/// Already issued reads must continue to completion or their original
+/// deadline. Only waiting, unrequested offers can be cancelled here.
+pub(crate) fn stop_new_reads(role: Role) -> bool {
+    match WATCH.get() {
+        Some(Ok(m)) => !m.critical[role as usize].accepts(m.started.elapsed(), 0),
+        None if cfg!(test) => false,
+        _ => true,
+    }
 }
 
 // Exactly one login per Session process. The detached observer never owns
@@ -158,10 +261,7 @@ pub(crate) fn check(role: Role, projected: u64) -> io::Result<()> {
     match WATCH.get() {
         Some(Ok(m)) if m.views[role as usize].accepts(m.started.elapsed(), projected) => Ok(()),
         None if cfg!(test) => Ok(()),
-        _ => Err(io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "pixel admission suspended by memory pressure",
-        )),
+        _ => Err(suspended()),
     }
 }
 

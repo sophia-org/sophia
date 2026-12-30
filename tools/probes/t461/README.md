@@ -78,6 +78,49 @@ outcomes and empty launch groups. The launcher also has to reopen under
 the original process before a fresh launch. These runs supply the
 display and do not change the running desktop.
 
+### Pressure admission
+
+The Linux pull profile uses separate cgroup v2 leaves for Session and
+its trusted intake processes. The login wrapper provisions the tree.
+The role fixtures make their own tree under `/cg/lab` in the guest.
+Require a nonzero `pull-intake pids_peak` and an empty intake leaf after
+the waits. The helper must move and verify its own group before exec.
+Its producer gets no authority over group membership.
+
+| Group | Memory cap | Task cap |
+| --- | ---: | ---: |
+| Login | 8192 MiB | 4096 |
+| Owner | 4096 MiB | 2048 |
+| Owner / Session | 3072 MiB | 1536 |
+| Owner / intake | 1024 MiB | 512 |
+| Native applications | 3072 MiB | 1536 |
+| Shell components | 1024 MiB | 512 |
+
+The matched login has zero swap and leaves `memory.high` at `max`.
+Only the disposable tests lower the threshold. The observer samples
+usage and local events every 250 ms and also watches event notifications.
+It uses the smaller of the hard cap and any finite high threshold.
+At 85% usage or a new high event it suspends new work. At 95%, on a
+new hard limit or OOM event, or on loss of trustworthy data it fails
+closed. A sample older than two seconds cannot authorize work. Four
+consecutive quiet ticks below 75% clear a suspension. Extra notifications
+cannot accelerate recovery.
+
+A common ancestor or intake restriction affects both roles. A restriction
+specific to the application or shell tree affects only that role. Even
+while healthy, the owner checks room for the projected new images before
+admission. These checks supplement the byte and source ledgers. They do
+not reserve kernel memory. No pressure transition repays an exposed
+source or changes an existing loan's deadline.
+
+Expect `sophia_pixel_pressure` on state transitions and
+`sophia_pixel_admission` for a refused native launch. A refused launch
+must leave the next leaf unused. The user can request the launch again
+after recovery. Missing shell components resume through the ordinary
+scheduler. A refused additional window ends with the existing
+`WindowEnd::Budget` response. Previously funded windows keep their file
+and image lifecycle.
+
 ## Portable queue accounting and receiver
 
 From the checkout run the same checks on each Unix host with the

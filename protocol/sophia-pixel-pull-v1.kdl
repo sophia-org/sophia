@@ -10,5 +10,6 @@ profile "sophia-pixel-pull-v1" {
         alias "output" fields="channel-generation grant-epoch"
         alias "topology" field="configure-serial"
         replies "SP1Q" "ResourceStatus" "SP1R" first-sequence=1
+        waiting-cancel "ResourceStatus" "SP1R" status=4 reason=11 admitted-bytes=0 next-ordinal=0
     }
 }

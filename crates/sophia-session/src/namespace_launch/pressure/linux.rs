@@ -122,11 +122,16 @@ impl Observer {
         let stale = at.saturating_sub(self.last_sample) > FRESH;
         self.last_sample = at;
         let mut roles = [(Normal, u64::MAX); 2];
+        let completed = self.monitor.completed.load(Ordering::Acquire);
+        let mut counters = [None; 2];
         for g in &mut self.groups {
             if stale {
                 g.gauge.observe(None, false);
             }
             let sample = g.sample().ok();
+            if let Some(role) = g.role {
+                counters[role as usize] = sample.map(|s| s.hard);
+            }
             let (level, space) = g.gauge.observe(sample, tick);
             for role in [Native, Shell] {
                 if g.role.is_none_or(|r| r == role) {
@@ -136,10 +141,23 @@ impl Observer {
                 }
             }
         }
+        // No filesystem work or diagnostic output under the admission lock.
+        {
+            let Ok(mut book) = self.monitor.book.lock() else {
+                return;
+            };
+            book.outstanding -= completed.wrapping_sub(book.observed);
+            book.observed = completed;
+            book.counters = counters;
+            for (i, (state, space)) in roles.into_iter().enumerate() {
+                self.monitor.critical[i].publish(at, if state == Critical { 0 } else { KIB });
+                self.monitor.views[i].publish(at, if state == Normal { space } else { 0 });
+            }
+        }
         for role in [Native, Shell] {
             let i = role as usize;
             let (state, space) = roles[i];
-            self.monitor.views[i].publish(at, if state == Normal { space } else { 0 });
+
             if self.previous[i].replace(state) != Some(state) {
                 crate::session_println!(
                     "sophia_pixel_pressure role={} state={} headroom_bytes={space}",
@@ -199,10 +217,7 @@ pub(super) fn start() -> io::Result<Arc<Monitor>> {
             groups.push(Group::new(login.join(role.name()), Some(role)));
         }
     }
-    let monitor = Arc::new(Monitor {
-        started: Instant::now(),
-        views: Default::default(),
-    });
+    let monitor = Arc::new(Monitor::new(Instant::now(), login));
     let mut observer = Observer {
         monitor: monitor.clone(),
         groups,

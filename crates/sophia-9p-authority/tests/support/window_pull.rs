@@ -408,3 +408,51 @@ fn budget_refusal_of_a_new_window_keeps_the_first_pull_file_live() {
         Ok(Some(offer))
     );
 }
+
+#[test]
+fn only_a_waiting_cancellation_can_skip_the_request() {
+    let fixture = include_str!("../../../../protocol/golden/sophia-window-pull-cancel-v1.tsv");
+    let mut lines = fixture.lines().map(|line| {
+        let (_, hex) = line.split_once('\t').unwrap();
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect::<Vec<_>>()
+    });
+    let offer = lines.next().unwrap();
+    let status = lines.next().unwrap();
+    let release: [u8; 96] = lines.next().unwrap().try_into().unwrap();
+    assert!(lines.next().is_none());
+    let (mut app, name, g) = ready();
+    app.read(4).unwrap();
+    assert!(
+        app.files
+            .files_mut()
+            .queue_pull(ID, name, g, &status)
+            .is_err()
+    );
+    app.write(4, &offer).unwrap();
+    let files = app.files.files_mut();
+    assert_eq!(
+        files
+            .take_pull_offer(ID, name, g)
+            .unwrap()
+            .unwrap()
+            .as_slice(),
+        offer
+    );
+    for (index, value) in [(72, 2), (74, 0), (76, 1), (80, 1)] {
+        let mut wrong = status.clone();
+        wrong[index] = value;
+        assert_eq!(files.queue_pull(ID, name, g, &wrong), Err(Errno::EINVAL));
+    }
+    files.queue_pull(ID, name, g, &status).unwrap();
+    let mut wrong = release;
+    wrong[88] = 0;
+    assert_eq!(files.release_pull(ID, name, g, wrong), Err(Errno::EINVAL));
+    files.release_pull(ID, name, g, release).unwrap();
+    assert_eq!(app.read(4).unwrap(), status);
+    assert_eq!(app.write(4, &offer), Err(EAGAIN));
+    assert_eq!(app.read(4).unwrap(), release);
+    assert_eq!(app.files.files().pull_drained(ID, name, g), Ok(true));
+}

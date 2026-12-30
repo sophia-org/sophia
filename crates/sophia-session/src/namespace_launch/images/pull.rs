@@ -82,6 +82,8 @@ pub(super) struct Lane {
     queued: Option<Pending>,
     reading: Option<Pending>,
     sequence: u64,
+    // A cancellation before dispatch has two replies, an issued read three.
+    last_offer: u64,
 }
 
 fn invalid(_: impl std::fmt::Debug) -> io::Error {
@@ -115,9 +117,10 @@ impl Lane {
             capacity,
             queue_bytes: Receiver::<Pull>::source_charge(capacity).map_err(invalid)?,
         };
-        if pressure::check(Role::Native, grant.queue_bytes.saturating_mul(3)).is_err() {
+        let Ok(_projection) = pressure::project(Role::Native, grant.queue_bytes.saturating_mul(3))
+        else {
             return Ok(None);
-        }
+        };
         let (allocation, output) = route.sites()?;
         let discovery = wire::discovery(
             true,
@@ -127,8 +130,13 @@ impl Lane {
         )
         .try_into()
         .map_err(invalid)?;
-        let (receiver, source, _) = Receiver::pull(grant, budget, move || released())
-            .map_err(|why| io::Error::other(format!("window intake setup: {why:?}")))?;
+        let (receiver, source, _) = match Receiver::pull(grant, budget, move || released()) {
+            Ok(opened) => opened,
+            Err(Failure::Budget | Failure::Unbacked | Failure::Registration { .. }) => {
+                return Ok(None);
+            }
+            Err(why) => return Err(io::Error::other(format!("window intake setup: {why:?}"))),
+        };
         route.check(files)?;
         files
             .files_mut()
@@ -142,6 +150,7 @@ impl Lane {
             queued: None,
             reading: None,
             sequence: 0,
+            last_offer: 0,
         }))
     }
 
@@ -186,7 +195,10 @@ impl Lane {
             let serial = u64::from_le_bytes(packet[88..96].try_into().expect("fixed record"));
             let msg =
                 wire::Submission::decode(&packet, true, route.epochs(), serial).map_err(invalid)?;
-            let frame = self.sequence / 3 + 1;
+            let frame = self
+                .last_offer
+                .checked_add(1)
+                .ok_or_else(|| invalid("frame"))?;
             if (msg.allocation, msg.output) != route.sites()?
                 || (
                     msg.loan.number,
@@ -200,6 +212,7 @@ impl Lane {
             let size = route
                 .size(files, serial)
                 .ok_or(io::ErrorKind::InvalidData)?;
+            self.last_offer = frame;
             self.queued = Some(Pending {
                 loan: msg.loan,
                 serial,
@@ -212,13 +225,18 @@ impl Lane {
         }
         let pending = self.queued.expect("one offer");
         route.check(files)?;
-        if route.size(files, pending.serial) != Some(pending.offer.layout.size) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let request = match self
-            .receiver
-            .begin(route.scope, pending.offer, Instant::now())
+        let now = Instant::now();
+        if route.size(files, pending.serial) != Some(pending.offer.layout.size)
+            || pressure::stop_new_reads(Role::Native)
+            || now >= pending.offer.deadline
         {
+            // The offer is still waiting for a spare. No job has been
+            // dispatched, so the source can be returned without an SP1Q.
+            self.queued = None;
+            self.receiver.invalidate_baseline();
+            return self.terminal(files, pending, ContentReason::Cancelled);
+        }
+        let request = match self.receiver.begin(route.scope, pending.offer, now) {
             Ok(request) => request,
             Err(Failure::Busy) => return Ok(false),
             Err(e) => return Err(invalid(e)),
@@ -231,7 +249,9 @@ impl Lane {
             .files_mut()
             .queue_pull(route.id, route.name, route.grant, &q)
             .map_err(invalid)?;
-        self.receiver.dispatch_pull(route.scope).map_err(invalid)?;
+        if let Err(error) = self.receiver.dispatch_pull(route.scope) {
+            return self.failed_read(files, error);
+        }
         self.reading = self.queued.take();
         Ok(true)
     }
@@ -244,8 +264,10 @@ impl Lane {
     ) -> io::Result<bool> {
         let route = &self.route;
         let scope = route.scope;
-        if self.receiver.turn(scope, Instant::now()).map_err(invalid)? != Step::Complete {
-            return Ok(false);
+        match self.receiver.turn(scope, Instant::now()) {
+            Ok(Step::Complete) => {}
+            Ok(_) => return Ok(false),
+            Err(error) => return self.failed_read(files, error),
         }
         let pending = self.reading.take().expect("one job");
         let size = pending.offer.layout.size;
@@ -271,6 +293,35 @@ impl Lane {
             self.receiver.discard_complete(scope).map_err(invalid)?;
             ContentReason::Cancelled
         };
+        self.terminal(files, pending, reason)
+    }
+
+    fn failed_read(&self, files: &mut Login, error: Failure) -> io::Result<bool> {
+        if !matches!(error, Failure::Deadline | Failure::Link) {
+            return Err(invalid(error));
+        }
+        // This window alone owns the failed helper. No release is sent.
+        // PixelWork::Closed drops the lane through the ordinary reaper.
+        let route = &self.route;
+        route.check(files)?;
+        if !files
+            .files_mut()
+            .end_window(route.id, route.name, WindowEnd::Budget)
+        {
+            return Err(invalid(error));
+        }
+        Ok(true)
+    }
+
+    fn terminal(
+        &mut self,
+        files: &mut Login,
+        pending: Pending,
+        reason: ContentReason,
+    ) -> io::Result<bool> {
+        let route = &self.route;
+        let scope = route.scope;
+        let size = pending.offer.layout.size;
         let grant = ContentGrant {
             connection_epoch: scope.connection,
             content_grant_epoch: scope.grant,

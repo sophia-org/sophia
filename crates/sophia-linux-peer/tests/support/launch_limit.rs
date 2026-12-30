@@ -60,6 +60,7 @@ impl Tree {
 
     fn open(&self) -> LaunchLimit {
         LaunchLimit {
+            parent_events: None,
             parent: Group {
                 dir: File::open(&self.0).unwrap(),
                 limits: PARENT,
@@ -82,6 +83,7 @@ fn refuse_non_cgroup_and_invalid_names() {
     let tree = Tree::new("ordinary");
     for name in ["p1", "../p1", "p1/", ".", "/p1", ""] {
         assert!(LaunchLimit::reserve(&tree.0, name, PARENT, LEAF).is_err());
+        assert!(LaunchLimit::reserve_recovered(&tree.0, name, PARENT, LEAF, [0; 3]).is_err());
     }
 }
 
@@ -208,4 +210,100 @@ fn sibling_event_is_not_a_parent_violation() {
         put(&bad.leaf, &local, &clean);
     }
     good.retire().unwrap();
+}
+
+const LOCAL: &str = "memory.events.local";
+const HISTORY: &str = "low 0\nhigh 9\nmax 7\noom 3\noom_kill 2\noom_group_kill 0\n";
+
+#[test]
+fn recovered_parent_keeps_history() {
+    let tree = Tree::new("history");
+    let mut r = tree.open();
+    put(&r.parent, LOCAL, HISTORY);
+    assert!(tree.open().fresh().is_err());
+    r.parent_events = Some([7, 3, 2]);
+    r.fresh().unwrap();
+    put(&r.parent, LOCAL, &HISTORY.replace("high 9", "high 10"));
+    r.retire().unwrap();
+    assert_eq!(
+        r.parent.read(LOCAL).unwrap(),
+        HISTORY.replace("high 9", "high 10")
+    );
+}
+
+#[test]
+fn recovered_requires_exact_local_counters_before_claim() {
+    let tree = Tree::new("baseline");
+    for bad in [
+        HISTORY.replace("max 7", "max 6"),
+        HISTORY.replace("oom 3", "oom 4"),
+        HISTORY.replace("oom_kill 2", "oom_kill 3"),
+        HISTORY.replace("oom_group_kill 0", "oom_group_kill 1"),
+        HISTORY.replace("low 0", "unknown 1"),
+        HISTORY.replace("max 7\n", ""),
+        HISTORY.replace("high 9\n", ""),
+        HISTORY.replace("high 9", "high invalid"),
+        HISTORY.replace("max 7", "max +7"),
+        HISTORY.replace("oom 3", "oom 3\noom 3"),
+        HISTORY.replace("oom_kill 2", "oom_kill -2"),
+    ] {
+        let mut r = tree.open();
+        r.parent_events = Some([7, 3, 2]);
+        put(&r.parent, LOCAL, &bad);
+        assert!(r.fresh().is_err(), "{bad}");
+        assert!(r.claim().is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn recovered_rechecks_the_original_baseline_through_retirement() {
+    let tree = Tree::new("rechecks");
+    let mut r = tree.open();
+    r.parent_events = Some([7, 3, 2]);
+    put(&r.parent, LOCAL, HISTORY);
+    r.fresh().unwrap();
+    let changed = HISTORY.replace("max 7", "max 8");
+    put(&r.parent, LOCAL, &changed);
+    assert_eq!(
+        r.place(0).unwrap_err().to_string(),
+        "parent memory events changed"
+    );
+    assert_eq!(r.phase, Phase::Attempted);
+
+    // Simulate the wrapper and authenticated inner without migrating any task.
+    let mut r = tree.open();
+    r.parent_events = Some([7, 3, 2]);
+    put(&r.leaf, "pids.current", "1");
+    put(&r.leaf, "cgroup.procs", "71\n");
+    assert!(r.confirm_wrapper("71").is_err());
+    put(&r.parent, LOCAL, HISTORY);
+    r.confirm_wrapper("71").unwrap();
+    r.check_member(71).unwrap();
+    put(&r.parent, LOCAL, &changed);
+    assert!(r.check_member(71).is_err());
+    put(&r.leaf, "pids.current", "0");
+    put(&r.leaf, "cgroup.procs", "");
+    assert!(r.retire().is_err());
+    assert_ne!(r.phase, Phase::Retired);
+}
+
+#[test]
+fn recovery_is_local_to_parent_memory_events() {
+    let tree = Tree::new("scope");
+    let mut r = tree.open();
+    r.parent_events = Some([7, 3, 2]);
+    put(&r.parent, LOCAL, HISTORY);
+    for (group, file, bad) in [
+        (&r.leaf, LOCAL, HISTORY),
+        (&r.leaf, LOCAL, "high 1\nmax 0\noom 0\noom_kill 0"),
+        (&r.parent, "memory.swap.events", "max 1\nfail 0"),
+        (&r.parent, "pids.events.local", "max 1"),
+        (&r.parent, "memory.peak", "536870913"),
+    ] {
+        let original = group.read(file).unwrap();
+        put(group, file, bad);
+        assert!(r.fresh().is_err(), "{file}");
+        put(group, file, &original);
+    }
+    r.fresh().unwrap();
 }

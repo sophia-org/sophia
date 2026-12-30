@@ -179,6 +179,7 @@ impl Owner {
         epochs: &mut ContentEpochRegistry,
         now: Instant,
         ms: u64,
+        restricted: bool,
     ) -> Result<Option<Step>, PanelStop> {
         self.work
             .clear()
@@ -197,6 +198,14 @@ impl Owner {
                 .export_mut()
                 .drain_launcher(store, self.topology, now, ms)
                 .map_err(PanelStop::Transfer);
+        }
+        if restricted
+            && wire
+                .export_mut()
+                .refuse_waiting_pull(store)
+                .map_err(PanelStop::Transfer)?
+        {
+            return Ok(None);
         }
         let step = wire
             .export_mut()
@@ -329,12 +338,13 @@ impl ShellFileWire {
         epochs: &mut ContentEpochRegistry,
         now: Instant,
         ms: u64,
+        restricted: bool,
     ) -> Result<Option<Step>, PanelStop> {
         let Some(owner) = self.panel.take() else {
             return Ok(None);
         };
         let prev = self.export().journal().size();
-        let outcome = owner.turn(self, epochs, now, ms);
+        let outcome = owner.turn(self, epochs, now, ms, restricted);
         self.wake_if_journal_advanced(prev);
         if outcome.is_err() || !self.export().disclose_transfer() {
             self.export_mut().end_transfer();
@@ -388,6 +398,17 @@ impl ShellTransportConnection<'_> {
         now: Instant,
         ms: u64,
     ) -> Result<Option<Step>, PanelStop> {
+        self.service_panel_under_pressure(now, ms, false)
+    }
+
+    /// Keep servicing custody, retirement and in-flight work. Under severe
+    /// pressure cancel waiting offers before lending a destination.
+    pub fn service_panel_under_pressure(
+        &mut self,
+        now: Instant,
+        ms: u64,
+        restricted: bool,
+    ) -> Result<Option<Step>, PanelStop> {
         let grant = self.state.content_grant();
         let opening = self
             .state
@@ -431,6 +452,6 @@ impl ShellTransportConnection<'_> {
                 PanelStop::Custody(Errno::ESTALE)
             });
         }
-        wire.service_panel(self.content_epochs, now, ms)
+        wire.service_panel(self.content_epochs, now, ms, restricted)
     }
 }

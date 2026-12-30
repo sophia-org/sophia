@@ -19,10 +19,7 @@ fn missing_duplicate_and_corrupt_events_are_refused() {
 fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
     let root = std::env::temp_dir().join(format!("pixel-pressure-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    let monitor = Arc::new(Monitor {
-        started: Instant::now() - FRESH - PERIOD,
-        views: Default::default(),
-    });
+    let monitor = Arc::new(Monitor::new(Instant::now() - FRESH - PERIOD, &root));
     let groups = [None, Some(Native), Some(Shell)].map(|role| {
         let path = root.join(role.map_or("login", Role::name));
         fs::create_dir(&path).unwrap();
@@ -56,6 +53,29 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
     }
     obs.refresh(true);
     assert_eq!(allowed(), [true, true]);
+    let path = root.join("native");
+    assert_eq!(monitor.baseline(&path).unwrap(), Some([0; 3]));
+    assert_eq!(monitor.baseline(&root).unwrap(), None);
+    fs::write(
+        path.join("memory.events.local"),
+        "high 3\nmax 4\noom 1\noom_kill 0",
+    )
+    .unwrap();
+    obs.refresh(false);
+    assert!(monitor.baseline(&path).is_err());
+    for _ in 0..4 {
+        obs.refresh(true);
+    }
+    assert_eq!(monitor.baseline(&path).unwrap(), Some([4, 1, 0]));
+    // 61 MB headroom. Each job fits alone. Neither concurrent nor
+    // just-completed work may spend the same headroom on another role.
+    let first = monitor.hold(Native, 40_000_000).unwrap();
+    obs.refresh(true);
+    assert!(monitor.hold(Shell, 30_000_000).is_err());
+    drop(first);
+    assert!(monitor.hold(Shell, 30_000_000).is_err());
+    obs.refresh(true);
+    drop(monitor.hold(Shell, 30_000_000).unwrap());
     fs::write(root.join("native/memory.high"), "24000000").unwrap();
     obs.refresh(false);
     assert_eq!(allowed(), [false, true]);

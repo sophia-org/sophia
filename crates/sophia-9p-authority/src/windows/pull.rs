@@ -4,7 +4,11 @@
 //! As for events, wake the connection after queueing a reply.
 use super::{Client, EBUSY, PixelGrant, Window, WindowExport, pixel_channel::ChannelState};
 use sophia_9p::{ConnectionId, Errno, ReadOutcome};
-use sophia_protocol::{application_files::WindowName, shell_files::ShellFileKind};
+use sophia_protocol::{
+    ContentReason, ShellContentRecord,
+    application_files::WindowName,
+    shell_files::{ShellFileKind, decode_shell_file_resource_status},
+};
 use std::collections::VecDeque;
 
 pub(super) const NAME: &[u8] = b"pixel-pull-v1";
@@ -19,6 +23,7 @@ enum Phase {
     Offered([u8; 128]),
     Taken,
     Requested,
+    Cancelled,
     Status,
 }
 
@@ -164,6 +169,15 @@ impl WindowExport {
         let pull = self.pull(id, name, grant)?;
         match pull.phase {
             Phase::Taken if framed(record, b"SP1Q", 96) => pull.push(record, Phase::Requested),
+            Phase::Taken
+                if decode_shell_file_resource_status(record).is_ok_and(|r| {
+                    matches!(r.record, ShellContentRecord::ResourceStatus(status)
+                    if status.status == 4 && status.reason == ContentReason::Cancelled as u16
+                    && status.admitted_bytes == 0 && status.next_ordinal == 0)
+                }) =>
+            {
+                pull.push(record, Phase::Cancelled)
+            }
             Phase::Requested
                 if record.len() == 88
                     && record[..4] == 88u32.to_le_bytes()
@@ -185,7 +199,12 @@ impl WindowExport {
         release: [u8; 96],
     ) -> Result<(), Errno> {
         let pull = self.pull(id, name, grant)?;
-        if !matches!(pull.phase, Phase::Status) || !framed(&release, b"SP1R", 96) {
+        let terminal = match pull.phase {
+            Phase::Cancelled => release[88..] == (ContentReason::Cancelled as u64).to_le_bytes(),
+            Phase::Status => true,
+            _ => false,
+        };
+        if !terminal || !framed(&release, b"SP1R", 96) {
             return Err(Errno::EINVAL);
         }
         pull.push(&release, Phase::Idle)

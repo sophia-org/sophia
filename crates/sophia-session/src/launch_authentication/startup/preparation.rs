@@ -43,6 +43,8 @@ impl Job {
         self.live()?;
         let limit = limits.reserve().map_err(|e| format!("shell limit: {e}"))?;
         self.live()?;
+        let _projection =
+            pressure::project(Role::Shell, pressure::NEW_LANE).map_err(|e| e.to_string())?;
         let (panel, _) = PullPanel::prepare(self.grant, &self.budget)
             .map_err(|e| format!("shell intake unavailable: {e:?}"))?;
         Ok((panel, limit))

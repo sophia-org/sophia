@@ -58,6 +58,16 @@ dispatch and again before publication. The window target has one resource
 ID and increasing generations. Limit a frame to 4 MiB for this status
 layout. A resize beyond the allocation needs new admission.
 
+A waiting offer may be cancelled before SP1Q when no destination is
+available, a Configure supersedes it or intake is suspended. Only in
+that case may ResourceStatus be the first response. Require status 4,
+reason 11 (Cancelled), next ordinal 0 and zero admitted bytes. Require
+the matching SP1R with reason 11 before reuse. The two responses occupy
+consecutive sequence numbers. The offer number and resource generation
+are consumed. No copy was issued and the prior image remains current.
+Coalesce updates and retry with a fresh number and generation after a
+bounded delay. A cancellation grants no presentation or resource credit.
+
 A completed copy superseded by Configure may return cancelled status
 and SP1R without publication. Revoke a lost grant and abandon any
 uncertain loan without a reusable release. Keep the last accepted image
@@ -69,3 +79,9 @@ uses connection 41, grant 42, channel 43 and window 7 at 1920 by 512.
 The second offer answers Configure 4. Resource 1 has generation 2.
 Request, status and release occupy sequences 4, 5 and 6. Both SDKs
 also check the [component example](../protocol/golden/sophia-shell-pull-v1.tsv).
+
+
+The [waiting cancellation](../protocol/golden/sophia-window-pull-cancel-v1.tsv)
+uses the same second offer. The status has sequence 4 and the return has
+sequence 5. The next offer is number 3 with generation 3 and its first
+response has sequence 6.

@@ -44,6 +44,35 @@ fn no_events(text: &str, required: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
+fn recovered_events(text: &str, baseline: [u64; 3]) -> io::Result<()> {
+    let mut seen = [false; 4];
+    for line in text.lines() {
+        let (key, raw) = line
+            .split_once(' ')
+            .ok_or_else(|| io::Error::other("event counter"))?;
+        let index = match key {
+            "max" => 0,
+            "oom" => 1,
+            "oom_kill" => 2,
+            "high" => 3,
+            _ => {
+                require(!key.is_empty() && raw == "0", "unexpected memory event")?;
+                continue;
+            }
+        };
+        require(!seen[index], "duplicate event counter")?;
+        seen[index] = true;
+        require(raw.bytes().all(|b| b.is_ascii_digit()), "event counter")?;
+        let value = raw
+            .parse::<u64>()
+            .map_err(|_| io::Error::other("event counter"))?;
+        if let Some(expected) = baseline.get(index) {
+            require(value == *expected, "parent memory events changed")?;
+        }
+    }
+    require(seen.into_iter().all(|v| v), "missing event counter")
+}
+
 impl Group {
     fn open(path: &Path, limits: Limits) -> io::Result<Self> {
         let dir = File::open(path)?;
@@ -77,7 +106,7 @@ impl Group {
             .map_err(|_| io::Error::other(name))
     }
 
-    fn check(&self) -> io::Result<()> {
+    fn check(&self, recovered: Option<[u64; 3]>) -> io::Result<()> {
         let Limits { memory, tasks } = self.limits;
         require(
             self.read("cgroup.type")?.trim() == "domain",
@@ -105,10 +134,11 @@ impl Group {
             "memory limit",
         )?;
         // Hierarchical events include siblings. Check each limit at its owner.
-        no_events(
-            &self.read("memory.events.local")?,
-            &["max", "oom", "oom_kill"],
-        )?;
+        let events = self.read("memory.events.local")?;
+        match recovered {
+            Some(baseline) => recovered_events(&events, baseline)?,
+            None => no_events(&events, &["max", "oom", "oom_kill"])?,
+        }
         no_events(&self.read("memory.swap.events")?, &["max", "fail"])?;
         no_events(&self.read("pids.events.local")?, &["max"])
     }
@@ -126,6 +156,7 @@ enum Phase {
 #[must_use = "keep through child reap and explicit retirement"]
 pub struct LaunchLimit {
     parent: Group,
+    parent_events: Option<[u64; 3]>,
     leaf: Group,
     phase: Phase,
 }
@@ -140,6 +171,34 @@ impl LaunchLimit {
         leaf: &str,
         parent_limits: Limits,
         leaf_limits: Limits,
+    ) -> io::Result<Self> {
+        Self::reserve_inner(parent, leaf, parent_limits, leaf_limits, None)
+    }
+
+    /// Session must first verify relief and supply the same parent sample's
+    /// local [max, oom, oom_kill]. Only parent high is soft telemetry.
+    pub fn reserve_recovered(
+        parent: &Path,
+        leaf: &str,
+        parent_limits: Limits,
+        leaf_limits: Limits,
+        parent_events: [u64; 3],
+    ) -> io::Result<Self> {
+        Self::reserve_inner(
+            parent,
+            leaf,
+            parent_limits,
+            leaf_limits,
+            Some(parent_events),
+        )
+    }
+
+    fn reserve_inner(
+        parent: &Path,
+        leaf: &str,
+        parent_limits: Limits,
+        leaf_limits: Limits,
+        parent_events: Option<[u64; 3]>,
     ) -> io::Result<Self> {
         require(
             parent.is_absolute() && parent.canonicalize()? == parent,
@@ -162,6 +221,7 @@ impl LaunchLimit {
         let leaf = Group::open(&path, leaf_limits)?;
         Self {
             parent,
+            parent_events,
             leaf,
             phase: Phase::Reserved,
         }
@@ -188,8 +248,8 @@ impl LaunchLimit {
     }
 
     fn check(&self) -> io::Result<()> {
-        self.parent.check()?;
-        self.leaf.check()?;
+        self.parent.check(self.parent_events)?;
+        self.leaf.check(None)?;
         let stat = self.leaf.read("cgroup.stat")?;
         for field in ["nr_descendants 0", "nr_dying_descendants 0"] {
             require(

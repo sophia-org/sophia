@@ -5,8 +5,19 @@ umask 077
 timing=()
 ring=0
 mixed=0
+pressed=0
+placed=0
 if [[ $# == 1 && $1 == --mixed ]]; then
     mixed=1
+    shift
+fi
+# Requires the helper placement change. Records how opening a lane behaves.
+if [[ $# == 1 && $1 == --placed ]]; then
+    placed=1
+    shift
+fi
+if [[ $# == 1 && $1 == --pressed ]]; then
+    pressed=1
     shift
 fi
 if [[ $# == 1 && $1 == --ring ]]; then
@@ -28,6 +39,8 @@ if (( ${#timing[@]} )); then
     printf '%s\n' "${timing[0]}" > "$image/timing"
     chmod 444 "$image/timing"
 fi
+if (( pressed )); then touch "$image/pressed"; fi
+if (( placed )); then touch "$image/placed"; fi
 cp -L /boot/vmlinuz-6.18.71_1 "$root/kernel"
 sha256sum -c <<SUM
 23b880aa693264acd9d81c4858982803c36650eb3ad06471bc9d95c6e20aba2d  $root/kernel
@@ -88,8 +101,12 @@ import json, sys
 print(lib)' "$1" < "$root/build"
 }
 runtime=$(artifact sophia_runtime)
-rustc --edition=2024 -O -D warnings "$here/runtime.rs" \
-    -L dependency="$(dirname "$runtime")/deps" --extern "sophia_runtime=$runtime" \
+# Cargo may keep each crate in its own directory. Name every one it reported.
+mapfile -t search < <(python3 -c '
+import json, os, sys
+print(*sorted({"-Ldependency=" + os.path.dirname(f) for row in map(json.loads,sys.stdin)
+               for f in row.get("filenames", []) if f.endswith((".rlib", ".so"))}), sep="\n")' <"$root/build")
+rustc --edition=2024 -O -D warnings "$here/runtime.rs" "${search[@]}" --extern "sophia_runtime=$runtime" \
     --extern "sophia_linux_peer=$(artifact sophia_linux_peer)" \
     --extern "sophia_protocol=$(artifact sophia_protocol)" \
     --extern "rustix=$(artifact rustix)" -o "$image/owner"
@@ -112,7 +129,17 @@ fi
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"
-bash "$here/../boot.sh" "$root"
+# T461_KVM_LOCK serializes guests with other agents. Builds stay outside it.
+${T461_KVM_LOCK:+flock "$T461_KVM_LOCK"} bash "$here/../boot.sh" "$root"
+if (( placed )); then
+    grep -Eq '^pull placed open_us=[0-9]+ pressed_open_us=[0-9]+ pressed_frame_us=[0-9]+ warm=24 warm_missed=[0-9]+ final=0$' "$root/console"
+    grep -qx 'pull guest complete' "$root/console"
+    exit
+fi
+if (( pressed )); then
+    python3 "$here/runtime_pressure_check.py" "$root/console"
+    exit
+fi
 if (( mixed )); then
     grep -qx 'pull mixed attempts=960 accepted=560 stale_generation=80 stale_topology=80 malformed=80 expired=80 cancelled=80 reaped=240 records=2000 final=0' "$root/console"
     for height in 24 512; do
