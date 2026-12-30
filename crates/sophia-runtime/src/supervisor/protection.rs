@@ -480,7 +480,7 @@ pub(crate) fn spawn_protected_with_io(
         let extra = if let Some(stream) = channel.role_stream {
             // Only the private WM control can use the second slot. It cannot
             // combine the stream with an issuer, a socket or a host resource.
-            let expected = ProtectionDomainSpec::new(
+            let mut expected = ProtectionDomainSpec::new(
                 domain.backend,
                 BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
             )
@@ -488,6 +488,11 @@ pub(crate) fn spawn_protected_with_io(
             .map_err(|_| {
                 ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into())
             })?;
+            // Session selects the trusted wrapper for every Bubblewrap
+            // domain. A direct launch must retain the unused default.
+            if domain.backend == ProtectionBackendKind::Bubblewrap {
+                expected.bubblewrap = domain.bubblewrap.clone();
+            }
             if process != SupervisedProcessKind::WindowManager
                 || domain != &expected
                 || extra.is_some()

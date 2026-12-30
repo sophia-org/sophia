@@ -82,7 +82,7 @@ impl WmLaunch {
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
             Some("--wm-launch=native") => Ok(Self::Native),
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-            Some("--wm-launch=private-bubblewrap") if arg_value(args, "--bubblewrap").is_none() => Ok(Self::PrivateBubblewrap),
+            Some("--wm-launch=private-bubblewrap") => Ok(Self::PrivateBubblewrap),
             Some(value) => Err(format!("unsupported WM launcher {value:?}").into()),
         }
     }

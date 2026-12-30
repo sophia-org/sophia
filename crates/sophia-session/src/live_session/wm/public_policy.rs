@@ -822,6 +822,14 @@ fn public_session_operations(
     (operations, actions)
 }
 
+fn wm_bubblewrap_domain(
+    config: &PersistentXtermSessionConfig,
+) -> Result<sophia_runtime::ProtectionDomainSpec, sophia_runtime::ProtectionDomainSpecError> {
+    let roles = [sophia_runtime::ProtectionDomainRole::SpatialPolicy];
+    Ok(sophia_runtime::ProtectionDomainSpec::bubblewrap(roles)?
+        .bubblewrap_path(&config.bubblewrap))
+}
+
 fn public_policy_launch_spec(
     config: &PersistentXtermSessionConfig,
     process: &str,
@@ -834,9 +842,7 @@ fn public_policy_launch_spec(
     if config.wm_launch != WmLaunch::Bubblewrap {
         let domain = match config.wm_launch {
             WmLaunch::Native => sophia_runtime::ProtectionDomainSpec::linux_wm_probe(),
-            WmLaunch::PrivateBubblewrap => sophia_runtime::ProtectionDomainSpec::bubblewrap(
-                [sophia_runtime::ProtectionDomainRole::SpatialPolicy],
-            )?,
+            WmLaunch::PrivateBubblewrap => wm_bubblewrap_domain(config)?,
             WmLaunch::Bubblewrap => unreachable!(),
         };
         return Ok(ProcessLaunchSpec::new(process)
@@ -857,9 +863,7 @@ fn public_policy_launch_spec(
         spec,
         |spec, argument| spec.arg(argument),
     );
-    let roles = [sophia_runtime::ProtectionDomainRole::SpatialPolicy];
-    let mut domain = sophia_runtime::ProtectionDomainSpec::bubblewrap(roles)?
-        .bubblewrap_path(&config.bubblewrap)
+    let mut domain = wm_bubblewrap_domain(config)?
         .path(sophia_runtime::ProtectionPath::read_only(candidate_path))?
         .path(sophia_runtime::ProtectionPath::read_only(
             socket_path

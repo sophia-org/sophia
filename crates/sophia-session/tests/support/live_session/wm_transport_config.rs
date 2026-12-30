@@ -198,10 +198,16 @@ fn private_wm_launch_has_no_named_endpoint_or_profile_grants() {
         let mut args = vec![
             "--wm-process=/usr/bin/true".into(),
             format!("--wm-launch={name}"),
+            "--bubblewrap=/usr/bin/false".into(),
             "--session-mode=normal".into(),
             "--factotum-agent=/usr/bin/false".into(),
             "--factotum-pam-helper=/usr/bin/false".into(),
         ];
+        let backend = if name == "private-bubblewrap" {
+            backend.bubblewrap_path("/usr/bin/false")
+        } else {
+            backend
+        };
         let config = isolated_session_config(&args).unwrap();
         let launch = PreparedPublicPolicyLaunch::new(&config).unwrap();
         let key = sophia_config::DesktopProfileActivationKey::from(&config.desktop_profile);
