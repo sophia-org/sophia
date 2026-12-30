@@ -23,6 +23,12 @@ impl LiveWmSession {
         let mut defer_cycle = receipts_submitted;
         let proposal = match event {
             Ok(Some(PolicyTransportEvent::Negotiated)) => {
+                // A replacement can still be running the launcher's image when
+                // we get its PID. Only the WM can answer the policy handshake.
+                // Initial startup consumes this event before entering this loop.
+                if !public.negotiated && let Some(pid) = self.supervisor.peer_id() {
+                    crate::diagnostics::capture_process_identity("wm", pid, public.connection_epoch);
+                }
                 public.negotiated = true;
                 if let Some(key) = public.profile_key {
                     crate::session_println!("sophia_session_profile schema=1 status=activated role=wm epoch={} generation={} digest={}", public.connection_epoch, key.generation().raw(), key.digest());

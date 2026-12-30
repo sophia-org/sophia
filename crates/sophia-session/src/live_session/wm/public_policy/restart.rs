@@ -333,8 +333,7 @@ impl LiveWmSession {
         layout: &mut PersistentLiveLayout,
         output: sophia_engine::HeadlessOutput,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let pid = self.supervisor.peer_id().ok_or("restarted public WM has no supervised PID")?;
-        crate::diagnostics::capture_process_identity("wm", pid, next_epoch);
+        self.supervisor.peer_id().ok_or("restarted public WM has no supervised PID")?;
         public.reducer.connect(next_epoch)?;
         public.worker = Some(worker);
         public.connection_epoch = next_epoch;

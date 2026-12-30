@@ -76,6 +76,10 @@ mod focused_label_facts;
 #[path = "wm_restart_budget.rs"]
 mod wm_restart_budget;
 
+#[cfg(target_os = "linux")]
+#[path = "wm_restart_identity.rs"]
+mod wm_restart_identity;
+
 struct ReloadFixture {
     // Fragments and their directory must be released before the fixture root.
     wm: LiveWmSession,

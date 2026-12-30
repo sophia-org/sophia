@@ -1329,13 +1329,220 @@ connection before signalling its process](../../../crates/sophia-session/src/she
 The physical runs recorded signal exits after quiescence. Neither
 proves that a client exited voluntarily.
 
+### Packaged WM logins through greetd
+
+2026-12-30. The native launcher rejected the installed WM because
+root owned it. Sophia `153c5e9f0` accepts the caller or root as the
+owner of the <a href="../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs">WM image</a>.
+The caller still runs unprivileged. The interpreter and libraries
+must belong to root. The file type, mode, capability and inode
+checks still apply. A regression test reproduced the refusal with
+root's `/usr/bin/true` under an ordinary account.
+
+[Niltempus `1079272`](https://github.com/sophia-org/niltempus/tree/1079272ebed65c3cb905a30b24f9dc0a4d9b72ed)
+built three x86-64 releases with Hagia `8f648b5`. The private builds
+use C SDK `aef70c9` for checkpoint files. Their executables were
+identical. In an isolated installation, the desktop installer
+selected the fallback, native and control in order. Rollback restored
+native, then reinstalling the fallback restored the ordinary entry.
+
+| Release | WM launch | Logins returning zero |
+| --- | --- | ---: |
+| `niltempus-c4a57adbc67433189250` | Native | 2 |
+| `niltempus-ca1607f263dac3e5dbe0` | Private Bubblewrap | 2 |
+| `niltempus-23e10ea5a1ae03eaefdc` | Ordinary Bubblewrap, flag omitted | 2 |
+
+Each release booted in a fresh QEMU guest on Crunch. The guest
+checked the release hashes under the root-owned installation prefix.
+On tty7, greetd and agreety ran the packaged entry twice with the
+same home directory. The first login displayed Lom and Bemenu, opened
+two Kitty terminals and restarted the WM. The replacement reached
+epoch 2. Every pixel below the 24-pixel panel matched across the
+restart on the 1280 × 800 display. Kleis covered the display, rejected
+the first attempt and unlocked on the second. Only the cursor in the
+second terminal changed after unlock. Both logouts restored terminal
+settings and returned to the greeter. A separate disposable X client
+checked geometry and focus with the release binaries. Both private
+launchers kept focus on the second window across replacement.
+
+The guest used virtual input, software rendering, the noop seat
+backend and guest PAM credentials. Kitty needed its `kitten` helper.
+The browser shortcut pointed to an inert executable. The test covers
+neither browser launch nor physical seat switching or GPU behavior.
+
+### Recovery and the installed evidence gap
+
+Two further boots of the native release exercised recovery. With
+automatic arming, the emergency chord returned 130 after graceful
+shutdown. With manual arming and a 45-second deadline, the watchdog
+terminated the process group and returned 124. Both runs restored
+the display mode, keyboard mode and terminal settings. The greeter
+returned. The packaged lifecycle verifier accepted both handoffs.
+
+The watchdog run failed two additional checks. The desktop entry
+selected the Hagia recorder, which requires a single unprefixed
+profile line in `session.log`. There was none. The
+<a href="../../../crates/sophia-session/src/diagnostics/capture.rs">diagnostic capture</a>
+wrote a timestamped profile record in `identity.log` without the
+source count. The full watchdog verifier separately refused the
+missing visible startup record in `session.log`. It also expects a
+recovery label of `hagia`, while the adapter supplies `managed`.
+The fixture suite passed. The live run cannot count as a verified
+watchdog archive.
+
+### Verified watchdog recovery in the guest
+
+2026-12-30. Sophia `ae2f4fd75` retains the one startup-ready
+measurement in the bounded identity journal alongside the loaded
+desktop profile. The reducer keeps the numeric source count, the
+visual detail flag, output progress and the recovery count on the
+records that produce them. It still drops arbitrary detail text.
+
+[Niltempus `d9dbea1`](https://github.com/sophia-org/niltempus/blob/d9dbea183acf86005ff27f6bbe55612d308c24fa/docs/install.md#verify-watchdog-recovery)
+gives each proof its own diagnostic directory. The ordinary profile
+has an empty startup list. The recovery entry requests a terminal
+and an eight-second startup check, then lets the independent
+45-second watchdog expire. The archive reader matches the profile
+and readiness records to the launch, checks the guard and recovery,
+and accepts the managed handoff only with complete output coverage.
+Schema 4 keeps its historical verifier.
+
+In a fresh guest `niltempus-1d8cf31a1169207de2b7` presented the
+terminal in 1,589 ms on one of one outputs. The watchdog returned
+124 and the greeter reappeared. The installed verifier accepted all
+nine files of the schema 5 archive and refused a copy with altered
+output coverage. Thirteen negative fixtures also exercised the
+verifier independently of file checksums.
+
+The same release then passed two ordinary logins in a separate
+guest with the proposed laptop configuration. The first ran two
+terminals through WM replacement and rejected one unlock before
+accepting the next. Both returned zero. Neither had a deadline.
+The guest substituted an inert browser and used virtual input and
+software rendering.
+
+### Matched releases for the x13
+
+The [isolated installer check](https://github.com/sophia-org/niltempus/blob/d9dbea183acf86005ff27f6bbe55612d308c24fa/tools/check_wm_releases.sh)
+passed on the three builds of Niltempus `d9dbea1` with Sophia
+`ae2f4fd75`. The native and paired builds had identical copies of
+both Hagia programs, Sophia, Factotum, the PAM helper, Lom, Bemenu
+and Kleis. The fallback omitted both the private executable and
+the launcher flag.
+
+| Release | Launcher |
+| --- | --- |
+| `niltempus-1d8cf31a1169207de2b7` | Native |
+| `niltempus-9fb456da61b3921692f8` | Paired Bubblewrap |
+| `niltempus-e95d6faa09b67ca20eb0` | Ordinary Bubblewrap |
+
+The installer selected fallback, native and paired in order.
+Rollback restored native. Reinstalling fallback selected the
+ordinary release again. A separate rehearsal installed two
+comparison entries beside the native entry. It refused a duplicate
+install and stopped removal when an entry had changed. With the
+original entry restored, removal preserved the native release
+and its login entry. Both checks used private directories on
+Crunch. They exercised no physical login.
+
+### Installed native WM on the x13
+
+The x13 imported the 101 store paths for the same release. The
+desktop installer copied the release under the root-owned prefix
+and added a separate greetd entry. The installation matched the
+store output. The PAM service, release hashes, GC root and entry
+matched the staged files. With River still active on tty7, the
+installed Session accepted the policy, the user's configuration
+and the launch arguments in its prepared environment. These checks
+opened no display and exercised no physical login.
+
+### Physical login through greetd on the x13
+
+2026-12-30. The user logged into `niltempus-1d8cf31a1169207de2b7`
+through greetd on tty7 and reported from the new desktop. The
+guard armed before graphics takeover. Session committed
+one output, the built-in eDP-1. The live process arguments selected
+`--wm-launch=native` and `--wm-transport=9p2000.L`. Session was the
+WM's direct parent. The recorded process digest matched the packaged
+private executable. Lom and Bemenu negotiated revision 10. Kleis and
+the authenticator were ready. All three shell processes still ran
+under Bubblewrap.
+
+Bemenu presented two openings. The first WM replacement reached
+epoch 2 with the same executable and profile. The journal reported
+`preserved_layout=true` with one surface on both sides of the restart.
+A second Kitty then started. The last transaction before the next
+replacement counted two surfaces, as did the first after it.
+Hagia reached epoch 3 and again reported a preserved layout. Both
+Kitty processes kept their original PIDs, and the user reported
+that the layout and typing looked right.
+
+Kleis covered the sole active output. The user unlocked on the first
+attempt and both terminals remained open. At logout all three
+applications exited with status zero. Session drained the frontend,
+recorded no protocol errors and returned to greetd with status zero.
+The installed lifecycle verifier accepted the normal handoff. The TTY
+recovery record confirmed that the keyboard mode and terminal settings
+were restored.
+
+The user logged in again through greetd on tty7. A new session armed
+the guard and started Hagia at epoch 1 with the same executable digest,
+native launcher and 9P transport. Both shell components negotiated
+revision 10. The authenticator became ready and Kitty opened. Kleis
+covered the screen. Session rejected attempt 1, then accepted attempt 2
+and unlocked in the same lock epoch. Kitty, Hagia, Kleis, Lom and
+Bemenu were still running. The second logout also passed the lifecycle
+verifier with no protocol errors.
+
+Two hardware issues surfaced during this login. Pointer drags sometimes
+ended with `reason=device` when the user tried to select text with the
+touchpad (t482). The dock appeared as `DVI-I-1` on `platform-evdi.0`.
+The installed profile names two outputs on another GPU. The adaptive
+policy kept the laptop panel on each of three topology changes.
+Between logins the user tried a temporary profile twice from tty3 with
+the lid open. It preferred the dock and kept the installed launcher and
+45-second recovery timer. Both attempts returned status 1 before the
+deadline and restored the console. The second recorded
+`X11 render device is unavailable`. Only the AMD GPU had a render node.
+Neither trial established that the dock could display a frame.
+
+### Paired and stock logins through greetd on the x13
+
+The operator installed two additional entries. Verification matched the
+release trees and their manifests, checked both menu entries and found
+the original native release still selected by the `current` link.
+
+On the paired login Session passed `--wm-launch=private-bubblewrap`.
+Bubblewrap ran the same private Hagia as the native launcher. On the
+stock login Session omitted the override and Bubblewrap ran ordinary
+Hagia. Both selected 9P2000.L. In each login Bemenu opened, two Kitty
+processes survived a policy restart, and the last transaction before
+the restart and the first after it counted three surfaces. Both
+replacements reported `preserved_layout=true`. Kleis covered the
+display, rejected the first attempt and unlocked on the second.
+
+The paired login returned to greetd with status zero. Its lifecycle
+passed verification. The final X11 tally contained two compatibility
+refusals, one each for `major/minor/code` of `2/0/3` and `135/3/160`.
+The tally alone does not identify the client or the cause.
+
+Both Bubblewrap launches exposed a race in the diagnostic record. The
+first WM digest matched the selected Hagia. At epoch 2 it matched
+`/usr/bin/bwrap`. Hashing the running peer through `/proc` confirmed
+that its executable matched the selected Hagia and its parent's
+executable matched Bubblewrap. A supervisor can supply the child PID
+before that child executes Hagia. Take the replacement digest after
+the policy negotiation, as at first launch. The installed builds
+predate this correction.
+
 ### Current resumption
 
 The experimental switch affects the WM only. Other roles still use
 their existing launchers. The user and build must remain trusted.
 The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
-remain open. The physical trial used a text login and did not test
-profile reload. WSL's read-only X socket directory blocked the
+now include all three launchers through greetd on the x13. Both private
+launchers refuse live profile reload.
+WSL's read-only X socket directory blocked the
 whole-Session test there. An outer sandbox hid the root ownership of
 PAM configuration, so the check moved to native Void without relaxing
 Factotum. Keep Bubblewrap as the default and preserve the stock

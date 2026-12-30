@@ -19,6 +19,7 @@ mod journal_worker;
 mod journal_writer;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+mod session;
 #[cfg(feature = "experimental-panel-loan")]
 mod sheet;
 
@@ -147,6 +148,9 @@ pub fn capture_process_identity(role: &'static str, pid: u32, epoch: u64) {
 fn identity_record(line: &str) -> bool {
     [
         "sophia_live_desktop_profile ",
+        // One record per proof session. Keep it with the profile even when
+        // the rotating event history fills before an external deadline.
+        "sophia_live_session_startup schema=2 status=ready ",
         "sophia_session_component ",
         "sophia_session_profile ",
         "sophia_config_reload ",

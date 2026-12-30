@@ -171,9 +171,10 @@ user and mount namespaces, procfs, detached file mounts, pidfds,
 Landlock ABI 6 or later and seccomp filters. It resolves the glibc
 interpreter at `/lib64/ld-linux-x86-64.so.2` and expects root-owned
 `libc.so.6` and `libm.so.6` beside the resolved file. It supports no
-other dependencies. Build the test WM as that user. Create the profile
-and executable with `umask 077` in a private directory. Keep both
-private throughout the run.
+other dependencies. Use a root-owned installed WM or build it as the
+session user in a private directory with `umask 077`. Both paths reject
+set-ID bits, file capabilities and group or world write access. Keep the
+test profile private. The launcher always runs as an ordinary user.
 
 The first check needs a C compiler. The second needs Bubblewrap for the
 control half.
@@ -232,13 +233,15 @@ fails before readiness. See [three Linux runs](../investigations/uen9g46f-which-
 ### Verify an installed login
 
 The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#physical-wm-comparison-on-the-x13)
-started on a text terminal. The installed login still needs these checks.
+started on a text terminal. The [packaged logins](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#packaged-wm-logins-through-greetd)
+used a virtual seat. An attended run must cover the installed entry
+and the physical seat together.
 
-1. In the desktop repository, build a separate release with a matched
-   WM, the opt-in Session feature and a compatible policy check. Confirm
-   that the release includes the TTY helper and the root-owned PAM
-   helper, and that the launch environment matches its lock service.
-   Keep the existing release available for rollback.
+1. Build the [three matched desktop packages](https://github.com/sophia-org/niltempus/blob/d9dbea183acf86005ff27f6bbe55612d308c24fa/docs/install.md#compare-the-private-linux-wm-launchers).
+   Run the isolated installer and rollback check. Confirm that the
+   release includes the TTY helper and the root-owned PAM helper, and
+   that the launch environment matches its lock service. Keep the
+   existing release available for rollback.
 2. Start through greetd on a spare host. Verify automatic guard
    arming before graphics takeover, a ready panel, launcher input,
    two windows, WM restart, keyboard focus, lock, rejected unlock,
@@ -248,10 +251,10 @@ started on a text terminal. The installed login still needs these checks.
    and watchdog recovery separately. Restore the ordinary release,
    omit the launcher flag and check the fallback session.
 
-The login cycle, lifecycle, fallback and watchdog verifier fixtures
-passed on Linux at Niltempus `faad43fb`. That release pins Sophia
-`1c9638093` and Hagia `2ba92d98`. The fixtures exercise the verifiers
-only. Do not use the old release to claim a native WM login.
+For the [verified watchdog path](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#verified-watchdog-recovery-in-the-guest),
+use the release's dedicated recovery entry. Require one launch,
+a matching profile, a visible frame on every output and a verified
+archive after handoff. Keep the ordinary login free of deadlines.
 
 ### Integrate the pixel source separately
 

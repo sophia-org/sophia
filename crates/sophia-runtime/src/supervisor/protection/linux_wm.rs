@@ -19,8 +19,9 @@ fn failed(error: impl std::fmt::Display) -> Error {
 
 // Pin the selected inode before opening it for reading. A FIFO, directory,
 // device, script or privileged executable is never a valid client. The
-// supplied test build and its owner must remain trusted during the run.
-fn image(path: &Path, owner: u32) -> Result<File, Error> {
+// WM may be installed by root or built by the launching user. Only root
+// may own the interpreter and libraries (pass 0 for those images).
+fn image(path: &Path, allowed_owner: u32) -> Result<File, Error> {
     let invalid = || Error::InvalidExecutable(path.into());
     let descriptor = rustix::fs::open(
         path,
@@ -30,7 +31,10 @@ fn image(path: &Path, owner: u32) -> Result<File, Error> {
     .map_err(failed)?;
     let descriptor = File::from(descriptor);
     let metadata = descriptor.metadata().map_err(failed)?;
-    if !metadata.is_file() || metadata.uid() != owner || metadata.mode() & 0o6022 != 0 {
+    if !metadata.is_file()
+        || (metadata.uid() != 0 && metadata.uid() != allowed_owner)
+        || metadata.mode() & 0o6022 != 0
+    {
         return Err(invalid());
     }
     let file = File::open(format!("/proc/self/fd/{}", descriptor.as_raw_fd())).map_err(failed)?;
