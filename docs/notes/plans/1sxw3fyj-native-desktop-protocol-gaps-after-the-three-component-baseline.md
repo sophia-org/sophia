@@ -206,8 +206,11 @@ it and chose another default device. The card's own mixer settings did not move.
 
 Volume still needs a trial with a Mac microphone and one of change notices on
 macOS. Lom cannot draw on macOS yet, so nobody has
-clicked it there. FreeBSD's confined launch waits for t256. Media,
-network, Bluetooth and brightness follow it.
+clicked it there. FreeBSD's confined launch waits for t256.
+
+Network is proposed next, in a
+[decision](../decisions/n6wq3zke-add-network-as-a-read-only-host-service.md) that
+is not accepted yet. Media, Bluetooth and brightness follow it.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 
 ## Ordering and shared acceptance
