@@ -1,6 +1,52 @@
 //! Real composition owners with supplied device completion, not physical KMS.
 use super::*;
 
+/// A bar and its popout in one admitted candidate.
+fn with_popout(
+    output: HeadlessOutput,
+    grant: sophia_protocol::ContentGrant,
+    bar: sophia_runtime::ContentResourceLease,
+    popup: sophia_runtime::ContentResourceLease,
+) -> (
+    LiveShellContentFrame,
+    sophia_protocol::ContentAllocationId,
+    sophia_protocol::ContentAllocationId,
+) {
+    let mut frame = shell_frame(output, 1, bar);
+    let parent = frame.targets[0].allocation;
+    let allocation = sophia_protocol::ContentAllocationId {
+        id: 20,
+        generation: 1,
+    };
+    let mut image = frame.images[0].clone();
+    image.node = CompositorNodeId::ShellContent {
+        grant,
+        output: output.id,
+        candidate: 1,
+        surface: 1,
+        placement: 1,
+    };
+    image.geometry_px.y = 3;
+    image.resource = popup.into();
+    frame.images.push(image);
+    let mut popup_target = frame.targets[0].clone();
+    popup_target.allocation = allocation;
+    popup_target.allocation_logical.y = 3;
+    popup_target.allocation_pixel.y = 3;
+    frame.allocations.push((
+        allocation,
+        popup_target.allocation_logical,
+        popup_target.allocation_pixel,
+    ));
+    frame.targets.push(popup_target);
+    frame.popouts.push(sophia_engine::PresentedContentPopout {
+        allocation,
+        parent,
+        surface_index: 1,
+    });
+    (frame, parent, allocation)
+}
+
 #[test]
 fn popout_withdrawal_preserves_parent_and_retains_old_pixels_until_replacement() {
     let outputs = outputs();
@@ -26,39 +72,8 @@ fn popout_withdrawal_preserves_parent_and_retains_old_pixels_until_replacement()
             generation: 1,
         },
     );
-    let mut frame = shell_frame(outputs[0], 1, bar);
+    let (frame, parent, allocation) = with_popout(outputs[0], grant, bar, popup.clone());
     let output = frame.content_output;
-    let parent = frame.targets[0].allocation;
-    let allocation = sophia_protocol::ContentAllocationId {
-        id: 20,
-        generation: 1,
-    };
-    let mut image = frame.images[0].clone();
-    image.node = CompositorNodeId::ShellContent {
-        grant,
-        output: outputs[0].id,
-        candidate: 1,
-        surface: 1,
-        placement: 1,
-    };
-    image.geometry_px.y = 3;
-    image.resource = popup.clone().into();
-    frame.images.push(image);
-    let mut popup_target = frame.targets[0].clone();
-    popup_target.allocation = allocation;
-    popup_target.allocation_logical.y = 3;
-    popup_target.allocation_pixel.y = 3;
-    frame.allocations.push((
-        allocation,
-        popup_target.allocation_logical,
-        popup_target.allocation_pixel,
-    ));
-    frame.targets.push(popup_target);
-    frame.popouts.push(sophia_engine::PresentedContentPopout {
-        allocation,
-        parent,
-        surface_index: 1,
-    });
     resources
         .retire(
             TransactionId::from_raw(4),
@@ -156,4 +171,119 @@ fn popout_withdrawal_preserves_parent_and_retains_old_pixels_until_replacement()
         runtime.shell_content[&key].frame.targets[0].allocation,
         parent
     );
+}
+
+fn cover() -> Option<sophia_engine::SessionLockCover> {
+    Some(sophia_engine::SessionLockCover::fill(
+        sophia_engine::SessionLockEpoch::from_raw(7).unwrap(),
+        sophia_engine::CompositorRgb8 {
+            red: 0,
+            green: 0,
+            blue: 0,
+        },
+    ))
+}
+
+/// Withdraw at each moment of a lock. Unlock must show the bar alone, with
+/// its receipt, and the candidate must always reach a presentation.
+#[test]
+fn a_popout_withdrawn_under_the_lock_cover_does_not_return_at_unlock() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Moment {
+        CoverQueued,
+        CoverShown,
+        NeverPresented,
+    }
+    for moment in [
+        Moment::CoverQueued,
+        Moment::CoverShown,
+        Moment::NeverPresented,
+    ] {
+        let outputs = outputs();
+        let id = outputs[0].id;
+        let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+        let scene = LiveProductionCpuScene::new(outputs[0].size);
+        let mut target = Target::new(&outputs);
+        let grant = grant();
+        let mut resources =
+            sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(grant)).unwrap();
+        let [bar, popup] = [1, 2].map(|id| {
+            upload(
+                &mut resources,
+                grant,
+                ContentResourceId { id, generation: 1 },
+            )
+        });
+        let (frame, parent, allocation) = with_popout(outputs[0], grant, bar, popup);
+        let output = frame.content_output;
+        runtime
+            .set_shell_content_on_target(frame, &scene, Some(&mut target))
+            .unwrap();
+        let mut receipt = None;
+        if moment != Moment::NeverPresented {
+            target.complete(id);
+            runtime.publish_presented_input_layers(&target);
+            receipt = runtime.shell_content_presentation_epoch(id, grant, 1);
+            assert!(receipt.is_some());
+        }
+        runtime
+            .set_session_lock_on(cover(), &scene, Some(&mut target))
+            .unwrap();
+        if moment == Moment::NeverPresented {
+            assert!(
+                !runtime
+                    .withdraw_shell_popout_on_target::<Target>(
+                        grant, output, allocation, &scene, None
+                    )
+                    .unwrap(),
+                "an earlier frame can still present this candidate"
+            );
+        }
+        if moment != Moment::CoverQueued {
+            target.complete(id);
+            runtime.publish_presented_input_layers(&target);
+        }
+        if moment == Moment::CoverShown {
+            assert!(runtime.input_projections[0].content.is_empty());
+        }
+        if moment == Moment::NeverPresented {
+            // The submitted frame goes first, so its candidate gets its result.
+            receipt = runtime.shell_content_presentation_epoch(id, grant, 1);
+            assert!(receipt.is_some());
+        }
+        assert!(
+            runtime
+                .withdraw_shell_popout_on_target::<Target>(grant, output, allocation, &scene, None)
+                .unwrap(),
+            "{moment:?}: no repaint is needed under the cover"
+        );
+        if moment == Moment::NeverPresented {
+            assert!(
+                runtime
+                    .queue_retained_projection(&scene, &mut target)
+                    .unwrap()
+            );
+        }
+        if moment != Moment::CoverShown {
+            target.complete(id);
+            runtime.publish_presented_input_layers(&target);
+            assert!(runtime.input_projections[0].content.is_empty());
+        }
+        runtime
+            .set_session_lock_on(None, &scene, Some(&mut target))
+            .unwrap();
+        target.complete(id);
+        runtime.publish_presented_input_layers(&target);
+        let binding = &runtime.input_projections[0].content[0];
+        assert!(binding.authority_current, "{moment:?}");
+        assert!(binding.popouts.is_empty(), "{moment:?}");
+        assert_eq!(binding.targets.len(), 1);
+        assert_eq!(binding.targets[0].allocation, parent);
+        assert_eq!(
+            runtime.shell_content_presentation_epoch(id, grant, 1),
+            receipt,
+            "{moment:?}: the bar keeps its receipt"
+        );
+        assert_eq!(runtime.tab_frames[&id].content_images().count(), 1);
+    }
 }
