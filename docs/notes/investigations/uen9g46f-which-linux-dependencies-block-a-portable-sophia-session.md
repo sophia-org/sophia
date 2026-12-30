@@ -1224,12 +1224,66 @@ Twelve pairs passed with the Crunch binaries. A fresh build of Sophia
 checks and twelve more pairs. The latter had four stale control reads
 after retirement began. These were headless tests inside WSL2.
 
+### Normal Session on three Linux systems
+
+2026-12-30. Sophia `63c36c81f` passed the [private WM checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#try-the-private-wm-in-a-normal-linux-session)
+on three x86-64 kernels. The x13 ran Void directly and hosted two
+disposable QEMU guests with KVM. Bean-void built the same binaries for
+all three runs. The guest disks used overlays of the
+[Debian generic image](https://cloud.debian.org/images/cloud/trixie/latest/)
+and [Arch cloud image](https://geo.mirror.pkgbuild.com/images/latest/).
+The downloads matched the published SHA-512 and SHA-256 sums respectively.
+Arch was updated and rebooted in its overlay. No installed desktop,
+kernel policy or WSL distribution changed.
+
+| System | Kernel | glibc | Landlock ABI | Bubblewrap |
+| --- | --- | --- | --- | --- |
+| Void | `6.18.71_1` | 2.41 | 7 | 0.13.1 |
+| Debian 13.8 | `6.12.122+deb13-amd64` | 2.41 | 6 | 0.12.0 |
+| Arch | `7.3.11-arch1-2` | 2.44 | 11 | 0.13.1 |
+
+The [direct launcher](../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs)
+resolved the interpreter under `/usr/lib` on Void and Arch, and under
+`/usr/lib/x86_64-linux-gnu` on Debian. The original Bubblewrap command
+hid Debian's interpreter symlink. It now uses `usr/lib64` when the
+host's `/lib64` points there. Both allowed targets stay under the
+existing read-only `/usr` grant.
+
+A first Session build used the default Bubblewrap for the private
+control. The workspace test caught the second launcher selection.
+The ordinary and paired WM now use the same trusted choice. A separate
+run on each host counted exactly two WM starts through an explicitly
+selected wrapper, both in the control Session.
+
+A file descriptor opened before changing mount namespaces could not
+supply a bind mount in the child. The [private root](../../../crates/sophia-linux-peer/src/single_process/root.rs)
+now clones each file mount in the child and checks its device and
+inode against the file pinned for Landlock before attaching it. The
+child sees `/wm`, the interpreter, libc and libm. Every file is read-only.
+The launcher drops its namespace capabilities before exec. The C peer
+saw `ENOENT` for both `/etc/passwd` and an absent name. The descriptor,
+socket, fork, cancellation and lifetime checks passed on all three
+systems and on Bean-void. Each normal Session refused a WM with mode
+`0770` before readiness.
+
+Each system passed the synthetic frame comparison and recovery check.
+Pending Bubblewrap reads sometimes reported `ESTALE` after revocation.
+The direct child's stderr went to `/dev/null`. A normal Session then
+admitted the same WM through Factotum on both launchers, managed two
+painted X windows, replaced the WM by request and logged out cleanly.
+The replacement activated the same profile at epoch 2. Both windows
+retained their bounds and the second retained focus. The live checkpoint
+slot belongs to one WM and profile. Its epoch fences late completions.
+A new Session starts empty.
+
 ### Current resumption
 
-The [direct backend](../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs)
-is a private experiment. Its file policy restricts access without
-providing a private mount tree. Different open errors can reveal that
-a name exists. The program and its owner are trusted during the test.
-The exact loader layout, single process and private 9P handoff exclude
-ordinary desktop applications. No physical input or scanout was tested.
-Keep the installed launcher and the stock PureDarwin refusal in place.
+The experimental switch affects the WM only. Other roles still use
+their existing launchers. The user and build must remain trusted.
+The checks cover a headless desktop without physical input, scanout,
+lock or hot reload. WSL's read-only X socket directory blocked the
+whole-Session test there. An outer sandbox hid the root ownership of
+PAM configuration, so the check moved to native Void without relaxing
+Factotum. Keep Bubblewrap as the default and preserve the stock
+PureDarwin refusal. Coordinate the inherited descriptor with the pixel
+source owner before integration. Never combine the two handoffs.

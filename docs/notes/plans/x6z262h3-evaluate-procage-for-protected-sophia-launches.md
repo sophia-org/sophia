@@ -160,16 +160,21 @@ that the replacement restores it byte for byte and that the old launch
 loses authority before the next one starts.
 
 The [Bubblewrap control](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-wm-control-over-9p)
-uses a synthetic scene. The private role handoff requires Runtime test support.
+uses a synthetic scene. The opt-in Session build below uses the same
+private handoff.
 
 ## Compare the direct Linux WM
 
-Use the same profile, action and trusted executable as the control. The
-direct path requires an ordinary user on x86-64 Linux, Landlock ABI 6 or
-later, seccomp filters, pidfds and procfs. It expects the comparison
-host's root-owned loader, libc and libm in `/usr/lib`. Build the test WM as
-that user. Create the profile and executable with `umask 077` in a
-private directory. Keep both private throughout the run.
+Use the same profile, action and trusted executable as the control.
+The direct path requires an ordinary user on x86-64 Linux, unprivileged
+user and mount namespaces, procfs, detached file mounts, pidfds,
+Landlock ABI 6 or later and seccomp filters. It resolves the glibc
+interpreter at `/lib64/ld-linux-x86-64.so.2` and expects root-owned
+`libc.so.6` and `libm.so.6` beside the resolved file. It supports no
+other dependencies. Build the test WM as that user. Create the profile
+and executable with `umask 077` in a private directory. Keep both
+private throughout the run.
+
 The first check needs a C compiler. The second needs Bubblewrap for the
 control half.
 
@@ -188,10 +193,53 @@ launchers. Require each replacement to restore its predecessor's frame
 with fresh authority.
 
 The [direct launch results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#direct-linux-wm-over-9p)
-cover one private role. Keep the installed launcher. Before trying a
-real Session, settle which host metadata a WM may observe and how to
-approve the exact program and loader on another distribution. Retain
-the stock control for every role until it qualifies independently.
+cover one private role. A host file that exists and a missing file
+must both give `ENOENT` outside the child's four files. Check effective
+and permitted capabilities are empty.
+
+## Try the private WM in a normal Linux Session
+
+Build a separate binary. Keep the installed desktop and its profile.
+
+```sh
+cargo-slot sophia cargo build --locked --offline -p sophia-cli \
+    -p sophia-factotum --features sophia-cli/experimental-linux-wm
+```
+
+Use a disposable normal Session with Factotum, a profile naming a paired
+WM, no input and a fresh X display. Choose the launcher once at startup.
+
+| `session run` option | WM client | Resource handoff |
+| --- | --- | --- |
+| `--wm-launch=native` | Private | Direct child, launch stream and one private 9P stream |
+| `--wm-launch=private-bubblewrap` | Same private build | Bubblewrap, same two streams |
+| `--wm-launch=bubblewrap` or omit the option | Ordinary | Installed named endpoint and file grants |
+
+Name the private executable by its absolute path. Omit WM arguments,
+extra grants and proof controls. The control uses the Bubblewrap
+executable selected by Session with `--bubblewrap`. Both private launchers
+reject profile reload. Restart Session to change profiles or launchers.
+For rollback with the paired binary, choose
+`private-bubblewrap`. For the installed desktop restore the ordinary
+client and omit the flag. A failure never changes launchers.
+
+Map and paint two X windows. Record geometry and X focus. Ask Session
+to restart the WM. Require a second profile activation, reconciliation
+of both surfaces, unchanged positions and focus, and clean logout.
+Repeat with each private launcher. Confirm a group-writable executable
+fails before readiness. See [three Linux runs](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#normal-session-on-three-linux-systems).
+
+### Integrate the pixel source separately
+
+The trial merge with `t461/integration` at `831bc8ecc` found overlaps in
+the feature lists and two launch paths. At `take_channel` in
+`launch_authentication/startup.rs`, reject simultaneous WM and pixel
+requests before either can consume a stream or create a gate. In the
+supervisor, check the reserved environment first, including
+`SOPHIA_PIXEL_SOURCE_FD`. Reject mixed companions again before dispatch
+to the direct launcher or the Bubblewrap command. Exercise both roles
+alone and the mixed refusal with both features enabled. The independent
+Linux tests do not qualify that combination.
 
 ## Run the trial
 
