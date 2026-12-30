@@ -32,9 +32,10 @@ pub(super) fn panel_rect(
 }
 
 /// Places a popout wholly inside its parent output. The request edge names the
-/// panel edge, so it supplies the first tie-break (away from the panel); the
-/// actual side is carried by the resolved rectangle and cannot be changed by
-/// the client after acknowledgement.
+/// panel edge: the popout opens away from it when it fits there, sliding along
+/// the panel to stay on the output, and otherwise on the side with most room.
+/// The actual side is carried by the resolved rectangle and cannot be changed
+/// by the client after acknowledgement.
 pub(super) fn popout_rect(
     request: &sophia_protocol::ContentAllocationRequest,
     output: HeadlessOutput,
@@ -137,8 +138,10 @@ pub(super) fn popout_rect(
             }
         }
     };
+    // One larger than the output lands at zero and fails the bounds check below.
+    let slide = |at: i32, extent: i32, limit: i32| at.min(limit.saturating_sub(extent)).max(0);
     let mut sides = side_room;
-    sides.sort_by_key(|(side, room)| (std::cmp::Reverse(*room), rank(*side)));
+    sides.sort_by_key(|(side, room)| (*side != away, std::cmp::Reverse(*room), rank(*side)));
     for (side, room) in sides {
         let required = if matches!(side, 1 | 3) {
             height_px
@@ -151,12 +154,12 @@ pub(super) fn popout_rect(
         let x = match side {
             2 => anchor.x.saturating_add(anchor.width).saturating_add(left),
             4 => anchor.x.saturating_sub(right).saturating_sub(width_px),
-            _ => anchor.x.saturating_add(left),
+            _ => slide(anchor.x.saturating_add(left), width_px, output_size.width),
         };
         let y = match side {
             1 => anchor.y.saturating_sub(bottom).saturating_sub(height_px),
             3 => anchor.y.saturating_add(anchor.height).saturating_add(top),
-            _ => anchor.y.saturating_add(top),
+            _ => slide(anchor.y.saturating_add(top), height_px, output_size.height),
         };
         let rect = Rect {
             x,

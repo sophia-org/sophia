@@ -420,11 +420,11 @@ fn a_scaled_popout_keeps_the_exact_physical_anchor_origin() {
         .resolve_allocation(&request, &[output], &[parent])
         .unwrap();
 
-    assert_eq!(resolved.pixel.x, 21);
-    assert_eq!(resolved.pixel.y, 0);
+    assert_eq!(resolved.pixel.x, 11);
+    assert_eq!(resolved.pixel.y, 10);
     assert_eq!(resolved.pixel.width, 40);
     assert_eq!(resolved.pixel.height, 20);
-    assert_eq!(resolved.logical.x, 10);
+    assert_eq!(resolved.logical.x, 5);
     assert_eq!(resolved.allowed_reservation_extent, 0);
 }
 

@@ -308,11 +308,14 @@ at most three popouts, a bounded popout extent, and an explicit check that the
 **summed resolved allocation area stays within `max_content_coverage_percent` of
 the output**. A role enum is not a placement policy.
 
-**Popout placement is an algorithm, not a preference.** Engine places a popout on
-the side of its anchor with the most room, breaking ties in the order away-from-
-panel-edge, then start-edge. If the popout cannot fit wholly inside the output
-after margins, the allocation is **rejected** rather than clipped or shifted onto
-another output. Sibling popouts on one output order by their surface index, which
+**Popout placement is an algorithm, not a preference.** Session opens a
+popout away from its panel: below a top panel, above a bottom one and beside a
+side one. It slides along the panel as far as needed to stay on the output. Only
+if it does not fit there does it use the side of its anchor with the most room.
+If no side can hold it wholly inside the output after margins, the allocation is
+**rejected** rather than clipped or shifted onto another output. (Changed on
+2026-12-30. The side with the most room came first before, so on a wide output a
+popout could cover its own panel.) Sibling popouts on one output order by their surface index, which
 is why that index is explicit rather than inferred. `Surface` repeats the exact
 acknowledged allocation tuple so desired and granted geometry never blur.
 

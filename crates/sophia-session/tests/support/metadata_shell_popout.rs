@@ -73,6 +73,49 @@ fn equal_room_places_away_from_each_panel_edge() {
 }
 
 #[test]
+fn a_popout_opens_away_from_its_panel_and_slides_along_it() {
+    let (mut session, mut request, mut parent, output) = fixture();
+    // Each anchor is at the far end of a 20 pixel panel, where another side
+    // has more room and the popout would otherwise leave the output.
+    for (edge, panel, anchor, at) in [
+        (1, (0, 0, 200, 20), (180, 0), (150, 20)),
+        (2, (180, 0, 20, 200), (0, 180), (130, 160)),
+        (3, (0, 180, 200, 20), (180, 0), (150, 140)),
+        (4, (0, 0, 20, 200), (0, 180), (20, 160)),
+    ] {
+        request.edge = edge;
+        (request.desired_width, request.desired_height) = (50, 40);
+        (request.anchor_parent_rect.x, request.anchor_parent_rect.y) = anchor;
+        parent.pixel = ContentPixelRect {
+            x: panel.0,
+            y: panel.1,
+            width: panel.2,
+            height: panel.3,
+        };
+        let resolved = session
+            .resolve_allocation(&request, &[output], std::slice::from_ref(&parent))
+            .unwrap();
+        assert_eq!(
+            (resolved.pixel.x, resolved.pixel.y),
+            at,
+            "panel edge {edge}"
+        );
+    }
+}
+
+#[test]
+fn a_popout_that_does_not_fit_away_from_its_panel_uses_another_side() {
+    let (mut session, mut request, parent, output) = fixture();
+    // Below the anchor there are 90 pixels, and to its right 160.
+    request.anchor_parent_rect.x = 20;
+    (request.desired_width, request.desired_height) = (50, 120);
+    let resolved = session
+        .resolve_allocation(&request, &[output], &[parent])
+        .unwrap();
+    assert_eq!((resolved.pixel.x, resolved.pixel.y), (40, 80));
+}
+
+#[test]
 fn negative_margins_are_scaled_without_rounding_the_physical_anchor() {
     let (mut session, mut request, mut parent, mut output) = fixture();
     output.scale = 2;
