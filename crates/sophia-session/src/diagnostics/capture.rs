@@ -19,6 +19,7 @@ mod journal_worker;
 mod journal_writer;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+mod session;
 #[cfg(feature = "experimental-panel-loan")]
 mod sheet;
 

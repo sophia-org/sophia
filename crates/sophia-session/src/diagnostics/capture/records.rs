@@ -42,21 +42,7 @@ pub fn reduced_record(line: &str) -> Option<String> {
         if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
             continue;
         }
-        // The generic filter excludes free-form detail. Only the startup
-        // producer's boolean and bounded counters belong to this proof.
-        let startup = match (name, key) {
-            ("sophia_live_desktop_profile", "sources") => Some(positive_count(value).is_some()),
-            ("sophia_live_session_startup", "visual_detail") => Some(matches!(value, "true" | "false")),
-            ("sophia_live_session_startup", "recovery_attempts") => Some(matches!(value, "0" | "1")),
-            ("sophia_live_session_startup", "outputs_ready") => {
-                Some(value.split_once('/').is_some_and(|(ready, total)| {
-                    matches!((positive_count(ready), positive_count(total)),
-                        (Some(ready), Some(total)) if ready <= total)
-                }))
-            }
-            _ => None,
-        };
-        if let Some(valid) = startup {
+        if let Some(valid) = session::startup_field(name, key, value) {
             if valid {
                 result.push(' ');
                 result.push_str(field);
@@ -684,7 +670,7 @@ pub fn reduced_record(line: &str) -> Option<String> {
                         value,
                         "not_found" | "permission_denied" | "resource_limit" | "spawn_failure"
                     )));
-        if session_control_field(name, key, value)
+        if session::control_field(name, key, value)
             || interaction_field(name, key, value)
             || numeric
             || digest
@@ -724,13 +710,6 @@ fn atomic_test_field(record: &str, key: &str, value: &str) -> bool {
         }
         _ => false,
     }
-}
-
-fn positive_count(value: &str) -> Option<u32> {
-    if value.starts_with('0') || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    value.parse().ok()
 }
 
 fn layout_probe_field(key: &str, value: &str) -> bool {
@@ -982,45 +961,6 @@ fn visual_progress_field(key: &str, value: &str) -> bool {
                 && fields.next().is_some_and(|v| v == "none" || number(v))
                 && fields.next().is_none()
         }
-        _ => false,
-    }
-}
-
-fn session_control_field(record: &str, key: &str, value: &str) -> bool {
-    if record != "sophia_live_session_control" {
-        return false;
-    }
-    match key {
-        "status" => matches!(
-            value,
-            "control_quiesced" | "stale_target_retired" | "control_refused"
-        ),
-        "kind" => matches!(
-            value,
-            "PublishMetadataRule"
-                | "AdmitSurface"
-                | "ConfigureSurface"
-                | "SetPresentationState"
-                | "RestorePresentationState"
-                | "FocusSurface"
-                | "ClearFocus"
-                | "CloseSurface"
-                | "AskToClose"
-                | "WithdrawSurface"
-        ),
-        "outcome" => matches!(
-            value,
-            "none"
-                | "delivered"
-                | "client_gone"
-                | "unknown_surface"
-                | "target_not_viewable"
-                | "admission_withdrawn"
-                | "superseded"
-                | "invalid_size"
-                | "authority_rejected"
-                | "unsupported_protocol"
-        ),
         _ => false,
     }
 }
