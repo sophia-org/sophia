@@ -69,8 +69,7 @@ the old values.
 
 ## Change the volume
 
-This needs revision 3 and the separate `service-actions` grant. **Sophia itself
-does not offer revision 3 yet.**
+This needs revision 3 and the separate `service-actions` grant.
 
 A reader calls `sophia_service_act` with the target generation of the `volume` value that
 the user was looking at. `sophia_service_action_status` follows it to one result.
