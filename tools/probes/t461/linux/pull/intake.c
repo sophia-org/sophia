@@ -32,7 +32,8 @@ _Static_assert(sizeof(struct job) == 80 && sizeof(struct result) == 48, "wire si
 
 static int channel, source;
 static word capacity;
-static unsigned char *target[2];
+static unsigned char *target[4];
+static unsigned targets; // 2 or 4, from the trusted launcher's argument count only
 
 static void require(bool ok)
 {
@@ -64,10 +65,10 @@ static void check_socket(void)
             (kind == SOCK_DGRAM || kind == SOCK_SEQPACKET));
 }
 
-static void check_files(const int fd[3])
+static void check_files(const int *fd, int files)
 {
-    struct stat st[3];
-    for (int i = 0; i < 3; ++i) {
+    struct stat st[5];
+    for (int i = 0; i < files; ++i) {
         int mode = fcntl(fd[i], F_GETFL);
         int seals = fcntl(fd[i], F_GET_SEALS);
         int fixed = F_SEAL_SEAL | F_SEAL_GROW | F_SEAL_SHRINK;
@@ -109,7 +110,7 @@ static void isolate(void)
 
 static void restrict_loop(void)
 {
-    struct sock_filter rules[] = {
+    const struct sock_filter common[] = {
         CHECK32(arch, AUDIT_ARCH_X86_64),
         LOAD(nr),
         EQ(SYS_exit_group, 0, 1), ALLOW,
@@ -120,12 +121,22 @@ static void restrict_loop(void)
         EQ(SYS_mprotect, 1, 0), KILL,
         CHECK64(1, capacity),
         LOAD(args[2]), EQ(PROT_NONE, 2, 0), EQ(PROT_READ | PROT_WRITE, 1, 0), KILL,
-        LOAD(args[0]), EQ((uintptr_t)target[0], 0, 3),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0]) + 4),
-        EQ((uintptr_t)target[0] >> 32, 0, 1), ALLOW,
-        CHECK64(0, (uintptr_t)target[1]), ALLOW,
     };
-    struct sock_fprog program = { .len = sizeof rules / sizeof rules[0], .filter = rules };
+    enum { COMMON = sizeof common / sizeof common[0] };
+    struct sock_filter rules[COMMON + 4 * 7];
+    unsigned short len = 0;
+    #define ADD(...) do { \
+        const struct sock_filter add[] = { __VA_ARGS__ }; \
+        for (size_t k = 0; k < sizeof add / sizeof add[0]; ++k) rules[len++] = add[k]; \
+    } while (0)
+    for (; len < COMMON; ++len) rules[len] = common[len];
+    // Exactly the supplied destinations. The last one kills on a mismatch.
+    for (unsigned i = 0; i < targets - 1; ++i)
+        ADD(LOAD(args[0]), EQ((uintptr_t)target[i], 0, 3),
+            BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0]) + 4),
+            EQ((uintptr_t)target[i] >> 32, 0, 1), ALLOW);
+    ADD(CHECK64(0, (uintptr_t)target[targets - 1]), ALLOW);
+    struct sock_fprog program = { .len = len, .filter = rules };
     require(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
     require(prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) == 0);
 }
@@ -139,7 +150,7 @@ static word now(void)
 
 static bool valid(const struct job *j, word expected)
 {
-    if (j->seq != expected || j->dest > 1 || j->reserved ||
+    if (j->seq != expected || j->dest >= targets || j->reserved ||
         (j->format != 1 && j->format != 2) || !j->width || !j->height ||
         !j->stride || j->stride > capacity || j->x > j->stride / 4 ||
         j->width > j->stride / 4 - j->x)
@@ -192,19 +203,20 @@ int main(int argc, char **argv)
 {
     pid_t parent = getppid();
     require(parent > 0 && prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && getppid() == parent);
-    require(prctl(PR_SET_DUMPABLE, 0) == 0 && argc == 6);
+    require(prctl(PR_SET_DUMPABLE, 0) == 0 && (argc == 6 || argc == 8));
+    targets = argc - 4;
     channel = decimal(argv[1], INT_MAX);
-    int fd[3];
-    for (int i = 0; i < 3; ++i) {
+    int fd[5], files = targets + 1;
+    for (int i = 0; i < files; ++i) {
         fd[i] = decimal(argv[i+2], INT_MAX);
         require(fd[i] > 2 && fd[i] != channel);
     }
     source = fd[0];
-    capacity = decimal(argv[5], INT64_MAX);
+    capacity = decimal(argv[argc-1], INT64_MAX);
     require(channel > 2 && capacity >= 4);
     check_socket();
-    check_files(fd);
-    for (int i = 0; i < 2; ++i) {
+    check_files(fd, files);
+    for (unsigned i = 0; i < targets; ++i) {
         target[i] = mmap(NULL, capacity, PROT_NONE, MAP_SHARED, fd[i+1], 0);
         require(target[i] != MAP_FAILED && close(fd[i+1]) == 0);
     }

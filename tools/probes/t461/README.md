@@ -48,13 +48,17 @@ alone cannot establish the lifetime of every external source reference.
 Use an idle host and keep all logs. A checker pass verifies the recorded counts. Compare
 the measurement boundaries before interpreting CPU numbers.
 
-For the helper's standalone controls, copy `intake.c`, `test.py` and
-`test_fault.c` from the probe to an empty private directory and run there.
+For the helper's standalone controls, copy `intake.c`, `test.py`, `test_fault.c`
+and `test_filter.c` from the probe to an empty private directory and run there.
 
 ```sh
 cc -std=c11 -O2 -static -Wall -Wextra -Werror intake.c -o intake
 python3 test.py
 ```
+
+Two tests of the Rust owner need this helper at `/usr/bin/sophia-intake` and a few
+pages of free locked memory, so they are ignored by default. Run them in a guest:
+the `sophia-linux-peer` library tests with `intake --include-ignored`.
 
 The older slot and stream experiments below are historical controls.
 
