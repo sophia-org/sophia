@@ -1,3 +1,4 @@
+//! Without the test harness, whose own thread allocates too and would be counted.
 #[path = "../src/production_session/native_scanout/persistent_native_scanout/store_inventory.rs"]
 mod store_inventory;
 
@@ -6,8 +7,8 @@ use std::collections::BTreeMap;
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
-#[test]
-fn preview_inventory_avoids_collection_and_changes_keep_last_entry() {
+/// The preview inventory avoids collection, and changes keep the last entry.
+fn main() {
     let current = BTreeMap::from([(11, 0), (22, 1)]);
     let heads = [(22, 1), (11, 0), (22, 1)];
     let before = ALLOCATOR.stats();

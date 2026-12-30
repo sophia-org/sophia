@@ -1,3 +1,4 @@
+//! Without the test harness, whose own thread allocates too and would be counted.
 use sophia_engine::{
     OutputFrameServiceObservation, OutputFrameServiceReducer, OutputFrameServiceRequest,
     OutputNativeFramePhase,
@@ -7,8 +8,8 @@ use sophia_protocol::OutputId;
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
-#[test]
-fn stable_service_and_reordered_observations_allocate_nothing() {
+/// Stable service and reordered observations allocate nothing.
+fn main() {
     for count in [1, 2, 16] {
         let mut request = OutputFrameServiceRequest {
             outputs: (1..=count)
