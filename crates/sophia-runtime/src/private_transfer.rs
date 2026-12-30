@@ -137,6 +137,15 @@ pub enum Failure {
     Link,
 }
 
+/// Only the panel store holds a reader for every accepted resource until
+/// its release is journalled. A window can need its latest image again
+/// even when the renderer has temporarily dropped every reader.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reuse {
+    KeepCurrent,
+    ReleasedPanel,
+}
+
 /// Each receiver has one independently polled channel. It can reserve
 /// exactly two destinations. Reuse requires the last reader to let go.
 pub struct Receiver<I> {
@@ -145,6 +154,8 @@ pub struct Receiver<I> {
     grant: Grant,
     free: Vec<WindowImageStorage>,
     incoming: Option<Incoming>,
+    // The last layout still governs damage after a panel resource retires.
+    accepted_layout: Option<WindowImageLayout>,
     current: Option<(WindowImageCustody, WindowImageDamage)>,
     retiring: Option<WindowImageCustody>,
     history: WindowImageChanges,
@@ -321,6 +332,7 @@ impl<I: Input> Receiver<I> {
             grant,
             free,
             incoming: None,
+            accepted_layout: None,
             current: None,
             retiring: None,
             history: WindowImageChanges::default(),
@@ -371,8 +383,7 @@ impl<I: Input> Receiver<I> {
             width: l.size.width,
             height: l.size.height,
         };
-        let resized = self.current.as_ref().is_none_or(|(img, _)| {
-            let old = img.layout();
+        let resized = self.accepted_layout.is_none_or(|old| {
             old.size != l.size || old.format != l.format || old.stride != l.stride
         });
         if resized && damage != full {
@@ -391,7 +402,7 @@ impl<I: Input> Receiver<I> {
         transfer: u64,
         now: Instant,
     ) -> Result<Request, Failure> {
-        self.reserve_request(scope, offer, transfer, now, || Ok(()))
+        self.reserve_request(scope, offer, transfer, now, Reuse::KeepCurrent, || Ok(()))
     }
 
     // The role's admission and credits are checked after a spare becomes
@@ -402,6 +413,7 @@ impl<I: Input> Receiver<I> {
         offer: Offer,
         transfer: u64,
         now: Instant,
+        reuse: Reuse,
         reserve: impl FnOnce() -> Result<(), Failure>,
     ) -> Result<Request, Failure> {
         if self.input.is_none() {
@@ -421,10 +433,22 @@ impl<I: Input> Receiver<I> {
         if let Some(old) = self.retiring.take() {
             match old.reclaim() {
                 Ok(storage) => self.free.push(storage),
-                Err(held) => {
-                    self.retiring = Some(held);
-                    return Err(Failure::Busy);
+                Err(held) => self.retiring = Some(held),
+            }
+        }
+        // A cancelled scene can release the newest resource while its
+        // predecessor is still on screen. Never promote the predecessor
+        // or write through a store, renderer or journal reader.
+        if self.free.is_empty()
+            && reuse == Reuse::ReleasedPanel
+            && let Some((image, damage)) = self.current.take()
+        {
+            match image.reclaim() {
+                Ok(storage) => {
+                    self.free.push(storage);
+                    self.invalidate_baseline();
                 }
+                Err(held) => self.current = Some((held, damage)),
             }
         }
         if self.free.is_empty() {
@@ -511,9 +535,11 @@ impl<I: Input> Receiver<I> {
         };
         let change = self.history.accepted(offer.layout, damage, whole);
         self.repaint = false;
-        let old = self.current.replace((picture, change));
-        debug_assert!(self.retiring.is_none());
-        self.retiring = old.map(|(image, _)| image);
+        self.accepted_layout = Some(offer.layout);
+        if let Some((old, _)) = self.current.replace((picture, change)) {
+            debug_assert!(self.retiring.is_none());
+            self.retiring = Some(old);
+        }
         Ok(change)
     }
 

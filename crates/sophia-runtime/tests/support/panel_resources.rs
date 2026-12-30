@@ -297,3 +297,77 @@ fn revoke_after_the_last_byte_never_exposes_pixels() {
 ))]
 #[path = "panel_frame.rs"]
 mod frames;
+
+#[test]
+fn cancelled_successors_reuse_only_the_released_panel_destination() {
+    let (_, mut store) = stores();
+    let mut pair = Pair::new();
+    pair.complete(&mut store, 1, [11; 8]);
+    let shown = store.lease(grant(), resource_id(1)).unwrap();
+    let charged = pair.budget.used();
+    pair.complete(&mut store, 2, [22; 8]);
+    let spare = store
+        .lease(grant(), resource_id(2))
+        .unwrap()
+        .cpu_bytes()
+        .unwrap()
+        .as_ptr();
+    for id in 2..=4 {
+        let reader = store.lease(grant(), resource_id(id)).unwrap();
+        assert_eq!(reader.cpu_bytes().unwrap().as_ptr(), spare);
+        store
+            .retire(
+                tx(200 + id),
+                &ContentResourceRetire {
+                    grant: grant(),
+                    resource: resource_id(id),
+                },
+            )
+            .unwrap();
+        assert_eq!(pair.start(&mut store, id + 1), Err(Failure::Busy));
+        assert!(store.take_event().is_none());
+        drop(reader);
+        store.collect();
+        let release = store.take_event().unwrap();
+        assert_eq!(release.transaction, tx(200 + id));
+        assert!(
+            matches!(release.record, ShellContentRecord::ResourceReleased(r)
+            if r.resource == resource_id(id))
+        );
+        // A release queued for the journal still owns its reader.
+        assert_eq!(pair.start(&mut store, id + 1), Err(Failure::Busy));
+        store.confirm_isb_release(resource_id(id)).unwrap();
+        let mut upload = pair.upload(id + 1);
+        upload.offer.damage.width = 1;
+        let request = pair.lane.start(&mut store, upload, pair.now, 0).unwrap();
+        assert_eq!(request.bytes, 8);
+        pair.write(request, &[(id + 1) as u8; 8]);
+        assert_eq!(
+            pair.lane.read(&mut store, SCOPE, pair.now),
+            Ok(Step::Complete)
+        );
+        assert_eq!(pair.lane.publish(&mut store, SCOPE), Ok(Step::Complete));
+        status(&mut store, id + 1, 2, ContentReason::None);
+        assert_eq!(shown.cpu_bytes().unwrap(), [11; 8]);
+        assert_eq!(pair.budget.used(), charged);
+    }
+    let latest = store.lease(grant(), resource_id(5)).unwrap();
+    assert_eq!(latest.cpu_bytes().unwrap(), [5; 8]);
+    assert_eq!(latest.cpu_bytes().unwrap().as_ptr(), spare);
+    assert_eq!(pair.start(&mut store, 6), Err(Failure::Busy));
+    drop(shown);
+    store
+        .retire(
+            tx(300),
+            &ContentResourceRetire {
+                grant: grant(),
+                resource: resource_id(1),
+            },
+        )
+        .unwrap();
+    assert!(matches!(store.take_event().unwrap().record,
+        ShellContentRecord::ResourceReleased(r) if r.resource == resource_id(1)));
+    store.confirm_isb_release(resource_id(1)).unwrap();
+    pair.complete(&mut store, 6, [6; 8]);
+    assert_eq!(latest.cpu_bytes().unwrap(), [5; 8]);
+}

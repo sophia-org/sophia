@@ -4,7 +4,9 @@
 //! This layer never negotiates a role or opens a channel.
 use super::*;
 use crate::EngineInstance;
-use crate::private_transfer::{Failure, Input, Offer, Receiver, Request, Scope, Step, Target};
+use crate::private_transfer::{
+    Failure, Input, Offer, Receiver, Request, Reuse, Scope, Step, Target,
+};
 use std::time::Instant;
 
 #[cfg(all(
@@ -89,9 +91,13 @@ impl<I: Input> PanelReceiver<I> {
         }
         let resource = description.resource;
         let owner = Arc::new(());
-        let request = self
-            .input
-            .reserve_request(self.scope, offer, transfer, now, || {
+        let request = self.input.reserve_request(
+            self.scope,
+            offer,
+            transfer,
+            now,
+            Reuse::ReleasedPanel,
+            || {
                 // Same generation, aggregate bytes, resident places and response
                 // credits as the other CPU paths. The binding is private to this
                 // particular reservation, even between identical test grants.
@@ -105,7 +111,8 @@ impl<I: Input> PanelReceiver<I> {
                 store.transfers.get_mut(&resource).expect("reserved").panel =
                     Some(Arc::downgrade(&owner));
                 Ok(())
-            })?;
+            },
+        )?;
         self.pending = Some(Pending { resource, owner });
         Ok(request)
     }
