@@ -193,8 +193,16 @@ without applications.
 Volume is next. The accepted
 [decision](../decisions/v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md)
 sets the rules for actions and the stages for Linux, macOS and FreeBSD. Session
-offers contract revision 3 since 2026-12-30, and no published provider supplies
-`volume` yet. Media,
+offers contract revision 3 since 2026-12-30, and `sophia-volume` in
+`sophia-services` supplies it. In a QEMU guest on crunch with simulated sound,
+seven clicks in Lom's popup opened it, set both levels, muted, unmuted and
+switched devices, and PipeWire reported each change. On the Mac mini the same
+provider ran under Procage. It read the real speakers, wrote back their current
+level and default device, and stopped reporting while locked.
+
+Volume still needs a trial on a real Linux sound card, one with a Mac microphone
+and one of change notices on macOS. Lom cannot draw on macOS yet, so nobody has
+clicked it there. FreeBSD's confined launch waits for t256. Media,
 network, Bluetooth and brightness follow it.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 
