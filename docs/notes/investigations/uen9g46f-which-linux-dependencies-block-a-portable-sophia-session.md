@@ -1177,3 +1177,59 @@ retirement still fails the check.
 
 This gives a control for changing host enforcement. It proves neither
 a launch without Bubblewrap nor isolation of arbitrary applications.
+
+## Direct Linux WM over 9P
+
+2026-12-30. The [paired test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-direct-linux-wm)
+passed on Crunch with Sophia `9d997ce04`, Linux `6.18.71_1` x86-64,
+Landlock ABI 7 and Bubblewrap 0.13.1. The direct launch used no wrapper,
+mounted 9P tree or kernel changes. Production still uses Bubblewrap.
+
+Session gave the child two streams and no other open descriptors beyond
+stdio on `/dev/null`. The supervisor pinned the direct child with a pidfd
+at spawn. Both launchers used the same Factotum admission, principal,
+profile and checkpoint rules. The direct path used
+[Landlock](https://docs.kernel.org/userspace-api/landlock.html) for the
+four file grants and [seccomp](https://docs.kernel.org/userspace-api/seccomp_filter.html)
+for the syscall list. The first run stopped at `FIOCLEX`. Allowing this
+one close-on-exec request let the client start.
+
+Twelve pairs each ran two launches per backend in a 640 by 360 CPU
+scene. Each backend committed 60 checkpoints and retired 24 launches.
+The frames matched across launchers before and after the action. Every
+replacement restored the scrolled frame with focus on the right.
+Twenty pending reads on the control reported `ESTALE` after retirement
+began. The direct child had no diagnostic stream. Both paths checked
+worker authority and custody before and after revocation.
+
+The [separate process test](../../../crates/sophia-runtime/tests/linux_wm.rs)
+read its own executable. It could neither read nor truncate an unrelated
+file. The kernel also refused to open `/proc/self/status` and `/usr/lib`,
+create Unix, IPv4 or IPv6 sockets, or fork. An unrelated descriptor
+without `CLOEXEC` did not survive exec. The supervisor cancelled one launch before attach,
+rejected its spent generation and reaped a normal exit. A third child
+died by `SIGKILL` when its launching thread ended even though the test
+retained the supervisor and both streams.
+
+### Second Linux host
+
+Bean-void ran the comparison on WSL2 `6.18.33.2-microsoft-standard-WSL2`
+with Landlock ABI 7. Its default umask of `0002` made a new C executable
+and profile group-writable. The launcher and profile reader each refused
+the unsafe mode. The test now checks refusal at mode `0770` and runs the
+child at `0700`, independent of the umask.
+
+Twelve pairs passed with the Crunch binaries. A fresh build of Sophia
+`a44283666` with Rust 1.101.0 on Bean-void passed the denial and exit
+checks and twelve more pairs. The latter had four stale control reads
+after retirement began. These were headless tests inside WSL2.
+
+### Current resumption
+
+The [direct backend](../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs)
+is a private experiment. Its file policy restricts access without
+providing a private mount tree. Different open errors can reveal that
+a name exists. The program and its owner are trusted during the test.
+The exact loader layout, single process and private 9P handoff exclude
+ordinary desktop applications. No physical input or scanout was tested.
+Keep the installed launcher and the stock PureDarwin refusal in place.

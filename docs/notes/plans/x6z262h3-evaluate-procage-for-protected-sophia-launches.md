@@ -147,7 +147,7 @@ after a third surface appears.
 export SOPHIA_PRIVATE_PROFILE=/absolute/path/to/desktop.kdl
 export SOPHIA_PRIVATE_ACTION=focus-column-next
 cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
-    --all-features private_linux_wm -- --include-ignored --nocapture
+    --all-features a_private_wm_recovers_over_bubblewrap -- --ignored --nocapture
 ```
 
 Session reads the profile. The test supervisor grants the WM its executable
@@ -159,12 +159,39 @@ and the same profile digest. Check that the action changes the frame,
 that the replacement restores it byte for byte and that the old launch
 loses authority before the next one starts.
 
-This is the [Bubblewrap control](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-wm-control-over-9p).
-It exercises a real protected WM with a synthetic scene. The role stream
-is available on Linux only through Runtime's test support. The next
-comparison must hold this workload fixed while changing host enforcement.
-Keep the installed path until the replacement also passes the denial,
-lifetime and cleanup checks above.
+The [Bubblewrap control](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-wm-control-over-9p)
+uses a synthetic scene. The private role handoff requires Runtime test support.
+
+## Compare the direct Linux WM
+
+Use the same profile, action and trusted executable as the control. The
+direct path requires an ordinary user on x86-64 Linux, Landlock ABI 6 or
+later, seccomp filters, pidfds and procfs. It expects the comparison
+host's root-owned loader, libc and libm in `/usr/lib`. Build the test WM as
+that user. Create the profile and executable with `umask 077` in a
+private directory. Keep both private throughout the run.
+The first check needs a C compiler. The second needs Bubblewrap for the
+control half.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+    --features experimental-linux-wm --test linux_wm -- --include-ignored
+cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+    --all-features native_linux_matches_bubblewrap -- --ignored --nocapture
+```
+
+Require the child to fail when it tries to open an unrelated file, make
+a socket or fork. Check the inherited descriptors, cancellation, normal
+exit and loss of the launching thread. Run the same WM directly and
+under Bubblewrap. Compare the frames before and after the action across
+launchers. Require each replacement to restore its predecessor's frame
+with fresh authority.
+
+The [direct launch results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#direct-linux-wm-over-9p)
+cover one private role. Keep the installed launcher. Before trying a
+real Session, settle which host metadata a WM may observe and how to
+approve the exact program and loader on another distribution. Retain
+the stock control for every role until it qualifies independently.
 
 ## Run the trial
 
