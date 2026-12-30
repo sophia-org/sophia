@@ -78,12 +78,11 @@ been examined.
   connection that Sophia does not have.
 - **Report every battery.** No planned client needs it.
 
-## Open question
+## Where it is tested
 
-The contract accepts a provider only when it passes on Linux and macOS together.
-The x13 has a battery. The Mac mini does not, so it can prove only
-`unsupported`. Either a Mac laptop is found, or battery is accepted on Linux
-with macOS refusing it until one is.
+The x13 has a battery for Linux, and niltempus has an M1 MacBook Air for macOS.
+Both must pass, as the contract requires. The Mac mini and the PureDarwin guest
+have no battery and check `unsupported`.
 
 ## Acceptance
 
