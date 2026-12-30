@@ -1,25 +1,27 @@
-//! A directly supervised macOS WM or private shell probe. Accept only the local bindings
-//! needed for a headless launch. No host fallback and no permission fitting.
+//! Direct Darwin child supervision. Reject every binding the selected
+//! profile cannot represent. Only the WM can request filesystem access.
 use super::process::ProcessHandle;
 use super::protection::ProtectedProcess;
+#[cfg(feature = "experimental-procage-wm")]
+use super::{GRANT_ISSUER_FD_ENV, ProtectionPath};
 use super::{
-    GRANT_ISSUER_FD_ENV, LAUNCH_AUTH_FD_ENV, LaunchChannel, ProcessLaunchSpec,
-    ProtectionBackendKind, ProtectionDomainEvidence, ProtectionDomainLaunchError as Error,
-    ProtectionDomainSpec, ProtectionPath,
+    LAUNCH_AUTH_FD_ENV, LaunchChannel, ProcessLaunchSpec, ProtectionBackendKind,
+    ProtectionDomainEvidence, ProtectionDomainLaunchError as Error, ProtectionDomainSpec,
+    SERVICE_FD_ENV,
 };
-#[cfg(all(
-    sophia_puredarwin,
-    not(all(target_arch = "aarch64", feature = "experimental-private-wm-test"))
-))]
-compile_error!("the PureDarwin guest requires the ARM64 private WM test build");
+#[cfg(all(sophia_puredarwin, not(target_arch = "aarch64")))]
+compile_error!("the PureDarwin development guest requires ARM64");
 
 #[cfg(not(sophia_puredarwin))]
 use procage::macos::CageExt;
-use procage::policy::{AbsPath, Access, Base, Exec, FsRule, Policy};
+#[cfg(feature = "experimental-procage-wm")]
+use procage::policy::{AbsPath, Access, FsRule};
+use procage::policy::{Base, Exec, Policy};
 #[cfg(not(sophia_puredarwin))]
 use procage::{Cage, SpawnArgs};
 #[cfg(not(sophia_puredarwin))]
 use std::os::fd::{AsFd, AsRawFd};
+#[cfg(feature = "experimental-procage-wm")]
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
 #[cfg(not(sophia_puredarwin))]
@@ -29,6 +31,7 @@ fn failed(error: impl std::fmt::Display) -> Error {
     Error::Spawn(format!("Procage: {error}"))
 }
 
+#[cfg(feature = "experimental-procage-wm")]
 fn private_dir(path: &Path) -> Result<&Path, Error> {
     let dir = path
         .parent()
@@ -45,11 +48,15 @@ fn private_dir(path: &Path) -> Result<&Path, Error> {
     Ok(dir)
 }
 
+#[cfg(feature = "experimental-procage-wm")]
 fn wm_policy(
     spec: &ProcessLaunchSpec,
     domain: &ProtectionDomainSpec,
     private: bool,
 ) -> Result<Policy, Error> {
+    if private && !cfg!(feature = "experimental-private-wm-test") {
+        return Err(failed("private WM transport disabled"));
+    }
     let mut socket = None;
     let mut candidate = None;
     let mut checkpoint = None;
@@ -134,6 +141,25 @@ fn wm_policy(
     Ok(policy)
 }
 
+fn private_policy(
+    spec: &ProcessLaunchSpec,
+    domain: &ProtectionDomainSpec,
+    private: bool,
+) -> Result<Policy, Error> {
+    if !private
+        || !spec.process_group
+        || !spec.args.is_empty()
+        || !spec.environment.is_empty()
+        || !domain.paths().is_empty()
+    {
+        return Err(failed("expected only private role streams"));
+    }
+    let mut policy = Policy::default();
+    policy.base = Base::Runtime;
+    policy.process.exec = Exec::Program;
+    Ok(policy)
+}
+
 pub(super) fn spawn(
     spec: &ProcessLaunchSpec,
     domain: &ProtectionDomainSpec,
@@ -150,46 +176,41 @@ pub(super) fn spawn(
     if !program.is_file() || program.canonicalize().map_err(failed)? != program {
         return Err(Error::InvalidExecutable(program.into()));
     }
-    #[cfg(feature = "experimental-private-wm-test")]
-    let private = channel.probe_stream.is_some();
-    #[cfg(not(feature = "experimental-private-wm-test"))]
-    let private = false;
-    let policy = match domain.backend {
-        ProtectionBackendKind::ProcageWm => wm_policy(spec, domain, private)?,
+    let private = channel.role_stream.is_some();
+    let (policy, role_env) = match domain.backend {
+        #[cfg(feature = "experimental-procage-wm")]
+        ProtectionBackendKind::ProcageWm => (wm_policy(spec, domain, private)?, "PROBE_ROLE_FD"),
         #[cfg(feature = "experimental-private-wm-test")]
         ProtectionBackendKind::ProcageShellProbe => {
-            if !private
-                || !spec.process_group
-                || !spec.args.is_empty()
-                || !spec.environment.is_empty()
-                || !domain.paths().is_empty()
-            {
-                return Err(failed("expected only private shell streams"));
-            }
-            let mut policy = Policy::default();
-            policy.base = Base::Runtime;
-            policy.process.exec = Exec::Program;
-            policy
+            (private_policy(spec, domain, private)?, "PROBE_ROLE_FD")
+        }
+        ProtectionBackendKind::ProcageProvider => {
+            (private_policy(spec, domain, private)?, SERVICE_FD_ENV)
         }
         ProtectionBackendKind::Bubblewrap => return Err(failed("wrong backend")),
     };
     #[cfg(sophia_puredarwin)]
     let (pid, handle) = {
         let role = channel
-            .probe_stream
+            .role_stream
             .as_ref()
             .ok_or_else(|| failed("private role stream required"))?;
         if !spec.args.is_empty() || !spec.process_group {
             return Err(failed("unsupported guest launch"));
         }
-        let streams = [
-            (LAUNCH_AUTH_FD_ENV, &channel.child),
-            ("PROBE_ROLE_FD", role),
-        ];
+        let streams = [(LAUNCH_AUTH_FD_ENV, &channel.child), (role_env, role)];
+        // spawn_program compiles the one fixed runtime policy in the guest.
+        #[cfg(not(feature = "experimental-procage-wm"))]
+        let _ = policy;
         let child = match domain.backend {
+            ProtectionBackendKind::ProcageProvider => {
+                procage::puredarwin::spawn_program(program, &streams)
+            }
+            #[cfg(feature = "experimental-private-wm-test")]
             ProtectionBackendKind::ProcageShellProbe => {
                 procage::puredarwin::spawn_program(program, &streams)
             }
+            #[cfg(feature = "experimental-procage-wm")]
             ProtectionBackendKind::ProcageWm => procage::puredarwin::spawn_private_program(
                 program,
                 &streams,
@@ -221,9 +242,8 @@ pub(super) fn spawn(
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let args = SpawnArgs::new().fd(channel.child.as_fd());
-        #[cfg(feature = "experimental-private-wm-test")]
-        let args = if let Some(stream) = &channel.probe_stream {
-            command.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());
+        let args = if let Some(stream) = &channel.role_stream {
+            command.env(role_env, stream.as_raw_fd().to_string());
             args.fd(stream.as_fd())
         } else {
             args

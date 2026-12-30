@@ -12,6 +12,8 @@ use std::{
 /// Names the inherited descriptor, not an authority claim. Session retains the
 /// registration and generation; neither comes from this environment variable.
 pub const LAUNCH_AUTH_FD_ENV: &str = "SOPHIA_LAUNCH_AUTH_FD";
+#[cfg(all(target_os = "macos", feature = "procage-headless"))]
+pub const SERVICE_FD_ENV: &str = "SOPHIA_SERVICE_9P_FD";
 pub const GRANT_ISSUER_FD_ENV: &str = "SOPHIA_GRANT_ISSUER_FD";
 
 /// Open a private duplicate of the inherited launch channel. Its descriptor
@@ -32,8 +34,8 @@ pub struct LaunchChannel {
     pub(super) generation: u64,
     pub(super) child: UnixStream,
     pub(super) issuer: Option<OwnedFd>,
-    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
-    pub(super) probe_stream: Option<UnixStream>,
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    pub(super) role_stream: Option<UnixStream>,
     pub(super) reservation: LaunchReservation,
 }
 
@@ -79,8 +81,8 @@ impl LaunchChannel {
                 generation,
                 child,
                 issuer: None,
-                #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
-                probe_stream: None,
+                #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+                role_stream: None,
                 reservation,
             },
         ))
@@ -116,11 +118,11 @@ impl LaunchChannel {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
+#[cfg(all(target_os = "macos", feature = "procage-headless"))]
 impl super::ProcessSupervisor {
-    /// Test a private role stream bound to one protected launch. No caller
+    /// Provision a private role stream bound to one protected launch. No caller
     /// supplies a descriptor, and a failed spawn returns neither endpoint.
-    pub fn start_with_private_role_probe(
+    pub fn start_with_private_role(
         &mut self,
         mut channel: LaunchChannel,
     ) -> Result<UnixStream, super::ProcessSupervisorError> {
@@ -129,7 +131,7 @@ impl super::ProcessSupervisor {
                 process: self.process(),
                 message: error.to_string(),
             })?;
-        channel.probe_stream = Some(child);
+        channel.role_stream = Some(child);
         self.start_with_launch_channel(channel)?;
         Ok(owner)
     }

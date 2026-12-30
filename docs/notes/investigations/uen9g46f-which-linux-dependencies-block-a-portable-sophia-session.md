@@ -941,3 +941,45 @@ Neither reached the first allocation acknowledgement.
 The third launch still required an owned ring and received no grant.
 The check ends before pixel transfer. An allocation grants neither
 focus nor permission to execute an application.
+
+## Headless provider on Darwin
+
+On December 29, 2026, the [headless provider check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-headless-provider)
+passed in the full ARM64 development guest and on the Mac. The guest
+used PureDarwin `5fce239` and Procage `245069a`. The fork now allows a
+digit after the first character of a descriptor name, as required by
+`SOPHIA_SERVICE_9P_FD`. The stock kernel still refused the program grant
+in the WM control.
+
+The Mac ran released Procage 0.17.1 with Sophia's `procage-headless`
+feature. The normal build graph contained no experimental or test
+features, DRM, libinput, libseat or libudev. The example provided the
+Factotum connection and an empty export. The owner used the production
+registration, supervisor, launch relay and authenticated 9P server.
+
+The first registration was cancelled before launch. The next two
+children each received a private role stream and a separate launch
+channel. Each confirmed that opening an ungranted directory and
+attaching without an afid failed. After login the child checked the
+9P error reply for a missing file before walking `api`. The owner
+checked the namespace, principal and launch generation. It withdrew
+access immediately on stop and refused a replacement until it had
+reaped the child and retired the registration.
+
+```text
+PROVIDER admitted 2
+PROVIDER retired 2
+PROVIDER admitted 3
+PROVIDER retired 3
+```
+
+Mac controls covered missing streams, extra grants, a stale handoff,
+a failed spawn and a registration timeout. The shell allocation and
+WM restart checks still passed. On Linux, 277 library and launch
+channel tests passed and six were ignored. The Mac workspace gates
+still fail on Linux memory and socket APIs, the seat and device
+libraries, native EGL and panel transfers.
+
+This covers one headless slot. It does not serve system facts, choose
+a restart policy, authenticate a second audience or run a desktop.
+The guest still requires the development compiler and kernel.

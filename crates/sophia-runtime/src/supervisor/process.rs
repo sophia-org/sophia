@@ -169,16 +169,12 @@ pub struct ProcessSupervisor {
 #[derive(Debug)]
 pub(super) enum ProcessHandle {
     Native(Child),
-    #[cfg(all(
-        sophia_puredarwin,
-        target_os = "macos",
-        feature = "experimental-procage-wm"
-    ))]
+    #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
     Procage(Child),
     #[cfg(all(
         not(sophia_puredarwin),
         target_os = "macos",
-        feature = "experimental-procage-wm"
+        feature = "procage-headless"
     ))]
     Procage(Box<procage::Child>),
 }
@@ -187,7 +183,7 @@ impl ProcessHandle {
     fn id(&self) -> u32 {
         match self {
             Self::Native(child) => child.id(),
-            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
             Self::Procage(child) => child.id(),
         }
     }
@@ -195,7 +191,7 @@ impl ProcessHandle {
     fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
         match self {
             Self::Native(child) => child.try_wait(),
-            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
             Self::Procage(child) => child.try_wait(),
         }
     }
@@ -203,17 +199,13 @@ impl ProcessHandle {
     fn kill(&mut self) -> std::io::Result<()> {
         match self {
             Self::Native(child) => child.kill(),
-            #[cfg(all(
-                sophia_puredarwin,
-                target_os = "macos",
-                feature = "experimental-procage-wm"
-            ))]
+            #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
             Self::Procage(child) => child.kill(),
             // Signal only the unreaped program. Procage's kill() also waits.
             #[cfg(all(
                 not(sophia_puredarwin),
                 target_os = "macos",
-                feature = "experimental-procage-wm"
+                feature = "procage-headless"
             ))]
             Self::Procage(child) => child.signal_program(rustix::process::Signal::KILL.as_raw()),
         }
@@ -395,7 +387,7 @@ impl ProcessSupervisor {
     #[cfg(not(target_os = "linux"))]
     pub(crate) fn peer_pidfd(&self) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
         match &self.child {
-            #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
+            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
             Some(managed)
                 if matches!(managed.child, ProcessHandle::Procage(_))
                     && managed.peer_pid == managed.child.id()
@@ -871,6 +863,12 @@ impl ProcessSupervisor {
             });
         }
 
+        #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+        if self.process == SupervisedProcessKind::ServiceProvider
+            && channel.as_ref().is_none_or(|c| c.role_stream.is_none())
+        {
+            return Err(ProcessSupervisorError::LaunchChannelRequired);
+        }
         if self.last_launch_generation != 0 && channel.is_none() {
             return Err(ProcessSupervisorError::LaunchChannelRequired);
         }

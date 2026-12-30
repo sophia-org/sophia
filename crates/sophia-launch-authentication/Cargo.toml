@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
+procage-headless = ["sophia-runtime/procage-headless"]
 experimental-private-wm-test = ["experimental-procage-wm", "sophia-runtime/experimental-private-wm-test", "sophia-headless-wm-test/private-wm"]
 experimental-procage-wm = ["sophia-runtime/experimental-procage-wm"]
 observer-transport = ["sophia-runtime/observer-transport"]
@@ -42,3 +43,7 @@ required-features = ["experimental-private-wm-test"]
 [[example]]
 name = "private_shell_session"
 required-features = ["experimental-private-wm-test"]
+
+[[example]]
+name = "headless_provider"
+required-features = ["procage-headless"]

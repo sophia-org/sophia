@@ -216,7 +216,7 @@ fn shell_probe_requires_two_private_streams_and_no_other_grants() {
         parent
             .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();
-        assert!(supervisor.start_with_private_role_probe(channel).is_err());
+        assert!(supervisor.start_with_private_role(channel).is_err());
         assert!(supervisor.protection_evidence().is_none());
         assert_eq!(parent.read(&mut [0]).unwrap(), 0);
     }
@@ -234,11 +234,11 @@ fn private_stream_activates_a_profile_and_commits_a_layout_across_restart() {
         owner
             .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();
-        assert!(supervisor.start_with_private_role_probe(channel).is_err());
+        assert!(supervisor.start_with_private_role(channel).is_err());
         assert!(supervisor.protection_evidence().is_none());
         assert_eq!(owner.read(&mut [0]).unwrap(), 0);
         assert!(matches!(
-            supervisor.start_with_private_role_probe(LaunchChannel::reserve(1).unwrap().1),
+            supervisor.start_with_private_role(LaunchChannel::reserve(1).unwrap().1),
             Err(ProcessSupervisorError::StaleLaunchGeneration)
         ));
     };
@@ -265,7 +265,7 @@ fn private_stream_activates_a_profile_and_commits_a_layout_across_restart() {
     );
     assert!(missing.protection_evidence().is_none());
     exercise_login(f, |supervisor, channel| {
-        Some(supervisor.start_with_private_role_probe(channel).unwrap())
+        Some(supervisor.start_with_private_role(channel).unwrap())
     });
 }
 

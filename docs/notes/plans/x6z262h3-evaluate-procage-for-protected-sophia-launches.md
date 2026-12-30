@@ -440,3 +440,40 @@ Without an image channel, require the third negotiation to fail with
 `MissingCapability`. Check for leaked content reservations, reap each
 child and verify retirement before proceeding.
 See the [results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-launcher-allocation).
+
+## Test the headless provider
+
+This is [stage 2 of the services plan](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113).
+It uses the [headless owner](../../../crates/sophia-launch-authentication/src/headless.rs)
+and the [Darwin launcher](../../../crates/sophia-runtime/src/supervisor/procage_darwin.rs).
+A caller supplies a protected export, provisions the Factotum connection
+and drives its queue alongside the owner. Keep polling after a failure or
+a stop. Wait for `ready()` before handing the slot to a replacement.
+The owner makes no retry decision.
+
+On the Mini, use the same `PD` and `KC` as the
+[Rust launcher check](#test-the-rust-launcher-in-puredarwin).
+Set `PROCAGE` to the [development fork](https://github.com/greenm01/procage/tree/245069a4a4c736250c60ecf3fc2222f3b566f8d1)
+at `245069a` and `BUNDLE` to the verified
+[full ARM64 bundle](../../puredarwin-vm.md#full-arm64-image).
+Use a fresh absolute directory for `OUT`. Run from the Sophia root.
+
+```sh
+export CARGO_SLOTS=1
+cargo-slot sophia-procage bash tools/darwin/build-private-session "$PD" "$PROCAGE" "$OUT" provider
+python3 -B tools/darwin/provider.py "$OUT/session" "$KC" "$BUNDLE"
+cargo-slot sophia-procage cargo test --locked --offline -p sophia-launch-authentication \
+  --features procage-headless --test procage_provider
+cargo-slot sophia-procage cargo run --locked --offline -p sophia-launch-authentication \
+  --features procage-headless --example headless_provider
+```
+
+The guest uses a private build of Procage and the development kernel.
+The Mac commands use released Procage. Check the normal dependency graph
+with `cargo tree --locked --offline -p sophia-launch-authentication --features procage-headless -e normal,build,features`.
+It must exclude the experimental features, test support, DRM, libinput,
+libseat and libudev.
+
+After one cancellation, require an authenticated walk and complete
+retirement for generations 2 and 3. See the
+[results and limits](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#headless-provider-on-darwin).

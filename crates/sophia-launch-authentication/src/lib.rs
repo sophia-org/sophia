@@ -25,6 +25,8 @@ pub use coordinator::RegistrationOwner;
 pub use coordinator::{LaunchCoordinator, Registration};
 pub use readiness::RelayWait;
 pub mod files;
+#[cfg(all(target_os = "macos", feature = "procage-headless"))]
+pub mod headless;
 pub mod role;
 mod service;
 pub use service::{LaunchService, LaunchServiceConnection};
