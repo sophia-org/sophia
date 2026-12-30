@@ -231,7 +231,10 @@ pub(super) fn validate_binding(
 }
 
 impl ContentCandidateStore {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(
+        target_os = "linux",
+        all(target_os = "macos", feature = "experimental-private-wm-test")
+    ))]
     pub(crate) fn native_presented_metadata(
         &self,
         output: ContentOutputId,

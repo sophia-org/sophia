@@ -305,6 +305,17 @@ impl RoleEndpoint {
         })
     }
 
+    // A named Darwin stream cannot prove the identity of its connector.
+    #[cfg(not(target_os = "linux"))]
+    fn admit_expected_stream(
+        &mut self,
+        _: UnixStream,
+        _: PolicyPeerIdentity,
+    ) -> Result<UnixStream, RoleEndpointError> {
+        Err(RoleEndpointError::PeerNotAuthorized)
+    }
+
+    #[cfg(target_os = "linux")]
     fn admit_expected_stream(
         &mut self,
         stream: UnixStream,

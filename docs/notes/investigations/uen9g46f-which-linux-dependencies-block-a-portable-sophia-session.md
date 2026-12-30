@@ -890,3 +890,29 @@ shared buffer crate uses Linux memory seals and `LinuxDontFork`. The
 live backend still needs libseat and libudev, and the native EGL
 renderer has type errors on Darwin. The focused login tests, Darwin
 example builds, workspace formatting and source layout check passed.
+
+## Protected shell negotiation
+
+On December 29, 2026, the [private shell test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-private-shell)
+passed on macOS and the full ARM64 development guest with the same
+kernel, compiler, Procage fork and C SDK as the attach test. The owner
+now serves the runtime shell export on the inherited stream. Darwin
+still refuses named peer admission and image channel setup.
+
+```text
+SHELL acknowledged 1 r7 limits
+SHELL retired 1
+SHELL acknowledged 2 r7 limits
+SHELL retired 2
+SHELL refused 3 owned-ring
+SHELL retired 3
+```
+
+Each revision 7 client read the welcome and limits before acknowledging
+the journal. The owner checked the live Factotum principal, namespace
+and generation, then withdrew custody. The first launch could no longer
+authorize the replacement. The revision 10 request required an owned
+ring. With no image channel the owner returned `MissingCapability`.
+All three registrations retired and the reserved byte count returned
+to zero after each launch. The check is headless. It supplies no pixels,
+catalog or seat.

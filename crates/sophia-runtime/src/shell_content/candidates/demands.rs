@@ -66,7 +66,10 @@ impl ContentCandidateStore {
 
     /// A demand can outlive its output or allocation while waiting for a
     /// slot. Return its reserved response before issuing any more permits.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(
+        target_os = "linux",
+        all(target_os = "macos", feature = "experimental-private-wm-test")
+    ))]
     pub(crate) fn cancel_lost_demands(
         &mut self,
         outputs: &[ContentOutputId],

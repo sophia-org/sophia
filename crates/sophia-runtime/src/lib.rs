@@ -16,7 +16,10 @@ mod error;
 pub mod frame_credits;
 #[cfg(target_os = "linux")]
 mod host_domain;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub mod image_channel;
 #[cfg(target_os = "linux")]
 pub mod inspection;
@@ -41,7 +44,10 @@ mod output_file_reads;
 mod output_file_service;
 #[cfg(target_os = "linux")]
 mod output_file_transport;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub mod owned_ring_protocol;
 #[cfg(target_os = "linux")]
 pub mod passphrase;
@@ -53,7 +59,10 @@ mod policy_profile_io;
 #[cfg(target_os = "linux")]
 mod policy_socket;
 pub mod provision;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 mod role_endpoint;
 mod session;
 mod shared_pixels;
@@ -74,7 +83,10 @@ mod window_image;
 mod window_image_copy;
 pub use window_image::*;
 pub use window_image_copy::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 mod shell_transport;
 mod supervisor;
 mod tracing;
@@ -120,10 +132,16 @@ pub use policy_profile_handoff::*;
 pub use policy_profile_io::*;
 #[cfg(target_os = "linux")]
 pub use policy_socket::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub use role_endpoint::*;
 pub use session::*;
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    all(target_os = "macos", feature = "experimental-private-wm-test")
+))]
 pub use shell_transport::*;
 pub use sophia_file_authentication as authenticated_files;
 pub use supervisor::*;
