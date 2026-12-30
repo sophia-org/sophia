@@ -1,4 +1,4 @@
-# Service files — revision 2
+# Service files — revision 3
 
 **Status: design accepted on 2026-12-29.** The implementation is not accepted
 until the [required evidence](#required-evidence) exists on both Linux and
@@ -12,9 +12,13 @@ the bytes, with
 [golden records](../protocol/golden/sophia-service-files-v1.records). The services are `system`, which
 reports processor, memory and swap use, and `battery`, which revision 2
 [adds](notes/decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
+Revision 3 adds `volume` and the first [actions](#actions), for the reasons in
+its [decision](notes/decisions/v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md).
+**Revision 3 has a layout and a codec only. Session offers revision 2.**
 
-Revision 2 changes no record of revision 1. A client that negotiates revision 1
-keeps every rule it had. Text that names no revision applies to both.
+No revision changes a record of an earlier one. A client that negotiates an
+older revision keeps every rule it had. Text that names no revision applies to
+all.
 
 A bar that shows processor load or battery charge needs facts from the host.
 Each system supplies them differently. This role gives clients one portable way
@@ -44,7 +48,9 @@ shared tree. Loss of the launch or grant revokes every open fid.
 
 A grant to read a service confers nothing else. In particular, shell content,
 GPU and input permissions do not imply it, and it does not imply them.
-The role has **no actions**. A client cannot change host state through it.
+In revisions 1 and 2 the role has **no actions**. In revision 3 a reader may
+change host state only through an [action](#actions) of a service for which it
+holds a second, separate grant.
 
 ### Authentication
 
@@ -100,6 +106,19 @@ descriptor component may not. These are configuration errors:
 - two providers for one service
 - a grant for a service with no configured provider
 
+From revision 3, `service-actions` takes one or more names of services that have
+actions, which is `volume` only. Each must also appear in the same component's
+`services`. Any other name is a configuration error, as is `service-actions` in
+a namespace recipe.
+
+```kdl
+shell-component "panel" "bar" {
+    executable "/absolute/path/to/bar"
+    services "system" "battery" "volume"
+    service-actions "volume"
+}
+```
+
 A profile without `services` launches exactly as it does today, with no
 service endpoint.
 
@@ -142,18 +161,20 @@ gives the steps.
 | Any whole record | 1,024 bytes |
 | Journal for each connection | 64 records and 4,096 bytes |
 | Retained versions of each object | The current one and at most one older pinned one |
-| Interval between accepted candidates | At least 1 second |
-| Silence before a value is withdrawn | `system` 3 seconds, `battery` 30 seconds |
-| Silence before a provider has failed | `system` 30 seconds, `battery` 90 seconds |
+| Interval between accepted snapshots | At least 1 second. `volume` 100 milliseconds |
+| Actions outstanding for each service | 1 |
+| Time for a provider to answer an action | 2 seconds |
+| Silence before a value is withdrawn | `system` 3 seconds, `battery` and `volume` 30 seconds |
+| Silence before a provider has failed | `system` 30 seconds, `battery` and `volume` 90 seconds |
 | Time from launch to negotiation | 10 seconds |
 
 The two kinds of reader have separate places, so ordinary programs cannot keep a
 bar from reading. A program over the limit is disconnected without a login.
 
 These values are fixed. `limits` reports those that a client needs. It is the
-same object in both revisions because a client may read it before it negotiates,
-so its revision field is 1 and its silence limit is that of `system`. The limits
-of `battery` are those in this table.
+same object in every revision because a client may read it before it negotiates,
+so its revision field is 1 and its interval and silence limit are those of
+`system`. The limits of other services are those in this table.
 
 ## Files
 
@@ -168,6 +189,7 @@ of `battery` are those in this table.
 | `status` | both | read | One pinned line about this connection |
 | `system` | reader, if granted | read | The state and current facts of `system` |
 | `battery` | reader, if granted | read | The state and current facts of `battery`. Needs revision 2 |
+| `volume` | reader, if granted | read | The state and current facts of `volume`. Needs revision 3 |
 
 A walk to an ungranted service fails with `ENOENT`, as does a walk to a name
 this contract does not define. The root lists granted services only.
@@ -200,6 +222,8 @@ revision 1. A reader that negotiates revision 1 and is granted `battery` is not
 refused, but that service does not exist for it: the root lists the name, opening
 it fails with `EACCES`, nothing announces it and the connection creates no demand
 for it. The rest of the connection works as before.
+
+The same rules hold for `volume` and any revision before 3.
 
 A provider then receives its first `Demand`. A reader receives an announcement
 for each granted service. Negotiation works during a lock, but those
@@ -348,6 +372,114 @@ The service does not say which batteries a host has. It leaves out makers,
 models, serial numbers, cycle counts, wear and the charge of each battery. Its
 facts do show when the user plugs in, which is why it needs its own grant.
 
+## The `volume` service
+
+The service has two directions, `output` and `input`. Each reports its default
+device and the devices that could replace it.
+
+| Fact | Definition |
+| --- | --- |
+| Devices | Up to 8 that the host can make its default, each with an identifier and a name |
+| Default | The device that new sound uses in this direction |
+| Level | Position of the host's own control for the default device, in thousandths. Not decibels. Above the host's normal maximum it reads 1000 |
+| Muted | Whether the host reports the default device as muted. **It does not prove that a microphone is off** |
+| Can change | Whether the host accepts a new level, mute or default. One bit each |
+| Linked | The host has one default for both directions, so a choice changes both |
+
+Presence bits follow the rules of `system`. A default device without a volume
+control has no level, and a client must not show it as zero.
+
+- An identifier belongs to one direction of one provider connection. It is never
+  zero and never reused there. With `linked`, a device has the same identifier
+  in both directions.
+- A name has 1 to 48 bytes of UTF-8 without control characters. A provider
+  shortens a longer one at a character boundary, and must keep names in one
+  direction distinct.
+- A provider with more than 8 devices always lists the default.
+- A provider leaves out sources that record what an output plays.
+
+A host with no device now is `waiting`, because one may be plugged in. A host
+with no sound interface is `unsupported`. A provider that cannot reach the sound
+interface does not know that, so it submits `waiting` or exits.
+
+A provider submits at least every 10 seconds, and sooner when a fact changes,
+within the interval. If the host announces no changes, the provider compares its
+state at least four times a second while demand is active.
+
+**Names can identify a person**, as those of headphones often do. The service
+says nothing about which programs play or record.
+
+## Actions
+
+Actions need revision 3. An action states a final value. There is no toggle,
+step or general command, because a client may be showing an older state than the
+host has.
+
+| Action | Value | Effect |
+| --- | --- | --- |
+| `set_level` | 0 to 1000 | Sets the level of the named device and keeps the balance between its channels. Never exceeds the host's normal maximum |
+| `set_mute` | 0 or 1 | Mutes or unmutes the named device |
+| `set_default` | 0 | Makes the named device the default for its direction, or for both when linked. Sound already playing may stay where it was |
+
+### Target
+
+Every `Volume` object has a **target generation**. Session gives it a new value
+when the listed devices, a default, `linked` or the provider connection changes.
+A new level, mute or name does not change it. An action names the target
+generation of the object that the client showed.
+
+### Order of checks
+
+A reader submits `VolumeAction`. `submit` transfers nothing and fails with:
+
+- `EACCES` without the action grant, or before revision 3 is negotiated
+- `EAGAIN` while another action of this service is outstanding
+- `ESTALE` if the service is not `available`, which includes a lock, or the target
+  generation is not current. The client drops the action
+- `EINVAL` if the device is not listed in that direction, or the matching change
+  bit is clear. A level or mute must name the default device
+
+Otherwise the reader gets `Submitted`, which reports custody only, and Session
+sends the provider one `Perform` in the same step. The provider checks that the
+device still exists, acts on that device and never on whichever is now the
+default, and submits one `ActionOutcome`. An outcome is not a snapshot, so the
+interval does not apply to it. One that names no outstanding action fails with
+`ESTALE`.
+
+### Outcome
+
+The reader gets exactly one `ActionResult` for each `Submitted` action.
+
+| Outcome | Meaning |
+| --- | --- |
+| `done` | The host accepted the request |
+| `refused` | Nothing was attempted |
+| `failed` | The host reported an error |
+| `unknown` | No answer came. The change may have happened |
+
+Session reports `unknown` when the provider ends or 2 seconds pass. It ignores a
+later answer. A provider never reports `unknown`.
+
+**An action is never repeated.** Session does not send one twice, and neither
+Session nor a client submits it again because of a lost reply. A user may act
+again on what the client then shows.
+
+**`done` does not say what the state is.** A host can accept a new default and
+still report the old one for a moment, and may round a level. A client shows
+only what the next object says, and must not resend a level because it differs.
+While a slider moves, a client keeps the newest level only and submits it after
+the last result.
+
+### Lock and loss
+
+When a lock starts, Session reports `refused` for an action whose `Perform` the
+provider has not read. One that it has read may still finish, and its result
+stays readable. If the reader leaves, its action is not withdrawn and its result
+is discarded.
+
+The grant is the authority. Session does not check that a person's click caused
+an action.
+
 ## Providers
 
 A provider is a supervised, protected process. It gets its endpoint, launch
@@ -377,6 +509,13 @@ On macOS, a `battery` provider needs one more Procage rule, a lookup of
 than one reading, so no other provider gets it. macOS returns the same empty list
 when the lookup is refused as when there is no battery. The provider checks the
 lookup first, and reports `unsupported` only if it succeeds.
+
+A `volume` provider gets one interface: on Linux the user's PulseAudio socket,
+which PipeWire also serves, and on macOS a lookup of `com.apple.audio.audiohald`.
+FreeBSD needs `/dev/mixer` devices and `hw.snd.default_unit`, but cannot start a
+protected provider yet. **The Linux and macOS interfaces reach further than
+volume**, as far as recording. Such a provider has no network and no user files,
+and Session starts it only when a profile names it.
 
 A later provider that uses D-Bus
 needs a filtered connection limited to named services. The session bus itself
@@ -412,10 +551,9 @@ A new service needs a revision of this contract, with a service value, object
 and candidate layouts, disclosure notes and definitions as exact as those
 above. It must describe hosts that cannot supply it.
 
-Services that change host state, such as volume or media playback, need a
-separate decision first. It must settle who may act, how an action names its
-exact target and generation, how an outcome is reported and what a client does
-when the reply is lost. A lost reply never justifies repeating an action.
+A service with actions follows the rules [above](#actions). One whose action
+states no final value, such as the next song, needs its own decision on lost
+replies.
 
 ## Required evidence
 
@@ -446,5 +584,10 @@ Acceptance requires all of the following from the implementation:
   restored
 - two providers at once, where the end of one changes nothing for the other
 - a revision 1 client that behaves as it did before revision 2
+- for `volume`, each refusal in the [order of checks](#order-of-checks), an action
+  delivered once and never again, `unknown` after silence and after provider
+  loss, and no `Perform` read after a lock started
+- a `volume` provider on real devices on Linux and macOS, and in a guest on
+  FreeBSD, including a device without a volume control
 
 A synthetic run does not establish behavior on a physical desktop.

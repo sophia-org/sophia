@@ -46,18 +46,18 @@ struct peer {
   size_t journal_size;
   uint64_t sequence;
   struct reading reading;
-  unsigned char staged[128];
+  unsigned char staged[976];
   size_t staged_size;
   /* Every candidate that reached `submit`, accepted or not. */
-  unsigned char submitted[16][128];
+  unsigned char submitted[16][976];
   unsigned submissions;
   /* An error for each of the next submits. */
   uint32_t refusals[16];
   unsigned refusal_count, refused;
   /* `system`: its bytes, or the error an open gets. */
-  unsigned char system[88], battery[64], pinned[88];
+  unsigned char system[88], battery[64], volume[976], pinned[976];
   size_t pinned_size;
-  uint32_t system_error, battery_error;
+  uint32_t system_error, battery_error, volume_error;
   struct reading stalled;
   unsigned stall, opens;
   uint64_t acknowledged;
@@ -218,16 +218,25 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
                                                                   : 0u));
     if (!strcmp(name, "transaction"))
       p->staged_size = 0;
-    if (!strcmp(name, "system") || !strcmp(name, "battery")) {
-      int battery = *name == 'b';
-      uint32_t error = battery ? p->battery_error : p->system_error;
+    if (!strcmp(name, "system") || !strcmp(name, "battery") ||
+        !strcmp(name, "volume")) {
+      int battery = *name == 'b', volume = *name == 'v';
+      uint32_t error = volume    ? p->volume_error
+                       : battery ? p->battery_error
+                                 : p->system_error;
       ++p->opens;
       if (error) {
         send_error(p, tag, error);
         return;
       }
-      p->pinned_size = battery ? sizeof p->battery : sizeof p->system;
-      memcpy(p->pinned, battery ? p->battery : p->system, p->pinned_size);
+      p->pinned_size = volume    ? sizeof p->volume
+                       : battery ? sizeof p->battery
+                                 : sizeof p->system;
+      memcpy(p->pinned,
+             volume    ? p->volume
+             : battery ? p->battery
+                       : p->system,
+             p->pinned_size);
     }
     put(out + 13, p->iounit, 4);
     send_frame(p, 13, tag, out, 17);
@@ -238,7 +247,8 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
       assert(!p->reading.active);
       p->reading = r;
       wake(p);
-    } else if (!strcmp(name, "system") || !strcmp(name, "battery")) {
+    } else if (!strcmp(name, "system") || !strcmp(name, "battery") ||
+               !strcmp(name, "volume")) {
       if (p->stall)
         p->stalled = r;
       else
@@ -339,7 +349,7 @@ static void setup(unsigned profile) {
   assert(!fcntl(fds[1], F_SETFL, O_NONBLOCK));
   R.fd = fds[0];
   R.peer.fd = fds[1];
-  R.peer.system_error = R.peer.battery_error = 11;
+  R.peer.system_error = R.peer.battery_error = R.peer.volume_error = 11;
   R.peer.ack_count = 16;
   R.peer.answer_kind = 16;
   R.peer.answer =
@@ -782,6 +792,159 @@ static void silence_from_the_owner_is_bounded(void) {
   sophia_service_close(&R.session);
   assert(R.session.error == SOPHIA_SERVICE_CLOSED);
 }
+static struct sophia_service_volume_facts sound(unsigned level) {
+  struct sophia_service_volume_facts f;
+  memset(&f, 0, sizeof f);
+  f.state = SOPHIA_SERVICE_AVAILABLE;
+  f.output.present = SOPHIA_SERVICE_LEVEL | SOPHIA_SERVICE_DEFAULT;
+  f.output.can_change = SOPHIA_SERVICE_LEVEL;
+  f.output.default_device = 5;
+  f.output.level_permille = (uint16_t)level;
+  f.output.device_count = 1;
+  f.output.devices[0].id = 5;
+  strcpy(f.output.devices[0].name, "Speakers");
+  return f;
+}
+static const struct sophia_service_action set = {
+    SOPHIA_SERVICE_SET_LEVEL, SOPHIA_SERVICE_OUTPUT, 5, 375};
+static void set_volume(uint64_t generation, uint64_t target, unsigned level) {
+  struct sophia_service_volume_facts f = sound(level);
+  assert(!sophia_service_encode_volume_snapshot(7, 1, generation, &f,
+                                                R.peer.volume));
+  put(R.peer.volume + 6, 4, 2);
+  put(R.peer.volume + 16, 0, 8);
+  put(R.peer.volume + 56, target, 8);
+  R.peer.volume_error = 0;
+  event(&R.peer, 19, 4, generation, 290 + generation, 3);
+}
+static void ask(uint64_t id) {
+  /* An action record has the same body as a Perform. */
+  unsigned char out[56];
+  assert(!sophia_service_encode_action(7, 1, id, &set, out));
+  event(&R.peer, 33, get(out + 32, 8), get(out + 40, 8), get(out + 48, 8), 3);
+}
+static int performs(uint64_t want) {
+  struct sophia_service_action a;
+  uint64_t id;
+  return sophia_service_perform(&R.session, &id, &a) && id == want &&
+         a.change == set.change && a.direction == set.direction &&
+         a.device == set.device && a.value == set.value;
+}
+static int performs_nothing(void) {
+  struct sophia_service_action a;
+  uint64_t id;
+  return !sophia_service_perform(&R.session, &id, &a);
+}
+static void a_volume_provider_performs_each_action_once(void) {
+  struct sophia_service_volume_facts f = sound(400);
+  unsigned char want[48];
+  setup(PROVIDER);
+  R.peer.answer = (uint64_t)3 << 32 | 1u << 16 | 3;
+  start_as(PROVIDER, SOPHIA_SERVICE_VOLUME);
+  assert(!settle());
+  demand(1, 1);
+  assert(!settle());
+  assert(!sophia_service_publish_volume(&R.session, 1, &f, START));
+  assert(!settle());
+  assert(sophia_service_outcome(&R.session) == SOPHIA_SERVICE_ACCEPTED);
+  /* A slider can follow: the interval is a tenth of the others. */
+  assert(publish_at_is(START + 101) && performs_nothing());
+
+  ask(1);
+  assert(!settle());
+  assert(performs(1));
+  assert(sophia_service_answer(&R.session, 2, SOPHIA_SERVICE_DONE, START) ==
+         SOPHIA_SERVICE_STALE);
+  assert(sophia_service_answer(&R.session, 1, SOPHIA_SERVICE_NOT_KNOWN,
+                               START) == SOPHIA_SERVICE_INVALID);
+  /* An answer waits for no interval, and there is only one. */
+  assert(!sophia_service_answer(&R.session, 1, SOPHIA_SERVICE_DONE, START));
+  assert(sophia_service_answer(&R.session, 1, SOPHIA_SERVICE_DONE, START) ==
+         SOPHIA_SERVICE_STALE);
+  assert(!settle());
+  assert(performs_nothing() && R.peer.submissions == 3);
+  assert(!sophia_service_encode_result(7, 3, 1, SOPHIA_SERVICE_DONE, want));
+  assert(!memcmp(R.peer.submitted[2], want, sizeof want));
+
+  /* Session gave up on the second action before the answer arrived. */
+  ask(2);
+  assert(!settle());
+  refuse(1, 116);
+  assert(!sophia_service_answer(&R.session, 2, SOPHIA_SERVICE_FAILED, START));
+  assert(!settle());
+  /* The demand and the last snapshot are untouched by either. */
+  assert(performs_nothing() && demand_is(1, 1));
+  assert(sophia_service_outcome(&R.session) == SOPHIA_SERVICE_ACCEPTED);
+}
+static void ready_to_act(void) {
+  setup(READER);
+  R.peer.answer = 2u << 16 | 3;
+  start(READER);
+  assert(!settle());
+}
+static enum sophia_service_action_status status(void) {
+  return sophia_service_action_status(&R.session, NULL);
+}
+static int level_is(unsigned level) {
+  struct sophia_service_volume_facts f;
+  uint64_t generation, target;
+  return sophia_service_volume(&R.session, &generation, &target, &f) &&
+         generation == 1 && target == 2 && f.output.level_permille == level;
+}
+static void a_reader_acts_once_and_learns_the_result(void) {
+  static const struct {
+    uint32_t error;
+    enum sophia_service_action_status status;
+  } refused[] = {{11, SOPHIA_SERVICE_ACTION_BUSY},
+                 {116, SOPHIA_SERVICE_ACTION_STALE},
+                 {13, SOPHIA_SERVICE_ACTION_NOT_ALLOWED},
+                 {22, SOPHIA_SERVICE_ACTION_NOT_ALLOWED}};
+  unsigned char want[56];
+  unsigned result = 0;
+  size_t i;
+  ready_to_act();
+  set_volume(1, 2, 400);
+  assert(!settle());
+  assert(level_is(400) && status() == SOPHIA_SERVICE_ACTION_NONE);
+  assert(!sophia_service_act(&R.session, 2, &set, START));
+  assert(!settle());
+  assert(status() == SOPHIA_SERVICE_ACTION_PENDING);
+  assert(!sophia_service_encode_action(7, 2, 2, &set, want));
+  assert(!memcmp(R.peer.submitted[1], want, sizeof want));
+  assert(sophia_service_act(&R.session, 2, &set, START) == SOPHIA_SERVICE_BUSY);
+  assert(R.peer.submissions == 2);
+  /* The result changes no value. Only an object does. */
+  event(&R.peer, 20, 2, SOPHIA_SERVICE_DONE, 0, 2);
+  assert(!settle());
+  assert(sophia_service_action_status(&R.session, &result) ==
+             SOPHIA_SERVICE_ACTION_ENDED &&
+         result == SOPHIA_SERVICE_DONE && level_is(400));
+
+  for (i = 0; i < sizeof refused / sizeof *refused; ++i) {
+    ready_to_act();
+    refuse(1, refused[i].error);
+    assert(!sophia_service_act(&R.session, 2, &set, START));
+    assert(!settle());
+    assert(!at(START + 60000));
+    assert(status() == refused[i].status);
+    assert(R.peer.submissions == 2); /* Not sent again. */
+  }
+  /* A result for an action that was never sent. */
+  ready_to_act();
+  event(&R.peer, 20, 2, SOPHIA_SERVICE_DONE, 0, 2);
+  assert(settle() == SOPHIA_SERVICE_PROTOCOL);
+}
+static void actions_need_revision_3_and_a_reader(void) {
+  ready(READER);
+  assert(sophia_service_act(&R.session, 1, &set, START) ==
+         SOPHIA_SERVICE_INVALID);
+  ready(PROVIDER);
+  assert(sophia_service_act(&R.session, 1, &set, START) ==
+         SOPHIA_SERVICE_INVALID);
+  /* No provider of revision 1 may be asked to act. */
+  ask(1);
+  assert(settle() == SOPHIA_SERVICE_PROTOCOL);
+}
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   alarm(60);
@@ -797,6 +960,9 @@ int main(void) {
   a_reader_follows_two_services_separately();
   an_announcement_while_a_lock_refuses_the_read_is_not_delayed();
   silence_from_the_owner_is_bounded();
+  a_volume_provider_performs_each_action_once();
+  a_reader_acts_once_and_learns_the_result();
+  actions_need_revision_3_and_a_reader();
   finish();
   return 0;
 }

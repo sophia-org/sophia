@@ -4,9 +4,12 @@
 //! Only what a client needs is here: it decodes objects and events, and
 //! encodes candidates and controls.
 
+mod volume;
+pub use volume::*;
+
 /// The largest record the contract allows.
 pub const MAX_RECORD_BYTES: usize = 1024;
-/// The least time between two accepted candidates.
+/// The least time between two accepted `system` or `battery` snapshots.
 pub const INTERVAL_MS: u64 = 1000;
 /// How long a `system` value may go without a replacement before Session
 /// withdraws it.
@@ -15,16 +18,20 @@ pub const SILENCE_MS: u64 = 3000;
 pub const BATTERY_SILENCE_MS: u64 = 30_000;
 /// The longest a `battery` provider may wait before it submits again.
 pub const BATTERY_REFRESH_MS: u64 = 10_000;
-/// The newest revision. Battery needs revision 2.
-pub const REVISION: u16 = 2;
+/// The newest revision. Battery needs revision 2, and volume revision 3.
+pub const REVISION: u16 = 3;
 
 const HEADER: usize = 32;
 const LIMITS: u64 = 1;
 const SYSTEM: u64 = 2;
 const BATTERY: u64 = 3;
+const VOLUME: u64 = 4;
 const NEGOTIATE: u64 = 256;
 const SNAPSHOT: u64 = 257;
 const BATTERY_SNAPSHOT: u64 = 258;
+const VOLUME_SNAPSHOT: u64 = 259;
+const VOLUME_ACTION: u64 = 260;
+const ACTION_OUTCOME: u64 = 261;
 
 const CPU_BUSY: u64 = 1;
 const LOGICAL_CPUS: u64 = 2;
@@ -67,6 +74,7 @@ fn put(bytes: &mut [u8], at: usize, width: usize, value: u64) {
 pub enum Service {
     System,
     Battery,
+    Volume,
 }
 
 /// What Session fixed for this connection before launch.
@@ -157,6 +165,16 @@ pub enum State<T = SystemFacts> {
     Unsupported,
 }
 
+impl<T> State<T> {
+    fn as_ref(&self) -> State<&T> {
+        match self {
+            State::Available(facts) => State::Available(facts),
+            State::Waiting => State::Waiting,
+            State::Unsupported => State::Unsupported,
+        }
+    }
+}
+
 /// The two limits an owner may choose. The rest are fixed, and checked.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
@@ -186,6 +204,16 @@ pub enum Event {
         generation: u64,
         active: bool,
     },
+    /// To a reader, once for each submitted action.
+    ActionResult {
+        submission: u64,
+        outcome: ActionOutcome,
+    },
+    /// To a provider. Do it at most once, and answer with this identifier.
+    Perform {
+        id: u64,
+        action: Action,
+    },
 }
 
 /// Checks the whole `api` file against the expected profile and returns the
@@ -213,10 +241,11 @@ fn open(bytes: &[u8], epoch: u64) -> Result<(u64, u64, &[u8]), Invalid> {
     let (kind, sequence) = (get(bytes, 6, 2), get(bytes, 24, 8));
     let body = match kind {
         16 | 17 => 8,
-        18 | 32 => 16,
-        19 => 24,
+        18 | 20 | 32 => 16,
+        19 | 33 => 24,
         LIMITS | BATTERY => 32,
         SYSTEM => 56,
+        VOLUME => volume::BODY,
         _ => return Err(Invalid),
     };
     check(
@@ -332,6 +361,7 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
             let profile = match (get(body, 2, 2), get(body, 4, 2)) {
                 (1, 1) => Profile::Provider(Service::System),
                 (1, 2) if revision >= 2 => Profile::Provider(Service::Battery),
+                (1, 3) if revision >= 3 => Profile::Provider(Service::Volume),
                 (2, 0) => Profile::Reader,
                 _ => return Err(Invalid),
             };
@@ -343,7 +373,7 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
         }
         18 => {
             let (submission, kind) = (get(body, 0, 8), get(body, 8, 8));
-            check(submission != 0 && matches!(kind, NEGOTIATE | SNAPSHOT | BATTERY_SNAPSHOT))?;
+            check(submission != 0 && (NEGOTIATE..=ACTION_OUTCOME).contains(&kind))?;
             Event::Submitted {
                 submission,
                 candidate_kind: kind as u16,
@@ -355,6 +385,7 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
             let service = match get(body, 0, 8) {
                 SYSTEM => Service::System,
                 BATTERY => Service::Battery,
+                VOLUME => Service::Volume,
                 _ => return Err(Invalid),
             };
             Event::ObjectPublished {
@@ -369,6 +400,21 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
             Event::Demand {
                 generation,
                 active: active == 1,
+            }
+        }
+        20 | 33 => {
+            let id = get(body, 0, 8);
+            check(id != 0)?;
+            if kind == 20 {
+                Event::ActionResult {
+                    submission: id,
+                    outcome: volume::outcome(body)?,
+                }
+            } else {
+                Event::Perform {
+                    id,
+                    action: volume::action(body)?,
+                }
             }
         }
         _ => return Err(Invalid),

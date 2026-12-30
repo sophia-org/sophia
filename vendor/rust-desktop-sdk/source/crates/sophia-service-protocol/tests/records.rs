@@ -42,6 +42,9 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
         "battery_available" | "battery_holding" | "battery_waiting" | "battery_unsupported" => {
             decode_battery(bytes, EPOCH).is_ok()
         }
+        "volume_available" | "volume_linked" | "volume_waiting" => {
+            decode_volume(bytes, EPOCH).is_ok()
+        }
         _ => decode_event(bytes, EPOCH).is_ok(),
     }
 }
@@ -49,7 +52,7 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
 #[test]
 fn golden_records_match() {
     let golden = golden();
-    assert_eq!(golden.len(), 29, "a new record needs a check here");
+    assert_eq!(golden.len(), 42, "a new record needs a check here");
     assert_eq!(
         decode_limits(&golden["limits"], EPOCH),
         Ok(Limits {
@@ -141,10 +144,10 @@ fn golden_records_match() {
     ] {
         assert_eq!(decode_event(&golden[name], EPOCH), Ok((13, event)));
     }
-    assert_eq!(
-        encode_negotiate(EPOCH, 11).unwrap()[..],
-        golden["negotiate_2"]
-    );
+    // The same record as the golden `negotiate_2`, offering one revision more.
+    let mut offer = golden["negotiate_2"].clone();
+    offer[34] = 3;
+    assert_eq!(encode_negotiate(EPOCH, 11).unwrap()[..], offer);
     let first = SystemFacts {
         cpu_busy_permille: None,
         swap: Some(Usage {
@@ -249,7 +252,7 @@ fn changed_and_shortened_records_are_refused() {
         assert!(!accepted(name, &bytes), "{line}");
         cases += 1;
     }
-    assert_eq!(cases, 90);
+    assert_eq!(cases, 125);
     for (name, bytes) in &golden {
         for length in 0..bytes.len() {
             assert!(!accepted(name, &bytes[..length]), "{name} at {length}");
@@ -310,4 +313,155 @@ fn the_api_line_is_exact() {
         assert_eq!(decode_api(line.as_bytes(), Profile::Reader), Err(Invalid));
     }
     assert!(decode_api(&reader[..reader.len() - 1], Profile::Reader).is_err());
+}
+
+fn sound() -> VolumeFacts {
+    let device = |id, name: &str| Device {
+        id,
+        name: name.into(),
+    };
+    VolumeFacts {
+        linked: false,
+        output: Endpoint {
+            default: Some(5),
+            level_permille: Some(420),
+            muted: Some(false),
+            can_set_level: true,
+            can_set_mute: true,
+            can_set_default: true,
+            devices: vec![device(4, "Speakers"), device(5, "Écouteurs")],
+        },
+        input: Endpoint {
+            default: Some(5),
+            devices: vec![device(5, "Microphone")],
+            ..Endpoint::default()
+        },
+    }
+}
+
+#[test]
+fn volume_records_match() {
+    let golden = golden();
+    let linked = VolumeFacts {
+        linked: true,
+        ..sound()
+    };
+    for (name, state) in [
+        ("volume_available", State::Available(sound())),
+        ("volume_linked", State::Available(linked)),
+        ("volume_waiting", State::Waiting),
+    ] {
+        let volume = Volume {
+            generation: 6,
+            target_generation: 2,
+            state,
+        };
+        assert_eq!(decode_volume(&golden[name], EPOCH), Ok(volume));
+    }
+    for (name, state) in [
+        ("volume_snapshot", State::Available(sound())),
+        ("volume_snapshot_unsupported", State::Unsupported),
+    ] {
+        let bytes = encode_volume_snapshot(EPOCH, 11, 3, &state).unwrap();
+        assert_eq!(bytes[..], golden[name]);
+    }
+    let action = |change| Action {
+        direction: Direction::Output,
+        device: 5,
+        change,
+    };
+    for (name, change) in [
+        ("set_level", Change::Level(375)),
+        ("set_mute", Change::Mute(true)),
+        ("set_default", Change::Default),
+    ] {
+        let bytes = encode_volume_action(EPOCH, 11, 2, action(change)).unwrap();
+        assert_eq!(bytes[..], golden[name]);
+    }
+    assert_eq!(
+        encode_action_outcome(EPOCH, 11, 2, ActionOutcome::Done).unwrap()[..],
+        golden["outcome_done"]
+    );
+    for (name, event) in [
+        (
+            "negotiated_volume_provider",
+            Event::Negotiated {
+                revision: 3,
+                profile: Profile::Provider(Service::Volume),
+            },
+        ),
+        (
+            "volume_published",
+            Event::ObjectPublished {
+                service: Service::Volume,
+                generation: 6,
+                qid_path: 92,
+            },
+        ),
+        (
+            "perform",
+            Event::Perform {
+                id: 2,
+                action: action(Change::Level(375)),
+            },
+        ),
+        (
+            "result_unknown",
+            Event::ActionResult {
+                submission: 11,
+                outcome: ActionOutcome::Unknown,
+            },
+        ),
+    ] {
+        assert_eq!(decode_event(&golden[name], EPOCH), Ok((13, event)));
+    }
+}
+
+#[test]
+fn volume_values_outside_the_contract_are_not_encoded() {
+    type Edit = fn(&mut VolumeFacts);
+    let edits: [Edit; 13] = [
+        |facts| *facts = VolumeFacts::default(),
+        |facts| facts.output.level_permille = Some(1001),
+        |facts| facts.output.default = Some(9),
+        |facts| facts.output.default = None,
+        |facts| facts.output.devices[0].id = 5,
+        |facts| facts.output.devices[0].id = 0,
+        |facts| facts.output.devices[0].name.clear(),
+        |facts| facts.output.devices[0].name = "x".repeat(49),
+        |facts| facts.output.devices[0].name = "a\nb".into(),
+        |facts| facts.input.can_set_level = true,
+        |facts| facts.input.can_set_mute = true,
+        |facts| {
+            let device = |id| Device {
+                id,
+                name: "x".into(),
+            };
+            facts.output.devices = (1..=9).map(device).collect();
+        },
+        |facts| {
+            facts.linked = true;
+            facts.output.default = Some(4);
+        },
+    ];
+    for (at, edit) in edits.into_iter().enumerate() {
+        let mut facts = sound();
+        edit(&mut facts);
+        let state = State::Available(facts);
+        assert!(
+            encode_volume_snapshot(7, 1, 1, &state).is_err(),
+            "edit {at}"
+        );
+    }
+    let act = |device, change| {
+        let action = Action {
+            direction: Direction::Input,
+            device,
+            change,
+        };
+        encode_volume_action(7, 1, 1, action)
+    };
+    assert!(act(5, Change::Level(1000)).is_ok());
+    assert!(act(5, Change::Level(1001)).is_err() && act(0, Change::Default).is_err());
+    assert!(encode_action_outcome(7, 1, 1, ActionOutcome::Unknown).is_err());
 }

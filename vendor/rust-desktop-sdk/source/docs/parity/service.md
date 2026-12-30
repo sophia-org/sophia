@@ -1,19 +1,21 @@
 # Host services SDK parity
 
-File API 2, 2026-12-30, for contract revisions 1 and 2. The contract is
+File API 3, 2026-12-30, for contract revisions 1 to 3. The contract is
 [`spec/sophia-service-files.md`](../../spec/sophia-service-files.md). Sophia
 owns admission, demand, expiry and publication.
 
 | Capability | C | Rust |
 | --- | --- | --- |
-| Records | `sophia_service_decode_api`, `_limits`, `_system`, `_battery`, `_event`; `sophia_service_encode_negotiate`, `_snapshot`, `_battery_snapshot`, `_submit`, `_ack` | The same names in `sophia-service-protocol` |
+| Records | `sophia_service_decode_api`, `_limits`, `_system`, `_battery`, `_volume`, `_event`; `sophia_service_encode_negotiate`, `_snapshot`, `_battery_snapshot`, `_volume_snapshot`, `_action`, `_result`, `_submit`, `_ack` | The same names in `sophia-service-protocol`, but `encode_volume_action` and `encode_action_outcome` |
 | Start on an authenticated root | `sophia_service_init` | `Session::new` |
 | Progress | `sophia_service_dispatch` | `dispatch` |
 | Polling and timers | The borrowed wire's descriptor, `sophia_service_wants_write`, `sophia_service_next_wake` | `fd`, `io_interest`, `next_wake` |
 | Negotiated | `sophia_service_ready` | `ready` |
 | Provider demand | `sophia_service_demand`, `sophia_service_publish_at` | `demand`, `publish_at` |
-| Publish | `sophia_service_publish`, `sophia_service_publish_battery`, `sophia_service_outcome` | `publish`, `publish_battery`, `outcome` |
-| Reader value | `sophia_service_system`, `sophia_service_battery` | `system`, `battery` |
+| Publish | `sophia_service_publish`, `sophia_service_publish_battery`, `sophia_service_publish_volume`, `sophia_service_outcome` | `publish`, `publish_battery`, `publish_volume`, `outcome` |
+| Reader value | `sophia_service_system`, `sophia_service_battery`, `sophia_service_volume` | `system`, `battery`, `volume` |
+| Reader action | `sophia_service_act`, `sophia_service_action_status` | `act`, `action_status` |
+| Provider action | `sophia_service_perform`, `sophia_service_answer` | `perform`, `answer` |
 | Errors | Returned, and stored in `error`, `wire_error` and `remote_error` | Returned, and `error` |
 | End | `sophia_service_close`; the caller closes the descriptor | `close`, or drop; the session owns the connection |
 
@@ -34,8 +36,12 @@ one names it in its profile.
 - A reader hides its value when a lock refuses the read, and when the
   connection ends. It looks again on the next announcement, or after ten
   seconds.
-- Both offer revisions 1 and 2. An owner that knows only revision 1 selects it,
-  and `system` works as before.
+- Both offer revisions 1 to 3. An owner that knows only an older one selects it,
+  and its services work as before.
+- An action is sent once. Whether it is refused, unknown or finished, the
+  session never sends it again, and its result changes no value.
+- A provider can answer each action once. A late answer that Session refuses is
+  dropped, and the session stays usable.
 - A reader follows each service separately. A lock or a slow read of one does not
   change the value of the other.
 - A provider sends facts only for the service that Session assigned. Naming
@@ -45,8 +51,8 @@ one names it in its profile.
 
 ## Evidence
 
-Both codecs check all 29 of Sophia's golden records, the same 90 one-byte
-changes and every shortened record. Both sessions run the same twelve scenarios
+Both codecs check all 42 of Sophia's golden records, the same 125 one-byte
+changes and every shortened record. Both sessions run the same fifteen scenarios
 against a scripted peer with a supplied clock.
 
 ## Limits

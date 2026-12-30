@@ -2,10 +2,13 @@
 //! `service_session_test.c` runs the same scenarios.
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_service_client::protocol::{
-    BatteryFacts, BatteryFlow, Profile, Service, State, SystemFacts, encode_battery_snapshot,
-    encode_snapshot,
+    Action, ActionOutcome, BatteryFacts, BatteryFlow, Change, Device, Direction, Endpoint, Profile,
+    Service, State, SystemFacts, VolumeFacts, encode_action_outcome, encode_battery_snapshot,
+    encode_snapshot, encode_volume_action, encode_volume_snapshot,
 };
-use sophia_service_client::{Battery, Demand, Error, Outcome, Session, System};
+use sophia_service_client::{
+    ActionStatus, Battery, Demand, Error, Outcome, Perform, Session, System,
+};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -75,6 +78,7 @@ struct Peer {
     /// `system`: its bytes, or the error an open gets.
     system: Result<Vec<u8>, u32>,
     battery: Result<Vec<u8>, u32>,
+    volume: Result<Vec<u8>, u32>,
     pinned: Vec<u8>,
     /// Leaves reads of `system` unanswered.
     stalled: Option<(u16, usize, usize)>,
@@ -109,6 +113,7 @@ impl Peer {
             refusals: vec![],
             system: Err(11),
             battery: Err(11),
+            volume: Err(11),
             pinned: vec![],
             stalled: None,
             stall: false,
@@ -151,6 +156,13 @@ impl Peer {
         let snapshot = encode_battery_snapshot(7, 1, generation, state).unwrap();
         self.battery = Ok(record(3, 0, &snapshot[32..]));
         self.event(19, &words(&[3, generation, 190 + generation]));
+    }
+
+    fn publish_volume(&mut self, generation: u64, target: u64, state: &State<VolumeFacts>) {
+        let mut snapshot = encode_volume_snapshot(7, 1, generation, state).unwrap();
+        snapshot[56..64].copy_from_slice(&target.to_le_bytes());
+        self.volume = Ok(record(4, 0, &snapshot[32..]));
+        self.event(19, &words(&[4, generation, 290 + generation]));
     }
 
     fn slice(&mut self, tag: u16, bytes: &[u8], offset: usize, count: usize) {
@@ -239,12 +251,12 @@ impl Peer {
                 if name == "transaction" {
                     self.staged.clear();
                 }
-                if matches!(name.as_str(), "system" | "battery") {
+                if matches!(name.as_str(), "system" | "battery" | "volume") {
                     self.opens += 1;
-                    let object = if name == "system" {
-                        &self.system
-                    } else {
-                        &self.battery
+                    let object = match name.as_str() {
+                        "system" => &self.system,
+                        "battery" => &self.battery,
+                        _ => &self.volume,
                     };
                     match object.clone() {
                         Ok(bytes) => self.pinned = bytes,
@@ -265,8 +277,10 @@ impl Peer {
                         assert!(self.reading.replace((tag, offset, count)).is_none());
                         self.wake();
                     }
-                    "system" | "battery" if self.stall => self.stalled = Some((tag, offset, count)),
-                    "system" | "battery" => {
+                    "system" | "battery" | "volume" if self.stall => {
+                        self.stalled = Some((tag, offset, count))
+                    }
+                    "system" | "battery" | "volume" => {
                         let pinned = self.pinned.clone();
                         self.slice(tag, &pinned, offset, count);
                     }
@@ -749,4 +763,139 @@ fn silence_from_the_owner_is_bounded() {
     rig.at(START + 86_400_000).unwrap();
     rig.session.close();
     assert_eq!(rig.session.error(), Some(&Error::Closed));
+}
+
+fn sound(level: u16) -> State<VolumeFacts> {
+    State::Available(VolumeFacts {
+        output: Endpoint {
+            default: Some(5),
+            level_permille: Some(level),
+            can_set_level: true,
+            devices: vec![Device {
+                id: 5,
+                name: "Speakers".into(),
+            }],
+            ..Endpoint::default()
+        },
+        ..VolumeFacts::default()
+    })
+}
+
+const SET: Action = Action {
+    direction: Direction::Output,
+    device: 5,
+    change: Change::Level(375),
+};
+
+/// The body of a `Perform` for [`SET`]. An action record has the same one.
+fn perform(id: u64) -> Vec<u8> {
+    encode_volume_action(7, 1, id, SET).unwrap()[32..].to_vec()
+}
+
+#[test]
+fn a_volume_provider_performs_each_action_once() {
+    const VOLUME: Profile = Profile::Provider(Service::Volume);
+    let mut rig = Rig::new(VOLUME, |peer| peer.answer.1 = [3, 0, 1, 0, 3, 0, 0, 0]);
+    rig.settle().unwrap();
+    rig.peer.demand(1, 1);
+    rig.settle().unwrap();
+    rig.session.publish_volume(1, &sound(400), START).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(rig.session.outcome(), Some(Outcome::Accepted));
+    // A slider can follow: the interval is a tenth of the others.
+    assert_eq!(rig.session.publish_at(), Some(START + 101));
+    assert_eq!(rig.session.perform(), None);
+
+    rig.peer.event(33, &perform(1));
+    rig.settle().unwrap();
+    assert_eq!(rig.session.perform(), Some(Perform { id: 1, action: SET }));
+    let mut answer = |id, outcome| rig.session.answer(id, outcome, START);
+    assert_eq!(answer(2, ActionOutcome::Done), Err(Error::Stale));
+    assert_eq!(answer(1, ActionOutcome::Unknown), Err(Error::Invalid));
+    // An answer waits for no interval, and there is only one.
+    answer(1, ActionOutcome::Done).unwrap();
+    assert_eq!(answer(1, ActionOutcome::Done), Err(Error::Stale));
+    rig.settle().unwrap();
+    assert_eq!(rig.session.perform(), None);
+    assert_eq!(
+        rig.peer.submitted.last().unwrap()[..],
+        encode_action_outcome(7, 3, 1, ActionOutcome::Done).unwrap()
+    );
+
+    // Session gave up on the second action before the answer arrived.
+    rig.peer.event(33, &perform(2));
+    rig.settle().unwrap();
+    rig.peer.refusals = vec![116];
+    rig.session.answer(2, ActionOutcome::Failed, START).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(rig.session.perform(), None);
+    // The demand and the last snapshot are untouched by either.
+    assert!(rig.session.demand().unwrap().active);
+    assert_eq!(rig.session.outcome(), Some(Outcome::Accepted));
+}
+
+#[test]
+fn a_reader_acts_once_and_learns_the_result() {
+    let mut rig = Rig::new(Profile::Reader, |peer| {
+        peer.answer.1 = [3, 0, 2, 0, 0, 0, 0, 0];
+    });
+    rig.settle().unwrap();
+    rig.peer.publish_volume(1, 2, &sound(400));
+    rig.settle().unwrap();
+    let volume = rig.session.volume().unwrap().clone();
+    assert_eq!((volume.target_generation, volume.state), (2, sound(400)));
+    assert_eq!(rig.session.action_status(), None);
+
+    rig.session.act(2, SET, START).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(rig.session.action_status(), Some(ActionStatus::Pending));
+    assert_eq!(
+        rig.peer.submitted[1],
+        encode_volume_action(7, 2, 2, SET).unwrap()
+    );
+    assert_eq!(rig.session.act(2, SET, START), Err(Error::Busy));
+    assert_eq!(rig.peer.submitted.len(), 2);
+    // The result changes no value. Only an object does.
+    rig.peer.event(20, &words(&[2, 1]));
+    rig.settle().unwrap();
+    let done = ActionStatus::Ended(ActionOutcome::Done);
+    assert_eq!(rig.session.action_status(), Some(done));
+    assert_eq!(rig.session.volume().unwrap().state, sound(400));
+
+    for (errno, status) in [
+        (11, ActionStatus::Busy),
+        (116, ActionStatus::Stale),
+        (13, ActionStatus::NotAllowed),
+        (22, ActionStatus::NotAllowed),
+    ] {
+        rig.peer.refusals = vec![errno];
+        let sent = rig.peer.submitted.len();
+        rig.session.act(2, SET, START).unwrap();
+        rig.settle().unwrap();
+        rig.at(START + 60_000).unwrap();
+        assert_eq!(rig.session.action_status(), Some(status));
+        assert_eq!(rig.peer.submitted.len(), sent + 1, "sent again");
+        rig = {
+            let mut next = Rig::new(Profile::Reader, |peer| {
+                peer.answer.1 = [3, 0, 2, 0, 0, 0, 0, 0];
+            });
+            next.settle().unwrap();
+            next
+        };
+    }
+
+    // A result for an action that was never sent.
+    rig.peer.event(20, &words(&[2, 1]));
+    assert_eq!(rig.settle(), Err(Error::Protocol));
+}
+
+#[test]
+fn actions_need_revision_3_and_a_reader() {
+    let mut rig = ready(Profile::Reader);
+    assert_eq!(rig.session.act(1, SET, START), Err(Error::Invalid));
+    let mut rig = ready(PROVIDER);
+    assert_eq!(rig.session.act(1, SET, START), Err(Error::Invalid));
+    // No provider of revision 1 may be asked to act.
+    rig.peer.event(33, &perform(1));
+    assert_eq!(rig.settle(), Err(Error::Protocol));
 }

@@ -8,17 +8,21 @@
 pub use sophia_service_protocol as protocol;
 
 use protocol::{
-    BatteryFacts, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES, Profile, SILENCE_MS, Service,
-    State, SystemFacts, decode_api, decode_battery, decode_event, decode_limits, decode_system,
-    encode_ack, encode_battery_snapshot, encode_negotiate, encode_snapshot, encode_submit,
+    Action, ActionOutcome, BatteryFacts, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES, Profile,
+    SILENCE_MS, Service, State, SystemFacts, VOLUME_INTERVAL_MS, Volume, VolumeFacts, decode_api,
+    decode_battery, decode_event, decode_limits, decode_system, decode_volume, encode_ack,
+    encode_action_outcome, encode_battery_snapshot, encode_negotiate, encode_snapshot,
+    encode_submit, encode_volume_action, encode_volume_snapshot,
 };
 use sophia_9p_client::pipeline::{IoBudget, IoInterest, Pipeline, PipelineError, Reply};
 use sophia_9p_records::{Fid, QidKind, Tag};
 use std::os::fd::{AsFd, BorrowedFd};
 
-/// The wire's `EAGAIN` and `ESTALE`, whatever the host's own numbers are.
+/// The wire's error numbers, whatever the host's own numbers are.
 const EAGAIN: u32 = 11;
 const ESTALE: u32 = 116;
+const EACCES: u32 = 13;
+const EINVAL: u32 = 22;
 /// Between offers while an earlier provider connection has yet to end.
 const NEGOTIATE_RETRY_MS: u64 = 50;
 /// Between opens while a lock hides the object. A new announcement ends the
@@ -113,6 +117,31 @@ impl Progress {
     }
 }
 
+/// An action that Session asks a provider to perform, at most once.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Perform {
+    pub id: u64,
+    pub action: Action,
+}
+
+/// Where a reader's last action stands. Whatever it says, show only what the
+/// next object reports, and never send the action again by yourself.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActionStatus {
+    /// Sent, without a result yet.
+    Pending,
+    /// Session did not take it, because another is outstanding. A user's newer
+    /// choice may be sent.
+    Busy,
+    /// Session did not take it: the screen is locked, or the target is no
+    /// longer what was shown.
+    Stale,
+    /// Session did not take it: there is no action grant, or the device does
+    /// not accept that change.
+    NotAllowed,
+    Ended(ActionOutcome),
+}
+
 /// What became of the last candidate. Only `Accepted` changed the service.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {
@@ -145,6 +174,7 @@ impl File {
             Self::Transaction => b"transaction",
             Self::Service(Service::System) => b"system",
             Self::Service(Service::Battery) => b"battery",
+            Self::Service(Service::Volume) => b"volume",
         }
     }
 
@@ -218,12 +248,28 @@ pub struct Session {
     interval_end: u64,
     outcome: Option<Outcome>,
     /// In the order of [`SERVICES`].
-    progress: [Progress; 2],
+    progress: [Progress; 3],
     system: Option<System>,
     battery: Option<Battery>,
+    volume: Option<Volume>,
+    revision: u16,
+    /// What the candidate being sent is.
+    sending: Sending,
+    /// The submission of a reader's last action.
+    action: u64,
+    action_status: Option<ActionStatus>,
+    perform: Option<Perform>,
 }
 
-const SERVICES: [Service; 2] = [Service::System, Service::Battery];
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Sending {
+    Offer,
+    Snapshot,
+    Action,
+    Answer,
+}
+
+const SERVICES: [Service; 3] = [Service::System, Service::Battery, Service::Volume];
 
 impl Session {
     /// Takes over an authenticated connection whose only fid is `root`.
@@ -290,6 +336,12 @@ impl Session {
             progress: Default::default(),
             system: None,
             battery: None,
+            volume: None,
+            revision: 0,
+            sending: Sending::Offer,
+            action: 0,
+            action_status: None,
+            perform: None,
         };
         session.drive()?;
         Ok(session)
@@ -371,6 +423,80 @@ impl Session {
         })
     }
 
+    /// As [`Self::publish`], for a provider of `volume`. Its interval is
+    /// shorter, so that a slider can follow.
+    pub fn publish_volume(
+        &mut self,
+        demand: u64,
+        state: &State<VolumeFacts>,
+        now: u64,
+    ) -> Result<(), Error> {
+        self.offer(Service::Volume, demand, now, |epoch, submission| {
+            encode_volume_snapshot(epoch, submission, demand, state).map(Vec::from)
+        })
+    }
+
+    /// The action a provider must perform and then [`Self::answer`]. Session
+    /// waits two seconds for the answer. Check that the device still exists.
+    pub fn perform(&self) -> Option<Perform> {
+        self.perform.filter(|_| self.error.is_none())
+    }
+
+    /// Reports how the action from [`Self::perform`] ended. On `Busy`, finish
+    /// the current candidate first: do not perform the action again.
+    pub fn answer(&mut self, id: u64, outcome: ActionOutcome, now: u64) -> Result<(), Error> {
+        self.advance(now)?;
+        if self.perform.is_none_or(|perform| perform.id != id) {
+            return Err(Error::Stale);
+        }
+        self.idle()?;
+        let answer = encode_action_outcome(self.epoch, self.submission + 1, id, outcome)
+            .map_err(|_| Error::Invalid)?;
+        self.perform = None;
+        self.send(Sending::Answer, &answer)
+    }
+
+    /// Sends one action on `volume`. `target` is the target generation of the
+    /// object that the user was looking at. [`Self::action_status`] follows it.
+    ///
+    /// An action is never repeated. If the connection is lost, show the state
+    /// that the next one reports, and let the user decide.
+    pub fn act(&mut self, target: u64, action: Action, now: u64) -> Result<(), Error> {
+        self.advance(now)?;
+        if self.profile != Profile::Reader || (self.ready && self.revision < 3) {
+            return Err(Error::Invalid);
+        }
+        if self.action_status == Some(ActionStatus::Pending) {
+            return Err(Error::Busy);
+        }
+        self.idle()?;
+        let bytes = encode_volume_action(self.epoch, self.submission + 1, target, action)
+            .map_err(|_| Error::Invalid)?;
+        self.action = self.submission + 1;
+        self.action_status = Some(ActionStatus::Pending);
+        self.send(Sending::Action, &bytes)
+    }
+
+    /// Where the last action stands. `None` before the first, and after the
+    /// session ends, when an unfinished action has no known result.
+    pub fn action_status(&self) -> Option<ActionStatus> {
+        self.action_status.filter(|_| self.error.is_none())
+    }
+
+    fn idle(&self) -> Result<(), Error> {
+        if self.ready && self.step == Step::Idle {
+            Ok(())
+        } else {
+            Err(Error::Busy)
+        }
+    }
+
+    fn send(&mut self, sending: Sending, candidate: &[u8]) -> Result<(), Error> {
+        self.sending = sending;
+        self.stage(candidate);
+        self.drive().map_err(|error| self.fail(error))
+    }
+
     fn offer(
         &mut self,
         service: Service,
@@ -382,9 +508,7 @@ impl Session {
         if self.profile != Profile::Provider(service) {
             return Err(Error::Invalid);
         }
-        if !self.ready || self.step != Step::Idle {
-            return Err(Error::Busy);
-        }
+        self.idle()?;
         let current = Demand {
             generation: demand,
             active: true,
@@ -398,8 +522,7 @@ impl Session {
         let candidate = encode(self.epoch, self.submission + 1).map_err(|_| Error::Invalid)?;
         self.outcome = None;
         self.answering = demand;
-        self.stage(&candidate);
-        self.drive().map_err(|error| self.fail(error))
+        self.send(Sending::Snapshot, &candidate)
     }
 
     /// A reader's current `system` value. `None` until the first one arrives, during a
@@ -412,6 +535,11 @@ impl Session {
     /// The same for `battery`. Always `None` if Session selected revision 1.
     pub fn battery(&self) -> Option<Battery> {
         self.battery.filter(|_| self.error.is_none())
+    }
+
+    /// The same for `volume`. Always `None` before revision 3.
+    pub fn volume(&self) -> Option<&Volume> {
+        self.volume.as_ref().filter(|_| self.error.is_none())
     }
 
     /// Does the I/O that is ready, within one byte budget and 32 replies. It
@@ -609,7 +737,29 @@ impl Session {
                 }
             }
             (Step::Commit, Reply::Write(24)) => self.step = Step::Receipt,
-            (Step::Commit, Reply::Error(errno)) if self.receipt.is_none() => {
+            (Step::Commit, Reply::Error(errno))
+                if self.receipt.is_none() && self.sending == Sending::Action =>
+            {
+                self.action_status = Some(match errno.0 {
+                    EAGAIN => ActionStatus::Busy,
+                    ESTALE => ActionStatus::Stale,
+                    EACCES | EINVAL => ActionStatus::NotAllowed,
+                    errno => return Err(Error::Remote(errno)),
+                });
+                self.step = Step::Clunk;
+            }
+            // Session stopped waiting for this answer and reported `unknown`.
+            (Step::Commit, Reply::Error(errno))
+                if self.receipt.is_none()
+                    && self.sending == Sending::Answer
+                    && errno.0 == ESTALE =>
+            {
+                self.step = Step::Clunk;
+            }
+            (Step::Commit, Reply::Error(errno))
+                if self.receipt.is_none()
+                    && matches!(self.sending, Sending::Offer | Sending::Snapshot) =>
+            {
                 match (self.ready, errno.0) {
                     (false, EAGAIN) => {
                         self.retry_at = Some(self.now.saturating_add(NEGOTIATE_RETRY_MS));
@@ -640,6 +790,7 @@ impl Session {
                     match service {
                         Service::System => self.system = None,
                         Service::Battery => self.battery = None,
+                        Service::Volume => self.volume = None,
                     }
                     let progress = &mut self.progress[service as usize];
                     // One announced since then ends the wait at once.
@@ -714,6 +865,12 @@ impl Session {
                         self.battery = Some(Object { generation, state });
                         generation
                     }
+                    Service::Volume => {
+                        let volume = decode_volume(&self.buffer, self.epoch)?;
+                        let generation = volume.generation;
+                        self.volume = Some(volume);
+                        generation
+                    }
                 };
                 // It may be newer than the announcement that prompted the read,
                 // never older. One made since then prompts another read.
@@ -763,15 +920,16 @@ impl Session {
                 && candidate_kind == u16::from_le_bytes([self.buffer[6], self.buffer[7]]) =>
             {
                 self.receipt = Some(sequence);
-                if self.ready {
+                if self.sending == Sending::Snapshot {
                     self.outcome = Some(Outcome::Accepted);
                     self.pause();
                 }
             }
-            Event::Negotiated { profile, .. }
+            Event::Negotiated { profile, revision }
                 if !self.negotiated && self.receipt.is_some() && profile == self.profile =>
             {
                 self.negotiated = true;
+                self.revision = revision;
             }
             Event::Refused if !self.negotiated && self.receipt.is_some() => {
                 return Err(Error::Refused);
@@ -795,6 +953,20 @@ impl Session {
                 progress.announced = generation;
                 progress.retry_at = None;
             }
+            Event::ActionResult {
+                submission,
+                outcome,
+            } if self.action_status == Some(ActionStatus::Pending)
+                && submission == self.action
+                && (self.submission > submission || self.receipt.is_some()) =>
+            {
+                self.action_status = Some(ActionStatus::Ended(outcome));
+            }
+            // Session has at most one outstanding. A new one means that it gave
+            // up on the last.
+            Event::Perform { id, action } if self.revision >= 3 && provider => {
+                self.perform = Some(Perform { id, action });
+            }
             _ => return Err(Error::Protocol),
         }
         Ok(())
@@ -803,6 +975,10 @@ impl Session {
     /// Session's interval began before now. One more millisecond covers a
     /// caller's clock that rounds down.
     fn pause(&mut self) {
-        self.interval_end = self.now.saturating_add(INTERVAL_MS + 1);
+        let interval = match self.profile {
+            Profile::Provider(Service::Volume) => VOLUME_INTERVAL_MS,
+            _ => INTERVAL_MS,
+        };
+        self.interval_end = self.now.saturating_add(interval + 1);
     }
 }
