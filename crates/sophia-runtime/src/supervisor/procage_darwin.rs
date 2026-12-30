@@ -19,6 +19,7 @@ use procage::policy::{AbsPath, Access, FsRule};
 use procage::policy::{Base, Exec, Policy};
 #[cfg(not(sophia_puredarwin))]
 use procage::{Cage, SpawnArgs};
+use sophia_protocol::service_files::ServiceId;
 #[cfg(not(sophia_puredarwin))]
 use std::os::fd::{AsFd, AsRawFd};
 #[cfg(feature = "experimental-procage-wm")]
@@ -157,6 +158,20 @@ fn private_policy(
     let mut policy = Policy::default();
     policy.base = Base::Runtime;
     policy.process.exec = Exec::Program;
+    if domain.backend == ProtectionBackendKind::ProcageProvider(ServiceId::Battery) {
+        // This port also exposes other power management operations.
+        // Never add it to the common runtime or the system provider.
+        use procage::policy::{
+            name::Name,
+            seatbelt::{Effect, Filter, Layer, Operation, Rule},
+        };
+        let name = Name::new("com.apple.PowerManagement.control").map_err(failed)?;
+        policy.seatbelt = Some(Layer::new(vec![Rule::new(
+            Effect::Allow,
+            vec![Operation::MachLookup],
+            vec![Filter::GlobalName(name)],
+        )]));
+    }
     Ok(policy)
 }
 
@@ -184,7 +199,7 @@ pub(super) fn spawn(
         ProtectionBackendKind::ProcageShellProbe => {
             (private_policy(spec, domain, private)?, "PROBE_ROLE_FD")
         }
-        ProtectionBackendKind::ProcageProvider => {
+        ProtectionBackendKind::ProcageProvider(_) => {
             (private_policy(spec, domain, private)?, SERVICE_FD_ENV)
         }
         ProtectionBackendKind::Bubblewrap => return Err(failed("wrong backend")),
@@ -203,8 +218,11 @@ pub(super) fn spawn(
         #[cfg(not(feature = "experimental-procage-wm"))]
         let _ = policy;
         let child = match domain.backend {
-            ProtectionBackendKind::ProcageProvider => {
+            ProtectionBackendKind::ProcageProvider(ServiceId::System) => {
                 procage::puredarwin::spawn_program(program, &streams)
+            }
+            ProtectionBackendKind::ProcageProvider(ServiceId::Battery) => {
+                return Err(failed("guest cannot enforce the battery provider policy"));
             }
             #[cfg(feature = "experimental-private-wm-test")]
             ProtectionBackendKind::ProcageShellProbe => {

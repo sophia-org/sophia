@@ -34,8 +34,16 @@ sophia-launch-client = { workspace = true }
 sophia-service-client = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+# Use the pinned launcher's own Mach lookup probe in the confinement test.
+procage = { version = "=0.17.1", default-features = false }
 sophia-config = { path = "../sophia-config" }
 sophia-headless-wm-test = { path = "../sophia-session/tests/headless-wm" }
+
+# The supervised child runs this same program without libtest arguments.
+[[test]]
+name = "procage_power"
+harness = false
+required-features = ["procage-headless"]
 
 [lints]
 workspace = true

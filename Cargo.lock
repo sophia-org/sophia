@@ -1966,6 +1966,7 @@ dependencies = [
 name = "sophia-launch-authentication"
 version = "0.1.0"
 dependencies = [
+ "procage",
  "rustix",
  "smallvec",
  "sophia-9p",

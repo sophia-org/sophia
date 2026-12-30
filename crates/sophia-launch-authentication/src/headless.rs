@@ -89,12 +89,13 @@ enum State {
     Stopped,
 }
 
-/// One configured system provider. Poll on every owner turn, even when its
+/// One configured provider. Poll on every owner turn, even when its
 /// stream is idle. A failed attempt is reported once and retried internally.
 pub struct HeadlessSession {
     launches: LaunchCoordinator,
     endpoint: EndpointBudget,
     service: HostServices,
+    id: ServiceId,
     program: PathBuf,
     policy: LaunchPolicy,
     retry: ServiceRetry,
@@ -113,6 +114,19 @@ impl HeadlessSession {
         policy: LaunchPolicy,
         now: Instant,
     ) -> Result<Self, Error> {
+        Self::for_service(launches, service, ServiceId::System, program, policy, now)
+    }
+
+    /// Fix the file grant, host policy and timeout to the same service for
+    /// every attempt. No name supplied by the child selects host access.
+    pub fn for_service(
+        launches: LaunchCoordinator,
+        service: HostServices,
+        id: ServiceId,
+        program: PathBuf,
+        policy: LaunchPolicy,
+        now: Instant,
+    ) -> Result<Self, Error> {
         if policy.role != ProtectionDomainRole::ServiceProvider
             || !program.is_absolute()
             || policy.audience == 0
@@ -125,6 +139,7 @@ impl HeadlessSession {
             endpoint: launches.endpoint(),
             launches,
             service,
+            id,
             program,
             policy,
             retry: ServiceRetry::default(),
@@ -154,7 +169,7 @@ impl HeadlessSession {
 
     fn start(&mut self, now: Instant) -> Result<(), Error> {
         let files = ServiceFileExport::new(
-            &ServiceAccess::Provider(ServiceId::System),
+            &ServiceAccess::Provider(self.id),
             ServiceFileLimits::default(),
             self.service.clone(),
         )?;
@@ -171,7 +186,7 @@ impl HeadlessSession {
             spec: Some(
                 ProcessLaunchSpec::new(self.program.clone())
                     .process_group()
-                    .protection_domain(ProtectionDomainSpec::procage_provider()),
+                    .protection_domain(ProtectionDomainSpec::procage_service(self.id)),
             ),
             stream: None,
             connection: None,
@@ -232,7 +247,7 @@ impl HeadlessSession {
             tracing::error!(
                 schema = 1,
                 status = "stopped",
-                service = "system",
+                service = match self.id { ServiceId::System => "system", ServiceId::Battery => "battery" },
                 until = "next_session",
                 error = ?reason,
                 "sophia_live_service_provider"
@@ -302,8 +317,7 @@ impl HeadlessSession {
         }
         // A late candidate must not rescue a provider whose failure deadline
         // already passed. Check before servicing any buffered client writes.
-        if files.negotiated()
-            && self.service.state().expire(ServiceId::System, now) == ServiceHealth::Failed
+        if files.negotiated() && self.service.state().expire(self.id, now) == ServiceHealth::Failed
         {
             return Err(Error::Silent);
         }
