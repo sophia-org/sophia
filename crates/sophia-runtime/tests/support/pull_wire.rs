@@ -140,3 +140,44 @@ fn stale_binding_or_legacy_stream_never_starts_intake() {
             .is_err()
     );
 }
+
+#[test]
+fn popout_uses_a_second_binding_on_the_same_source() {
+    let [d, o, q, r] = records(include_str!(
+        "../../../../protocol/golden/sophia-shell-pull-popout-v1.tsv"
+    ));
+    let epochs = [41, 42, 43];
+    let output = [8, 3];
+    let bar = Size {
+        width: 1920,
+        height: 24,
+    };
+    let popout = Size {
+        width: 340,
+        height: 280,
+    };
+    let sites = [([1, 1], output, bar), ([2, 1], output, popout)];
+    assert_eq!(discovery(true, epochs, 5, sites.into_iter()), d);
+    let offer = Submission::decode(&o, true, epochs, 5).unwrap();
+    assert_eq!((offer.allocation, offer.output), ([2, 1], output));
+    assert!(offer.layout(1, bar).is_err());
+    assert_eq!(offer.layout(1, popout).unwrap().stride, 1360);
+    let scope = Scope {
+        connection: 41,
+        grant: 42,
+        channel: 43,
+        target: Target::Component(SurfaceId::new(1, 1)),
+    };
+    let loan = offer.loan;
+    assert_eq!(
+        (loan.number, loan.resource.id, loan.resource.generation),
+        (2, 3, 1)
+    );
+    let request = Request {
+        frame: 1,
+        area: offer.damage,
+        bytes: 380800,
+    };
+    assert_eq!(loan.event(true, scope, 12, Ok(request)), q);
+    assert_eq!(loan.event(true, scope, 14, Err(ContentReason::None)), r);
+}
