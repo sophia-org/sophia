@@ -112,6 +112,7 @@ them.
 | The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
 | Shell pixel ring frames: exact pixels and settlement, in one process with no display | `cargo test -p sophia-runtime --test shell_ring_workload` | the header of `crates/sophia-runtime/tests/support/ring_workload.rs` |
 | Queue accounting, receiver behavior and the copy slot model across Unix hosts | `sh tools/probes/t461/check-portable.sh` | [Portable queue accounting and receiver](../tools/probes/t461/README.md#portable-queue-accounting-and-receiver) |
+| Native copy slots, protected launch and writer retirement in a diskless Linux guest | `bash tools/probes/t461/linux/slot/run.sh` | [Linux copy slot fixture](../tools/probes/t461/README.md#linux-copy-slot-fixture) |
 | Unix listener accounting and SDK limits in a disposable Linux guest | `tools/probes/t461/linux/run.sh` | [Linux guest launch limits](../tools/probes/t461/README.md#linux-guest-launch-limits) |
 | A full Linux message queue, writer lifetime and locked panel replacement | `sh tools/probes/t461/check.sh` and the isolated Rust tests | [Pixel queue and resident panel checks](../tools/probes/t461/README.md) |
 | Confined Linux senders, shared writer copies and retirement in either order | `sh tools/probes/t461/check-confined.sh` | [Confined queue writers](../tools/probes/t461/README.md#confined-queue-writers) |

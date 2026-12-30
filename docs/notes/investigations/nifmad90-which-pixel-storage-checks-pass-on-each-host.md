@@ -11,9 +11,10 @@ tags: [investigation, rendering, portability]
 
 On 2026-12-29 the [single-writer result](#one-writer-with-default-socket-settings)
 ruled out the current Unix stream reservation on Crunch. Keep revision
-18 for conformance. The [copy slot](#fixed-copy-slot) models a replacement
-against the existing receiver. Step 6 next needs a native bounded copy
-and retirement proof under the protected launcher. No host qualifies.
+18 for conformance. The [Linux guest](#protected-copy-slots-in-a-linux-guest)
+passed the native slot, cancellation and last-writer controls. Step 6
+still needs a whole-path cost bound and the real application dispatcher.
+No host qualifies.
 
 ## Question
 
@@ -552,6 +553,76 @@ See `source461/decision461/REPLAY.md` under [Evidence](#evidence) for
 the two boot receipts, kernel inputs, review notes, failed controls
 and host results. The pinned checker refused 15 altered versions of
 each serial log, including identical changes to both listener phases.
+
+### Protected copy slots in a Linux guest
+
+On 2026-12-29 the [guest fixture](../../../tools/probes/t461/README.md#linux-copy-slot-fixture)
+ran twice on Crunch with the same 6.18.71_1 kernel as the listener
+trial. Both boots completed all six protected launches. Each boot
+started with two empty slots and allowed six creations in total.
+Only guest PID 1 loaded the test driver. The owner ran as uid 1000
+with a 16 MiB memory-lock limit. No host setting changed.
+
+The fixture moved each wrapper into a fresh cgroup before exec.
+Runtime checked the launch reservation, role and custody of the
+inner process. The owner checked membership and waited separately for
+wrapper success, custody withdrawal, EOF on the unused launch channel,
+an empty group and the final writer release. A different reservation
+with the same generation and a different role both failed the custody
+check. Each leaf allowed six tasks, 32 MiB and no swap. Peak task
+counts were three in the concurrent case and two elsewhere. Neither
+boot reported a limit event.
+
+| Launch | Protected role | Observed outcome on each boot |
+| --- | --- | --- |
+| 1 | NamespaceClient | Registered two window destinations. Verified all 3,932,160 image bytes in 61 turns. Held the next copy, refused a simultaneous submit and expired the frame at the original two-second deadline. The resumed submit returned `ECANCELED`. |
+| 2 | MetadataShell | Locked two panel destinations. Verified all 245,760 bytes in four turns while launch 1 was held. Two successive 500-column updates required a 1,000-column repair. Including the prefix, the receiver reached offsets 60,016, 65,536 and 96,016. It revoked a later repair with 5,520 unread bytes in the slot. |
+| 3 | NamespaceClient | Reused the first slot under a fresh epoch while a reader still held the old window. Verified the replacement and all old pixels. Both image charges returned after the final releases. |
+| 4 | NamespaceClient | Cancelled setup after protected launch and before binding. The slot stayed charged until the writer left. |
+| 5 and 6 | NamespaceClient | Requested a clean early exit with zero bytes and one complete 65,536-byte chunk respectively. Neither partial frame could publish. Local receiver ownership kept the charge even after writer retirement. |
+
+The owner reserved 69,632 bytes per occupied slot and two image
+destinations. The window needed 7,942,144 bytes and the panel 569,344.
+One byte short refused the window before handoff. A known duplicate
+outside the first launch group kept the exact replacement over budget
+after that group emptied. The last writer release and both accounting
+receipts left just the reader's 3,936,256 bytes. Losing the panel
+receipt on purpose left a permanent 69,632-byte debit.
+
+The driver takes one claim before reading the request. It copies up
+to 64 KiB from the submitting task into the slot. A serialized owner
+copies the result into the receiver's prefix and destination slices.
+Neither operation faults pages in. The controlled pause is between
+claim and payload copy, outside the lane lock. Stale frame and offset,
+empty spans and a second submit could not advance a ready slot.
+Retirement required both a closed slot and the file's final release.
+These checks establish progress during this pause. They give no
+general bound on scheduling or repeated refused calls.
+
+The two static lanes occupied 131,264 bytes for 131,072 payload
+bytes. The common cgroup peaked at 15,970,304 and 16,039,936 bytes.
+Those readings cover the observed workload. The pool predates the
+group's workload and survives until power-off. The release callback
+rules out further file use but runs before final file memory disposal.
+The test does not price all entry work, aliases, file allocations or
+deferred frees. A task limit and a fixed payload pool alone cannot
+establish that ceiling.
+
+Grants, fixture commands and the display reader are supplied. The
+test passes the writer through the supervisor's test I/O and keeps
+the launch channel silent. It does not authenticate a 9P client,
+exercise application grant or Configure changes, register panel
+storage, qualify a host or compare performance. No public wire value
+or SDK change follows from this test.
+
+See `source461/native461/REPLAY.md` under [Evidence](#evidence) for
+`roles.log` and `roles-repeat.log`. Each passed all 34 rows. The
+checker rejected 87 altered transcripts per boot. Separate guest
+runs detected a wrongly refunded missing receipt and loss of the
+preceding panel update. The first launch attempts lost custody on
+the initramfs root. The existing guest re-root helper allowed
+Bubblewrap to start. An initial exit check also overcounted an
+incomplete destination that close had already released.
 
 ## Resident panel replacement on Crunch
 

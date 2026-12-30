@@ -633,7 +633,9 @@ The installed profile and existing wire meanings stay unchanged.
 
 Try **one fixed copy slot per channel**. The [portable model](../../../crates/sophia-runtime/tests/support/copy_slot.rs)
 uses a 64 KiB slot and the existing receiver. It supplies host events
-in one process. No host has yet supplied the native operation below.
+in one process. The [Linux guest](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-copy-slots-in-a-linux-guest)
+now exercises the copy and final file release under the protected
+supervisor. No host yet meets the full requirements below.
 
 1. **Reserve before exposure.** Session reserves the slot, host
    overhead, maximum concurrent copy and teardown costs, and both
@@ -679,6 +681,17 @@ held reader. Then join the application dispatcher with live worker
 authority, grant and Configure generation. Require all four host
 guarantees and the same contract and controls in both SDKs before
 step 7. Other hosts qualify separately.
+
+**2026-12-29, native boundary.** Two diskless boots passed the
+six-launch fixture, including a real deadline, a concurrent refusal,
+progress on another channel, replacement with a held reader and loss
+of a retirement receipt. The fixed pool bounds staged payload. Keep
+the fixture private. The next decision is whether a deployable host
+adapter can bound entry work, file references and deferred teardown
+along with the pool. Charge or isolate those costs before admitting
+clients. Preserve the receiver and the same tests across hosts.
+Step 6 still needs authenticated application admission and live
+authority checks. Leave SDK numbers and defaults alone.
 
 #### Earlier trials
 

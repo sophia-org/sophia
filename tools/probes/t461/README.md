@@ -159,6 +159,35 @@ time for the short frame. This exercise gives no evidence of the full
 kernel allocation cost, an authenticated application launch or actual
 presentation. See the [recorded results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#known-writer-copies).
 
+## Linux copy slot fixture
+
+Run as an ordinary user on the pinned x86-64 Linux test machine.
+Use the [guest launch prerequisites](#linux-guest-launch-limits),
+the locked Rust dependencies, GNU make, binutils and matching Void
+`6.18.71_1` headers and kernel. The runner checks the kernel and
+configuration hashes. Use the guest runner only. Never load the test
+module on the host.
+
+```sh
+bash tools/probes/t461/linux/slot/run.sh >slot.log 2>&1
+python3 -B tools/probes/t461/linux/slot/check.py slot.log
+```
+
+Require both commands to succeed. Repeat in a fresh boot with a
+different log. The runner builds a temporary initramfs, uses the
+same isolated QEMU command as the listener test and verifies the
+serial log. Guest PID 1 loads the driver and gives the control file
+to the unprivileged owner. Its 16 MiB memory-lock allowance ends
+with the guest. Each fixture peer lowers its own limit to 1 MiB.
+
+Expect six protected launches, five bindings, an unbound cancellation,
+two early exits and refusal of a seventh creation. The fixture uses
+the Runtime supervisor, receiver, image budgets and reader references.
+A separate test socket supplies commands and results. Image bytes
+travel through the two fixed driver slots. No 9P capability, SDK peer,
+physical display or installed driver is involved. The [guest results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-copy-slots-in-a-linux-guest)
+distinguish slot retirement from total host memory accounting.
+
 ## Linux guest launch limits
 
 Use a Linux x86-64 machine with KVM, QEMU, Bubblewrap, a static C
