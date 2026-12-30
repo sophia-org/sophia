@@ -11,6 +11,7 @@ fn bar() -> ShellComponentConfig {
         role: ShellComponentRole::Bar,
         transport: sophia_config::ShellTransportSelection::NineP2000L,
         services: Vec::new(),
+        service_actions: Vec::new(),
         executable: "/opt/release/bin/bar".into(),
         config: None,
         gpu: ShellGpuMode::Direct,

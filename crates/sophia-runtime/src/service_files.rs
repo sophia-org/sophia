@@ -12,6 +12,7 @@ use sophia_protocol::service_files::*;
 
 use crate::file_qids::FileQids;
 use crate::journal_reads::JournalReads;
+use crate::service_actions::VolumeActions;
 use crate::service_state::{GrantedService, ServiceDemand, ServiceHealth};
 
 mod connection;
@@ -33,7 +34,9 @@ pub struct HostServices(Arc<Shared>);
 pub struct HostState {
     pub system: GrantedService<SystemFacts>,
     pub battery: GrantedService<BatteryFacts>,
-    pub volume: GrantedService<VolumeFacts>,
+    volume: GrantedService<VolumeFacts>,
+    /// Told of every change to `volume`.
+    actions: VolumeActions,
 }
 
 /// Applies the same call to one service, whatever its facts are.
@@ -62,6 +65,18 @@ impl HostState {
         self.system.set_locked(locked, now);
         self.battery.set_locked(locked, now);
         self.volume.set_locked(locked, now);
+        if locked {
+            self.actions.locked();
+        }
+        self.track();
+    }
+
+    pub fn volume(&self) -> &GrantedService<VolumeFacts> {
+        &self.volume
+    }
+
+    fn track(&mut self) {
+        self.actions.track(&self.volume.current().1);
     }
 
     pub fn demand(&mut self, service: ServiceId) -> Option<ServiceDemand> {
@@ -69,13 +84,17 @@ impl HostState {
     }
 
     pub fn expire(&mut self, service: ServiceId, now: Instant) -> ServiceHealth {
-        service!(self, service, service => service.expire(now))
+        let health = service!(self, service, service => service.expire(now));
+        self.track();
+        health
     }
 
     fn expire_all(&mut self, now: Instant) {
         self.system.expire(now);
         self.battery.expire(now);
         self.volume.expire(now);
+        self.track();
+        self.actions.expire(now);
     }
 
     /// The next silence limit that has not passed.
@@ -84,6 +103,7 @@ impl HostState {
             self.system.deadline(),
             self.battery.deadline(),
             self.volume.deadline(),
+            self.actions.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -97,6 +117,15 @@ impl HostState {
             let readers = service.readers();
             service.set_readers(if arrived { readers + 1 } else { readers - 1 }, now);
         });
+        self.track();
+    }
+
+    fn provider_ended(&mut self, service: ServiceId, epoch: u64) {
+        service!(self, service, service => service.provider_ended(epoch));
+        if service == ServiceId::Volume {
+            self.actions.provider_ended();
+            self.track();
+        }
     }
 }
 
@@ -116,6 +145,7 @@ impl HostServices {
                 system: GrantedService::new(ServiceId::System, locked),
                 battery: GrantedService::new(ServiceId::Battery, locked),
                 volume: GrantedService::new(ServiceId::Volume, locked),
+                actions: VolumeActions::new(),
             }),
             qids: FileQids::default(),
             epochs: FileQids::default(),
@@ -130,16 +160,16 @@ impl HostServices {
     }
 }
 
-/// The codec also knows revision 3. Session offers it once volume actions have
-/// their grant, target and lock checks.
-const OFFERED_REVISION: u16 = 2;
-
 const BOUNDS: JournalBounds = JournalBounds {
     records: SERVICE_FILE_JOURNAL_RECORDS as usize,
     bytes: SERVICE_FILE_JOURNAL_BYTES as usize,
 };
 /// Room kept for one `Demand`, so receipts cannot hide a change of demand.
 const DEMAND_BYTES: usize = SERVICE_FILE_HEADER_BYTES + ServiceFileKind::Demand.body_bytes();
+const ROOM: JournalBounds = JournalBounds {
+    records: BOUNDS.records - 1,
+    bytes: BOUNDS.bytes - DEMAND_BYTES,
+};
 
 struct Object {
     qid: u64,
@@ -164,22 +194,30 @@ struct Told {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ServiceAccess {
     Provider(ServiceId),
-    Reader(Vec<ServiceId>),
+    /// The services it may read, and those of them whose actions it may use.
+    Reader {
+        services: Vec<ServiceId>,
+        actions: Vec<ServiceId>,
+    },
 }
 
 impl ServiceAccess {
     fn profile(&self) -> ServiceProfile {
         match self {
             Self::Provider(service) => ServiceProfile::Provider(*service),
-            Self::Reader(_) => ServiceProfile::Reader,
+            Self::Reader { .. } => ServiceProfile::Reader,
         }
     }
 
     fn services(&self) -> &[ServiceId] {
         match self {
             Self::Provider(service) => std::slice::from_ref(service),
-            Self::Reader(services) => services,
+            Self::Reader { services, .. } => services,
         }
+    }
+
+    fn may_act(&self, service: ServiceId) -> bool {
+        matches!(self, Self::Reader { actions, .. } if actions.contains(&service))
     }
 }
 
@@ -200,6 +238,10 @@ enum Phase {
 pub struct ServiceFileExport {
     epoch: u64,
     profile: ServiceProfile,
+    /// Whether this reader may use the actions of `volume`.
+    may_act: bool,
+    /// The last `Perform` that a waiting read was woken for.
+    woken_for: u64,
     service: HostServices,
     base: u64,
     limits: ServiceFileLimits,
@@ -237,6 +279,8 @@ impl ServiceFileExport {
         Ok(Self {
             epoch,
             profile,
+            may_act: access.may_act(ServiceId::Volume),
+            woken_for: 0,
             base: service.0.qids.allocate(filesystem::NODES)?,
             service,
             limits,
@@ -299,12 +343,13 @@ impl ServiceFileExport {
             let mut service = self.service.state();
             match self.profile {
                 ServiceProfile::Provider(id) => {
-                    service!(service, id, service => service.provider_ended(self.epoch));
+                    service.provider_ended(id, self.epoch);
                 }
                 ServiceProfile::Reader => {
                     for told in self.told.iter().filter(|told| self.speaks(told.service)) {
                         service.count_reader(told.service, false, now);
                     }
+                    service.actions.reader_ended(self.epoch);
                 }
             }
         }
@@ -336,7 +381,76 @@ impl ServiceFileExport {
                 journalled |= self.announce(index, now)?;
             }
         }
+        journalled |= match self.profile {
+            ServiceProfile::Provider(ServiceId::Volume) => self.wake_for_action(),
+            ServiceProfile::Provider(_) => false,
+            ServiceProfile::Reader => self.report_action(now)?,
+        };
         Ok(journalled)
+    }
+
+    /// True once for each action, so that a waiting read is tried again. That
+    /// read journals it.
+    fn wake_for_action(&mut self) -> bool {
+        let waiting = self.service.state().actions.waiting();
+        match waiting {
+            Some((id, _)) if id != self.woken_for => {
+                self.woken_for = id;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Journal a waiting action for the provider that is reading to the end of
+    /// its journal. Until then the action can still be withdrawn, because
+    /// nothing leaves a journal once it is there.
+    fn perform(&mut self, offset: u64, count: u32, now: Instant) -> Result<(), Errno> {
+        let whole = SERVICE_FILE_HEADER_BYTES + ServiceFileKind::Perform.body_bytes();
+        if self.profile != ServiceProfile::Provider(ServiceId::Volume)
+            || !self.negotiated()
+            || offset != self.journal.position().tail
+            || (count as usize) < whole
+        {
+            return Ok(());
+        }
+        let mut state = self.service.state();
+        let Some((action_id, action)) = state.actions.waiting() else {
+            return Ok(());
+        };
+        let bytes = self.event(0, ServiceFileEvent::Perform { action_id, action })?;
+        match self.journal.prepare(bytes, ROOM) {
+            Ok(event) => event.commit(),
+            // The provider must acknowledge something first.
+            Err(Errno::EAGAIN) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        state.actions.performed();
+        drop(state);
+        self.start_ack_clock(now);
+        Ok(())
+    }
+
+    /// Tell this reader how its action ended, once its journal has room.
+    fn report_action(&mut self, now: Instant) -> Result<bool, Errno> {
+        let mut state = self.service.state();
+        let Some((submission_id, outcome)) = state.actions.result(self.epoch) else {
+            return Ok(false);
+        };
+        let result = ServiceFileEvent::ActionResult {
+            submission_id,
+            outcome,
+        };
+        let bytes = self.event(0, result)?;
+        match self.journal.prepare(bytes, ROOM) {
+            Ok(event) => event.commit(),
+            Err(Errno::EAGAIN) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        state.actions.told(self.epoch);
+        drop(state);
+        self.start_ack_clock(now);
+        Ok(true)
     }
 
     fn announce(&mut self, index: usize, now: Instant) -> Result<bool, Errno> {
@@ -416,6 +530,15 @@ impl ServiceFileExport {
                 ServiceId::Battery if state.battery.published() => {
                     let (revision, state) = state.battery.current();
                     (revision, ServiceFileObject::Battery { generation, state })
+                }
+                ServiceId::Volume if state.volume.published() => {
+                    let (revision, volume) = state.volume.current();
+                    let object = ServiceFileObject::Volume {
+                        generation,
+                        target_generation: state.actions.target(),
+                        state: volume,
+                    };
+                    (revision, object)
                 }
                 _ => return Ok(None),
             }
@@ -504,26 +627,49 @@ impl ServiceFileExport {
                     ServiceProfile::Provider(service) => service.revision(),
                     ServiceProfile::Reader => 1,
                 };
-                let revision = maximum_revision.min(OFFERED_REVISION);
+                let revision = maximum_revision.min(SERVICE_FILE_REVISION);
                 let supported = revision >= minimum_revision.max(oldest);
                 self.negotiate(supported.then_some(revision), submitted, now)?;
+            }
+            ServiceFileCandidate::VolumeAction {
+                target_generation,
+                action,
+            } => {
+                if !self.may_act || !self.speaks(ServiceId::Volume) {
+                    return Err(Errno::EACCES);
+                }
+                // Reserve the receipt first: a refusal must change neither.
+                let receipt = self.journal.prepare(submitted, ROOM)?;
+                let mut state = self.service.state();
+                let HostState {
+                    volume, actions, ..
+                } = &mut *state;
+                let reader = (self.epoch, submit.submission_id);
+                actions.submit(reader, target_generation, action, &volume.current().1, now)?;
+                drop(state);
+                receipt.commit();
+            }
+            ServiceFileCandidate::ActionOutcome { action_id, outcome } => {
+                if !self.negotiated() || self.profile != ServiceProfile::Provider(ServiceId::Volume)
+                {
+                    return Err(Errno::EACCES);
+                }
+                let receipt = self.journal.prepare(submitted, ROOM)?;
+                self.service.state().actions.answer(action_id, outcome)?;
+                receipt.commit();
             }
             snapshot => {
                 let service = match snapshot {
                     ServiceFileCandidate::SystemSnapshot { .. } => ServiceId::System,
                     ServiceFileCandidate::BatterySnapshot { .. } => ServiceId::Battery,
-                    // Revision 3, which is not offered yet.
-                    _ => return Err(Errno::EACCES),
+                    ServiceFileCandidate::VolumeSnapshot { .. } => ServiceId::Volume,
+                    _ => return Err(Errno::EINVAL),
                 };
                 if !self.negotiated() || self.profile != ServiceProfile::Provider(service) {
                     return Err(Errno::EACCES);
                 }
-                let room = JournalBounds {
-                    records: BOUNDS.records - 1,
-                    bytes: BOUNDS.bytes - DEMAND_BYTES,
-                };
                 // Reserve the receipt first: a refusal must change neither.
-                let receipt = self.journal.prepare(submitted, room)?;
+                let receipt = self.journal.prepare(submitted, ROOM)?;
                 let mut services = self.service.state();
                 match snapshot {
                     ServiceFileCandidate::SystemSnapshot {
@@ -538,6 +684,15 @@ impl ServiceFileExport {
                     } => services
                         .battery
                         .submit(self.epoch, demand_generation, state, now)?,
+                    ServiceFileCandidate::VolumeSnapshot {
+                        demand_generation,
+                        state,
+                    } => {
+                        services
+                            .volume
+                            .submit(self.epoch, demand_generation, state, now)?;
+                        services.track();
+                    }
                     _ => return Err(Errno::EINVAL),
                 }
                 drop(services);

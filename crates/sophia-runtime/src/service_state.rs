@@ -9,7 +9,16 @@ use sophia_protocol::service_files::{
     SERVICE_FILE_INTERVAL_MS, SERVICE_FILE_SILENCE_MS, ServiceId, ServiceState,
 };
 
-const INTERVAL: Duration = Duration::from_millis(SERVICE_FILE_INTERVAL_MS as u64);
+/// The least time between two accepted candidates. Volume is quicker, so that a
+/// slider can follow.
+const fn interval(service: ServiceId) -> Duration {
+    match service {
+        ServiceId::System | ServiceId::Battery => {
+            Duration::from_millis(SERVICE_FILE_INTERVAL_MS as u64)
+        }
+        ServiceId::Volume => Duration::from_millis(100),
+    }
+}
 
 /// How long a provider may be silent before its facts are withdrawn, and
 /// before it has failed. A battery changes slowly, and reading it costs power.
@@ -67,6 +76,7 @@ pub enum ServiceHealth {
 
 #[derive(Debug)]
 pub struct GrantedService<T> {
+    interval: Duration,
     silence: Duration,
     failed_silence: Duration,
     locked: bool,
@@ -80,6 +90,7 @@ impl<T: Copy> GrantedService<T> {
     pub fn new(service: ServiceId, locked: bool) -> Self {
         let (silence, failed_silence) = silence(service);
         Self {
+            interval: interval(service),
             silence,
             failed_silence,
             locked,
@@ -171,7 +182,7 @@ impl<T: Copy> GrantedService<T> {
             .ok_or(Errno::ESTALE)?;
         if provider
             .accepted
-            .is_some_and(|at| now.saturating_duration_since(at) < INTERVAL)
+            .is_some_and(|at| now.saturating_duration_since(at) < self.interval)
         {
             return Err(Errno::EAGAIN);
         }

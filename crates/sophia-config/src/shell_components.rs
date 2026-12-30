@@ -99,6 +99,8 @@ pub struct ShellComponentConfig {
     pub transport: ShellTransportSelection,
     /// The services this component may read. It learns of no other.
     pub services: Vec<crate::ServiceName>,
+    /// Those of them that it may also change.
+    pub service_actions: Vec<crate::ServiceName>,
 }
 
 fn invalid(message: &str) -> DesktopProfileError {
@@ -149,6 +151,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     let mut reservation = None;
     let mut transport = None;
     let mut services = None;
+    let mut service_actions = None;
     for child in children.nodes() {
         match child.name().value() {
             "executable" if executable.is_none() => {
@@ -188,6 +191,9 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
             "services" if services.is_none() => {
                 services = Some(crate::service_providers::parse_grants(child)?);
             }
+            "service-actions" if service_actions.is_none() => {
+                service_actions = Some(crate::service_providers::parse_actions(child)?);
+            }
             "gpu" if gpu.is_none() => {
                 if child.ty().is_some()
                     || child.children().is_some()
@@ -214,6 +220,11 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     if role == ShellComponentRole::Descriptor && services.is_some() {
         return Err(invalid("descriptor components cannot read services"));
     }
+    let services = services.unwrap_or_default();
+    let service_actions = service_actions.unwrap_or_default();
+    if service_actions.iter().any(|name| !services.contains(name)) {
+        return Err(invalid("service-actions names a service it cannot read"));
+    }
     Ok(ShellComponentConfig {
         id: id.to_owned(),
         role,
@@ -222,7 +233,8 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
         gpu: gpu.unwrap_or_default(),
         reservation,
         transport: transport.unwrap_or_default(),
-        services: services.unwrap_or_default(),
+        services,
+        service_actions,
     })
 }
 

@@ -197,3 +197,28 @@ fn each_configured_service_has_its_own_provider_and_retries() {
         providers.poll(Instant::now(), &mut auth.coordinator, wake.notifier());
     }
 }
+
+#[test]
+fn a_volume_provider_waits_for_the_sound_server_and_reaches_only_its_directory() {
+    let root = std::env::temp_dir().join(format!("sophia-volume-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let spec = || {
+        let domain =
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ServiceProvider]).unwrap();
+        ProcessLaunchSpec::new("/usr/bin/true").protection_domain(domain)
+    };
+    assert_eq!(volume::grant(spec(), &root), Ok(None));
+    std::fs::write(root.join("native"), []).unwrap();
+    let granted = volume::grant(spec(), &root).unwrap().unwrap();
+    let expected = spec().protection_domain.unwrap();
+    let expected = expected.path(ProtectionPath::read_only(&root)).unwrap();
+    let server = format!("unix:{}", root.join("native").display());
+    assert_eq!(
+        granted,
+        spec()
+            .env("PULSE_SERVER", server)
+            .protection_domain(expected)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

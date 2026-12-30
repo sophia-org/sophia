@@ -13,7 +13,7 @@ The wire contract is unchanged. [API parity](parity/api.md) maps the Rust contro
 Adds host services clients: a provider publishes processor and memory use, or
 battery charge, and a reader receives them (Sophia t110). See the
 [guide](guides/service-session.md). Contract revision 3 adds `volume` and the
-actions that change it. Sophia does not offer that revision yet. `examples/system` prints the figures from a
+actions that change it. `examples/system` prints the figures from a
 program that a namespace recipe started.
 
 Adds `SOPHIA_SF_FOCUSED_LABELS`, the focused-window labels a revision 10 bar

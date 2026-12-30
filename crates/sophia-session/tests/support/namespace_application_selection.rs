@@ -404,6 +404,7 @@ fn only_a_recipe_that_grants_host_services_resolves_to_them() {
         sophia_runtime::service_files::ServiceGrant {
             host: sophia_runtime::service_files::HostServices::new(false),
             services: vec![sophia_protocol::service_files::ServiceId::System],
+            actions: vec![],
         },
     ));
     for (recipe, reads) in [(denied, false), (granted, true)] {

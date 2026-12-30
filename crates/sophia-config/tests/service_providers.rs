@@ -71,7 +71,7 @@ fn a_mistaken_provider_or_grant_refuses_the_profile() {
             "two-providers",
             format!("{PROVIDER}\n{}", PROVIDER.replace("facts", "other")),
         ),
-        ("unknown-service", PROVIDER.replace("system", "volume")),
+        ("unknown-service", PROVIDER.replace("system", "music")),
         ("no-service", PROVIDER.replace(" \"system\"", "")),
         ("bad-identity", PROVIDER.replace("\"facts\"", "\"a.b\"")),
         ("relative", PROVIDER.replace("/opt/facts", "facts")),
@@ -128,4 +128,36 @@ fn a_component_may_read_two_services_from_two_providers() {
         components.service_providers[1].service,
         ServiceName::Battery
     );
+}
+
+#[test]
+fn changing_a_service_needs_a_grant_of_its_own() {
+    let provider = "service-provider \"sound\" \"volume\" { executable \"/opt/sound\"; }";
+    let load = |settings: &str, label: &str| {
+        let body = format!("{PROVIDER}\n{provider}\n{}", component("bar", settings));
+        session(&body, label).map(|loaded| loaded.components.shell_components[0].clone())
+    };
+    let reads = load("services \"volume\"", "volume-read").unwrap();
+    assert_eq!(reads.services, [ServiceName::Volume]);
+    assert_eq!(reads.service_actions, [], "denied unless named");
+    let acts = "services \"volume\"; service-actions \"volume\"";
+    assert_eq!(
+        load(acts, "volume-act").unwrap().service_actions,
+        [ServiceName::Volume]
+    );
+    for (label, settings) in [
+        (
+            "act-unread",
+            "services \"system\"; service-actions \"volume\"",
+        ),
+        ("act-alone", "service-actions \"volume\""),
+        (
+            "act-system",
+            "services \"system\"; service-actions \"system\"",
+        ),
+        ("act-nothing", "services \"volume\"; service-actions"),
+    ] {
+        let error = load(settings, label).expect_err(label);
+        assert!(error.contains("service"), "{label}: {error}");
+    }
 }

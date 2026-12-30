@@ -28,19 +28,27 @@ use crate::launch_authentication::{
 };
 
 mod battery;
+mod volume;
 
 fn service_id(name: ServiceName) -> ServiceId {
     match name {
         ServiceName::System => ServiceId::System,
         ServiceName::Battery => ServiceId::Battery,
+        ServiceName::Volume => ServiceId::Volume,
     }
 }
 
 /// The part of the host services that a configuration names.
-pub(super) fn grant(host: &HostServices, names: &[ServiceName]) -> ServiceGrant {
+pub(super) fn grant(
+    host: &HostServices,
+    services: &[ServiceName],
+    actions: &[ServiceName],
+) -> ServiceGrant {
+    let ids = |names: &[ServiceName]| names.iter().copied().map(service_id).collect();
     ServiceGrant {
         host: host.clone(),
-        services: names.iter().copied().map(service_id).collect(),
+        services: ids(services),
+        actions: ids(actions),
     }
 }
 
@@ -116,6 +124,9 @@ struct ServiceProvider {
     retry: ServiceRetry,
     state: State,
 }
+
+/// How often to look for a sound server that has not started.
+const SOUND_SERVER: Duration = Duration::from_secs(2);
 
 /// The process is dropped, and so reaped, before the thread that holds its lease.
 struct Child {
@@ -264,6 +275,23 @@ impl ServiceProvider {
                     };
                 }
             }
+        }
+        // The sound server may start after Session. That is no failed launch.
+        if self.name == ServiceName::Volume {
+            let granted = match volume::directory() {
+                Some(directory) => volume::grant(spec, &directory),
+                None => Ok(None),
+            };
+            spec = match granted {
+                Ok(Some(spec)) => spec,
+                Ok(None) => return State::Due(now + SOUND_SERVER),
+                Err(error) => {
+                    return match self.failed(&error, now) {
+                        Some(delay) => State::Due(now + delay),
+                        None => State::Stopped,
+                    };
+                }
+            };
         }
         let startup = Startup::new(
             ProcessSupervisor::new(process, spec),

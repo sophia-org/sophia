@@ -1220,9 +1220,25 @@ session {
 }
 ```
 
-The services are `system` and `battery`. Each has its own provider, and a
-component may name both. [Service files](sophia-service-files.md#configuration)
+The services are `system`, `battery` and `volume`. Each has its own provider, and
+a component may name several. [Service files](sophia-service-files.md#configuration)
 lists the errors that refuse a profile. Sophia ships no provider.
+
+Reading `volume` shows a component the names of your sound devices, and a name
+can include a person's, such as "Alex's headphones". Changing the volume needs a
+second permission:
+
+```kdl
+shell-component "panel" "bar" {
+    executable "/absolute/path/to/bar-client"
+    services "volume"
+    service-actions "volume"
+}
+```
+
+The component can then set the level, mute, and choose the default speaker or
+microphone while the screen is unlocked. Session does not check that a click
+caused it.
 
 A desktop may select a bar and an application launcher independently:
 

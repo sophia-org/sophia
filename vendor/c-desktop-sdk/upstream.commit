@@ -1,14 +1,14 @@
-tree 532b8d3eea5df344cfd04416aeb1d52c51622ea1
-parent d4bcb6575b1f3a54930d9a02c2b0e2bd0b7568c6
-author Mason Austin Green <mason@greenm01.net> 1798646240 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798646240 -0500
+tree 12b704f6de3ff79d99cf30715b3d2cf3dfe1f2db
+parent 51785ab9fcba5729973c4d10c227f8870f78c095
+author Mason Austin Green <mason@greenm01.net> 1798647728 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798647728 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUp4BsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJd+wD/eHjxUOP8h81DBLMWnNQD
- gvEMsU4CJFFWaP7xqN75r2wBAJXJOpxtRbiqOSE1b0MUlNlgMNHEwmkX9zUDl/7s
- 5nEL
- =Kpf0
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazUvsRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLV5wEAriF9tSft61QLVKB8RlQs
+ sFiN5Y98mqRNLnUOqqdahRAA/1RECfgT7+6T4WuREXDBIqZbJWUXT9R07KRxe/wW
+ C18K
+ =KeUy
  -----END PGP SIGNATURE-----
 
-Document the volume service and its actions (t110)
+Follow the service contract now that Session offers revision 3 (t110)

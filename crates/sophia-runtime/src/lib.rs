@@ -65,6 +65,7 @@ pub mod provision;
     all(target_os = "macos", feature = "experimental-private-wm-test")
 ))]
 mod role_endpoint;
+mod service_actions;
 pub mod service_files;
 pub mod service_state;
 mod session;

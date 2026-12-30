@@ -17,13 +17,21 @@ fn main() {
         assert!(fd > 2);
         use std::{io::Write, os::unix::net::UnixStream};
         let mut role = UnixStream::from(sophia_linux_peer::duplicate_inherited_fd(fd).unwrap());
-        let lookup = procage::macos::testing::mach_lookup("com.apple.PowerManagement.control");
-        role.write_all(&[u8::from(lookup == 0)]).unwrap();
+        let found = [
+            "com.apple.PowerManagement.control",
+            "com.apple.audio.audiohald",
+        ]
+        .map(|port| u8::from(procage::macos::testing::mach_lookup(port) == 0));
+        role.write_all(&found).unwrap();
         return;
     }
 
     let program = std::env::current_exe().unwrap().canonicalize().unwrap();
-    for (service, expected) in [(ServiceId::System, 0), (ServiceId::Battery, 1)] {
+    for (service, expected) in [
+        (ServiceId::System, [0, 0]),
+        (ServiceId::Battery, [1, 0]),
+        (ServiceId::Volume, [0, 1]),
+    ] {
         let spec = ProcessLaunchSpec::new(&program)
             .process_group()
             .protection_domain(ProtectionDomainSpec::procage_service(service));
@@ -32,11 +40,11 @@ fn main() {
         let mut role = supervisor.start_with_private_role(channel).unwrap();
         role.set_nonblocking(false).unwrap();
         role.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let mut result = [2];
+        let mut result = [2; 2];
         let read = role.read_exact(&mut result);
         supervisor.terminate().unwrap();
         read.unwrap();
-        assert_eq!(result, [expected], "{service:?} power lookup");
+        assert_eq!(result, expected, "{service:?} power and audio lookups");
     }
-    println!("power service denied to system and available to battery");
+    println!("battery alone reaches power, and volume alone reaches audio");
 }

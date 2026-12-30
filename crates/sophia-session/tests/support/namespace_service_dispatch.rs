@@ -133,6 +133,7 @@ fn a_c_program_reads_what_its_recipe_grants_and_only_while_it_does() {
             ServiceGrant {
                 host: service.clone(),
                 services: vec![ServiceId::System],
+                actions: vec![],
             },
             f.wake.notifier(),
         )

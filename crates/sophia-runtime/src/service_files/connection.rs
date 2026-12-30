@@ -106,6 +106,17 @@ pub struct ServiceReader {
 pub struct ServiceGrant {
     pub host: HostServices,
     pub services: Vec<ServiceId>,
+    /// Those of them whose actions may be used. A recipe grants none.
+    pub actions: Vec<ServiceId>,
+}
+
+impl ServiceGrant {
+    pub fn access(&self) -> ServiceAccess {
+        ServiceAccess::Reader {
+            services: self.services.clone(),
+            actions: self.actions.clone(),
+        }
+    }
 }
 
 impl ServiceGrant {
@@ -124,7 +135,7 @@ impl ServiceGrant {
             .map_err(|_| io::Error::other("service reader capacity"))?;
         let connection = ServiceConnection::adopt(
             stream,
-            &ServiceAccess::Reader(self.services.clone()),
+            &self.access(),
             ServiceFileLimits::default(),
             self.host.clone(),
             launch.as_mut(),

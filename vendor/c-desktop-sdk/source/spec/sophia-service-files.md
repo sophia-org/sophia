@@ -14,7 +14,6 @@ reports processor, memory and swap use, and `battery`, which revision 2
 [adds](notes/decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
 Revision 3 adds `volume` and the first [actions](#actions), for the reasons in
 its [decision](notes/decisions/v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md).
-**Revision 3 has a layout and a codec only. Session offers revision 2.**
 
 No revision changes a record of an earlier one. A client that negotiates an
 older revision keeps every rule it had. Text that names no revision applies to
