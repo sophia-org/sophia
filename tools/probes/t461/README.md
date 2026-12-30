@@ -205,19 +205,28 @@ the `t461_slot` configuration and the guest ABI library. The same binary
 runs the protected client with a different test selector. The runner
 installs nothing outside the temporary guest image.
 
-Expect four authenticated application launches, seven complete transfers
-and a cancellation during the eighth. A fresh leaf must contain the
-wrapper before exec and the client before handoff. Each launch must
-preserve a reader, reap the client, empty its group and keep the queue
-charged through the last writer. Two additional setups end before binding.
-A seventh creation must fail. Require exactly one passing parent test and
-the final confirmation from guest PID 1.
+Expect six authenticated launches, ten complete transfers and two
+unfinished frames. Check the old pixels and the remaining image debit
+after the client exits, its leaf empties and the writer retires. Require
+a zero balance only after the reader drops. A seventh creation must fail.
+Require one passing parent test and the final confirmation from guest
+PID 1.
+
+The worker uses its ordinary listener and poll loop. During the fourth
+launch, pause the copy after the first 64 KiB of frame two. The same
+worker must negotiate a fresh 9P connection. Another worker must serve
+and retire the fifth application before the fourth loses its grant.
+The final client withholds the suffix until the original two-second
+deadline. Require expiry without publication and refusal of the late
+suffix. The test allows less than 500 ms for the owner to observe and
+close an expired transfer, and at most 256 visits during the wait.
+Neither tolerance extends the deadline.
 
 The application uses the existing 9P login, image channel and Configure
 exchange. A fixture socket on standard output passes the writer once
 and coordinates the turns. Only the fixed slot carries pixels. The test
-drives the connection's poll loop and supplies display decisions. See
-[the joined results](../../../docs/notes/investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#application-dispatch-through-a-fixed-slot)
+supplies grant policy, offers, revocation order and display decisions.
+See [the worker results](../../../docs/notes/investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#progress-on-the-application-worker)
 for what remains open before host qualification.
 
 ## Linux guest launch limits

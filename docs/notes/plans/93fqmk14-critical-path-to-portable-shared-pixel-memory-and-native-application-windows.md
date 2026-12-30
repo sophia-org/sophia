@@ -699,10 +699,24 @@ passed in the guest with the authenticated application supplying the
 pixels. Revoking a grant during a held copy also kept the old frame.
 The [guest limits](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#accounting-for-the-joined-guest)
 bound the task making accepted copies and the total claims per binding.
-Step 6 still needs a deployable bound on refused calls, descriptor
-references, wakeups and overlapping cleanup. Repeat the publication
-checks under the ordinary service scheduler. Keep SDK numbers and
-defaults unchanged until that gate passes.
+
+**2026-12-29, ordinary service.** [Six protected applications](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#progress-on-the-application-worker)
+repeated the publication checks, including a second application
+making progress during a stalled copy. A silent client kept its
+writer through expiry. The [accounting checks](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-active-applications)
+separate the reader's last debit from the writer's retirement.
+Step 6 still needs a deployable bound on refused calls, file references,
+wakeups and overlapping cleanup. Keep SDK numbers and defaults unchanged
+until the host passes.
+
+For step 7 count one source per funded shell target. Keep the
+[tested limits](../investigations/7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#sources-and-storage)
+of 16 per component and 32 across Session, including replacements,
+within a separate 64 MiB account. This settles the private policy
+decision. Carry it into the next coordinated contract and SDK update.
+Repeat the limits on the qualified carrier alongside the full t448
+workload and revision 10. The frozen version 1 contract and both SDK
+pins stay unchanged for this experiment.
 
 #### Earlier trials
 

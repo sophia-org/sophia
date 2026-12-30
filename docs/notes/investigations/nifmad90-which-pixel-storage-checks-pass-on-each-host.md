@@ -13,8 +13,8 @@ On 2026-12-29 the [single-writer result](#one-writer-with-default-socket-setting
 ruled out the current Unix stream reservation on Crunch. Keep revision
 18 for conformance. The [Linux guest](#protected-copy-slots-in-a-linux-guest)
 passed the native slot, cancellation and last-writer controls. The
-[authenticated application](btvms1il-when-a-native-window-stops-sending-pixels.md#application-dispatch-through-a-fixed-slot)
-also passed those publication checks with a real fixed slot. Step 6
+[application workers](#two-active-applications)
+also passed the overlap and quiet deadline checks. Step 6
 still needs a whole-path cost bound on a deployable carrier. No host
 qualifies.
 
@@ -656,6 +656,36 @@ gate closed.
 
 See `source461/join461/REPLAY.md` under [Evidence](#evidence) for the
 guest boots, the separate portable checks and the transcript controls.
+
+### Two active applications
+
+Two further boots on 2026-12-29 ran [the ordinary service loop](btvms1il-when-a-native-window-stops-sending-pixels.md#progress-on-the-application-worker)
+with a guest-only copy adapter. All six creation credits now went to
+authenticated launches. The seventh creation still failed. The static
+lane sizes did not change.
+
+| Check | Result in each boot |
+| --- | --- |
+| Before creating a writer | One byte short of the resident grant failed. A separate supplied backing receipt one byte short also failed. The account returned to zero. |
+| Shared application parent | The fourth and fifth grants used 15,884,288 bytes together. After the fifth retired, the fourth still owed 7,942,144. |
+| Slot readiness | Four grants had 122 ready chunks each. Two had 62 each. Poll observed all 612 transitions and one deliberately paused copy. |
+| Retirement | Each launch still owed 3,936,256 bytes for its reader after the queue retired. The last image drop and disposal returned the balance to zero. |
+
+The owner registers before inspecting both lanes. A ready chunk stays
+readable through a partial take. Each successful single-task copy
+issues one readiness notification. The paused copy has a separate
+priority indication. While it is held the other worker asks only
+for data. Empty checks include the interval after reap with the alias
+open. These counts record distinct transitions observed by poll.
+They cannot distinguish a wake from a timeout rescan or prove a
+scheduling bound.
+
+The 122 or 63 claim limits count admitted calls. Work on refused
+calls, file references in transit and deferred destruction still
+lack a complete reservation. This guest driver runs only from the
+disposable boot image. There is no corresponding installed adapter.
+The full host claim remains closed. See `source461/service461/REPLAY.md`
+under [Evidence](#evidence) for the inputs and transcript controls.
 
 ## Resident panel replacement on Crunch
 

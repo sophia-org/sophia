@@ -447,6 +447,8 @@ fn window_child(name: &str, test: &str) -> (Bootstrap, ProcessLaunchSpec) {
 fn image_host(engine: sophia_runtime::EngineInstance) -> super::image_service::ImageHost {
     use super::image_budget::{ImageBudget, LAUNCH_ACCOUNT_BYTES};
     super::image_service::ImageHost {
+        #[cfg(t461_slot)]
+        trial: None,
         grant: super::images::tests::grant(),
         programs: super::reviewed_programs::ReviewedPrograms::new(&[]),
         account: ImageBudget::new(LAUNCH_ACCOUNT_BYTES),
@@ -920,7 +922,7 @@ fn a_completed_transfer_cannot_outlive_its_recipe_or_configure() {
 #[ignore = "only guest PID 1 supplies the copy device"]
 fn guest_fixed_slot_publication() {
     use crate::namespace_launch::dispatch::transfer::Case::*;
-    use t461_slot::{CREATE, Key, REVOKE, groups};
+    use t461_slot::{CREATE, Key, groups};
     assert_eq!(
         std::fs::read_link("/proc/self/fd/0").unwrap(),
         std::path::Path::new("/dev/t461-copy")
@@ -928,20 +930,12 @@ fn guest_fixed_slot_publication() {
     groups::parent_limits();
     println!("\nslot dispatch pool=139264 attempts=6");
     let parent = super::image_budget::ImageBudget::new(super::image_budget::ALL_APPLICATIONS_BYTES);
-    for case in [Current, Superseded, Revoked, Interrupted] {
+    for case in [Current, Superseded, Revoked, Interrupted, Silent] {
         exercise_publication(case, &parent);
         assert_eq!(parent.used(), 0);
     }
-    // Two setups abandoned before binding. Even clean retirements
-    // cannot replenish the guest's six creation credits.
-    for epoch in 5..=6 {
-        let key = Key(0, epoch);
-        let file = key.create();
-        assert_eq!(key.control(REVOKE), 0);
-        key.cannot_retire();
-        drop(file);
-        key.retire();
-    }
+    // The interrupted case launched a second application while the first
+    // was stalled. Even clean retirements cannot replenish six credits.
     assert_eq!(
         Key(0, 7).issue(CREATE, 0, 0, 0).unwrap_err().raw_os_error(),
         Some(22)
@@ -969,6 +963,8 @@ fn exercise_publication(
             Superseded => ("/cg/lab/p2", "superseded"),
             Revoked => ("/cg/lab/p3", "revoked"),
             Interrupted => ("/cg/lab/p4", "interrupted"),
+            Neighbour => ("/cg/lab/p5", "neighbour"),
+            Silent => ("/cg/lab/p6", "silent"),
         };
         let (owner, peer) = std::os::unix::net::UnixDatagram::pair().unwrap();
         let launch = ProcessLaunchSpec::new("/usr/bin/slot-child")
@@ -989,12 +985,6 @@ fn exercise_publication(
             owner,
         )
     };
-    let index = running
-        .endpoints
-        .iter()
-        .position(|e| e.listener.endpoint.endpoint.service == reference)
-        .unwrap();
-    let endpoint = running.endpoints.remove(index);
     let pid = running.peer_id().unwrap();
     #[cfg(t461_slot)]
     let (launch, receipt) = {
@@ -1014,44 +1004,93 @@ fn exercise_publication(
     let wrapper = sophia_linux_peer::child_exit_handle(running.process_id().unwrap()).unwrap();
     let account = host.account.clone();
     let wake = f.wake.notifier();
-    let (complete, ready) = std::sync::mpsc::sync_channel(1);
-    let (release, revoked) = std::sync::mpsc::sync_channel(1);
-    let worker = std::thread::spawn(move || {
-        crate::namespace_launch::dispatch::transfer::run(
-            endpoint,
-            pid,
-            host,
-            wake,
-            deadline,
-            #[cfg(not(t461_slot))]
-            case,
-            #[cfg(t461_slot)]
-            launch,
-            || {
-                complete.send(()).unwrap();
-                revoked
-                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                    .unwrap();
-            },
-        );
-    });
-    let mut withdrew = false;
-    while !worker.is_finished() {
-        assert!(Instant::now() < deadline, "recipe transfer");
-        f.auth.tick();
-        if ready.try_recv().is_ok() {
-            assert!(!withdrew);
-            use rustix::event::{PollFd, PollFlags, Timespec, poll};
-            let mut fds = [PollFd::new(&wrapper, PollFlags::IN)];
-            assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 0);
-            running.names.as_mut().unwrap().revoke_grants();
-            withdrew = true;
-            release.send(()).unwrap();
+    #[cfg(t461_slot)]
+    let previous = {
+        use crate::namespace_launch::dispatch::transfer::{Case, service, slot};
+        use t461_slot::{COPYING, STATUS};
+        let (windows, signals) = service::setup(host, launch, pid, deadline);
+        running
+            .serve_application(&reference, windows, wake)
+            .unwrap();
+        let mut withdrew = false;
+        while !running.services[0].finished() {
+            assert!(Instant::now() < deadline, "application worker");
+            f.auth.tick();
+            if let Ok(held) = signals.revoke.try_recv() {
+                assert!(!withdrew);
+                if let Some(key) = held {
+                    let view = running.names.as_ref().unwrap().current().unwrap();
+                    service::check_sibling(key, view.directory());
+                    assert_eq!(case, Case::Interrupted);
+                    assert_eq!(parent.used(), slot::TOTAL);
+                    // A separate worker selects both frames for display
+                    // and retires while the first copy is still held.
+                    exercise_publication(Case::Neighbour, parent);
+                    assert_eq!(key.control(STATUS), COPYING);
+                    assert_eq!(parent.used(), slot::TOTAL);
+                    println!(
+                        "slot overlap held=4 neighbour=5 retired=5 remaining={}",
+                        slot::TOTAL
+                    );
+                }
+                if case == Case::Neighbour {
+                    assert_eq!(parent.used(), 2 * slot::TOTAL);
+                    println!("slot shared epoch=5 parent={}", parent.used());
+                }
+                service::check_live(&wrapper);
+                running.names.as_mut().unwrap().revoke_grants();
+                withdrew = true;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
-        std::thread::sleep(Duration::from_millis(1));
+        assert!(!running.services[0].failed());
+        assert!(withdrew);
+        signals.done.try_recv().unwrap()
+    };
+    #[cfg(not(t461_slot))]
+    {
+        let index = running
+            .endpoints
+            .iter()
+            .position(|e| e.listener.endpoint.endpoint.service == reference)
+            .unwrap();
+        let endpoint = running.endpoints.remove(index);
+        let (complete, ready) = std::sync::mpsc::sync_channel(1);
+        let (release, revoked) = std::sync::mpsc::sync_channel(1);
+        let worker = std::thread::spawn(move || {
+            crate::namespace_launch::dispatch::transfer::run(
+                endpoint,
+                pid,
+                host,
+                wake,
+                deadline,
+                case,
+                || {
+                    complete.send(()).unwrap();
+                    revoked
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .unwrap();
+                },
+            );
+        });
+        let mut withdrew = false;
+        while !worker.is_finished() {
+            assert!(Instant::now() < deadline, "recipe transfer");
+            f.auth.tick();
+            if ready.try_recv().is_ok() {
+                assert!(!withdrew);
+                use rustix::event::{PollFd, PollFlags, Timespec, poll};
+                let mut fds = [PollFd::new(&wrapper, PollFlags::IN)];
+                assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 0);
+                running.names.as_mut().unwrap().revoke_grants();
+                withdrew = true;
+                release.send(()).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        worker.join().unwrap();
+        assert!(withdrew);
     }
-    worker.join().unwrap();
-    assert!(withdrew);
     #[cfg(not(t461_slot))]
     assert_eq!(account.used(), 0);
     #[cfg(t461_slot)]
@@ -1068,6 +1107,6 @@ fn exercise_publication(
     }
     drop(running);
     #[cfg(t461_slot)]
-    receipt.finish(group, &account);
+    receipt.finish(group, &account, previous);
     f.reclaimed();
 }

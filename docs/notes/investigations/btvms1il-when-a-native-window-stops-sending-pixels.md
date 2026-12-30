@@ -189,14 +189,55 @@ separately. The first development run delivered the current frames but
 lost the child test output during exit. Keeping the output socket open
 through reap and ordering the last read resolved that failure.
 
+## Progress on the application worker
+
+On 2026-12-29 two fresh boots of the [diskless guest](../../../tools/probes/t461/README.md#application-dispatch-in-the-guest)
+ran six protected applications each. The first three repeated the
+current, superseded and revoked cases above. This time Session ran
+`serve_application`, accepted the connections and polled them on its
+ordinary workers. The guest adapter attached to the connection with
+the image channel. Each visit could consume one 64 KiB chunk at most.
+
+The fourth client delivered frame one and the first 65,536 bytes of
+frame two, including the 16-byte header. The driver held the next
+submission in `COPYING`. Two checks ran inside that interval.
+
+1. A new connection to the same listener completed 9P2000.L version
+   negotiation. It received no image channel. This checks service on
+   the same worker through the version reply only.
+2. A fifth application logged in, supplied two complete frames and
+   retired. The Engine queue selected both frames in order. This
+   application had its own recipe fixture, worker and Engine instance.
+   The two applications shared the slot pool and parent account.
+
+The fourth client still held the copy. The owner revoked the grant
+before the deadline. The late copy returned `ECANCELED`. The client
+kept frame one. The sixth client stopped after the same prefix and
+kept its writer open. The owner closed the empty lane on the first
+visit at or after the original two-second deadline. The two runs took
+99 visits each during the wait. The owner confirmed closure 10,441
+and 14,110 microseconds after expiry. Only then did the child submit
+the suffix. It received `ECANCELED`.
+
+Each boot yielded ten complete transfers and eight queue selections.
+The owner refused reuse of frame one's destination for a third frame
+while a reader held it. Every original reader survived application
+exit and writer retirement with its bytes intact. See [the charges and
+readiness checks](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#two-active-applications).
+
+The guest supplies the offers, turn permits and display decisions.
+The primary parks before ordered revocation and drops its poll
+interests. At removal the test checks the stale login while it can
+still inspect the Configure. This leaves spontaneous revocation,
+two authenticated draws on a single worker, physical scanout and
+the public protocol unproved.
+
 ## Current resumption
 
 For [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461),
-keep the publication controls when the ordinary service loop schedules
-the copy. Exercise revocation while other clients remain active and
-bound refused calls, wakeups and deferred cleanup. This trial orders
-the final checks and revocation. It establishes no atomic guarantee
-against simultaneous revocation, host qualification or scanout result.
+keep these controls when testing a deployable carrier. Require an
+enforced bound for refused entries, aliases in transit, wakeups and
+deferred cleanup before assigning a capability.
 
 For [t466](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466),
 use the request, receive and publication steps in `check_repair` for the

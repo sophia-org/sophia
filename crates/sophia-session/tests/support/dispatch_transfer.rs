@@ -1,6 +1,6 @@
 //! Real recipe login and window dispatch with a private copy input.
-//! This test owns the poll loop so it can pause between receipt and
-//! publication. There is no transfer capability on the application wire.
+//! The supplied input uses a manual loop. The guest uses the application
+//! worker. There is no transfer capability on the application wire.
 #![cfg(test)]
 use super::*;
 use crate::namespace_launch::{
@@ -21,6 +21,9 @@ use std::io;
 use std::io::{Cursor, IoSliceMut, Read};
 
 #[cfg(t461_slot)]
+#[path = "dispatch_service.rs"]
+pub(in crate::namespace_launch) mod service;
+#[cfg(t461_slot)]
 #[path = "dispatch_slot.rs"]
 pub(in crate::namespace_launch) mod slot;
 #[cfg(t461_slot)]
@@ -33,6 +36,17 @@ pub(in crate::namespace_launch) enum Case {
     Revoked,
     #[cfg(t461_slot)]
     Interrupted,
+    #[cfg(t461_slot)]
+    Neighbour,
+    #[cfg(t461_slot)]
+    Silent,
+}
+
+#[cfg(t461_slot)]
+impl Case {
+    fn replaces(self) -> bool {
+        matches!(self, Self::Current | Self::Neighbour)
+    }
 }
 
 #[cfg(not(t461_slot))]
@@ -65,23 +79,27 @@ fn picture(frame: u64) -> Vec<u8> {
     bytes
 }
 
-struct Trial {
-    live: Box<NativeConnection>,
+struct Trial<'a> {
+    live: &'a mut NativeConnection,
+    #[cfg(not(t461_slot))]
     link: ImageLink,
     grant: PixelGrant,
     window: WindowName,
     surface: SurfaceId,
     admission: ClientAdmissionContext,
+    #[cfg(not(t461_slot))]
     deadline: Instant,
 }
 
+#[cfg(not(t461_slot))]
 fn pump(live: &mut NativeConnection, deadline: Instant) {
     assert!(Instant::now() < deadline, "application dispatch");
     assert!(live.poll().unwrap());
     std::thread::sleep(Duration::from_millis(1));
 }
 
-impl Trial {
+impl Trial<'_> {
+    #[cfg(not(t461_slot))]
     fn configure(&mut self, serial: u64) {
         assert!(self.link.send(ImageCommand::Configure {
             window: self.window,
@@ -89,7 +107,7 @@ impl Trial {
             scale: 120
         }));
         loop {
-            pump(&mut self.live, self.deadline);
+            pump(self.live, self.deadline);
             let (files, id) = self.live.windows.files();
             if files
                 .files()
@@ -210,11 +228,8 @@ impl Lane {
             driver,
         }
     }
-    fn receive(&mut self, trial: &mut Trial, serial: u64, frame: u64) {
-        trial.check(serial).unwrap();
-        self.serial = serial;
-        let now = Instant::now();
-        let offer = Offer {
+    fn offer(frame: u64, now: Instant) -> Offer {
+        Offer {
             layout: WindowImageLayout {
                 frame,
                 size: Size {
@@ -231,7 +246,13 @@ impl Lane {
                 height: SIZE.1 as i32,
             },
             deadline: now + Duration::from_secs(2),
-        };
+        }
+    }
+    fn receive(&mut self, trial: &mut Trial, serial: u64, frame: u64) {
+        trial.check(serial).unwrap();
+        self.serial = serial;
+        let now = Instant::now();
+        let offer = Self::offer(frame, now);
         assert_eq!(self.rx.begin(self.scope, offer, now).unwrap().bytes, BYTES);
         #[cfg(t461_slot)]
         self.driver
@@ -241,14 +262,14 @@ impl Lane {
     }
 }
 
+#[cfg(not(t461_slot))]
 pub(in crate::namespace_launch) fn run(
     endpoint: ClientEndpoint,
     pid: u32,
     host: ImageHost,
     wake: sophia_wake::Notifier,
     deadline: Instant,
-    #[cfg(not(t461_slot))] case: Case,
-    #[cfg(t461_slot)] launch: slot::Launch,
+    case: Case,
     revoke: impl FnOnce(),
 ) {
     let engine = host.engine;
@@ -295,7 +316,7 @@ pub(in crate::namespace_launch) fn run(
     let grant = live.images.as_ref().unwrap().0.trial_grant();
     let pidfd = sophia_linux_peer::child_exit_handle(pid).unwrap();
     let mut trial = Trial {
-        live,
+        live: &mut live,
         link: images,
         grant,
         window,
@@ -306,13 +327,7 @@ pub(in crate::namespace_launch) fn run(
     trial.configure(1);
     let mut queue = WindowImageQueue::new(engine);
     queue.open(surface);
-    #[cfg(t461_slot)]
-    let case = launch.case;
-    let mut lane = Lane::new(
-        &mut trial,
-        #[cfg(t461_slot)]
-        launch,
-    );
+    let mut lane = Lane::new(&mut trial);
     lane.receive(&mut trial, 1, 1);
     trial.publish(&mut lane, &mut queue).unwrap();
     let held = queue.use_next(surface, true).unwrap();
@@ -327,7 +342,7 @@ pub(in crate::namespace_launch) fn run(
     }
     trial.configure(4);
     loop {
-        pump(&mut trial.live, deadline);
+        pump(trial.live, deadline);
         if let Ok((client, ImageEvent::Opened(other, sibling))) = trial.link.events.try_recv() {
             assert_eq!(client, admission);
             assert_ne!(other, window);
@@ -364,18 +379,6 @@ pub(in crate::namespace_launch) fn run(
             revoke();
             id
         }
-        #[cfg(t461_slot)]
-        Case::Interrupted => {
-            revoke();
-            assert_eq!(trial.check(4), Err(Refused::Login(Errno::ESTALE)));
-            lane.rx.close();
-            lane.driver.cancel();
-            assert_eq!(
-                trial.publish(&mut lane, &mut queue),
-                Err(Refused::Login(Errno::ESTALE))
-            );
-            id
-        }
         Case::Revoked => {
             revoke();
             let (files, connection) = trial.live.windows.files();
@@ -392,8 +395,6 @@ pub(in crate::namespace_launch) fn run(
             id
         }
     };
-    #[cfg(t461_slot)]
-    lane.driver.child_ready(deadline);
     // The client is still present. Peer exit cannot explain refusal.
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
@@ -402,9 +403,4 @@ pub(in crate::namespace_launch) fn run(
     assert!(queue.use_next(surface, true).is_none());
     assert_eq!(queue.current(surface).unwrap().id(), expected);
     assert_eq!(held.image.bytes(), picture(1));
-    #[cfg(t461_slot)]
-    println!(
-        "slot authority case={case:?} peer=live previous=held current={}",
-        expected.frame
-    );
 }

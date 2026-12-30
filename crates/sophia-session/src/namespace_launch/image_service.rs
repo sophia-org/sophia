@@ -33,6 +33,8 @@ const ACCEPT_PAUSE: Duration = Duration::from_millis(10);
 /// What the images of one launch need from Session's owner.
 #[derive(Clone)]
 pub struct ImageHost {
+    #[cfg(all(test, t461_slot))]
+    pub(super) trial: Option<super::dispatch::transfer::service::Setup>,
     /// Its limits. Each connection gets epochs of its own.
     pub grant: PixelGrant,
     /// Only these programs get images.
@@ -83,6 +85,8 @@ impl ImageHost {
         Some(Self {
             grant,
             programs,
+            #[cfg(all(test, t461_slot))]
+            trial: None,
             account: ImageBudget::new(ALL_APPLICATIONS_BYTES),
             engine,
             surface: Arc::new(move || SurfaceId::new(next.fetch_add(1, Ordering::Relaxed), 1)),

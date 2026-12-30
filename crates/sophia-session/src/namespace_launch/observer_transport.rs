@@ -94,6 +94,8 @@ impl Listener {
                 #[cfg(not(feature = "portal-transport"))]
                 Connection::Portal(_) => false,
                 Connection::Application(_) => false,
+                #[cfg(all(test, t461_slot))]
+                Connection::Trial(_) => false,
             });
             if let Some(connection) = matching.next()
                 && matching.next().is_none()
@@ -109,6 +111,8 @@ impl Listener {
                     #[cfg(not(feature = "portal-transport"))]
                     Connection::Portal(_) => {}
                     Connection::Application(_) => {}
+                    #[cfg(all(test, t461_slot))]
+                    Connection::Trial(_) => {}
                 }
             }
         }

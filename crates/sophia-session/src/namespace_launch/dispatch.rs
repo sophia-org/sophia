@@ -76,6 +76,8 @@ impl NativeConnection {
     }
 }
 enum Connection {
+    #[cfg(all(test, t461_slot))]
+    Trial(Box<transfer::service::Service>),
     Inspection(InspectionConnection),
     Portal(PortalClientConnection),
     Application(Box<NativeConnection>),
@@ -185,11 +187,20 @@ impl Owner {
                     .send(link)
                     .map_err(|_| std::io::Error::other("no taker for application input"))?;
                 wake.notify();
-                Ok(Connection::Application(Box::new(NativeConnection {
+                let connection = Box::new(NativeConnection {
                     windows: serving,
                     #[cfg(target_os = "linux")]
                     images,
-                })))
+                });
+                #[cfg(all(test, t461_slot))]
+                if connection.images.is_some()
+                    && let Some(setup) = windows.host.as_ref().and_then(|h| h.trial.as_ref())
+                {
+                    return Ok(Connection::Trial(
+                        setup.attach(connection, from.grant.clone()),
+                    ));
+                }
+                Ok(Connection::Application(connection))
             }
         }
     }
@@ -200,6 +211,8 @@ impl Connection {
             Self::Inspection(connection) => connection.poll_fds(),
             Self::Portal(connection) => connection.poll_fds(),
             Self::Application(connection) => connection.poll_fds(),
+            #[cfg(all(test, t461_slot))]
+            Self::Trial(connection) => connection.poll_fds(),
         }
     }
     fn poll(&mut self) -> std::io::Result<bool> {
@@ -207,6 +220,8 @@ impl Connection {
             Self::Inspection(connection) => connection.poll(),
             Self::Portal(connection) => connection.poll(),
             Self::Application(connection) => connection.poll(),
+            #[cfg(all(test, t461_slot))]
+            Self::Trial(connection) => connection.poll(),
         }
     }
 }

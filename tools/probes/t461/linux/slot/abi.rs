@@ -15,6 +15,7 @@ pub const REVOKE: u64 = 0xe106;
 pub const RESUME: u64 = 0xe107;
 pub const RETIRE: u64 = 0xe108;
 const SUBMIT: u64 = 0xe109;
+pub const STATS: u64 = 0xe10a;
 pub const EMPTY: usize = 3;
 pub const COPYING: usize = 4;
 pub const READY: usize = 5;
@@ -59,7 +60,7 @@ impl Key {
     pub fn issue(self, op: u64, frame: u64, offset: u64, size: u64) -> io::Result<usize> {
         assert!(matches!(
             op,
-            CREATE | BIND | ARM | TAKE | STATUS | REVOKE | RESUME | RETIRE
+            CREATE | BIND | ARM | TAKE | STATUS | REVOKE | RESUME | RETIRE | STATS
         ));
         self.args(frame, offset, size).call(0, op)
     }

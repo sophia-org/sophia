@@ -7,6 +7,7 @@
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/pid.h>
+#include <linux/poll.h>
 #include <linux/sched/signal.h>
 #include <linux/uaccess.h>
 #include <linux/wait.h>
@@ -17,7 +18,7 @@
 
 /* Private test calls. The control descriptor stays with the trusted owner.
  * Each writer refers to exactly one lane until its last file release. */
-enum { CREATE = 0xe101, BIND, ARM, TAKE, STATUS, REVOKE, RESUME, RETIRE, SUBMIT };
+enum { CREATE = 0xe101, BIND, ARM, TAKE, STATUS, REVOKE, RESUME, RETIRE, SUBMIT, STATS };
 struct request {
 	u64 index, epoch, frame, offset, size;
 };
@@ -32,7 +33,11 @@ struct lane {
 	struct pid *peer, *caller;
 	enum state state;
 	bool hold, released, leased, single;
-	u32 remaining;
+	u8 remaining;
+	bool holding, observed;
+	struct {
+		u8 ready, seen_ready, holds, seen_holds;
+	} stats;
 	u64 epoch, frame, offset, left;
 	size_t first, end;
 	u8 data[CAP];
@@ -40,15 +45,64 @@ struct lane {
 
 static struct lane lanes[SLOTS];
 static DEFINE_MUTEX(owner_lock);
+static DECLARE_WAIT_QUEUE_HEAD(owner_wait);
 static unsigned int created;
 static atomic_t opened = ATOMIC_INIT(0);
+
+/* One trusted poller for both lanes. Count a transition only on its
+ * first matching poll, even if TAKE leaves a tail or skips polling. */
+static __poll_t owner_poll(struct file *file, poll_table *wait)
+{
+	__poll_t mask = 0, requested = poll_requested_events(wait);
+	unsigned int i;
+
+	poll_wait(file, &owner_wait, wait);
+	for (i = 0; i < SLOTS; i++) {
+		struct lane *p = &lanes[i];
+
+		spin_lock(&p->lock);
+		if (p->single && p->state == READY) {
+			mask |= EPOLLIN;
+			if (!p->observed && (requested & EPOLLIN)) {
+				p->observed = true;
+				p->stats.seen_ready++;
+			}
+		} else if (p->single && p->state == COPYING && p->holding) {
+			mask |= EPOLLPRI;
+			if (!p->observed && (requested & EPOLLPRI)) {
+				p->observed = true;
+				p->stats.seen_holds++;
+			}
+		}
+		spin_unlock(&p->lock);
+	}
+	return mask;
+}
+
+/* Announce only a validated hold. RESUME can precede the actual wait. */
+static bool wait_for_resume(struct lane *p)
+{
+	bool notify;
+
+	spin_lock(&p->lock);
+	notify = p->single && p->state == COPYING;
+	if (notify) {
+		p->holding = true;
+		p->observed = false;
+		p->stats.holds++;
+	}
+	spin_unlock(&p->lock);
+	if (notify)
+		wake_up_interruptible_poll(&owner_wait, EPOLLPRI);
+	return wait_event_timeout(p->barrier, !READ_ONCE(p->hold), 10 * HZ);
+}
 
 static long submit(struct file *file, unsigned int op, unsigned long arg)
 {
 	struct lane *p = file->private_data;
 	struct request r;
 	size_t n;
-	bool hold;
+	bool hold, notify = false;
 	long rc;
 
 	if (op != SUBMIT)
@@ -77,7 +131,9 @@ static long submit(struct file *file, unsigned int op, unsigned long arg)
 	}
 	p->state = COPYING;
 	n = min_t(u64, p->left, CAP);
-	hold = p->hold;
+	/* The single-task interruption test first delivers a full prefix.
+	 * The earlier two-task control still pauses on its first copy. */
+	hold = p->hold && (!p->single || p->offset == CAP);
 	spin_unlock(&p->lock);
 
 	/* No peer access, wait or large copy under a lock. No new arm or
@@ -87,7 +143,7 @@ static long submit(struct file *file, unsigned int op, unsigned long arg)
 	} else if (r.index != p - lanes || r.epoch != p->epoch ||
 		   r.frame != p->frame || r.offset != p->offset || r.size != n) {
 		rc = -EINVAL;
-	} else if (hold && !wait_event_timeout(p->barrier, !READ_ONCE(p->hold), 10 * HZ)) {
+	} else if (hold && !wait_for_resume(p)) {
 		rc = -ETIMEDOUT;
 	} else if (copy_from_user_nofault(p->data, (void __user *)(arg + sizeof(r)), n)) {
 		rc = -EFAULT;
@@ -95,6 +151,7 @@ static long submit(struct file *file, unsigned int op, unsigned long arg)
 		rc = 0;
 	}
 	spin_lock(&p->lock);
+	p->holding = false;
 	if (p->state == CANCELLING) {
 		p->state = CLOSED;
 		rc = -ECANCELED;
@@ -106,8 +163,15 @@ static long submit(struct file *file, unsigned int op, unsigned long arg)
 		p->first = 0;
 		p->end = n;
 		p->state = READY;
+		if (p->single) {
+			p->observed = false;
+			p->stats.ready++;
+			notify = true;
+		}
 	}
 	spin_unlock(&p->lock);
+	if (notify)
+		wake_up_interruptible_poll(&owner_wait, EPOLLIN);
 	return rc;
 }
 
@@ -199,13 +263,21 @@ static long control(struct file *file, unsigned int op, unsigned long arg)
 		if (created >= ATTEMPTS || p->leased || r.epoch <= p->epoch)
 			goto out;
 		++created;
+		spin_lock(&p->lock);
+		p->single = false;
+		p->holding = false;
+		p->observed = false;
+		memset(&p->stats, 0, sizeof(p->stats));
 		p->state = NEW;
 		p->epoch = r.epoch;
 		p->frame = 0;
 		p->released = false;
 		p->hold = false;
+		spin_unlock(&p->lock);
 		rc = anon_inode_getfd("[t461-copy]", &writer_ops, p, O_WRONLY | O_CLOEXEC);
+		spin_lock(&p->lock);
 		p->leased = rc >= 0;
+		spin_unlock(&p->lock);
 		goto out;
 	}
 	if (!p->leased || p->epoch != r.epoch)
@@ -241,6 +313,11 @@ static long control(struct file *file, unsigned int op, unsigned long arg)
 		p->hold = r.offset;
 		p->state = EMPTY;
 		rc = 0;
+		break;
+	case STATS:
+		if (p->single)
+			rc = p->stats.ready | (p->stats.seen_ready << 8) |
+			     (p->stats.holds << 16) | (p->stats.seen_holds << 24);
 		break;
 	case STATUS:
 		rc = p->state | (p->released ? 256 : 0);
@@ -291,6 +368,7 @@ static int owner_open(struct inode *inode, struct file *file)
 static const struct file_operations owner_ops = {
 	.owner = THIS_MODULE,
 	.open = owner_open,
+	.poll = owner_poll,
 	.unlocked_ioctl = control,
 };
 
@@ -305,7 +383,8 @@ static int __init lab_init(void)
 {
 	unsigned int i;
 
-	static_assert(sizeof(struct lane) <= CAP + PAGE_SIZE);
+	static_assert(STATS == 0xe10a);
+	static_assert(sizeof(struct lane) == CAP + 112);
 	if (!is_global_init(current))
 		return -EPERM;
 	for (i = 0; i < SLOTS; ++i) {
