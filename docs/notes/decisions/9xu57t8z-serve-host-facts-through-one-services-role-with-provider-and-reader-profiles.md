@@ -42,6 +42,8 @@ choices are:
 - **Keep the newest value only.** Status is not a log. A slow reader costs one
   retained snapshot.
 - **Expire values.** When a provider stops, its last value is withdrawn.
+- **Keep state and facts in one object.** Separate records could disagree when a
+  reader falls behind.
 - **Sample on demand.** With no reader, or during a lock, providers stop.
 - **Leave actions out.** Changing host state needs its own decision.
 
@@ -56,12 +58,35 @@ Reviewed at `962c10f3b`.
 | Latest-only snapshots | The shell role's pinned objects and its replace-and-clear rules for [focused labels](../../sophia-shell-files.md#focused-window-labels-normative) |
 | Endpoint and process admission | [`role_endpoint.rs`](../../../crates/sophia-runtime/src/role_endpoint.rs) and the protected supervisor |
 
-**One change to launch startup is needed.** Ordinary role startup calls
-`reserve` with a single audience in
-[`startup.rs`](../../../crates/sophia-session/src/launch_authentication/startup.rs)
-and binds one endpoint. A component with a service grant must reserve two
-audiences and bind a second endpoint. Factotum and the wire need no change.
+**Factotum and its wire need no change** on either system. Session does:
+
+- Ordinary startup in
+  [`startup.rs`](../../../crates/sophia-session/src/launch_authentication/startup.rs)
+  reserves one audience, takes one worker authority and binds one endpoint. A
+  component with a service grant needs two of each, with separate grants and
+  transport budgets.
+- [`component_session.rs`](../../../crates/sophia-session/src/live_session/metadata_shell/component_session.rs)
+  sets the one audience and
+  [`component_launch.rs`](../../../crates/sophia-session/src/live_session/metadata_shell/component_launch.rs)
+  exposes one socket directory. Both need the second endpoint.
+- A client reuses its launch channel for one sign-in at a time.
+
 A component without a grant keeps its single-audience registration.
+
+**macOS needs a production launch path first.** At `4a9a12b76`:
+
+- [`role_endpoint.rs`](../../../crates/sophia-runtime/src/role_endpoint.rs)
+  refuses every named socket outside Linux, because it cannot identify the peer.
+- Procage launches are behind experimental features. Only a test feature passes
+  a private role stream beside the launch channel, and only for its WM and shell
+  probes.
+- Session's [launch authentication](../../../crates/sophia-session/src/lib.rs)
+  is compiled only with `native-session`, which brings in DRM, libinput and seat
+  control.
+
+This work is the headless Session milestone of the
+[Procage plan](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#shared-launch-requirements)
+under t256. It is a prerequisite here, not a second implementation.
 
 The role also needs new `PolicyRole`, `ProtectionDomainRole` and
 `SupervisedProcessKind` values for providers, and one for service readers at
@@ -133,8 +158,13 @@ niltempus settled three questions on 2026-12-29:
 3. **Platforms.** Linux and macOS are accepted together. Neither provider
    qualifies alone, and neither may run without its sandbox.
 
-The third choice makes a macOS launch policy for providers part of this work.
-It does not need the AppKit adapter, because a provider has no window.
+The third choice makes the headless macOS launch path a prerequisite. It does
+not need the AppKit adapter, because a provider has no window. It covers
+providers. A bar that reads services on macOS waits for the shell port.
+
+A Codex review on the same date found the macOS prerequisite, the wider startup
+change and several ordering gaps in the first draft. This revision addresses
+them.
 
 ## Acceptance and connections
 

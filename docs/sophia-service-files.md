@@ -39,14 +39,24 @@ Revision 1 has **no actions**. A client cannot change host state through it.
 
 ### Authentication
 
-`SOPHIA_SERVICE_9P_SOCKET` names the endpoint in both profiles. Admission
-follows [launch authentication](factotum-launch-authentication.md) with
-`uname="service"` and `aname="provider"` or `"reader"`. Plain attach is refused.
+Admission follows [launch authentication](factotum-launch-authentication.md)
+with `uname="service"` and `aname="provider"` or `"reader"`. Plain attach is
+refused. Session supplies the endpoint in one of two ways and sets exactly one
+variable:
+
+| Variable | Endpoint | Use |
+| --- | --- | --- |
+| `SOPHIA_SERVICE_9P_SOCKET` | A named socket whose connecting process Session checks | Linux |
+| `SOPHIA_SERVICE_9P_FD` | One end of a private stream, inherited at launch | Hosts where a named socket cannot identify its peer, including macOS |
+
+The files and records are the same over both. No descriptor travels on the 9P
+stream.
 
 A component that is both a bar and a reader opens two connections from one
 launch. Session registers that launch with both approved audiences and binds
-each endpoint to one of them. The client runs the ordinary afid exchange once
-for each connection over its one launch channel. Neither connection can use the
+each endpoint to one of them, with separate grants and transport budgets. The
+client completes the afid exchange for one connection before it starts the
+other, because both use its one launch channel. Neither connection can use the
 other's audience. Retiring the launch ends both. Losing only the reader
 connection does not end the bar.
 
@@ -89,12 +99,12 @@ profile but needs its own policy change. That is a later stage.
 | Any whole record | 1,024 bytes |
 | Journal for each connection | 64 records and 4,096 bytes |
 | Retained versions of each object | The current one and at most one older pinned one |
-| Publication rate for each service | One each second |
-| Provider silence | 3 seconds |
+| Interval between accepted candidates | At least 1 second |
+| Silence before a value is withdrawn | 3 seconds |
+| Silence before a provider has failed | 30 seconds |
+| Time from launch to negotiation | 10 seconds |
 
-`limits` reports the values for the connection. The silence limit is at least
-three times the minimum interval. Decoders refuse values outside the layout's
-ranges.
+Revision 1 fixes these values. `limits` reports those that a client needs.
 
 ## Files
 
@@ -107,11 +117,10 @@ ranges.
 | `submit` | both | write | One 24-byte control at offset zero |
 | `ack` | both | write | One 16-byte cumulative acknowledgement at offset zero |
 | `status` | both | read | One pinned line about this connection |
-| `services` | reader | read | The state of every granted service |
-| `system` | reader, if granted | read | The current `system` facts |
+| `system` | reader, if granted | read | The state and current facts of `system` |
 
 A walk to an ungranted service fails with `ENOENT`, as does a walk to a name
-this contract does not define. `services` lists granted services only.
+this contract does not define. The root lists granted services only.
 
 The header, assembly, submission, replay, journal and acknowledgement rules
 are those of [output files](sophia-output-files.md#file-lifecycle), with the
@@ -130,80 +139,86 @@ sophia-service-status version=1 epoch=7 selected=none journal_records=0 journal_
 
 The client submits one `Negotiate` with its revision range. Session answers
 with `Submitted` and then `Negotiated` or `Refused`, committed together. The
-client does not request a profile or service: Session reports the ones it
-fixed. A refusal stays readable until its acknowledgement or the
-acknowledgement deadline, and then the connection ends.
+client does not request a profile or service: Session reports the profile and
+a provider's service. A reader finds its services in the root. A refusal stays
+readable until its acknowledgement or the acknowledgement deadline, and then
+the connection ends.
 
-A successful reader negotiation commits one more record in the same batch, the
-announcement of the first `Services` object, unless the session is locked. A
-provider negotiation commits the first `Demand`.
+A provider then receives its first `Demand`. A reader receives an announcement
+for each granted service. Negotiation works during a lock, but those
+announcements wait for the unlock.
 
 ## Demand
 
-`Demand` tells a provider whether to sample. It is active while all of these
-hold:
-
-- the session is unlocked
-- at least one reader granted this service has negotiated
-
-Each change takes a new demand generation, starting at 1 on each provider
-connection. A provider must stop sampling when it reads an inactive demand. An
-active demand gives the interval to use. The event does not say who is reading.
+`Demand` tells a provider whether to sample. It is active while the session is
+unlocked and at least one reader granted this service has negotiated. Each
+change takes a new demand generation, starting at 1 on each provider connection.
+The event does not say who is reading.
 
 A client that has no use for a service should not hold a reader connection
 open. Being connected is what creates demand.
 
-Every provider candidate names the demand generation it answers. A candidate
-for an older generation, or for an inactive one, fails at `submit` with
-`ESTALE`. A snapshot sooner than the interval fails with `EAGAIN`. Neither
-transfers custody.
+A provider must stop sampling when it reads an inactive demand. It must discard
+earlier readings when it reads any new generation, even if it missed one in
+between. A provider may take one more sample before it reads the change. Session
+cannot prevent that, but it never publishes the result:
 
-If Session cannot journal a demand change because the provider is not
-acknowledging, it keeps only the newest one. The acknowledgement deadline still
-applies. Session enforces the current demand whether or not the provider has
-read it.
+- A candidate names the demand generation it answers. If that generation is not
+  current and active, `submit` fails with `ESTALE`.
+- Session checks the launch, connection epoch and demand generation again when
+  it publishes. If any has changed, it drops the candidate. The earlier
+  `Submitted` still reports only custody.
+
+A candidate sooner than the interval fails with `EAGAIN`. This applies to every
+state a provider can report. An exact repeat of the last accepted submission is
+recognized before the demand and interval checks, and has no new effect.
+
+At most one `Demand` is unacknowledged. Session holds later changes as one
+newest value. It accepts a candidate only when the journal has room for its
+receipt and one `Demand`, and otherwise returns `EAGAIN`.
 
 ## Service state and publication
 
-| State | Meaning |
-| --- | --- |
-| `available` | A current snapshot exists |
-| `waiting` | No current snapshot. One may arrive later |
-| `unsupported` | The provider says this host cannot supply the service |
+Each service has one object that holds both its state and its facts.
 
-A service starts in `waiting`. An accepted snapshot makes it `available`. A
-`ServiceUnavailable` candidate makes it `unsupported` or, for a temporary
-fault, `waiting`. An `available` service returns to `waiting` when the provider
-is silent for the silence limit or demand becomes inactive. Any service returns
-to `waiting` when its provider's connection or launch ends. Until then,
-`unsupported` is final for that connection.
+| State | Meaning | Facts |
+| --- | --- | --- |
+| `available` | The facts are current | At least one is present |
+| `waiting` | There are no current facts. Some may arrive later | None |
+| `unsupported` | The provider says this host cannot supply the service | None |
 
-Leaving `available` discards the current snapshot. **An old value is never
-presented as current.**
+A service starts in `waiting`. A provider's candidate has the same layout and
+sets the state directly. Session sets `waiting` itself when:
 
-Session gives each reader the newest state and does not keep a history.
+- demand becomes inactive while the service is `available`
+- no candidate has been accepted for the silence limit while demand is active,
+  counted from the later of the last accepted candidate and the current demand
+- the provider's connection or launch ends, whatever the state
 
-- Generations start at 1 on each connection and increase with each publication
-  of that object.
-- At most one announcement for each object is unacknowledged. Session holds
-  later changes as a single newest value.
-- When a service becomes `available`, its snapshot and the new `Services`
-  object are announced in one batch, snapshot first.
-- A change that leaves every row of `Services` equal is not published. A new
-  snapshot is published even if its figures are the same.
-- Acknowledging an announcement does not require reading its object. This
-  differs from the output role, because a newer value may already exist.
+`unsupported` lasts until the provider's connection ends. Session asks for no
+more samples from that provider and does not count its silence.
 
-These limits keep a reader's journal below the smallest size that `limits`
-allows. A reader that stops acknowledging may miss a change until the
+Every change replaces the whole object and increases its generation, which
+starts at 1 on each reader connection. A state and its facts therefore cannot
+disagree, and **an old value is never presented as current.** Session keeps no
+history.
+
+- At most one announcement for each service is unacknowledged. When it is
+  acknowledged, Session announces the newest generation if that has not been
+  announced. Generations in between are skipped.
+- Opening a service file pins the newest object, announced or not. It may be
+  newer than the announcement that prompted the open, never older. A client
+  keeps the object with the highest generation.
+- A second open of the same file on one connection fails with `EBUSY` while the
+  first is held.
+- A pinned object stays readable through its fid after replacement. No new open
+  can reach it.
+- Acknowledging an announcement does not require reading its object.
+
+A reader with every service announced holds at most ten records: two from
+negotiation and eight announcements. A full journal therefore cannot hide a
+withdrawal. A reader that stops acknowledging may miss one until the
 acknowledgement deadline ends its connection.
-
-Opening an object pins its current bytes. A second open of the same object on
-one connection fails with `EBUSY` while the first is held. A pin stays readable
-after replacement. Opening `system` when the service is not `available` fails
-with `EAGAIN`. Opening `services` gives the newest announced object. A client
-whose pinned Qid differs from the announcement closes it and opens the newest
-object.
 
 A reader must hide or mark a service as soon as it learns that the service is
 no longer `available`. Session cannot tell when a client has stopped showing a
@@ -211,12 +226,17 @@ value.
 
 ## Lock
 
-When a lock starts, demand becomes inactive and Session publishes nothing to
-readers until the unlock has taken effect. A reader may negotiate during a
-lock, but its first `Services` announcement waits, and opening `services` before
-then fails with `EAGAIN`. After the unlock Session announces the resulting
-state, normally `waiting`, and demand becomes active under a new generation. No
-snapshot taken before or during the lock is published after it.
+When a lock starts, Session makes demand inactive, sets every `available`
+service to `waiting` and stops announcing service objects. During the lock:
+
+- opening a service file fails with `EAGAIN`
+- announcements already in the journal and objects already pinned stay readable
+- negotiation, receipts, acknowledgements and `Demand` continue
+
+After the unlock has taken effect, Session announces the newest object for each
+service that has one unannounced. Demand becomes active, under a new generation,
+only if a reader has negotiated. No facts sampled before or during the lock are
+published after it.
 
 ## The `system` service
 
@@ -233,7 +253,8 @@ the fact and writes zero in its fields. A reader must not show a cleared fact
 as zero. Memory and swap each share one bit for total and used.
 
 Processor use needs two readings, so it is absent from the first snapshot
-after demand becomes active. Hosts estimate available memory differently.
+after demand becomes active. If a host can supply no other fact, the provider
+waits for the second reading before it submits. Hosts estimate available memory differently.
 Figures are for display and are not comparable between systems.
 
 Revision 1 leaves out temperature, storage, network rates, frequency, load
@@ -249,22 +270,29 @@ the provider. It is never passed to a reader.
 On Linux, `system` should need nothing beyond the private `/proc` that every
 protected process already has. On macOS it needs the runtime base of the
 Procage policy. That base refuses `vm.swapusage`, so a macOS provider marks swap
-absent unless its policy grants that one name. A later provider that uses D-Bus needs a
-filtered connection limited to named services. The session bus itself is never
-bound into a provider.
+absent unless its policy grants that one name. A later provider that uses D-Bus
+needs a filtered connection limited to named services. The session bus itself
+is never bound into a provider.
 
-When a provider exits or loses its connection, Session starts a replacement
-after 1 second, then 5, then 30. After a fourth failure it logs that the
+A provider launch fails when any of these happens first. Each launch counts as
+one failure at most:
+
+- it exits or loses its connection
+- it has not negotiated within 10 seconds
+- it is silent for 30 seconds while demand is active
+
+Session retires a failed launch and reaps its process before it starts another.
+It waits 1 second, then 5, then 30. After a fourth failure it logs that the
 service has stopped and does not try again until the next session. Ten minutes
-of continuous running resets the count. Retirement at logout is not a failure.
+of continuous running after negotiation resets the count. Retirement at logout
+is not a failure.
 
-A provider must handle a restart of its host service itself. It reports
-`temporary` and reconnects. It does not exit.
+A provider must handle a restart of its host service itself. It submits
+`waiting` at the usual interval and reconnects. It does not exit.
 
 Each replacement gets a new launch and epoch and starts by negotiating. While
-there is none, the service is `waiting`. A provider failure
-does not affect the desktop, its readers' other connections or another
-provider.
+there is none, the service is `waiting`. A provider failure does not affect the
+desktop, its readers' other connections or another provider.
 
 Sophia ships no host provider. The planned ones live in a separate repository
 and use the public SDK. Sophia's tests use a small generic provider with fixed
@@ -288,14 +316,18 @@ Acceptance requires all of the following from the implementation:
 - refusal of an ungranted service, wrong profile, plain attach, malformed or
   oversized record, stale epoch and stale demand
 - one launch authenticating a bar and a reader connection, with each refused
-  the other's audience, and both ended by retirement
-- provider exit, silence and replacement, each clearing the old value
-- the retry delays, the final stop and the reset, using a supplied clock
+  the other's audience, loss of the reader leaving the bar running, and
+  retirement ending both
+- provider exit, silence and replacement, each clearing the old value, including
+  while a reader holds an unacknowledged announcement or an old pin
+- each kind of failure counted once, the retry delays, the final stop and the
+  reset, using a supplied clock
 - a stalled reader that delays neither another reader nor the provider
-- no sampling before the first reader, after the last one leaves or during a
-  lock
-- no publication during a lock, and no older value after it
-- independent C and Rust readers that decode the same golden records
+- demand that is inactive before the first reader, after the last one leaves and
+  during a lock, and a provider that stops when it reads the change
+- a candidate accepted just before a lock or demand change and never published
+- no announcement during a lock, and no older facts after it
+- independent C and Rust clients that decode the same golden records
 - a `system` provider checked inside its real sandbox on both Linux and macOS.
   Neither is accepted without the other
 

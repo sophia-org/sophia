@@ -15,7 +15,6 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     file "ack" access="write"
     file "status" access="read"
     // Reader profile only. A service file exists only for a granted service.
-    file "services" access="read" profile="reader"
     file "system" access="read" profile="reader"
 
     header size=32 {
@@ -30,8 +29,7 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     // Objects have submission_id=sequence=0. Candidates have submission_id>0
     // and sequence=0. Events have submission_id=0 and sequence>0.
     object "Limits" kind=1
-    object "Services" kind=2
-    object "System" kind=3
+    object "System" kind=2
     event "Negotiated" kind=16
     event "Refused" kind=17
     event "Submitted" kind=18
@@ -39,7 +37,6 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     event "Demand" kind=32
     candidate "Negotiate" kind=256
     candidate "SystemSnapshot" kind=257
-    candidate "ServiceUnavailable" kind=258
 
     profile "provider" value=1
     profile "reader" value=2
@@ -52,9 +49,6 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
 
     refusal "unsupported_revision" value=1
 
-    unavailable "unsupported" value=1
-    unavailable "temporary" value=2
-
     presence "cpu_busy" bit=0
     presence "logical_cpus" bit=1
     presence "memory" bit=2
@@ -62,15 +56,14 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
 
     body "Limits" size=32 {
         field "interface_revision" type="u16" offset=0 value=1
-        field "max_services" type="u16" offset=2 value=8
-        field "journal_records" type="u32" offset=4 min=8 max=64
-        field "journal_bytes" type="u32" offset=8 min=1024 max=4096
+        field "reserved" type="u16" offset=2 value=0
+        field "journal_records" type="u32" offset=4 value=64
+        field "journal_bytes" type="u32" offset=8 value=4096
         field "record_bytes" type="u32" offset=12 value=1024
         field "assembly_timeout_ms" type="u32" offset=16 min=1 max=12000
         field "ack_progress_timeout_ms" type="u32" offset=20 min=1 max=2000
-        field "min_interval_ms" type="u32" offset=24 min=1000 max=60000
-        // At least three times min_interval_ms.
-        field "silence_timeout_ms" type="u32" offset=28 min=3000 max=180000
+        field "interval_ms" type="u32" offset=24 value=1000
+        field "silence_timeout_ms" type="u32" offset=28 value=3000
     }
 
     // An empty or unsupported range is an owner refusal, not a malformed
@@ -93,11 +86,11 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     }
     body "Submitted" size=16 {
         field "submission_id" type="u64" offset=0 nonzero=#true
-        field "candidate_kind" type="u16" offset=8 min=256 max=258
+        field "candidate_kind" type="u16" offset=8 min=256 max=257
         field "reserved" type="bytes" offset=10 size=6 value=0
     }
     body "ObjectPublished" size=24 {
-        field "object_kind" type="u16" offset=0 min=2 max=3
+        field "object_kind" type="u16" offset=0 value=2
         field "reserved" type="bytes" offset=2 size=6 value=0
         field "generation" type="u64" offset=8 nonzero=#true
         field "qid_path" type="u64" offset=16 nonzero=#true
@@ -106,53 +99,39 @@ protocol "sophia_service_fs_v1" api-version=1 byte-order="little" max-record-byt
     body "Demand" size=16 {
         field "demand_generation" type="u64" offset=0 nonzero=#true
         field "active" type="u16" offset=8 min=0 max=1
-        field "reserved" type="u16" offset=10 value=0
-        field "interval_ms" type="u32" offset=12 min=1000 max=60000
-    }
-
-    // One row for each granted service, ordered by service value.
-    body-prefix "Services" size=16 {
-        field "generation" type="u64" offset=0 nonzero=#true
-        field "service_count" type="u16" offset=8 min=1 max=8
         field "reserved" type="bytes" offset=10 size=6 value=0
     }
-    row "ServiceEntry" size=8 {
-        field "service" type="u16" offset=0 min=1 max=1
-        field "state" type="u16" offset=2 min=1 max=3
-        field "reserved" type="u32" offset=4 value=0
-    }
-    rows "Services" {
-        row "ServiceEntry" count="service_count"
-    }
 
-    // A cleared presence bit requires zero in its fields. At least one bit is
-    // set. With memory present, memory_total is nonzero. With swap present, a
+    // `present` is nonzero exactly when `state` is available. A cleared
+    // presence bit requires zero in its fields. With logical_cpus or memory
+    // present, logical_cpus or memory_total is nonzero. With swap present, a
     // zero total means the host has no swap. Used never exceeds total.
-    body "System" size=48 {
+    body "System" size=56 {
         field "generation" type="u64" offset=0 nonzero=#true
-        field "present" type="u32" offset=8 mask=15 nonzero=#true
-        field "cpu_busy_permille" type="u16" offset=12 max=1000
-        field "logical_cpus" type="u16" offset=14
-        field "memory_total_bytes" type="u64" offset=16
-        field "memory_used_bytes" type="u64" offset=24
-        field "swap_total_bytes" type="u64" offset=32
-        field "swap_used_bytes" type="u64" offset=40
+        field "state" type="u16" offset=8 min=1 max=3
+        field "cpu_busy_permille" type="u16" offset=10 max=1000
+        field "logical_cpus" type="u16" offset=12
+        field "reserved" type="u16" offset=14 value=0
+        field "present" type="u32" offset=16 mask=15
+        field "reserved2" type="u32" offset=20 value=0
+        field "memory_total_bytes" type="u64" offset=24
+        field "memory_used_bytes" type="u64" offset=32
+        field "swap_total_bytes" type="u64" offset=40
+        field "swap_used_bytes" type="u64" offset=48
     }
-    // The same facts from the provider. Session assigns the generation.
-    body "SystemSnapshot" size=48 {
+    // The same fields from the provider. Session assigns the generation.
+    body "SystemSnapshot" size=56 {
         field "demand_generation" type="u64" offset=0 nonzero=#true
-        field "present" type="u32" offset=8 mask=15 nonzero=#true
-        field "cpu_busy_permille" type="u16" offset=12 max=1000
-        field "logical_cpus" type="u16" offset=14
-        field "memory_total_bytes" type="u64" offset=16
-        field "memory_used_bytes" type="u64" offset=24
-        field "swap_total_bytes" type="u64" offset=32
-        field "swap_used_bytes" type="u64" offset=40
-    }
-    body "ServiceUnavailable" size=16 {
-        field "demand_generation" type="u64" offset=0 nonzero=#true
-        field "reason" type="u16" offset=8 min=1 max=2
-        field "reserved" type="bytes" offset=10 size=6 value=0
+        field "state" type="u16" offset=8 min=1 max=3
+        field "cpu_busy_permille" type="u16" offset=10 max=1000
+        field "logical_cpus" type="u16" offset=12
+        field "reserved" type="u16" offset=14 value=0
+        field "present" type="u32" offset=16 mask=15
+        field "reserved2" type="u32" offset=20 value=0
+        field "memory_total_bytes" type="u64" offset=24
+        field "memory_used_bytes" type="u64" offset=32
+        field "swap_total_bytes" type="u64" offset=40
+        field "swap_used_bytes" type="u64" offset=48
     }
 
     submit size=24 {
