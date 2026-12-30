@@ -901,7 +901,7 @@ impl PersistentXtermSessionConfig {
             startup_ready_timeout,
             applications,
             session_application_overrides,
-            service_provider: session_profile.candidate().components.service_providers.first().cloned(),
+            service_providers: session_profile.candidate().components.service_providers.clone(),
             control_access: session_profile.candidate().control,
             control_transport,
             control_socket: None,

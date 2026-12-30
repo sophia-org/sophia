@@ -3,7 +3,8 @@
 //! declared value rules. The export owns admission, epochs, demand and custody.
 use crate::BinaryCodecError;
 
-pub const SERVICE_FILE_REVISION: u16 = 1;
+/// The newest revision. Revision 1 has only the `system` service.
+pub const SERVICE_FILE_REVISION: u16 = 2;
 pub const SERVICE_FILE_HEADER_BYTES: usize = 32;
 pub const SERVICE_FILE_MAX_RECORD_BYTES: usize = 1024;
 pub const SERVICE_FILE_JOURNAL_RECORDS: u32 = 64;
@@ -17,6 +18,10 @@ const CPU_BUSY: u64 = 1;
 const LOGICAL_CPUS: u64 = 1 << 1;
 const MEMORY: u64 = 1 << 2;
 const SWAP: u64 = 1 << 3;
+const CHARGE: u64 = 1;
+const FLOW: u64 = 1 << 1;
+const EXTERNAL_POWER: u64 = 1 << 2;
+const TIME_LEFT: u64 = 1 << 3;
 
 fn invalid() -> BinaryCodecError {
     BinaryCodecError::InvalidRecord("service file record")
@@ -41,6 +46,7 @@ fn get(bytes: &[u8], at: usize, width: usize) -> u64 {
 pub enum ServiceFileKind {
     Limits = 1,
     System = 2,
+    Battery = 3,
     Negotiated = 16,
     Refused = 17,
     Submitted = 18,
@@ -48,6 +54,7 @@ pub enum ServiceFileKind {
     Demand = 32,
     Negotiate = 256,
     SystemSnapshot = 257,
+    BatterySnapshot = 258,
 }
 
 impl ServiceFileKind {
@@ -55,6 +62,7 @@ impl ServiceFileKind {
         Ok(match value {
             1 => Self::Limits,
             2 => Self::System,
+            3 => Self::Battery,
             16 => Self::Negotiated,
             17 => Self::Refused,
             18 => Self::Submitted,
@@ -62,6 +70,7 @@ impl ServiceFileKind {
             32 => Self::Demand,
             256 => Self::Negotiate,
             257 => Self::SystemSnapshot,
+            258 => Self::BatterySnapshot,
             _ => return Err(BinaryCodecError::UnknownMessageKind(value as u16)),
         })
     }
@@ -71,7 +80,7 @@ impl ServiceFileKind {
             Self::Negotiated | Self::Refused | Self::Negotiate => 8,
             Self::Submitted | Self::Demand => 16,
             Self::ObjectPublished => 24,
-            Self::Limits => 32,
+            Self::Limits | Self::Battery | Self::BatterySnapshot => 32,
             Self::System | Self::SystemSnapshot => 56,
         }
     }
@@ -169,7 +178,8 @@ impl ServiceFileLimits {
 }
 
 const FIXED_LIMITS: [(usize, usize, u64); 7] = [
-    (0, 2, SERVICE_FILE_REVISION as u64),
+    // Fixed for every revision, because a client reads this before it negotiates.
+    (0, 2, 1),
     (2, 2, 0),
     (4, 4, SERVICE_FILE_JOURNAL_RECORDS as u64),
     (8, 4, SERVICE_FILE_JOURNAL_BYTES as u64),
@@ -211,6 +221,43 @@ impl SystemFacts {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u16)]
+pub enum BatteryFlow {
+    Discharging = 1,
+    Charging = 2,
+    Full = 3,
+    /// On external power, but neither charging nor full.
+    Holding = 4,
+}
+
+/// All batteries that power the host, as one. `None` is a fact the provider
+/// could not measure, never zero.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BatteryFacts {
+    /// Energy left out of the current full capacity, in thousandths.
+    pub charge_permille: Option<u16>,
+    pub flow: Option<BatteryFlow>,
+    pub external_power: Option<bool>,
+    /// The host's estimate until empty while discharging, or until full while
+    /// charging.
+    pub time_left_seconds: Option<u32>,
+}
+
+impl BatteryFacts {
+    fn validate(self) -> Result<(), BinaryCodecError> {
+        let moving = matches!(
+            self.flow,
+            Some(BatteryFlow::Discharging | BatteryFlow::Charging)
+        );
+        require(
+            self != Self::default()
+                && self.charge_permille.is_none_or(|charge| charge <= 1000)
+                && (moving || self.time_left_seconds.is_none()),
+        )
+    }
+}
+
 /// A service's state. Only an available service carries facts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceState<T> {
@@ -219,20 +266,101 @@ pub enum ServiceState<T> {
     Unsupported,
 }
 
-fn put_system(body: &mut [u8], state: ServiceState<SystemFacts>) -> Result<(), BinaryCodecError> {
-    let facts = match state {
-        ServiceState::Available(facts) => facts,
-        ServiceState::Waiting => {
-            put(body, 8, 2, 2);
-            return Ok(());
+/// Writes the state and returns the facts still to be written.
+fn put_state<T>(body: &mut [u8], state: ServiceState<T>) -> Option<T> {
+    let (value, facts) = match state {
+        ServiceState::Available(facts) => (1, Some(facts)),
+        ServiceState::Waiting => (2, None),
+        ServiceState::Unsupported => (3, None),
+    };
+    put(body, 8, 2, value);
+    facts
+}
+
+/// Reads the state. Only an available service may have facts.
+fn get_state<T>(
+    body: &[u8],
+    facts: T,
+    validate: impl FnOnce(&T) -> Result<(), BinaryCodecError>,
+) -> Result<ServiceState<T>, BinaryCodecError> {
+    match get(body, 8, 2) {
+        1 => {
+            validate(&facts)?;
+            Ok(ServiceState::Available(facts))
         }
-        ServiceState::Unsupported => {
-            put(body, 8, 2, 3);
-            return Ok(());
+        state @ (2 | 3) => {
+            require(get(body, 16, 4) == 0)?;
+            Ok(if state == 2 {
+                ServiceState::Waiting
+            } else {
+                ServiceState::Unsupported
+            })
         }
+        _ => Err(invalid()),
+    }
+}
+
+/// A fact's field. Without its bit it must be zero, or two readers could
+/// disagree.
+fn get_fact(body: &[u8], bit: u64, at: usize, width: usize) -> Result<u64, BinaryCodecError> {
+    let value = get(body, at, width);
+    require(get(body, 16, 4) & bit != 0 || value == 0)?;
+    Ok(value)
+}
+
+fn put_battery(body: &mut [u8], state: ServiceState<BatteryFacts>) -> Result<(), BinaryCodecError> {
+    let Some(facts) = put_state(body, state) else {
+        return Ok(());
     };
     facts.validate()?;
-    put(body, 8, 2, 1);
+    let mut present = 0;
+    for (bit, at, width, value) in [
+        (CHARGE, 10, 2, facts.charge_permille.map(u64::from)),
+        (FLOW, 12, 2, facts.flow.map(|flow| flow as u64)),
+        (EXTERNAL_POWER, 14, 2, facts.external_power.map(u64::from)),
+        (TIME_LEFT, 20, 4, facts.time_left_seconds.map(u64::from)),
+    ] {
+        if let Some(value) = value {
+            present |= bit;
+            put(body, at, width, value);
+        }
+    }
+    put(body, 16, 4, present);
+    Ok(())
+}
+
+fn get_battery(body: &[u8]) -> Result<ServiceState<BatteryFacts>, BinaryCodecError> {
+    let present = get(body, 16, 4);
+    require(present <= (CHARGE | FLOW | EXTERNAL_POWER | TIME_LEFT) && get(body, 24, 8) == 0)?;
+    let charge = get_fact(body, CHARGE, 10, 2)? as u16;
+    let flow = match get_fact(body, FLOW, 12, 2)? {
+        0 => {
+            require(present & FLOW == 0)?;
+            None
+        }
+        1 => Some(BatteryFlow::Discharging),
+        2 => Some(BatteryFlow::Charging),
+        3 => Some(BatteryFlow::Full),
+        4 => Some(BatteryFlow::Holding),
+        _ => return Err(invalid()),
+    };
+    let external = get_fact(body, EXTERNAL_POWER, 14, 2)?;
+    require(external <= 1)?;
+    let time = get_fact(body, TIME_LEFT, 20, 4)? as u32;
+    let facts = BatteryFacts {
+        charge_permille: (present & CHARGE != 0).then_some(charge),
+        flow,
+        external_power: (present & EXTERNAL_POWER != 0).then_some(external == 1),
+        time_left_seconds: (present & TIME_LEFT != 0).then_some(time),
+    };
+    get_state(body, facts, |facts| facts.validate())
+}
+
+fn put_system(body: &mut [u8], state: ServiceState<SystemFacts>) -> Result<(), BinaryCodecError> {
+    let Some(facts) = put_state(body, state) else {
+        return Ok(());
+    };
+    facts.validate()?;
     let mut present = 0;
     if let Some(busy) = facts.cpu_busy_permille {
         present |= CPU_BUSY;
@@ -260,42 +388,22 @@ fn get_system(body: &[u8]) -> Result<ServiceState<SystemFacts>, BinaryCodecError
             && get(body, 14, 2) == 0
             && get(body, 20, 4) == 0,
     )?;
-    // A fact without its bit must be zero, or two readers could disagree.
-    let field = |bit, at, width| {
-        let value = get(body, at, width);
-        require(present & bit != 0 || value == 0)?;
-        Ok::<_, BinaryCodecError>(value)
-    };
     let usage = |bit, at| {
         let usage = ServiceUsage {
-            total_bytes: field(bit, at, 8)?,
-            used_bytes: field(bit, at + 8, 8)?,
+            total_bytes: get_fact(body, bit, at, 8)?,
+            used_bytes: get_fact(body, bit, at + 8, 8)?,
         };
         Ok::<_, BinaryCodecError>((present & bit != 0).then_some(usage))
     };
-    let busy = field(CPU_BUSY, 10, 2)? as u16;
-    let count = field(LOGICAL_CPUS, 12, 2)? as u16;
+    let busy = get_fact(body, CPU_BUSY, 10, 2)? as u16;
+    let count = get_fact(body, LOGICAL_CPUS, 12, 2)? as u16;
     let facts = SystemFacts {
         cpu_busy_permille: (present & CPU_BUSY != 0).then_some(busy),
         logical_cpus: (present & LOGICAL_CPUS != 0).then_some(count),
         memory: usage(MEMORY, 24)?,
         swap: usage(SWAP, 40)?,
     };
-    match get(body, 8, 2) {
-        1 => {
-            facts.validate()?;
-            Ok(ServiceState::Available(facts))
-        }
-        state @ (2 | 3) => {
-            require(present == 0)?;
-            Ok(if state == 2 {
-                ServiceState::Waiting
-            } else {
-                ServiceState::Unsupported
-            })
-        }
-        _ => Err(invalid()),
-    }
+    get_state(body, facts, |facts| facts.validate())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -304,6 +412,10 @@ pub enum ServiceFileObject {
     System {
         generation: u64,
         state: ServiceState<SystemFacts>,
+    },
+    Battery {
+        generation: u64,
+        state: ServiceState<BatteryFacts>,
     },
 }
 
@@ -314,6 +426,7 @@ pub fn encode_service_file_object(
     let kind = match object {
         ServiceFileObject::Limits(_) => ServiceFileKind::Limits,
         ServiceFileObject::System { .. } => ServiceFileKind::System,
+        ServiceFileObject::Battery { .. } => ServiceFileKind::Battery,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -337,6 +450,11 @@ pub fn encode_service_file_object(
             put(body, 0, 8, generation);
             put_system(body, state)?;
         }
+        ServiceFileObject::Battery { generation, state } => {
+            require(generation != 0)?;
+            put(body, 0, 8, generation);
+            put_battery(body, state)?;
+        }
     }
     Ok(bytes)
 }
@@ -359,12 +477,19 @@ pub fn decode_service_file_object(
             limits.validate()?;
             ServiceFileObject::Limits(limits)
         }
-        ServiceFileKind::System => {
+        ServiceFileKind::System | ServiceFileKind::Battery => {
             let generation = get(body, 0, 8);
             require(generation != 0)?;
-            ServiceFileObject::System {
-                generation,
-                state: get_system(body)?,
+            if header.kind == ServiceFileKind::System {
+                ServiceFileObject::System {
+                    generation,
+                    state: get_system(body)?,
+                }
+            } else {
+                ServiceFileObject::Battery {
+                    generation,
+                    state: get_battery(body)?,
+                }
             }
         }
         _ => return Err(invalid()),
@@ -383,6 +508,10 @@ pub enum ServiceFileCandidate {
         demand_generation: u64,
         state: ServiceState<SystemFacts>,
     },
+    BatterySnapshot {
+        demand_generation: u64,
+        state: ServiceState<BatteryFacts>,
+    },
 }
 
 pub fn encode_service_file_candidate(
@@ -393,6 +522,7 @@ pub fn encode_service_file_candidate(
     let kind = match candidate {
         ServiceFileCandidate::Negotiate { .. } => ServiceFileKind::Negotiate,
         ServiceFileCandidate::SystemSnapshot { .. } => ServiceFileKind::SystemSnapshot,
+        ServiceFileCandidate::BatterySnapshot { .. } => ServiceFileKind::BatterySnapshot,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -418,6 +548,14 @@ pub fn encode_service_file_candidate(
             put(body, 0, 8, demand_generation);
             put_system(body, state)?;
         }
+        ServiceFileCandidate::BatterySnapshot {
+            demand_generation,
+            state,
+        } => {
+            require(demand_generation != 0)?;
+            put(body, 0, 8, demand_generation);
+            put_battery(body, state)?;
+        }
     }
     Ok(bytes)
 }
@@ -434,12 +572,19 @@ pub fn decode_service_file_candidate(
                 maximum_revision: get(body, 2, 2) as u16,
             }
         }
-        ServiceFileKind::SystemSnapshot => {
+        ServiceFileKind::SystemSnapshot | ServiceFileKind::BatterySnapshot => {
             let demand_generation = get(body, 0, 8);
             require(demand_generation != 0)?;
-            ServiceFileCandidate::SystemSnapshot {
-                demand_generation,
-                state: get_system(body)?,
+            if header.kind == ServiceFileKind::SystemSnapshot {
+                ServiceFileCandidate::SystemSnapshot {
+                    demand_generation,
+                    state: get_system(body)?,
+                }
+            } else {
+                ServiceFileCandidate::BatterySnapshot {
+                    demand_generation,
+                    state: get_battery(body)?,
+                }
             }
         }
         _ => return Err(invalid()),
@@ -451,6 +596,22 @@ pub fn decode_service_file_candidate(
 #[repr(u16)]
 pub enum ServiceId {
     System = 1,
+    /// Needs revision 2.
+    Battery = 2,
+}
+
+impl ServiceId {
+    /// The oldest revision that has this service.
+    pub const fn revision(self) -> u16 {
+        self as u16
+    }
+
+    const fn object(self) -> ServiceFileKind {
+        match self {
+            Self::System => ServiceFileKind::System,
+            Self::Battery => ServiceFileKind::Battery,
+        }
+    }
 }
 
 /// What Session fixed for this connection before launch.
@@ -462,14 +623,18 @@ pub enum ServiceProfile {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceFileEvent {
-    Negotiated(ServiceProfile),
-    /// The client's revision range does not include this revision.
+    Negotiated {
+        revision: u16,
+        profile: ServiceProfile,
+    },
+    /// The client's revision range has none that Session and the profile share.
     Refused,
     Submitted {
         submission_id: u64,
         candidate_kind: ServiceFileKind,
     },
-    SystemPublished {
+    ObjectPublished {
+        service: ServiceId,
         generation: u64,
         qid_path: u64,
     },
@@ -485,10 +650,10 @@ pub fn encode_service_file_event(
     event: ServiceFileEvent,
 ) -> Result<Vec<u8>, BinaryCodecError> {
     let kind = match event {
-        ServiceFileEvent::Negotiated(_) => ServiceFileKind::Negotiated,
+        ServiceFileEvent::Negotiated { .. } => ServiceFileKind::Negotiated,
         ServiceFileEvent::Refused => ServiceFileKind::Refused,
         ServiceFileEvent::Submitted { .. } => ServiceFileKind::Submitted,
-        ServiceFileEvent::SystemPublished { .. } => ServiceFileKind::ObjectPublished,
+        ServiceFileEvent::ObjectPublished { .. } => ServiceFileKind::ObjectPublished,
         ServiceFileEvent::Demand { .. } => ServiceFileKind::Demand,
     };
     let mut bytes = ServiceFileHeader {
@@ -500,12 +665,16 @@ pub fn encode_service_file_event(
     .record()?;
     let body = &mut bytes[SERVICE_FILE_HEADER_BYTES..];
     match event {
-        ServiceFileEvent::Negotiated(profile) => {
+        ServiceFileEvent::Negotiated { revision, profile } => {
+            require((1..=SERVICE_FILE_REVISION).contains(&revision))?;
             let (profile, service) = match profile {
-                ServiceProfile::Provider(service) => (1, service as u64),
+                ServiceProfile::Provider(service) => {
+                    require(revision >= service.revision())?;
+                    (1, service as u64)
+                }
                 ServiceProfile::Reader => (2, 0),
             };
-            put(body, 0, 2, u64::from(SERVICE_FILE_REVISION));
+            put(body, 0, 2, u64::from(revision));
             put(body, 2, 2, profile);
             put(body, 4, 2, service);
         }
@@ -518,12 +687,13 @@ pub fn encode_service_file_event(
             put(body, 0, 8, submission_id);
             put(body, 8, 2, candidate_kind as u64);
         }
-        ServiceFileEvent::SystemPublished {
+        ServiceFileEvent::ObjectPublished {
+            service,
             generation,
             qid_path,
         } => {
             require(generation != 0 && qid_path != 0)?;
-            put(body, 0, 2, ServiceFileKind::System as u64);
+            put(body, 0, 2, service.object() as u64);
             put(body, 8, 8, generation);
             put(body, 16, 8, qid_path);
         }
@@ -542,12 +712,17 @@ pub fn decode_service_file_event(
     let (header, body) = decode_service_file_record(bytes)?;
     let event = match header.kind {
         ServiceFileKind::Negotiated => {
-            require(get(body, 0, 2) == u64::from(SERVICE_FILE_REVISION) && get(body, 6, 2) == 0)?;
-            ServiceFileEvent::Negotiated(match (get(body, 2, 2), get(body, 4, 2)) {
+            let revision = get(body, 0, 2) as u16;
+            require((1..=SERVICE_FILE_REVISION).contains(&revision) && get(body, 6, 2) == 0)?;
+            let profile = match (get(body, 2, 2), get(body, 4, 2)) {
                 (1, 1) => ServiceProfile::Provider(ServiceId::System),
+                (1, 2) if revision >= ServiceId::Battery.revision() => {
+                    ServiceProfile::Provider(ServiceId::Battery)
+                }
                 (2, 0) => ServiceProfile::Reader,
                 _ => return Err(invalid()),
-            })
+            };
+            ServiceFileEvent::Negotiated { revision, profile }
         }
         ServiceFileKind::Refused => {
             require(get(body, 0, 8) == UNSUPPORTED_REVISION)?;
@@ -564,12 +739,14 @@ pub fn decode_service_file_event(
         }
         ServiceFileKind::ObjectPublished => {
             let (generation, qid_path) = (get(body, 8, 8), get(body, 16, 8));
-            require(
-                get(body, 0, 8) == ServiceFileKind::System as u64
-                    && generation != 0
-                    && qid_path != 0,
-            )?;
-            ServiceFileEvent::SystemPublished {
+            let service = match get(body, 0, 8) {
+                2 => ServiceId::System,
+                3 => ServiceId::Battery,
+                _ => return Err(invalid()),
+            };
+            require(generation != 0 && qid_path != 0)?;
+            ServiceFileEvent::ObjectPublished {
+                service,
                 generation,
                 qid_path,
             }

@@ -23,6 +23,7 @@ impl Fixture {
                 service: sophia_config::ServiceName::System,
                 executable: program.into(),
             },
+            HostServices::new(false),
             &directory,
             Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
             sophia_protocol::NamespaceId::from_raw(2),
@@ -122,23 +123,23 @@ fn an_exit_clears_the_value_and_the_next_launch_supplies_another() {
         .arg("--exact")
         .arg(child.split_once("::").unwrap().1)
         .arg("--nocapture");
-    let service = fixture.provider.service().clone();
-    service.state().set_readers(1, Instant::now());
+    let service = fixture.provider.service.clone();
+    service.state().system.set_readers(1, Instant::now());
     let available = |p: &ServiceProvider| {
         matches!(
-            p.service.state().current().1,
+            p.service.state().system.current().1,
             sophia_protocol::service_files::ServiceState::Available(_)
         )
     };
     for _ in 0..2 {
         fixture.until("available", available);
         // The child leaves when a lock ends the demand for its value.
-        fixture.provider.set_locked(true, fixture.now());
+        service.state().set_locked(true, fixture.now());
         assert!(!available(&fixture.provider));
         assert!(fixture.delay() <= Duration::from_secs(5));
-        assert!(service.state().demand().is_none());
+        assert!(service.state().system.demand().is_none());
         // The next launch is a real second later: Factotum has its own clock.
-        fixture.provider.set_locked(false, fixture.now());
+        service.state().set_locked(false, fixture.now());
     }
 }
 
@@ -158,4 +159,41 @@ fn provider_child() {
         }),
     });
     peer.demand(false);
+}
+
+/// One service failing for good must not stop, or delay, another.
+#[test]
+fn each_configured_service_has_its_own_provider_and_retries() {
+    let mut auth = factotum::Fixture::new();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let selection = |service: ServiceName, program: &str| sophia_config::ServiceProviderConfig {
+        id: service.as_str().into(),
+        service,
+        executable: program.into(),
+    };
+    let base = std::env::temp_dir().join(format!("services-{}", std::process::id()));
+    let mut raw = 1;
+    let mut providers = ServiceProviders::prepare(
+        &[
+            selection(ServiceName::System, "/usr/bin/false"),
+            selection(ServiceName::Battery, "/usr/bin/sleep"),
+        ],
+        &base,
+        Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
+        || {
+            raw += 1;
+            Ok(sophia_protocol::NamespaceId::from_raw(raw))
+        },
+        || auth.coordinator.endpoint(),
+    )
+    .unwrap();
+    let spec = &mut providers.providers[1].spec;
+    *spec = spec.clone().arg("30");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let failed = |p: &ServiceProviders| matches!(p.providers[0].state, State::Due(at) if at > Instant::now());
+    while !(failed(&providers) && running(&providers.providers[1])) {
+        assert!(Instant::now() < deadline, "one failed and one running");
+        auth.tick();
+        providers.poll(Instant::now(), &mut auth.coordinator, wake.notifier());
+    }
 }

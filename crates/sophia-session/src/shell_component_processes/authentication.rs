@@ -5,8 +5,10 @@ use crate::launch_authentication::files::EndpointBudget;
 use crate::launch_authentication::spawn::SpawnLease;
 use crate::launch_authentication::startup::{Recipe, Startup};
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, Phase, Registration};
-use sophia_protocol::service_files::{ServiceFileLimits, ServiceProfile};
-use sophia_runtime::service_files::{ServiceFileTransport, ServiceTurn, SystemService};
+use sophia_protocol::service_files::ServiceFileLimits;
+use sophia_runtime::service_files::{
+    ServiceAccess, ServiceFileTransport, ServiceGrant, ServiceTurn,
+};
 use std::time::Instant;
 
 pub(super) struct ComponentAuthentication {
@@ -207,7 +209,7 @@ impl ShellComponentProcesses {
     pub(crate) fn grant_services(
         &mut self,
         slot: usize,
-        service: SystemService,
+        grant: ServiceGrant,
         directory: &Path,
         endpoint: EndpointBudget,
     ) -> Result<(), String> {
@@ -220,9 +222,9 @@ impl ShellComponentProcesses {
         let transport = ServiceFileTransport::bind(
             directory,
             rustix::process::geteuid().as_raw(),
-            ServiceProfile::Reader,
+            ServiceAccess::Reader(grant.services),
             ServiceFileLimits::default(),
-            service,
+            grant.host,
         )
         .map_err(|e| e.to_string())?;
         auth.services = Some(ServiceReader {

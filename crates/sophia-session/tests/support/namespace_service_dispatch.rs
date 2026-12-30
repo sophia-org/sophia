@@ -4,8 +4,8 @@
 use super::*;
 use crate::launch_authentication::startup::SERVICE_READER_AUDIENCE;
 use crate::live_session::c_sdk_fixture_process::{Scratch, compile};
-use sophia_protocol::service_files::{ServiceState, ServiceUsage, SystemFacts};
-use sophia_runtime::service_files::SystemService;
+use sophia_protocol::service_files::{ServiceId, ServiceState, ServiceUsage, SystemFacts};
+use sophia_runtime::service_files::{HostServices, ServiceGrant};
 use std::io::Read;
 
 const PROVIDER: u64 = 900;
@@ -117,17 +117,25 @@ fn a_c_program_reads_what_its_recipe_grants_and_only_while_it_does() {
             break running;
         }
     };
-    let service = SystemService::new(false);
+    let service = HostServices::new(false);
     service
         .state()
+        .system
         .provider_ready(PROVIDER, Instant::now())
         .unwrap();
     assert!(
-        !service.state().demand().unwrap().active,
+        !service.state().system.demand().unwrap().active,
         "nobody reads yet"
     );
     running
-        .serve_services(&reference, service.clone(), f.wake.notifier())
+        .serve_services(
+            &reference,
+            ServiceGrant {
+                host: service.clone(),
+                services: vec![ServiceId::System],
+            },
+            f.wake.notifier(),
+        )
         .unwrap();
     assert!(running.take_endpoints().is_empty());
     let mut reader = Reader {
@@ -139,7 +147,7 @@ fn a_c_program_reads_what_its_recipe_grants_and_only_while_it_does() {
     };
 
     reader.prints("waiting");
-    let demand = service.state().demand().unwrap();
+    let demand = service.state().system.demand().unwrap();
     assert!(demand.active, "a reader is demand");
     let facts = ServiceState::Available(SystemFacts {
         cpu_busy_permille: Some(255),
@@ -152,18 +160,20 @@ fn a_c_program_reads_what_its_recipe_grants_and_only_while_it_does() {
     });
     service
         .state()
+        .system
         .submit(PROVIDER, demand.generation, facts, Instant::now())
         .unwrap();
     // Swap was not measured, so it is not there.
     reader.prints("available cpu=25.5% cpus=8 memory=1024/4096");
-    service.state().provider_ended(PROVIDER);
+    service.state().system.provider_ended(PROVIDER);
     reader.prints("waiting");
 
     service
         .state()
+        .system
         .provider_ready(PROVIDER + 1, Instant::now())
         .unwrap();
-    assert!(service.state().demand().unwrap().active);
+    assert!(service.state().system.demand().unwrap().active);
     reader.running.names.as_mut().unwrap().revoke_grants();
     loop {
         reader.turn();
@@ -174,7 +184,7 @@ fn a_c_program_reads_what_its_recipe_grants_and_only_while_it_does() {
             break;
         }
     }
-    while service.state().demand().unwrap().active {
+    while service.state().system.demand().unwrap().active {
         reader.turn();
     }
     let Reader { mut f, running, .. } = reader;

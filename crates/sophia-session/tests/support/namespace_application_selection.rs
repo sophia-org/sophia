@@ -401,7 +401,10 @@ fn only_a_recipe_that_grants_host_services_resolves_to_them() {
     );
     target.services = Some((
         endpoint(10, "service-reader", EndpointProtocol::NineP2000L),
-        sophia_runtime::service_files::SystemService::new(false),
+        sophia_runtime::service_files::ServiceGrant {
+            host: sophia_runtime::service_files::HostServices::new(false),
+            services: vec![sophia_protocol::service_files::ServiceId::System],
+        },
     ));
     for (recipe, reads) in [(denied, false), (granted, true)] {
         let resolved = target.resolve(recipe, &command()).unwrap();

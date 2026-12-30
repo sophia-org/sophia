@@ -2,6 +2,7 @@
 use std::time::{Duration, Instant};
 
 use sophia_9p::Errno;
+use sophia_protocol::service_files::ServiceId;
 use sophia_protocol::service_files::ServiceState::{Available, Unsupported, Waiting};
 use sophia_runtime::service_state::*;
 
@@ -13,7 +14,7 @@ fn after(start: Instant, millis: u64) -> Instant {
 
 /// Unlocked, with one reader and a provider that has just negotiated.
 fn running(start: Instant) -> GrantedService<u32> {
-    let mut service = GrantedService::new(false);
+    let mut service = GrantedService::new(ServiceId::System, false);
     service.set_readers(1, start);
     service.provider_ready(EPOCH, start).unwrap();
     service
@@ -27,7 +28,7 @@ fn demand(service: &GrantedService<u32>) -> (u64, bool) {
 #[test]
 fn nothing_is_asked_for_without_a_reader() {
     let t = Instant::now();
-    let mut service = GrantedService::new(false);
+    let mut service = GrantedService::new(ServiceId::System, false);
     service.provider_ready(EPOCH, t).unwrap();
     assert_eq!(demand(&service), (1, false));
     assert_eq!(
@@ -115,7 +116,7 @@ fn a_provider_that_never_reports_fails_from_its_first_demand() {
     assert_eq!(service.expire(after(t, 30_000)), ServiceHealth::Failed);
 
     // Time without demand is not silence.
-    let mut idle = GrantedService::<u32>::new(false);
+    let mut idle = GrantedService::<u32>::new(ServiceId::System, false);
     idle.provider_ready(EPOCH, t).unwrap();
     assert_eq!(idle.expire(after(t, 90_000)), ServiceHealth::Running);
     idle.set_readers(1, after(t, 90_000));
@@ -229,4 +230,20 @@ fn three_retries_then_stop_until_a_steady_run() {
     assert_eq!(retry.failed(after(t, 600_000)), seconds(1));
     // A launch that never negotiated cannot borrow the earlier steady run.
     assert_eq!(retry.failed(after(t, 1_300_000)), seconds(5));
+}
+
+#[test]
+fn a_battery_may_be_silent_for_longer() {
+    let t = Instant::now();
+    let mut service = GrantedService::new(ServiceId::Battery, false);
+    service.set_readers(1, t);
+    service.provider_ready(EPOCH, t).unwrap();
+    service.submit(EPOCH, 1, Available(1), t).unwrap();
+    assert_eq!(service.expire(after(t, 29_999)), ServiceHealth::Running);
+    assert_eq!(service.current().1, Available(1));
+    assert_eq!(service.deadline(), Some(after(t, 30_000)));
+    assert_eq!(service.expire(after(t, 30_000)), ServiceHealth::Running);
+    assert_eq!(service.current().1, Waiting);
+    assert_eq!(service.expire(after(t, 89_999)), ServiceHealth::Running);
+    assert_eq!(service.expire(after(t, 90_000)), ServiceHealth::Failed);
 }

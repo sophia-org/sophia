@@ -1220,8 +1220,9 @@ session {
 }
 ```
 
-[Service files](sophia-service-files.md#configuration) lists the errors that
-refuse a profile. Sophia ships no provider.
+The services are `system` and `battery`. Each has its own provider, and a
+component may name both. [Service files](sophia-service-files.md#configuration)
+lists the errors that refuse a profile. Sophia ships no provider.
 
 A desktop may select a bar and an application launcher independently:
 

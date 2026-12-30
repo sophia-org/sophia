@@ -12,25 +12,85 @@ use sophia_protocol::service_files::*;
 
 use crate::file_qids::FileQids;
 use crate::journal_reads::JournalReads;
-use crate::service_state::GrantedService;
+use crate::service_state::{GrantedService, ServiceDemand, ServiceHealth};
 
 mod connection;
 mod filesystem;
 #[cfg(target_os = "linux")]
 mod transport;
-pub use connection::ServiceReader;
+pub use connection::{ServiceGrant, ServiceReader};
 pub use filesystem::{ServiceFileAttachment, ServiceFileHandle, ServiceFileNode};
 #[cfg(target_os = "linux")]
 pub use transport::{ServiceFileTransport, ServiceTurn};
 
-/// The `system` service, shared by its provider, its readers and Session. A
+/// Every host service, shared by the providers, the readers and Session. A
 /// change made through one connection is visible to every other at once; its
 /// owner then calls `advance` on each export so that it is announced.
 #[derive(Clone)]
-pub struct SystemService(Arc<Shared>);
+pub struct HostServices(Arc<Shared>);
+
+/// The state of each service. One without a provider only ever waits.
+pub struct HostState {
+    pub system: GrantedService<SystemFacts>,
+    pub battery: GrantedService<BatteryFacts>,
+}
+
+/// Applies the same call to one service, whatever its facts are.
+macro_rules! service {
+    ($state:expr, $id:expr, $service:ident => $call:expr) => {
+        match $id {
+            ServiceId::System => {
+                let $service = &mut $state.system;
+                $call
+            }
+            ServiceId::Battery => {
+                let $service = &mut $state.battery;
+                $call
+            }
+        }
+    };
+}
+
+impl HostState {
+    /// A lock withdraws every fact in this call.
+    pub fn set_locked(&mut self, locked: bool, now: Instant) {
+        self.system.set_locked(locked, now);
+        self.battery.set_locked(locked, now);
+    }
+
+    pub fn demand(&mut self, service: ServiceId) -> Option<ServiceDemand> {
+        service!(self, service, service => service.demand())
+    }
+
+    pub fn expire(&mut self, service: ServiceId, now: Instant) -> ServiceHealth {
+        service!(self, service, service => service.expire(now))
+    }
+
+    fn expire_all(&mut self, now: Instant) {
+        self.system.expire(now);
+        self.battery.expire(now);
+    }
+
+    /// The next silence limit that has not passed.
+    fn deadline(&self, now: Instant) -> Option<Instant> {
+        [self.system.deadline(), self.battery.deadline()]
+            .into_iter()
+            .flatten()
+            .filter(|at| *at > now)
+            .min()
+    }
+
+    /// A reader of this service arrived or left.
+    fn count_reader(&mut self, service: ServiceId, arrived: bool, now: Instant) {
+        service!(self, service, service => {
+            let readers = service.readers();
+            service.set_readers(if arrived { readers + 1 } else { readers - 1 }, now);
+        });
+    }
+}
 
 struct Shared {
-    state: Mutex<GrantedService<SystemFacts>>,
+    state: Mutex<HostState>,
     qids: FileQids,
     /// Never repeats, so nothing a replaced connection sent can match a later one.
     epochs: FileQids,
@@ -38,10 +98,13 @@ struct Shared {
     recipe_readers: AtomicUsize,
 }
 
-impl SystemService {
+impl HostServices {
     pub fn new(locked: bool) -> Self {
         Self(Arc::new(Shared {
-            state: Mutex::new(GrantedService::new(locked)),
+            state: Mutex::new(HostState {
+                system: GrantedService::new(ServiceId::System, locked),
+                battery: GrantedService::new(ServiceId::Battery, locked),
+            }),
             qids: FileQids::default(),
             epochs: FileQids::default(),
             recipe_readers: AtomicUsize::new(0),
@@ -50,7 +113,7 @@ impl SystemService {
 
     /// Every operation on the state completes or changes nothing, so a panic
     /// elsewhere in a holder leaves it usable.
-    pub fn state(&self) -> MutexGuard<'_, GrantedService<SystemFacts>> {
+    pub fn state(&self) -> MutexGuard<'_, HostState> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -69,6 +132,41 @@ struct Object {
     bytes: Vec<u8>,
 }
 
+/// What this connection has been told about one service. A provider has one, for
+/// its demand. A reader has one for each grant.
+struct Told {
+    service: ServiceId,
+    /// The demand generation or object revision last journalled.
+    announced: u64,
+    /// That announcement's sequence until it is acknowledged.
+    outstanding: Option<u64>,
+    object: Option<Arc<Object>>,
+    object_open: bool,
+}
+
+/// What Session fixed for a connection before launch.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ServiceAccess {
+    Provider(ServiceId),
+    Reader(Vec<ServiceId>),
+}
+
+impl ServiceAccess {
+    fn profile(&self) -> ServiceProfile {
+        match self {
+            Self::Provider(service) => ServiceProfile::Provider(*service),
+            Self::Reader(_) => ServiceProfile::Reader,
+        }
+    }
+
+    fn services(&self) -> &[ServiceId] {
+        match self {
+            Self::Provider(service) => std::slice::from_ref(service),
+            Self::Reader(services) => services,
+        }
+    }
+}
+
 struct Accepted {
     submission_id: u64,
     bytes: Vec<u8>,
@@ -77,7 +175,8 @@ struct Accepted {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
     Greeting,
-    Negotiated,
+    /// With the selected revision.
+    Negotiated(u16),
     Refused,
     Revoked,
 }
@@ -85,7 +184,7 @@ enum Phase {
 pub struct ServiceFileExport {
     epoch: u64,
     profile: ServiceProfile,
-    service: SystemService,
+    service: HostServices,
     base: u64,
     limits: ServiceFileLimits,
     limits_bytes: Vec<u8>,
@@ -102,20 +201,16 @@ pub struct ServiceFileExport {
     /// The receipt whose acknowledgement permits the next transaction.
     receipt: Option<u64>,
     accepted: Option<Accepted>,
-    /// The demand generation or object revision last journalled.
-    announced: u64,
-    /// That announcement's sequence until it is acknowledged.
-    outstanding: Option<u64>,
-    object: Option<Arc<Object>>,
-    object_open: bool,
+    told: Vec<Told>,
 }
 
 impl ServiceFileExport {
     pub fn new(
-        profile: ServiceProfile,
+        access: &ServiceAccess,
         limits: ServiceFileLimits,
-        service: SystemService,
+        service: HostServices,
     ) -> Result<Self, Errno> {
+        let profile = access.profile();
         let epoch = service.0.epochs.allocate(1)?;
         let limits_bytes = encode_service_file_object(epoch, ServiceFileObject::Limits(limits))
             .map_err(|_| Errno::EINVAL)?;
@@ -143,15 +238,39 @@ impl ServiceFileExport {
             staged_submitted: false,
             receipt: None,
             accepted: None,
-            announced: 0,
-            outstanding: None,
-            object: None,
-            object_open: false,
+            told: access
+                .services()
+                .iter()
+                .map(|service| Told {
+                    service: *service,
+                    announced: 0,
+                    outstanding: None,
+                    object: None,
+                    object_open: false,
+                })
+                .collect(),
         })
     }
 
     pub fn negotiated(&self) -> bool {
-        self.phase == Phase::Negotiated
+        self.selected().is_some()
+    }
+
+    fn selected(&self) -> Option<u16> {
+        match self.phase {
+            Phase::Negotiated(revision) => Some(revision),
+            _ => None,
+        }
+    }
+
+    /// Whether the selected revision has this service.
+    fn speaks(&self, service: ServiceId) -> bool {
+        self.selected()
+            .is_some_and(|revision| revision >= service.revision())
+    }
+
+    fn told(&mut self, service: ServiceId) -> Option<&mut Told> {
+        self.told.iter_mut().find(|told| told.service == service)
     }
 
     pub fn is_revoked(&self) -> bool {
@@ -163,16 +282,21 @@ impl ServiceFileExport {
         if self.negotiated() {
             let mut service = self.service.state();
             match self.profile {
-                ServiceProfile::Provider(_) => service.provider_ended(self.epoch),
+                ServiceProfile::Provider(id) => {
+                    service!(service, id, service => service.provider_ended(self.epoch));
+                }
                 ServiceProfile::Reader => {
-                    let readers = service.readers();
-                    service.set_readers(readers - 1, now);
+                    for told in self.told.iter().filter(|told| self.speaks(told.service)) {
+                        service.count_reader(told.service, false, now);
+                    }
                 }
             }
         }
         self.phase = Phase::Revoked;
         self.staging = None;
-        self.object = None;
+        for told in &mut self.told {
+            told.object = None;
+        }
     }
 
     /// Enforce this connection's deadlines and journal what its client has not
@@ -186,14 +310,25 @@ impl ServiceFileExport {
         if !self.staged_submitted && self.staging.as_ref().is_some_and(|s| s.expired(now)) {
             self.staging = None;
         }
-        self.service.state().expire(now);
+        self.service.state().expire_all(now);
         if !self.negotiated() {
             return Ok(false);
         }
+        let mut journalled = false;
+        for index in 0..self.told.len() {
+            if self.speaks(self.told[index].service) {
+                journalled |= self.announce(index, now)?;
+            }
+        }
+        Ok(journalled)
+    }
+
+    fn announce(&mut self, index: usize, now: Instant) -> Result<bool, Errno> {
+        let service = self.told[index].service;
         let event = match self.profile {
             ServiceProfile::Provider(_) => {
-                let demand = self.service.state().demand().ok_or(Errno::ESTALE)?;
-                (demand.generation != self.announced).then_some((
+                let demand = self.service.state().demand(service).ok_or(Errno::ESTALE)?;
+                (demand.generation != self.told[index].announced).then_some((
                     demand.generation,
                     ServiceFileEvent::Demand {
                         generation: demand.generation,
@@ -201,10 +336,11 @@ impl ServiceFileExport {
                     },
                 ))
             }
-            ServiceProfile::Reader => self.newest()?.and_then(|object| {
-                (object.revision != self.announced).then_some((
+            ServiceProfile::Reader => self.newest(index)?.and_then(|object| {
+                (object.revision != self.told[index].announced).then_some((
                     object.revision,
-                    ServiceFileEvent::SystemPublished {
+                    ServiceFileEvent::ObjectPublished {
+                        service,
                         generation: object.generation,
                         qid_path: object.qid,
                     },
@@ -214,13 +350,13 @@ impl ServiceFileExport {
         // One announcement at a time. Changes meanwhile collapse into the
         // newest, which this publishes once the last is acknowledged.
         if let Some((announced, event)) = event
-            && self.outstanding.is_none()
+            && self.told[index].outstanding.is_none()
         {
             let sequence = self.journal.next_sequence();
             let bytes = self.event(0, event)?;
             self.journal.prepare(bytes, BOUNDS)?.commit();
-            self.announced = announced;
-            self.outstanding = Some(sequence);
+            self.told[index].announced = announced;
+            self.told[index].outstanding = Some(sequence);
             self.start_ack_clock(now);
             return Ok(true);
         }
@@ -232,7 +368,7 @@ impl ServiceFileExport {
         let staging = self.staging.as_ref().filter(|_| !self.staged_submitted);
         let maximum = staging.map_or(maximum, |staging| staging.wait(now, maximum));
         // A silence deadline that has passed awaits Session, not this worker.
-        let silence = self.service.state().deadline().filter(|at| *at > now);
+        let silence = self.service.state().deadline(now);
         [self.ack_deadline, silence]
             .into_iter()
             .flatten()
@@ -250,29 +386,35 @@ impl ServiceFileExport {
         }
     }
 
-    /// The newest object, or `None` while a lock hides it.
-    fn newest(&mut self) -> Result<Option<Arc<Object>>, Errno> {
-        let (revision, state) = {
-            let service = self.service.state();
-            if !service.published() {
-                return Ok(None);
+    /// The newest object of one service, or `None` while a lock hides it.
+    fn newest(&mut self, index: usize) -> Result<Option<Arc<Object>>, Errno> {
+        let last = self.told[index].object.as_ref();
+        let generation = last.map_or(0, |object| object.generation) + 1;
+        let (revision, object) = {
+            let state = self.service.state();
+            match self.told[index].service {
+                ServiceId::System if state.system.published() => {
+                    let (revision, state) = state.system.current();
+                    (revision, ServiceFileObject::System { generation, state })
+                }
+                ServiceId::Battery if state.battery.published() => {
+                    let (revision, state) = state.battery.current();
+                    (revision, ServiceFileObject::Battery { generation, state })
+                }
+                _ => return Ok(None),
             }
-            service.current()
         };
-        if let Some(object) = self.object.as_ref().filter(|o| o.revision == revision) {
+        if let Some(object) = last.filter(|object| object.revision == revision) {
             return Ok(Some(object.clone()));
         }
-        let generation = self.object.as_ref().map_or(0, |o| o.generation) + 1;
-        let bytes =
-            encode_service_file_object(self.epoch, ServiceFileObject::System { generation, state })
-                .map_err(|_| Errno::EIO)?;
+        let bytes = encode_service_file_object(self.epoch, object).map_err(|_| Errno::EIO)?;
         let object = Arc::new(Object {
             qid: self.service.0.qids.allocate(1)?,
             revision,
             generation,
             bytes,
         });
-        self.object = Some(object.clone());
+        self.told[index].object = Some(object.clone());
         Ok(Some(object))
     }
 
@@ -342,15 +484,20 @@ impl ServiceFileExport {
                 if self.negotiated() {
                     return Err(Errno::EINVAL);
                 }
-                let supported =
-                    (minimum_revision..=maximum_revision).contains(&SERVICE_FILE_REVISION);
-                self.negotiate(supported, submitted, now)?;
+                let oldest = match self.profile {
+                    ServiceProfile::Provider(service) => service.revision(),
+                    ServiceProfile::Reader => 1,
+                };
+                let revision = maximum_revision.min(SERVICE_FILE_REVISION);
+                let supported = revision >= minimum_revision.max(oldest);
+                self.negotiate(supported.then_some(revision), submitted, now)?;
             }
-            ServiceFileCandidate::SystemSnapshot {
-                demand_generation,
-                state,
-            } => {
-                if !self.negotiated() || self.profile == ServiceProfile::Reader {
+            snapshot => {
+                let service = match snapshot {
+                    ServiceFileCandidate::BatterySnapshot { .. } => ServiceId::Battery,
+                    _ => ServiceId::System,
+                };
+                if !self.negotiated() || self.profile != ServiceProfile::Provider(service) {
                     return Err(Errno::EACCES);
                 }
                 let room = JournalBounds {
@@ -359,9 +506,23 @@ impl ServiceFileExport {
                 };
                 // Reserve the receipt first: a refusal must change neither.
                 let receipt = self.journal.prepare(submitted, room)?;
-                self.service
-                    .state()
-                    .submit(self.epoch, demand_generation, state, now)?;
+                let mut services = self.service.state();
+                match snapshot {
+                    ServiceFileCandidate::SystemSnapshot {
+                        demand_generation,
+                        state,
+                    } => services
+                        .system
+                        .submit(self.epoch, demand_generation, state, now)?,
+                    ServiceFileCandidate::BatterySnapshot {
+                        demand_generation,
+                        state,
+                    } => services
+                        .battery
+                        .submit(self.epoch, demand_generation, state, now)?,
+                    ServiceFileCandidate::Negotiate { .. } => return Err(Errno::EINVAL),
+                }
+                drop(services);
                 receipt.commit();
             }
         }
@@ -374,40 +535,41 @@ impl ServiceFileExport {
 
     fn negotiate(
         &mut self,
-        supported: bool,
+        revision: Option<u16>,
         submitted: Vec<u8>,
         now: Instant,
     ) -> Result<(), Errno> {
         let outcome = self.event(
             1,
-            if supported {
-                ServiceFileEvent::Negotiated(self.profile)
-            } else {
-                ServiceFileEvent::Refused
-            },
+            revision.map_or(ServiceFileEvent::Refused, |revision| {
+                ServiceFileEvent::Negotiated {
+                    revision,
+                    profile: self.profile,
+                }
+            }),
         )?;
         let batch = self
             .journal
             .prepare_batch(vec![submitted, outcome], BOUNDS)?;
-        if supported {
+        if let Some(revision) = revision {
             let mut service = self.service.state();
             match self.profile {
                 // An earlier provider connection has not ended yet.
-                ServiceProfile::Provider(_) => service
-                    .provider_ready(self.epoch, now)
-                    .map_err(|_| Errno::EAGAIN)?,
+                ServiceProfile::Provider(id) => {
+                    service!(service, id, service => service.provider_ready(self.epoch, now))
+                        .map_err(|_| Errno::EAGAIN)?
+                }
                 ServiceProfile::Reader => {
-                    let readers = service.readers();
-                    service.set_readers(readers + 1, now);
+                    for told in &self.told {
+                        if revision >= told.service.revision() {
+                            service.count_reader(told.service, true, now);
+                        }
+                    }
                 }
             }
         }
         batch.commit();
-        self.phase = if supported {
-            Phase::Negotiated
-        } else {
-            Phase::Refused
-        };
+        self.phase = revision.map_or(Phase::Refused, Phase::Negotiated);
         Ok(())
     }
 
@@ -419,7 +581,8 @@ impl ServiceFileExport {
         let bytes = self.reads.prepare_ack(&self.journal, ack.sequence)?;
         if self.journal.ack(ack.connection_epoch, ack.sequence)? {
             self.reads.commit_ack(ack.sequence, bytes);
-            for waiting in [&mut self.receipt, &mut self.outstanding] {
+            let told = self.told.iter_mut().map(|told| &mut told.outstanding);
+            for waiting in told.chain([&mut self.receipt]) {
                 if waiting.is_some_and(|sequence| sequence <= ack.sequence) {
                     *waiting = None;
                 }

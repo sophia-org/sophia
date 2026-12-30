@@ -297,7 +297,7 @@ impl LiveApplicationLaunches {
         xauthority: &Path,
         session_generation: u64,
         wm: Option<&LiveWmSession>,
-        system: Option<&sophia_runtime::service_files::SystemService>,
+        host: Option<&sophia_runtime::service_files::HostServices>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let policy = &config.core_config_state.active().session.namespace_policy;
         if policy.recipes.is_empty() {
@@ -459,7 +459,8 @@ impl LiveApplicationLaunches {
                     audience: crate::launch_authentication::startup::SERVICE_READER_AUDIENCE,
                     availability: ServiceAvailability::Available,
                 };
-                Some((endpoint, system.ok_or("host service owner absent")?.clone()))
+                let host = host.ok_or("host service owner absent")?;
+                Some((endpoint, service_provider::grant(host, &recipe.services)))
             };
             let objects = portals
                 .entry(context.id)

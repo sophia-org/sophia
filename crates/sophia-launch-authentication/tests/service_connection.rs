@@ -13,7 +13,9 @@ use sophia_launch_authentication::{
     LaunchCoordinator, LaunchPolicy, LaunchService, Phase, Registration,
 };
 use sophia_protocol::service_files::*;
-use sophia_runtime::service_files::{ServiceFileTransport, ServiceTurn, SystemService};
+use sophia_runtime::service_files::{
+    HostServices, ServiceAccess, ServiceFileTransport, ServiceTurn,
+};
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
     ProtectionPath, SOPHIA_SERVICE_9P_SOCKET_ENV, SupervisedProcessKind,
@@ -51,7 +53,7 @@ struct Session {
     agent: shared::Agent,
     coordinator: LaunchCoordinator,
     budget: EndpointBudget,
-    service: SystemService,
+    service: HostServices,
     root: PathBuf,
 }
 
@@ -80,7 +82,7 @@ impl Session {
             agent,
             budget: coordinator.endpoint(),
             coordinator,
-            service: SystemService::new(false),
+            service: HostServices::new(false),
             root,
         }
     }
@@ -91,14 +93,14 @@ impl Session {
         std::thread::sleep(Duration::from_millis(1));
     }
 
-    fn launch(&mut self, profile: ServiceProfile, program: Program<'_>) -> Launch {
-        let (name, role, kind) = match profile {
-            ServiceProfile::Reader => (
+    fn launch(&mut self, access: ServiceAccess, program: Program<'_>) -> Launch {
+        let (name, role, kind) = match &access {
+            ServiceAccess::Reader(_) => (
                 "reader",
                 ProtectionDomainRole::MetadataShell,
                 SupervisedProcessKind::Shell,
             ),
-            ServiceProfile::Provider(_) => (
+            ServiceAccess::Provider(_) => (
                 "provider",
                 ProtectionDomainRole::ServiceProvider,
                 SupervisedProcessKind::ServiceProvider,
@@ -107,7 +109,7 @@ impl Session {
         let mut transport = ServiceFileTransport::bind(
             self.root.join(name),
             rustix::process::geteuid().as_raw(),
-            profile,
+            access,
             ServiceFileLimits::default(),
             self.service.clone(),
         )
@@ -212,10 +214,10 @@ fn the_c_and_rust_clients_understand_each_other() {
 /// `connections` times.
 fn exchange(label: &str, provider: Program<'_>, reader: Program<'_>, connections: usize) {
     let mut session = Session::new(label);
-    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), provider);
+    let mut provider = session.launch(ServiceAccess::Provider(ServiceId::System), provider);
     // This process is not the one launched, and cannot disturb it.
     let _stranger = UnixStream::connect(provider.transport.socket_path()).unwrap();
-    let mut reader = session.launch(ServiceProfile::Reader, reader);
+    let mut reader = session.launch(ServiceAccess::Reader(vec![ServiceId::System]), reader);
 
     let deadline = Instant::now() + Duration::from_secs(15);
     let (mut reader_ends, mut provider_ended, mut published) = (0, false, false);
@@ -229,13 +231,16 @@ fn exchange(label: &str, provider: Program<'_>, reader: Program<'_>, connections
             reader_ends += 1;
         }
         provider_ended = provider.transport.poll(Instant::now()).unwrap() == ServiceTurn::Ended;
-        published |= session.service.state().current().1 == SAMPLE;
+        published |= session.service.state().system.current().1 == SAMPLE;
     }
     assert!(published);
     assert_eq!(reader_ends, connections);
-    assert_eq!(session.service.state().readers(), 0);
-    assert_eq!(session.service.state().current().1, ServiceState::Waiting);
-    assert_eq!(session.service.state().demand(), None);
+    assert_eq!(session.service.state().system.readers(), 0);
+    assert_eq!(
+        session.service.state().system.current().1,
+        ServiceState::Waiting
+    );
+    assert_eq!(session.service.state().system.demand(), None);
     session.finish(&mut reader);
     session.finish(&mut provider);
 }
@@ -243,7 +248,7 @@ fn exchange(label: &str, provider: Program<'_>, reader: Program<'_>, connections
 #[test]
 fn a_provider_that_never_connects_fails_after_ten_seconds() {
     let mut session = Session::new("silent");
-    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), Program::Idle);
+    let mut provider = session.launch(ServiceAccess::Provider(ServiceId::System), Program::Idle);
     let now = Instant::now();
     let transport = &mut provider.transport;
     assert_eq!(transport.poll(now).unwrap(), ServiceTurn::Waiting);
@@ -257,7 +262,7 @@ fn a_provider_that_never_connects_fails_after_ten_seconds() {
 #[test]
 fn an_unprotected_process_is_never_authorized() {
     let mut session = Session::new("bare");
-    let mut provider = session.launch(ServiceProfile::Provider(ServiceId::System), Program::Idle);
+    let mut provider = session.launch(ServiceAccess::Provider(ServiceId::System), Program::Idle);
     let worker = session
         .coordinator
         .worker_authority(provider.id, &mut provider.supervisor, Instant::now())

@@ -11,13 +11,13 @@ use sophia_9p::{ConnectionId, Errno, Limits, unix::Server};
 use sophia_factotum::launch::Audiences;
 use sophia_protocol::{
     ClientAdmissionContext,
-    service_files::{ServiceFileLimits, ServiceId, ServiceProfile},
+    service_files::{ServiceFileLimits, ServiceId},
 };
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProcessSupervisorError, ProtectionDomainRole,
     ProtectionDomainSpec, SupervisedProcessKind,
     authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory},
-    service_files::{ServiceFileExport, SystemService},
+    service_files::{HostServices, ServiceAccess, ServiceFileExport},
     service_state::{ServiceHealth, ServiceRetry},
 };
 use std::{
@@ -94,7 +94,7 @@ enum State {
 pub struct HeadlessSession {
     launches: LaunchCoordinator,
     endpoint: EndpointBudget,
-    service: SystemService,
+    service: HostServices,
     program: PathBuf,
     policy: LaunchPolicy,
     retry: ServiceRetry,
@@ -108,7 +108,7 @@ impl HeadlessSession {
     /// variable comes from the supplied program.
     pub fn new(
         launches: LaunchCoordinator,
-        service: SystemService,
+        service: HostServices,
         program: PathBuf,
         policy: LaunchPolicy,
         now: Instant,
@@ -154,7 +154,7 @@ impl HeadlessSession {
 
     fn start(&mut self, now: Instant) -> Result<(), Error> {
         let files = ServiceFileExport::new(
-            ServiceProfile::Provider(ServiceId::System),
+            &ServiceAccess::Provider(ServiceId::System),
             ServiceFileLimits::default(),
             self.service.clone(),
         )?;
@@ -302,7 +302,9 @@ impl HeadlessSession {
         }
         // A late candidate must not rescue a provider whose failure deadline
         // already passed. Check before servicing any buffered client writes.
-        if files.negotiated() && self.service.state().expire(now) == ServiceHealth::Failed {
+        if files.negotiated()
+            && self.service.state().expire(ServiceId::System, now) == ServiceHealth::Failed
+        {
             return Err(Error::Silent);
         }
         if !launch.server.turn(Some(Duration::ZERO))?
