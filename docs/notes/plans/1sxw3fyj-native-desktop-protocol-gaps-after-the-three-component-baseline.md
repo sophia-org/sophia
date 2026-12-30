@@ -148,7 +148,20 @@ Stage 3 may start on Linux before stage 2 finishes. It cannot be accepted first.
 Stage 2 names only the part of t256 that this work needs. t256 keeps its own
 order, with PureDarwin first, and its wider exits. No date is implied.
 
-Battery follows as another read-only service. Media and volume wait for a
+### Battery, 2026-12-30
+
+niltempus accepted the [battery decision](../decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
+
+| Stage | Work | Exit |
+| --- | --- | --- |
+| 1 | Revision 2 of the contract, in Sophia and both SDKs | Shared golden records, revision 1 clients unchanged, refusals and both silence limits tested, pins updated |
+| 2 | Linux provider and its launch access | Real figures on the x13 inside the sandbox, with the charger in and out, and `unsupported` on a host without a battery |
+| 3 | macOS provider and its launch access | The same on the M1 MacBook Air, and `unsupported` on the Mac mini |
+| 4 | Lom's battery module | A disposable session shows live figures and hides them when the provider stops |
+
+Stages 2 and 3 are accepted together.
+
+Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 

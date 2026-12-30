@@ -2,7 +2,7 @@
 id: b7qx2mva
 date: 2026-12-30
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, services, protocol, portability]
 ---
 # Add battery as the second read-only host service
@@ -11,7 +11,8 @@ tags: [adr, services, protocol, portability]
 
 Lom's battery module shows fixture text only. The
 [services role](../../sophia-service-files.md) already carries `system` facts
-and says that a new service needs a revision. Nothing here is built.
+and says that a new service needs a revision. Nothing here was built when this was
+accepted.
 
 Revision 1 cannot simply gain a service. Its layout fixes the one service value
 and the one snapshot kind, so a strict revision 1 client must refuse others. It
@@ -86,5 +87,7 @@ have no battery and check `unsupported`.
 
 ## Acceptance
 
-niltempus must accept this and promote [t110](../../../todo.md) again before any
-contract, SDK or provider work.
+niltempus accepted this on 2026-12-30 and promoted
+[t110](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#battery-2026-12-30)
+for it. The [contract](../../sophia-service-files.md) stays at revision 1 until
+revision 2 is written there.
