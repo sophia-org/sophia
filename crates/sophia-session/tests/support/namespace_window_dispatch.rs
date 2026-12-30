@@ -47,6 +47,20 @@ fn start(
     launch: ProcessLaunchSpec,
     deadline: Instant,
 ) -> (RunningNamespaceClient, ServiceReference) {
+    start_with(
+        f,
+        launch,
+        deadline,
+        #[cfg(t461_slot)]
+        None,
+    )
+}
+fn start_with(
+    f: &mut Fixture,
+    launch: ProcessLaunchSpec,
+    deadline: Instant,
+    #[cfg(t461_slot)] guest: Option<(&str, std::os::fd::OwnedFd)>,
+) -> (RunningNamespaceClient, ServiceReference) {
     std::fs::write(
         f.root.join("recipe"),
         "namespace-recipe 1\nmount application roles/application\n",
@@ -64,6 +78,11 @@ fn start(
     let reference = endpoint.service.clone();
     request.approved.insert("application".into(), endpoint);
     request.launch = launch;
+    #[cfg(t461_slot)]
+    let mut gate_group = guest.map(|(group, pipe)| {
+        request.pipes = Some([std::fs::File::open("/dev/null").unwrap().into(), pipe]);
+        group
+    });
     let mut pending = f
         .service
         .start(
@@ -76,10 +95,27 @@ fn start(
     loop {
         assert!(Instant::now() < deadline, "application startup deadline");
         f.auth.tick();
+        // Once spawning starts the forked wrapper is behind ExecGate.
+        // Peek the cached pid before the usual provenance capture releases it.
+        #[cfg(t461_slot)]
+        if let Some(group) = gate_group
+            && f.auth
+                .coordinator
+                .phase(pending.registration.as_ref().unwrap().registration())
+                == Some(Phase::Spawning)
+        {
+            let Some(pid) = pending.gate.as_mut().unwrap().poll().unwrap() else {
+                continue;
+            };
+            t461_slot::groups::place(group, pid);
+            gate_group = None;
+        }
         if let Some(running) = pending
             .poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now())
             .unwrap()
         {
+            #[cfg(t461_slot)]
+            assert!(gate_group.is_none());
             return (running, reference);
         }
     }
@@ -868,21 +904,91 @@ fn recipe_transfer_child() {
 
 /// Pause after the last byte, while the authenticated connection and
 /// its last Configure are still live. Revoke the actual recipe grant.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(t461_slot)))]
 #[test]
 fn a_completed_transfer_cannot_outlive_its_recipe_or_configure() {
     use crate::namespace_launch::dispatch::transfer::Case;
+    let parent = super::image_budget::ImageBudget::new(super::image_budget::ALL_APPLICATIONS_BYTES);
     for case in [Case::Current, Case::Superseded, Case::Revoked] {
-        exercise_publication(case);
+        exercise_publication(case, &parent);
+        assert_eq!(parent.used(), 0);
     }
 }
 
+#[cfg(t461_slot)]
+#[test]
+#[ignore = "only guest PID 1 supplies the copy device"]
+fn guest_fixed_slot_publication() {
+    use crate::namespace_launch::dispatch::transfer::Case::*;
+    use t461_slot::{CREATE, Key, REVOKE, groups};
+    assert_eq!(
+        std::fs::read_link("/proc/self/fd/0").unwrap(),
+        std::path::Path::new("/dev/t461-copy")
+    );
+    groups::parent_limits();
+    println!("\nslot dispatch pool=139264 attempts=6");
+    let parent = super::image_budget::ImageBudget::new(super::image_budget::ALL_APPLICATIONS_BYTES);
+    for case in [Current, Superseded, Revoked, Interrupted] {
+        exercise_publication(case, &parent);
+        assert_eq!(parent.used(), 0);
+    }
+    // Two setups abandoned before binding. Even clean retirements
+    // cannot replenish the guest's six creation credits.
+    for epoch in 5..=6 {
+        let key = Key(0, epoch);
+        let file = key.create();
+        assert_eq!(key.control(REVOKE), 0);
+        key.cannot_retire();
+        drop(file);
+        key.retire();
+    }
+    assert_eq!(
+        Key(0, 7).issue(CREATE, 0, 0, 0).unwrap_err().raw_os_error(),
+        Some(22)
+    );
+    println!("slot attempts=6 excess=22");
+    groups::totals();
+}
+
 #[cfg(target_os = "linux")]
-fn exercise_publication(case: crate::namespace_launch::dispatch::transfer::Case) {
+fn exercise_publication(
+    case: crate::namespace_launch::dispatch::transfer::Case,
+    parent: &super::image_budget::ImageBudget,
+) {
     let mut f = Fixture::new();
-    let (_bootstrap, launch) = window_child("recipe-transfer", "recipe_transfer_child");
     let deadline = Instant::now() + LIMIT;
+    #[cfg(not(t461_slot))]
+    let (_bootstrap, launch) = window_child("recipe-transfer", "recipe_transfer_child");
+    #[cfg(not(t461_slot))]
     let (mut running, reference) = start(&mut f, launch, deadline);
+    #[cfg(t461_slot)]
+    let ((mut running, reference), group, socket) = {
+        use crate::namespace_launch::dispatch::transfer::Case::*;
+        let (group, argument) = match case {
+            Current => ("/cg/lab/p1", "current"),
+            Superseded => ("/cg/lab/p2", "superseded"),
+            Revoked => ("/cg/lab/p3", "revoked"),
+            Interrupted => ("/cg/lab/p4", "interrupted"),
+        };
+        let (owner, peer) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        let launch = ProcessLaunchSpec::new("/usr/bin/slot-child")
+            .arg("/owner")
+            .arg("unused")
+            .arg(argument)
+            .protection_domain(
+                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                    .unwrap()
+                    .inherited_fds([0, 1])
+                    .unwrap()
+                    .path(ProtectionPath::read_only("/owner"))
+                    .unwrap(),
+            );
+        (
+            start_with(&mut f, launch, deadline, Some((group, peer.into()))),
+            group,
+            owner,
+        )
+    };
     let index = running
         .endpoints
         .iter()
@@ -890,7 +996,14 @@ fn exercise_publication(case: crate::namespace_launch::dispatch::transfer::Case)
         .unwrap();
     let endpoint = running.endpoints.remove(index);
     let pid = running.peer_id().unwrap();
+    #[cfg(t461_slot)]
+    let (launch, receipt) = {
+        t461_slot::groups::member(group, pid);
+        t461_slot::groups::member(group, running.process_id().unwrap());
+        crate::namespace_launch::dispatch::transfer::slot::Launch::new(case, pid, socket)
+    };
     let mut host = image_host(sophia_runtime::EngineInstance::next().unwrap());
+    host.account = parent.within(super::image_budget::LAUNCH_ACCOUNT_BYTES);
     let mut limits = *host.grant.channel();
     limits.hello_timeout_ms = 500;
     limits.validation_timeout_ms = 2000;
@@ -910,7 +1023,10 @@ fn exercise_publication(case: crate::namespace_launch::dispatch::transfer::Case)
             host,
             wake,
             deadline,
+            #[cfg(not(t461_slot))]
             case,
+            #[cfg(t461_slot)]
+            launch,
             || {
                 complete.send(()).unwrap();
                 revoked
@@ -936,7 +1052,10 @@ fn exercise_publication(case: crate::namespace_launch::dispatch::transfer::Case)
     }
     worker.join().unwrap();
     assert!(withdrew);
+    #[cfg(not(t461_slot))]
     assert_eq!(account.used(), 0);
+    #[cfg(t461_slot)]
+    receipt.pending(&account);
     loop {
         assert!(Instant::now() < deadline, "application exit");
         f.auth.tick();
@@ -948,5 +1067,7 @@ fn exercise_publication(case: crate::namespace_launch::dispatch::transfer::Case)
         }
     }
     drop(running);
+    #[cfg(t461_slot)]
+    receipt.finish(group, &account);
     f.reclaimed();
 }

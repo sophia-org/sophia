@@ -73,6 +73,8 @@ int main(int argc, char **argv)
     CHECK(pid >= 0);
     if (!pid) {
         put("cgroup.procs", "0");
+        struct rlimit files = {256, 256};
+        CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
         struct rlimit lock = {16 * 1024 * 1024, 16 * 1024 * 1024};
         CHECK(setrlimit(RLIMIT_MEMLOCK, &lock) == 0 && chdir("/") == 0);
         CHECK(setgroups(0, NULL) == 0 && setgid(1000) == 0 && setuid(1000) == 0);
@@ -80,13 +82,22 @@ int main(int argc, char **argv)
         CHECK(dup2(device, 0) == 0 && close(device) == 0);
         dprintf(1, "slot guest=%s uid=%d lock=%lu\n", host.release, getuid(),
                 (unsigned long)lock.rlim_cur);
+#ifdef T461_DISPATCH
+        execl("/owner", "/owner", "--exact",
+              "namespace_launch::tests::window_dispatch::guest_fixed_slot_publication",
+              "--ignored", "--nocapture", "--test-threads=1", NULL);
+#else
         execl("/owner", "/owner", NULL);
+#endif
         CHECK(0);
     }
     int status;
     CHECK(close(device) == 0);
     CHECK(waitpid(pid, &status, 0) == pid);
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    file = fopen("/cg/lab/cgroup.events", "r");
+    CHECK(file && fgets(cmd, sizeof cmd, file) && fclose(file) == 0);
+    CHECK(!strcmp(cmd, "populated 0\n"));
     dprintf(1, "slot guest complete\n");
     reboot(RB_POWER_OFF);
     return 1;

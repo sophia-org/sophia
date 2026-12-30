@@ -916,8 +916,16 @@ impl ApplicationImages {
 pub(in crate::namespace_launch) fn transfer_client(pipe: Pipeline, root: Fid) {
     let mut app = Application::new(pipe, root);
     app.join_channel(Path::new("."));
+    #[cfg(t461_slot)]
+    let mut producer = crate::namespace_launch::dispatch::transfer::slot::Producer::new();
+    #[cfg(t461_slot)]
+    producer.draw(app.epochs, app.window, app.configured);
     for _ in 2..=4 {
         app.configure();
+        #[cfg(t461_slot)]
+        if app.configured.0 == 3 {
+            producer.draw(app.epochs, app.window, app.configured);
+        }
     }
     app.write(
         app.requests,
@@ -931,6 +939,11 @@ pub(in crate::namespace_launch) fn transfer_client(pipe: Pipeline, root: Fid) {
     );
     // A pending read holds the application until revocation ends the stream.
     let pending = app.pipe.read(app.events, 0, 48).unwrap();
+    #[cfg(t461_slot)]
+    {
+        producer.draw(app.epochs, app.window, app.configured);
+        producer.ready();
+    }
     match app.pipe.wait(pending, Instant::now() + LIMIT) {
         Ok(Reply::Error(errno)) => assert_eq!(errno.0, 116),
         Err(sophia_9p_client::pipeline::PipelineError::Io(

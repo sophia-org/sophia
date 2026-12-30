@@ -692,9 +692,17 @@ along with the pool. Charge or isolate those costs before admitting
 clients. Preserve the receiver and the same tests across hosts.
 The [authenticated dispatch test](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#publication-after-authenticated-dispatch-on-crunch)
 published only the current reply. With supplied pixels it refused
-both a retired Configure and a revoked recipe after receipt. Step 6
-needs these controls on the same bounded channel with ordinary
-dispatch. Leave SDK numbers and defaults alone.
+both a retired Configure and a revoked recipe after receipt.
+
+**2026-12-29, joined application.** The [same publication controls](../investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#application-dispatch-through-a-fixed-slot)
+passed in the guest with the authenticated application supplying the
+pixels. Revoking a grant during a held copy also kept the old frame.
+The [guest limits](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#accounting-for-the-joined-guest)
+bound the task making accepted copies and the total claims per binding.
+Step 6 still needs a deployable bound on refused calls, descriptor
+references, wakeups and overlapping cleanup. Repeat the publication
+checks under the ordinary service scheduler. Keep SDK numbers and
+defaults unchanged until that gate passes.
 
 #### Earlier trials
 

@@ -74,6 +74,8 @@ version = "0.1.0"
 rust-version = "1.96"
 
 [workspace.lints.rust]
+# Only the disposable Linux probe passes this cfg to Session's test binary.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(t461_slot)'] }
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]

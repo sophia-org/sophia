@@ -188,6 +188,38 @@ travel through the two fixed driver slots. No 9P capability, SDK peer,
 physical display or installed driver is involved. The [guest results](../../../docs/notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-copy-slots-in-a-linux-guest)
 distinguish slot retirement from total host memory accounting.
 
+## Application dispatch in the guest
+
+Use the [same disposable machine and prerequisites](#linux-copy-slot-fixture).
+The Session test also needs the locked native Session build dependencies
+and GNU `strip`. Run as an ordinary user. Keep both exit codes and the log.
+
+```sh
+bash tools/probes/t461/linux/slot/run.sh --dispatch >dispatch.log 2>&1
+python3 -B tools/probes/t461/linux/slot/check_dispatch.py dispatch.log
+```
+
+Repeat in a fresh guest with another log. The runner builds the Session
+library test with `experimental-resident-transfer`. Only that binary gets
+the `t461_slot` configuration and the guest ABI library. The same binary
+runs the protected client with a different test selector. The runner
+installs nothing outside the temporary guest image.
+
+Expect four authenticated application launches, seven complete transfers
+and a cancellation during the eighth. A fresh leaf must contain the
+wrapper before exec and the client before handoff. Each launch must
+preserve a reader, reap the client, empty its group and keep the queue
+charged through the last writer. Two additional setups end before binding.
+A seventh creation must fail. Require exactly one passing parent test and
+the final confirmation from guest PID 1.
+
+The application uses the existing 9P login, image channel and Configure
+exchange. A fixture socket on standard output passes the writer once
+and coordinates the turns. Only the fixed slot carries pixels. The test
+drives the connection's poll loop and supplies display decisions. See
+[the joined results](../../../docs/notes/investigations/btvms1il-when-a-native-window-stops-sending-pixels.md#application-dispatch-through-a-fixed-slot)
+for what remains open before host qualification.
+
 ## Linux guest launch limits
 
 Use a Linux x86-64 machine with KVM, QEMU, Bubblewrap, a static C

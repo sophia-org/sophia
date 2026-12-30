@@ -12,10 +12,11 @@ tags: [investigation, rendering, portability]
 On 2026-12-29 the [single-writer result](#one-writer-with-default-socket-settings)
 ruled out the current Unix stream reservation on Crunch. Keep revision
 18 for conformance. The [Linux guest](#protected-copy-slots-in-a-linux-guest)
-passed the native slot, cancellation and last-writer controls. Step 6
-still needs a whole-path cost bound. The [application dispatch test](btvms1il-when-a-native-window-stops-sending-pixels.md#publication-after-authenticated-dispatch-on-crunch)
-checks live authorization with supplied pixels. Both checks must
-pass together on a deployment candidate. No host qualifies.
+passed the native slot, cancellation and last-writer controls. The
+[authenticated application](btvms1il-when-a-native-window-stops-sending-pixels.md#application-dispatch-through-a-fixed-slot)
+also passed those publication checks with a real fixed slot. Step 6
+still needs a whole-path cost bound on a deployable carrier. No host
+qualifies.
 
 ## Question
 
@@ -624,6 +625,37 @@ preceding panel update. The first launch attempts lost custody on
 the initramfs root. The existing guest re-root helper allowed
 Bubblewrap to start. An initial exit check also overcounted an
 incomplete destination that close had already released.
+
+### Accounting for the joined guest
+
+The [application trial](btvms1il-when-a-native-window-stops-sending-pixels.md#application-dispatch-through-a-fixed-slot)
+used the same pinned Linux kernel and disposable machine. Session
+reserved two registered 3,936,256-byte destinations and one 69,632-byte
+slot debit per grant, 7,942,144 bytes in all. Each launch used the
+256 MiB grant ceiling inside the 512 MiB launch account. The four
+successive launches shared a 1 GiB application parent. No shell debit
+came from that parent.
+
+| Resource | What the joined trial enforces |
+| --- | --- |
+| Payload | Two static lanes total 131,296 bytes including metadata. Reserve 139,264 bytes once after rounding each lane up to a page. A grant occupies one unit of that pool. |
+| Setup and file lifetime | The driver spends a creation credit before allocating a file. Six credits last to power-off. Four bindings and two abandoned setups exhausted them. Releasing all six files did not admit a seventh. |
+| Copy | The first claimant in the bound process pins its task identity. A sibling with the file was refused. Each claim spends one permit before reading data. Three clients had 122 permits each, the cancelled client had 62. The driver refused 123 at binding and extra submissions after exhaustion. |
+| Process envelope | The wrapper entered its leaf before exec. Six tasks, 32 MiB and zero swap covered each launch. PID 1 set a hard file descriptor limit of 256 per process and checked the whole group was empty at exit. |
+| Retirement | One writer obligation covered the owner's file, one the handoff. With the owner still holding the file, retirement failed after successful reap. Only the final file release, driver retirement and both accounting receipts let the queue debit reach zero. |
+
+The earlier two-thread cancellation fixture still uses the separate
+unrestricted binding. The joined trial counts copy claims. An arbitrary
+number of refused system calls could still incur entry costs. The
+descriptor limit alone cannot account for references in transit. The
+test socket, process resources, producer buffers, wakeups and deferred
+file destruction have no complete per-grant price. The guest's 2 GiB
+of RAM contains guest allocations through power-off. Neither that limit
+nor cgroup peaks establish the cost on an installed host. Keep the host
+gate closed.
+
+See `source461/join461/REPLAY.md` under [Evidence](#evidence) for the
+guest boots, the separate portable checks and the transcript controls.
 
 ## Resident panel replacement on Crunch
 

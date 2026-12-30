@@ -29,9 +29,10 @@ enum state { FREE, NEW, IDLE, EMPTY, COPYING, READY, READING, CANCELLING, CLOSED
 struct lane {
 	spinlock_t lock;
 	wait_queue_head_t barrier;
-	struct pid *peer;
+	struct pid *peer, *caller;
 	enum state state;
-	bool hold, released, leased;
+	bool hold, released, leased, single;
+	u32 remaining;
 	u64 epoch, frame, offset, left;
 	size_t first, end;
 	u8 data[CAP];
@@ -53,14 +54,26 @@ static long submit(struct file *file, unsigned int op, unsigned long arg)
 	if (op != SUBMIT)
 		return -ENOTTY;
 	spin_lock(&p->lock);
-	if (p->peer != task_tgid(current)) {
+	if (p->peer != task_tgid(current) ||
+	    (p->caller && p->caller != task_pid(current))) {
 		spin_unlock(&p->lock);
 		return -EPERM;
+	}
+	/* A single-task binding burns one permit per claim, even on
+	 * malformed input. Refusing a syscall is still work. */
+	if (p->single && !p->remaining && p->state < CANCELLING) {
+		spin_unlock(&p->lock);
+		return -EDQUOT;
 	}
 	if (p->state != EMPTY) {
 		rc = p->state >= CANCELLING ? -ECANCELED : -EAGAIN;
 		spin_unlock(&p->lock);
 		return rc;
+	}
+	if (p->single) {
+		if (!p->caller)
+			p->caller = get_pid(task_pid(current));
+		--p->remaining;
 	}
 	p->state = COPYING;
 	n = min_t(u64, p->left, CAP);
@@ -172,7 +185,7 @@ static long control(struct file *file, unsigned int op, unsigned long arg)
 {
 	struct request r;
 	struct lane *p;
-	struct pid *peer = NULL;
+	struct pid *peer = NULL, *caller = NULL;
 	long rc = -EINVAL;
 
 	if (copy_from_user_nofault(&r, (void __user *)arg, sizeof(r)))
@@ -207,8 +220,12 @@ static long control(struct file *file, unsigned int op, unsigned long arg)
 	spin_lock(&p->lock);
 	switch (op) {
 	case BIND:
-		if (p->state != NEW || !peer || p->released)
+		/* BIND uses frame as the lifetime claim limit. Zero selects
+		 * the original two-thread cancellation control. */
+		if (p->state != NEW || !peer || p->released || r.frame > 122)
 			break;
+		p->single = r.frame != 0;
+		p->remaining = r.frame;
 		p->peer = peer;
 		peer = NULL;
 		p->state = IDLE;
@@ -246,6 +263,8 @@ static long control(struct file *file, unsigned int op, unsigned long arg)
 		if (p->state == CLOSED && p->released) {
 			peer = p->peer;
 			p->peer = NULL;
+			caller = p->caller;
+			p->caller = NULL;
 			p->state = FREE;
 			p->leased = false;
 			rc = 0;
@@ -256,6 +275,7 @@ static long control(struct file *file, unsigned int op, unsigned long arg)
 	if (op == RESUME && !rc)
 		wake_up(&p->barrier);
 	put_pid(peer);
+	put_pid(caller);
 out:
 	mutex_unlock(&owner_lock);
 	return rc;

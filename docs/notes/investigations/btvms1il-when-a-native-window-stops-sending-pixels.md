@@ -152,13 +152,51 @@ The ordinary application dispatcher still uses the ring. Neither the
 [guest driver](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-copy-slots-in-a-linux-guest)
 nor an SDK transfer producer ran in this test.
 
+## Application dispatch through a fixed slot
+
+On 2026-12-29 the [guest test](../../../tools/probes/t461/README.md#application-dispatch-in-the-guest)
+ran the publication controls above with the protected 9P client itself
+supplying 1920 × 512 images. The test used the ordinary recipe startup,
+Factotum registration, application owner and connection poll method.
+It controlled the order of service and revocation. The grant template,
+two full-frame offers, layout and display decisions came from the test.
+
+The application read its window name, three channel epochs and Configure
+serial over 9P. Before each copy it compared those values, frame and next
+offset against the test owner's permit. The owner consulted the live
+admission, grant, surface and Configure before issuing each permit and
+again before publication. A separate test socket delivered the writer
+and the permits. No descriptor or new record travelled over 9P.
+
+Each complete transfer took 61 turns. The last turn carried 16 bytes
+because the first included the private header. The queue selected
+frame 1 in all four launches. Its original reader kept every pixel.
+Only the first launch selected a second frame.
+
+| Second transfer | Result at the Engine queue |
+| --- | --- |
+| Live serial 4 | Frame 2 matched the producer pattern throughout the image. |
+| Complete on serial 3, then serial 4 at the same size | Serial 3 no longer qualified. Frame 1 stayed current. |
+| Complete on serial 4, then recipe revoked | The serial still qualified. The live admission check returned `ESTALE`. |
+| Recipe revoked with the first copy in progress | Closing the receiver cancelled the claim. Retirement failed while the claim was held. The resumed client saw `ECANCELED` and the owner delivered no bytes. |
+
+The peer exit handle was still quiet at each verdict. A fixture marker
+ordered local submission and the pending 9P read before teardown. It
+proved neither the server's receipt of that read nor final file release.
+The owner checked child test success, supervised exit, the empty leaf and
+[writer retirement](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#accounting-for-the-joined-guest)
+separately. The first development run delivered the current frames but
+lost the child test output during exit. Keeping the output socket open
+through reap and ordering the last read resolved that failure.
+
 ## Current resumption
 
 For [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461),
-require the same controls on the bounded host channel with the
-ordinary dispatch loop, including authority loss during a pending
-copy. The guest transport and the authenticated dispatch test still
-run separately.
+keep the publication controls when the ordinary service loop schedules
+the copy. Exercise revocation while other clients remain active and
+bound refused calls, wakeups and deferred cleanup. This trial orders
+the final checks and revocation. It establishes no atomic guarantee
+against simultaneous revocation, host qualification or scanout result.
 
 For [t466](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t466),
 use the request, receive and publication steps in `check_repair` for the
