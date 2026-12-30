@@ -743,7 +743,15 @@ fn bubblewrap_arguments(
         "usr/lib".into(),
         "/lib".into(),
         "--symlink".into(),
-        "usr/lib".into(),
+        // Both layouts are inside the existing read-only /usr grant.
+        // Debian keeps the interpreter link in /usr/lib64, Void in /usr/lib.
+        match std::fs::read_link("/lib64").as_deref() {
+            Ok(path) if path == Path::new("usr/lib64") || path == Path::new("/usr/lib64") => {
+                "usr/lib64"
+            }
+            _ => "usr/lib",
+        }
+        .into(),
         "/lib64".into(),
         "--dir".into(),
         "/etc".into(),
