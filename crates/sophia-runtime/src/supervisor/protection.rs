@@ -14,7 +14,17 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
 #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-mod linux_wm;
+mod linux;
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "test-support", feature = "experimental-linux-wm")
+))]
+mod private_role;
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "test-support", feature = "experimental-linux-wm")
+))]
+use private_role::validate_private_wm;
 mod owned_filesystem;
 use owned_filesystem::OwnedProtectionFilesystem;
 pub use owned_filesystem::{ProtectionFilesystemEntry, ProtectionFilesystemManifest};
@@ -513,45 +523,21 @@ pub(crate) fn spawn_protected_with_io(
             any(feature = "test-support", feature = "experimental-linux-wm")
         ))]
         let extra = if let Some(stream) = channel.role_stream {
-            // Only the private WM control can use the second slot. It cannot
-            // combine the stream with an issuer, a socket or a host resource.
-            let mut expected = ProtectionDomainSpec::new(
-                domain.backend,
-                BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
-            )
-            .path(ProtectionPath::read_only(&launch.program))
-            .map_err(|_| {
-                ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into())
-            })?;
-            // Session selects the trusted wrapper for every Bubblewrap
-            // domain. A direct launch must retain the unused default.
-            if domain.backend == ProtectionBackendKind::Bubblewrap {
-                expected.bubblewrap = domain.bubblewrap.clone();
-            }
-            if process != SupervisedProcessKind::WindowManager
-                || domain != &expected
-                || extra.is_some()
-                || !launch.args.is_empty()
-                || !launch.environment.is_empty()
-                || !launch.removed_environment.is_empty()
-                || launch.working_directory.is_some()
-                || !launch.process_group
-                || stderr.is_some()
-                || pipes.is_some()
-                || exec_gate.is_some()
-            {
-                return Err(ProtectionDomainLaunchError::Spawn(
-                    "expected only the private WM executable and streams".into(),
-                ));
-            }
+            validate_private_wm(
+                process,
+                launch,
+                domain,
+                extra.is_some() || stderr.is_some() || pipes.is_some() || exec_gate.is_some(),
+            )?;
             #[cfg(feature = "experimental-linux-wm")]
             if domain.backend == ProtectionBackendKind::LinuxWmProbe {
-                return linux_wm::spawn(
+                return linux::spawn(
                     Path::new(&launch.program),
                     channel.child,
                     stream,
                     channel.reservation,
                     domain,
+                    sophia_linux_peer::SingleProcess::WindowManager,
                 );
             }
             configured = configured.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());

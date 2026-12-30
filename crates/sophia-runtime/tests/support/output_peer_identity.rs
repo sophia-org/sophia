@@ -19,7 +19,7 @@ fn exited_peer_before_identity_capture_is_a_dead_assignment() {
             child.wait().unwrap();
         }
         #[cfg(feature = "experimental-linux-wm")]
-        ProcessHandle::LinuxWm(..) => panic!("expected the unprotected output fixture"),
+        ProcessHandle::LinuxDirect(..) => panic!("expected the unprotected output fixture"),
     }
     assert!(supervisor.peer_pidfd().unwrap().is_none());
 }

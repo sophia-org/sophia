@@ -5,7 +5,7 @@ use super::Child;
 pub(in crate::supervisor) enum ProcessHandle {
     Native(Child),
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-    LinuxWm(Child, std::os::fd::OwnedFd),
+    LinuxDirect(Child, std::os::fd::OwnedFd),
     #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
     Procage(Child),
     #[cfg(all(
@@ -21,7 +21,7 @@ impl ProcessHandle {
         match self {
             Self::Native(child) => child.id(),
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-            Self::LinuxWm(child, _) => child.id(),
+            Self::LinuxDirect(child, _) => child.id(),
             #[cfg(all(target_os = "macos", feature = "procage-headless"))]
             Self::Procage(child) => child.id(),
         }
@@ -31,7 +31,7 @@ impl ProcessHandle {
         match self {
             Self::Native(child) => child.try_wait(),
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-            Self::LinuxWm(child, _) => child.try_wait(),
+            Self::LinuxDirect(child, _) => child.try_wait(),
             #[cfg(all(target_os = "macos", feature = "procage-headless"))]
             Self::Procage(child) => child.try_wait(),
         }
@@ -41,7 +41,7 @@ impl ProcessHandle {
         match self {
             Self::Native(child) => child.kill(),
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-            Self::LinuxWm(child, _) => child.kill(),
+            Self::LinuxDirect(child, _) => child.kill(),
             #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
             Self::Procage(child) => child.kill(),
             // Signal only the unreaped program. Procage's kill() also waits.
