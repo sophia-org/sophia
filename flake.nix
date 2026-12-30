@@ -20,7 +20,10 @@
         overlays = [ rust-overlay.overlays.default ];
       };
       lib = pkgs.lib;
-      toolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      # Keep the pinned compiler, targets and tools without unpacking the
+      # full offline documentation tree for every new compiler on the builder.
+      rust = (builtins.fromTOML (builtins.readFile ./rust-toolchain.toml)).toolchain;
+      toolchain = pkgs.rust-bin.fromRustupToolchain (rust // { profile = "minimal"; });
       craneLib = (crane.mkLib pkgs).overrideToolchain toolchain;
 
       # The tracked tree without the flake files, so editing them does not
