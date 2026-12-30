@@ -59,7 +59,7 @@ impl Owner {
             .take_channel(registration, Instant::now())
             .unwrap();
         let reservation = channel.reservation();
-        let stream = supervisor.start_with_private_role_probe(channel).unwrap();
+        let stream = supervisor.start_with_private_role(channel).unwrap();
         if let Some(old) = previous {
             assert!(!supervisor.has_live_launch(old, role).unwrap());
         }

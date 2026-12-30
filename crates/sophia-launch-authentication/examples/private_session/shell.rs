@@ -1,6 +1,8 @@
 //! Protected launcher negotiation, restart and refusal without an image channel.
 #[path = "launch.rs"]
 mod launch;
+#[path = "surface.rs"]
+mod surface;
 use launch::{Launch, Owner};
 use sophia_protocol::{ClientAuthenticationMethod, ContentGrant, ContentLimits};
 use sophia_runtime::{
@@ -118,6 +120,7 @@ pub fn run() {
             }
             retired = Some(bind());
             println!("SHELL acknowledged {generation} r7 limits");
+            surface::check(&mut owner, &mut shell, &mut epochs, limits.grant);
         }
         supervisor.request_termination().unwrap();
         assert!(!custody.is_live().unwrap() && !worker.live().unwrap());

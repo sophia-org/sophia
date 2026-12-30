@@ -103,6 +103,7 @@ them.
 | To test | Use | Read |
 |---|---|---|
 | A desktop experiment without a live login | `sophia-agent` | [Disposable development](#disposable-development) |
+| Headless provider login, retirement and replacement on Darwin | `headless_provider` example with `procage-headless` | [Test the headless provider](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-headless-provider) |
 | Protected macOS login to an empty 9P root | `crates/sophia-launch-authentication/tests/support/procage_wm.rs` | [Test the supervisor](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor) |
 | Procage launch channel and WM resource requirements | `tools/probes/procage` | [Run the trial](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial) |
 | Native PureDarwin file grants and two private streams | `tools/darwin/run sandbox-check` | [Run the trial](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#run-the-trial) |

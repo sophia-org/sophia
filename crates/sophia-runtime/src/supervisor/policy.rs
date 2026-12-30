@@ -28,6 +28,8 @@ pub enum SupervisedProcessKind {
     LockProvider,
     /// A recipe-selected client, with operations granted independently by Session.
     NamespaceClient,
+    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    ServiceProvider,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -5,10 +5,12 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 pd=$(cd "$1" && pwd)
 fork=$(cd "$2" && pwd)
 out=$3
+feature=experimental-private-wm-test
 case "${4:-wm}" in
     wm) example=private_wm_session ;;
     shell) example=private_shell_session ;;
-    *) echo "expected wm or shell" >&2; exit 2 ;;
+    provider) example=headless_provider; feature=procage-headless ;;
+    *) echo "expected wm, shell or provider" >&2; exit 2 ;;
 esac
 # Cargo may update a lockfile for a local patch. Only the copy is writable.
 work="$CARGO_TARGET_DIR/private-wm"
@@ -23,6 +25,6 @@ mv sbpl.o "$object"
 export RUSTFLAGS="-C link-arg=$work/$object --cfg sophia_puredarwin -L native=$(brew --prefix libxkbcommon)/lib"
 cargo build --offline --config "patch.crates-io.procage.path='$fork/crates/procage'" \
     -p sophia-runtime -p sophia-launch-authentication --example "$example" \
-    --features experimental-private-wm-test,procage/puredarwin-probe
+    --features "$feature,procage/puredarwin-probe"
 cp "$CARGO_TARGET_DIR/debug/examples/$example" "$out/session"
 strip -x "$out/session"
