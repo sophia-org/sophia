@@ -76,3 +76,53 @@ fn wm_auth_qids_share_the_role_allocator_and_fail_closed_at_exhaustion() {
     *files.qids.0.lock().unwrap() = u64::MAX;
     assert_eq!(files.allocate_auth_qid(), Err(Errno::ENOSPC));
 }
+
+#[test]
+fn private_policy_is_bounded_read_only_and_scoped_to_one_owner() {
+    let name = WalkName::Child(b"policy");
+    let mut ordinary = files();
+    assert!(matches!(
+        ordinary.lookup(&Node::Root, name),
+        Err(Errno::ENOENT)
+    ));
+    let listed = ordinary
+        .readdir(&Node::Root, &mut Handle::Plain, 0, 32)
+        .unwrap();
+    assert_eq!(listed.len(), 8);
+    assert!(listed.iter().all(|e| e.name != b"policy"));
+    for size in [0, 1024 * 1024 + 1] {
+        assert!(files().with_policy(Some(vec![0; size].into())).is_err());
+    }
+
+    let mut owner = files()
+        .with_policy(Some(b"fragment".as_slice().into()))
+        .unwrap();
+    let root = owner
+        .prepare_authenticated_root(&context(1))
+        .unwrap()
+        .publish()
+        .root;
+    let policy = owner.lookup(&root, WalkName::Child(b"policy")).unwrap();
+    let extra = owner.readdir(&root, &mut Handle::Plain, 8, 1).unwrap();
+    assert_eq!(extra[0].name, b"policy");
+    assert_eq!(extra[0].entry.size, 8);
+    assert_eq!(extra[0].entry.permissions, 0o400);
+    assert!(extra[0].entry.qid_path < owner.allocate_auth_qid().unwrap());
+    assert!(matches!(
+        owner.open(&policy, OpenFlags(1)),
+        Err(Errno::EACCES)
+    ));
+    let mut handle = owner.open(&policy, OpenFlags(0)).unwrap();
+    assert!(
+        matches!(owner.read(&policy, &mut handle, 3, 2), Ok(ReadOutcome::Ready(bytes)) if bytes == b"gm")
+    );
+    owner.revoke();
+    assert!(matches!(
+        owner.read(&policy, &mut handle, 0, 8),
+        Err(Errno::ENOENT)
+    ));
+    assert!(matches!(
+        owner.prepare_authenticated_root(&context(1)),
+        Err(Errno::EACCES)
+    ));
+}

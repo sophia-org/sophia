@@ -206,7 +206,7 @@ pub(super) fn spawn(
         #[cfg(feature = "experimental-procage-wm")]
         ProtectionBackendKind::ProcageWm => (wm_policy(spec, domain, private)?, "PROBE_ROLE_FD"),
         #[cfg(feature = "experimental-private-wm-test")]
-        ProtectionBackendKind::ProcageShellProbe => {
+        ProtectionBackendKind::ProcageShellProbe | ProtectionBackendKind::ProcageWmProbe => {
             (private_policy(spec, domain, private)?, "PROBE_ROLE_FD")
         }
         ProtectionBackendKind::ProcageProvider(_) => {
@@ -235,7 +235,7 @@ pub(super) fn spawn(
                 return Err(failed("guest cannot enforce this provider's policy"));
             }
             #[cfg(feature = "experimental-private-wm-test")]
-            ProtectionBackendKind::ProcageShellProbe => {
+            ProtectionBackendKind::ProcageShellProbe | ProtectionBackendKind::ProcageWmProbe => {
                 procage::puredarwin::spawn_program(program, &streams)
             }
             #[cfg(feature = "experimental-procage-wm")]

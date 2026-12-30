@@ -80,10 +80,14 @@ impl ServiceConnection {
         Ok(running && server.connection_count() != 0 && !server.export().files().is_revoked())
     }
 
+    pub(super) fn withdraw(&mut self, now: Instant) {
+        self.server.export_mut().files_mut().revoke(now);
+    }
+
     /// End it, and give back a login whose launch still has to retire it.
     pub(super) fn close(&mut self, now: Instant) -> Option<Box<dyn FileAuthentication>> {
+        self.withdraw(now);
         let server = &mut self.server;
-        server.export_mut().files_mut().revoke(now);
         // Answer waiting reads. A peer that does not listen is not waited for.
         server.wake().wake();
         let _ = server.turn(Some(Duration::ZERO));

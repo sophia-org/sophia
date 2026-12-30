@@ -253,6 +253,13 @@ impl LiveWmSession {
         if let Some(pid) = session.supervisor.peer_id() {
             crate::diagnostics::capture_process_identity("wm", pid, 1);
         }
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+        if config.wm_launch != WmLaunch::Bubblewrap {
+            crate::session_println!(
+                "sophia_private_wm schema=1 stream=inherited backend={:?}",
+                session.supervisor.protection_evidence().ok_or("missing WM protection evidence")?.backend,
+            );
+        }
         crate::session_println!(
             "sophia_live_wm schema=4 status=ready adapter={} socket=session_owned epoch=1 restarts=0",
             config.wm_transport.wire_name(),

@@ -163,3 +163,80 @@ fn selected_wm_socket_does_not_change_profile_output_or_checkpoint_grants() {
     );
     assert_eq!(config.wm_transport.wire_name(), "sophia_wm_fs_v1");
 }
+
+#[test]
+fn wm_launch_selection_never_falls_back() {
+    use crate::live_session::WmLaunch;
+    assert_eq!(WmLaunch::parse(&[], false).unwrap(), WmLaunch::Bubblewrap);
+    assert_eq!(
+        WmLaunch::parse(&["--wm-launch=bubblewrap".into()], true).unwrap(),
+        WmLaunch::Bubblewrap
+    );
+    for arg in ["--wm-launch", "--wm-launch=", "--wm-launch=auto"] {
+        assert!(WmLaunch::parse(&[arg.into()], true).is_err());
+    }
+    for name in ["native", "private-bubblewrap"] {
+        let arg = format!("--wm-launch={name}");
+        assert!(WmLaunch::parse(std::slice::from_ref(&arg), false).is_err());
+        assert!(WmLaunch::parse(&[arg.clone(), "--wm-launch=bubblewrap".into()], true).is_err());
+        #[cfg(not(all(target_os = "linux", feature = "experimental-linux-wm")))]
+        assert!(WmLaunch::parse(&[arg], true).is_err());
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+#[test]
+fn private_wm_launch_has_no_named_endpoint_or_profile_grants() {
+    use sophia_runtime::{ProtectionDomainRole, ProtectionDomainSpec, ProtectionPath};
+    for (name, backend) in [
+        ("native", ProtectionDomainSpec::linux_wm_probe()),
+        (
+            "private-bubblewrap",
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap(),
+        ),
+    ] {
+        let mut args = vec![
+            "--wm-process=/usr/bin/true".into(),
+            format!("--wm-launch={name}"),
+            "--bubblewrap=/usr/bin/false".into(),
+            "--session-mode=normal".into(),
+            "--factotum-agent=/usr/bin/false".into(),
+            "--factotum-pam-helper=/usr/bin/false".into(),
+        ];
+        let backend = if name == "private-bubblewrap" {
+            backend.bubblewrap_path("/usr/bin/false")
+        } else {
+            backend
+        };
+        let config = isolated_session_config(&args).unwrap();
+        let launch = PreparedPublicPolicyLaunch::new(&config).unwrap();
+        let key = sophia_config::DesktopProfileActivationKey::from(&config.desktop_profile);
+        assert!(
+            bind_public_policy_transport(&launch.directory, None, config.wm_transport).is_err()
+        );
+        let transport =
+            bind_public_policy_transport(&launch.directory, Some(key), config.wm_transport)
+                .unwrap();
+        assert!(!transport.socket_path().exists());
+        let spec = public_policy_launch_spec(
+            &config,
+            "/usr/bin/true",
+            transport.socket_path(),
+            &launch.directory.checkpoint_path(),
+            std::path::Path::new("/candidate"),
+            true,
+        )
+        .unwrap();
+        assert!(spec.environment.is_empty());
+        assert_eq!(
+            spec.protection_domain,
+            Some(
+                backend
+                    .path(ProtectionPath::read_only("/usr/bin/true"))
+                    .unwrap()
+            )
+        );
+        args.push("--wm-process-arg=unexpected".into());
+        assert!(isolated_session_config(&args).is_err());
+    }
+}

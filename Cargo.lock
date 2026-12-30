@@ -1844,6 +1844,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-containment"
+version = "0.1.0"
+
+[[package]]
 name = "sophia-desktop-ids"
 version = "0.4.0"
 
@@ -2124,6 +2128,7 @@ dependencies = [
  "sha2 0.10.9",
  "sophia-9p",
  "sophia-9p-client",
+ "sophia-containment",
  "sophia-draw",
  "sophia-engine",
  "sophia-file-authentication",

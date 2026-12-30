@@ -6,31 +6,59 @@ tags: [plan, portability, darwin, freebsd]
 ---
 # Evaluate Procage for protected Sophia launches
 
+## Native resources and containment
+
+The [containment decision](../decisions/avnxhod5-give-components-a-9p-namespace-and-enforce-isolation-on-the-host.md) sets the direction
+for [t256](../../../todo.md). The Procage trials below remain controls.
+A port can advance without an upstream change or a new system service.
+An unsupported protected launch stays unavailable.
+
+1. **Read one policy.** Use the existing protected WM connection in a
+   private pair. Serve only the selected authority's immutable fragment.
+   Match the staged bytes, require the established activation identity
+   and deny writes. Launch twice without a candidate file, checkpoint
+   directory or named socket. Verify both frames, input and retirement
+   on the [full guest](../../puredarwin-vm.md#full-arm64-image).
+2. **Recover committed state.** Design a bounded Session-owned checkpoint.
+   Stage a complete replacement for the admitted principal, profile and
+   launch. Publish it atomically only after the corresponding projection
+   commits. Keep the previous value on cancellation, overflow, rejection
+   or partial writes. Pin a reader to one complete version. Reject retired
+   writers and revoke old fids. A newly admitted successor can restore
+   only compatible state for the same principal. Verify exact placement,
+   focus and workspace recovery. Coordinate this with the SDK owner of
+   the live connection so two consumers never drain the same replies.
+   The [private pair](../../puredarwin-vm.md#private-wm-checkpoint-recovery)
+   passed [both recovery scenarios](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#private-wm-checkpoint-over-9p)
+   on the full development guest. Keep that pair as the control for
+   host qualification. Stock kernel enforcement remains open.
+3. **Qualify a host.** Compare a Sophia backend against the current
+   launcher for the same role and grants. Exercise dynamic loading,
+   unrelated files, sockets, network, inherited descriptors, subprocess
+   lifetime, cancellation and retirement. Require positive checks and
+   observable denials on an unmodified host before counting a port.
+4. **Publish deliberately.** Any public file needs an agreed contract,
+   matching layout and fixtures where applicable, and C and Rust SDK
+   coverage together. Repeat the trials on real Session startup before
+   changing a default. Keep the existing path for legacy programs until
+   it has equivalent coverage, including rollback.
+
 ## Target order
 
-**PureDarwin first, FreeBSD second.** The next milestone for
-[t256](../../../todo.md) is a protected headless Sophia Session in the
-pinned PureDarwin ARM64 guest under QEMU. macOS hosts the guest and runs
-the [regression tests](#test-the-supervisor). Run Linux comparisons throughout
-the port. Keep Bubblewrap as the Linux default until its replacement
-qualifies. A failed launch must never retry with weaker protection.
+**PureDarwin first, FreeBSD second.** Use macOS for host regressions
+and keep Linux comparisons running throughout. Keep the guest trial
+separate from the physical desktop and the platform application adapter.
 
-1. **PureDarwin.** Keep the [native sandbox check](#run-the-trial)
-   passing. Resolve the compiler and process information requirements
-   before admitting a protected client. Repeat the
-   [headless layout test](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#headless-wm-layout-on-macos)
-   with real Session startup and retirement. Use the existing framebuffer
-   and input demo to bring up a visible desktop, then exercise ordinary
-   X11 applications. The desktop profile belongs in its own repository.
-2. **FreeBSD.** Repeat the same admission, layout and revocation tests in
-   the disposable VM on Crunch. Evaluate Capsicum against those requirements
-   before selecting a launcher. Keep the physical installation detached.
-3. **Linux.** Replace Bubblewrap across all protected roles. Qualify
-   the replacement against the installed launcher, switch the default,
-   verify rollback and then remove the Bubblewrap dependency.
+1. **PureDarwin.** Use the full ARM64 guest under QEMU. Preserve the
+   stock refusal and development-kernel positive case. Investigate
+   enforceable stock launch options separately. Keep the desktop profile
+   in its own repository.
+2. **FreeBSD.** Test a descriptor-based Capsicum launch in the disposable
+   VM on Crunch. Keep the physical installation detached.
+3. **Linux.** Retain Bubblewrap until all protected roles qualify on the
+   installed system. Verify recovery and rollback before removing it.
 4. **macOS.** Defer AppKit until after the two native ports. Run Sophia
-   as a windowed or full-screen application in the user's existing session.
-   Keep the window and input adapter separate from the shared Darwin code.
+   as an application in the existing session.
 
 ## Shared launch requirements
 
@@ -90,24 +118,152 @@ Test a native implementation in the
 enforce the requested policy. Repeat the same positive and negative
 controls on the pinned guest before enabling a role there.
 
-**Linux.** Use Bubblewrap as the control. Procage is a candidate.
+**Linux.** Use Bubblewrap as the control. The earlier Procage comparison
+measured the cost of reproducing path grants.
 The [private stream trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#wm-resources-over-a-private-stream)
 still needs an exact read grant for the policy file (`fs-literal`) and
 trust-handoff protection that holds after spawn (`hd-trust-handoff`).
 A named socket also needs `ipc-unix-sockets`. Reject approximations.
 Verify checkpoint replacement, authentication, revocation and cleanup
-through both launchers on the deployed kernel. Cover device, lock,
+against the control on the deployed kernel. Cover device, lock,
 portal and application roles as well as the WM. Test installed login,
 recovery and rollback before removing the old launcher.
 
-**FreeBSD.** Follow [Procage issue 6](https://github.com/hupe1980/procage/issues/6).
-Start with the FreeBSD 15.2 VM and a small Capsicum feasibility test.
-Check executable loading, access to the intended socket and files, and
-child lifetime. Agree on scope before a pull request. If upstream declines,
-we can carry a separate backend in the fork under the
-[project license](https://github.com/hupe1980/procage/blob/v0.17.1/LICENSE-MIT),
-retaining the notices. That choice makes us responsible for updates,
-platform tests and security maintenance.
+**FreeBSD.** The [upstream discussion](https://github.com/hupe1980/procage/issues/6#issuecomment-8212762647)
+informs the trial. Test executable loading and the two inherited streams
+first. Check access denials and child lifetime before considering an adapter.
+The trial does not depend on a Procage port.
+
+## Linux WM control
+
+Use a disposable checkout and a trusted private test executable. Supply a
+desktop profile with its absolute path in the window manager entry. The
+executable must accept a launch channel and private role stream as in the
+[guest checkpoint test](../../puredarwin-vm.md#private-wm-checkpoint-recovery).
+Choose a registered WM action that visibly changes the synthetic scene
+after a third surface appears.
+
+```sh
+export SOPHIA_PRIVATE_PROFILE=/absolute/path/to/desktop.kdl
+export SOPHIA_PRIVATE_ACTION=focus-column-next
+cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+    --all-features a_private_wm_recovers_over_bubblewrap -- --ignored --nocapture
+```
+
+Session reads the profile. The test supervisor grants the WM its executable
+read-only and supplies the two streams. Its only extra descriptor beside
+the launch channel is the role endpoint. The issuer, caller-supplied
+environment, arguments and additional bindings are refused. The client
+authenticates afresh after replacement. Both launches use one principal
+and the same profile digest. Check that the action changes the frame,
+that the replacement restores it byte for byte and that the old launch
+loses authority before the next one starts.
+
+The [Bubblewrap control](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-wm-control-over-9p)
+uses a synthetic scene. The opt-in Session build below uses the same
+private handoff.
+
+## Compare the direct Linux WM
+
+Use the same profile, action and trusted executable as the control.
+The direct path requires an ordinary user on x86-64 Linux, unprivileged
+user and mount namespaces, procfs, detached file mounts, pidfds,
+Landlock ABI 6 or later and seccomp filters. It resolves the glibc
+interpreter at `/lib64/ld-linux-x86-64.so.2` and expects root-owned
+`libc.so.6` and `libm.so.6` beside the resolved file. It supports no
+other dependencies. Build the test WM as that user. Create the profile
+and executable with `umask 077` in a private directory. Keep both
+private throughout the run.
+
+The first check needs a C compiler. The second needs Bubblewrap for the
+control half.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+    --features experimental-linux-wm --test linux_wm -- --include-ignored
+cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+    --all-features native_linux_matches_bubblewrap -- --ignored --nocapture
+```
+
+Require the child to fail when it tries to open an unrelated file, make
+a socket or fork. Check the inherited descriptors, cancellation, normal
+exit and loss of the launching thread. Run the same WM directly and
+under Bubblewrap. Compare the frames before and after the action across
+launchers. Require each replacement to restore its predecessor's frame
+with fresh authority.
+
+The [direct launch results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#direct-linux-wm-over-9p)
+cover one private role. A host file that exists and a missing file
+must both give `ENOENT` outside the child's four files. Check effective
+and permitted capabilities are empty.
+
+## Try the private WM in a normal Linux Session
+
+Build a separate binary. Keep the installed desktop and its profile.
+
+```sh
+cargo-slot sophia cargo build --locked --offline -p sophia-cli \
+    -p sophia-factotum --features sophia-cli/experimental-linux-wm
+```
+
+Use a disposable normal Session with Factotum, a profile naming a paired
+WM, no input and a fresh X display. Choose the launcher once at startup.
+
+| `session run` option | WM client | Resource handoff |
+| --- | --- | --- |
+| `--wm-launch=native` | Private | Direct child, launch stream and one private 9P stream |
+| `--wm-launch=private-bubblewrap` | Same private build | Bubblewrap, same two streams |
+| `--wm-launch=bubblewrap` or omit the option | Ordinary | Installed named endpoint and file grants |
+
+Name the private executable by its absolute path. Omit WM arguments,
+extra grants and proof controls. The control uses the Bubblewrap
+executable selected by Session with `--bubblewrap`. Both private launchers
+reject profile reload. Restart Session to change profiles or launchers.
+For rollback with the paired binary, choose
+`private-bubblewrap`. For the installed desktop restore the ordinary
+client and omit the flag. A failure never changes launchers.
+
+Map and paint two X windows. Record geometry and X focus. Ask Session
+to restart the WM. Require a second profile activation, reconciliation
+of both surfaces, unchanged positions and focus, and clean logout.
+Repeat with each private launcher. Confirm a group-writable executable
+fails before readiness. See [three Linux runs](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#normal-session-on-three-linux-systems).
+
+### Verify an installed login
+
+The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#physical-wm-comparison-on-the-x13)
+started on a text terminal. The installed login still needs these checks.
+
+1. In the desktop repository, build a separate release with a matched
+   WM, the opt-in Session feature and a compatible policy check. Confirm
+   that the release includes the TTY helper and the root-owned PAM
+   helper, and that the launch environment matches its lock service.
+   Keep the existing release available for rollback.
+2. Start through greetd on a spare host. Verify automatic guard
+   arming before graphics takeover, a ready panel, launcher input,
+   two windows, WM restart, keyboard focus, lock, rejected unlock,
+   successful unlock and ordinary logout. Verify the recorded display
+   manager handoff and a second login.
+3. Repeat with the paired Bubblewrap launcher. Test emergency recovery
+   and watchdog recovery separately. Restore the ordinary release,
+   omit the launcher flag and check the fallback session.
+
+The login cycle, lifecycle, fallback and watchdog verifier fixtures
+passed on Linux at Niltempus `faad43fb`. That release pins Sophia
+`1c9638093` and Hagia `2ba92d98`. The fixtures exercise the verifiers
+only. Do not use the old release to claim a native WM login.
+
+### Integrate the pixel source separately
+
+The trial merge with `t461/integration` at `831bc8ecc` found overlaps in
+the feature lists and two launch paths. At `take_channel` in
+`launch_authentication/startup.rs`, reject simultaneous WM and pixel
+requests before either can consume a stream or create a gate. In the
+supervisor, check the reserved environment first, including
+`SOPHIA_PIXEL_SOURCE_FD`. Reject mixed companions again before dispatch
+to the direct launcher or the Bubblewrap command. Exercise both roles
+alone and the mixed refusal with both features enabled. The independent
+Linux tests do not qualify that combination.
 
 ## Run the trial
 

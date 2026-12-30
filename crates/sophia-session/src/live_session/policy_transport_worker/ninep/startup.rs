@@ -60,17 +60,24 @@ impl FileStartup {
     }
     /// Adopt a single supervisor-created stream. The private transport
     /// always requires an authentication owner, even in headless tests.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
     pub(super) fn private(
         stream: UnixStream,
         epoch: u64,
         limits: WmFileLimits,
         qids: WmQids,
         authentication: Box<dyn FileAuthenticationFactory>,
+        policy: Option<Arc<[u8]>>,
+        checkpoint: Option<checkpoint::Checkpoint>,
     ) -> Result<Self, String> {
         let cancellation = NinePCancellation::new();
-        let owner = WmFiles::awaiting_negotiation(epoch, limits, qids, TypedFileCodec)
-            .map_err(|e| format!("WM file limits: {e:?}"))?;
+        if checkpoint.is_some() && policy.is_none() {
+            return Err("private checkpoint requires an in-memory policy".into());
+        }
+        let mut owner = WmFiles::awaiting_negotiation(epoch, limits, qids, TypedFileCodec)
+            .map_err(|e| format!("WM file limits: {e:?}"))?
+            .with_policy(policy)?;
+        owner.checkpoint = checkpoint;
         let reactor = NinePReactor::adopt_with_authentication(
             stream,
             owner,
@@ -79,6 +86,10 @@ impl FileStartup {
         )?;
         Ok(Self {
             reactor: Some(reactor),
+            #[cfg(target_os = "linux")]
+            endpoint: None,
+            #[cfg(target_os = "linux")]
+            authentication: None,
             cancellation,
             epoch,
             limits,

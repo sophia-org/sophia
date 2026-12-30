@@ -1,4 +1,6 @@
 struct PolicySessionDirectory {
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    private: Option<PrivatePolicy>,
     path: std::path::PathBuf,
 }
 
@@ -23,7 +25,11 @@ impl PolicySessionDirectory {
             let _ = std::fs::remove_dir(&path);
             return Err(error);
         }
-        Ok(Self { path })
+        Ok(Self {
+            path,
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+            private: None,
+        })
     }
 
     fn endpoint_path(&self) -> std::path::PathBuf {

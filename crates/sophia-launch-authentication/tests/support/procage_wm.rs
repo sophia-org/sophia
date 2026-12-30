@@ -179,14 +179,23 @@ fn protected_login_requires_fresh_custody_on_restart() {
 
 #[cfg(feature = "experimental-private-wm-test")]
 #[test]
-fn shell_probe_requires_two_private_streams_and_no_other_grants() {
+fn private_probes_require_two_streams_and_no_other_grants() {
+    let shell = SupervisedProcessKind::Shell;
+    check_private_probe(ProtectionDomainSpec::procage_shell_probe(), shell, WM);
+    check_private_probe(ProtectionDomainSpec::procage_wm_probe(), WM, shell);
+}
+
+#[cfg(feature = "experimental-private-wm-test")]
+fn check_private_probe(
+    domain: ProtectionDomainSpec,
+    expected: SupervisedProcessKind,
+    wrong: SupervisedProcessKind,
+) {
     let program = std::env::current_exe().unwrap().canonicalize().unwrap();
-    let domain = ProtectionDomainSpec::procage_shell_probe();
     let spec = ProcessLaunchSpec::new(&program)
         .process_group()
         .protection_domain(domain.clone());
-    let shell = SupervisedProcessKind::Shell;
-    let mut missing = ProcessSupervisor::new(shell, spec.clone());
+    let mut missing = ProcessSupervisor::new(expected, spec.clone());
     assert!(
         missing
             .start_with_launch_channel(LaunchChannel::reserve(1).unwrap().1)
@@ -198,16 +207,18 @@ fn shell_probe_requires_two_private_streams_and_no_other_grants() {
         .path(ProtectionPath::read_only(&program))
         .unwrap();
     for (kind, spec) in [
-        (WM, spec.clone()),
-        (shell, spec.clone().env("PROBE_ROLE_FD", "7")),
+        (wrong, spec.clone()),
+        (expected, spec.clone().env(CANDIDATE, "/tmp/policy")),
+        (expected, spec.clone().env(CHECKPOINT, "/tmp/state")),
+        (expected, spec.clone().env("PROBE_ROLE_FD", "7")),
         (
-            shell,
+            expected,
             spec.clone().env("SOPHIA_SHELL_9P_SOCKET", "/tmp/unused"),
         ),
-        (shell, spec.clone().arg("--help")),
-        (shell, spec.protection_domain(extra)),
+        (expected, spec.clone().arg("--help")),
+        (expected, spec.protection_domain(extra)),
         (
-            shell,
+            expected,
             ProcessLaunchSpec::new(program).protection_domain(domain),
         ),
     ] {

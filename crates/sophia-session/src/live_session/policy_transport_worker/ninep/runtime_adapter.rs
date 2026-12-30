@@ -17,7 +17,7 @@ mod nim_peer_tests;
 pub(super) struct NinePPolicyAdapter {
     startup: FileStartup,
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
 impl super::super::PolicyTransportWorker {
     pub(in crate::live_session) fn new_private_files(
         stream: UnixStream,
@@ -25,10 +25,20 @@ impl super::super::PolicyTransportWorker {
         qids: super::super::PolicyFilesystemQids,
         identity: sophia_protocol::PolicyProfileIdentity,
         authentication: Box<dyn FileAuthenticationFactory>,
+        policy: Option<Arc<[u8]>>,
+        checkpoint: Option<checkpoint::Checkpoint>,
     ) -> Result<Self, String> {
         let epoch = identity.connection_epoch;
         let adapter = NinePPolicyAdapter {
-            startup: FileStartup::private(stream, epoch, limits, qids.0, authentication)?,
+            startup: FileStartup::private(
+                stream,
+                epoch,
+                limits,
+                qids.0,
+                authentication,
+                policy,
+                checkpoint,
+            )?,
         };
         Self::spawn(adapter, epoch, Some(identity.into())).map_err(|e| e.to_string())
     }
@@ -181,10 +191,25 @@ impl PolicyAdapter for NinePPolicyAdapter {
                         outcome: *outcome,
                         expect_session_operation: *expect_session_operation,
                     };
-                    reactor.send_encoded_before(WmFileKind::ProjectionOutcome, deadline, |header| {
-                        encode_wm_file_projection_outcome(header, &value, selected)
-                            .map_err(codec_error)
-                    })
+                    reactor.send_encoded_before(
+                        WmFileKind::ProjectionOutcome,
+                        deadline,
+                        |header| {
+                            encode_wm_file_projection_outcome(header, &value, selected)
+                                .map_err(codec_error)
+                        },
+                    )?;
+                    // The reactor cannot process a write between publication
+                    // of this outcome and authorization of its checkpoint.
+                    #[cfg(any(test, target_os = "macos", feature = "experimental-linux-wm"))]
+                    if let Some(file) = reactor.server.export_mut().files_mut().checkpoint.as_mut()
+                    {
+                        file.outcome(
+                            (*outcome == sophia_protocol::PolicyProjectionOutcome::Committed)
+                                .then_some(transaction.raw()),
+                        );
+                    }
+                    Ok(())
                 }
                 PolicyTransportCommand::SessionOperationOutcome {
                     transaction,

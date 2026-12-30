@@ -52,13 +52,11 @@ pub fn restage_desktop_profile(
 /// The body of one staged fragment. Shared so a reload writes byte-for-byte
 /// what startup wrote, which is what lets the digest be compared at all.
 fn write_desktop_profile_fragment(
-    file: &mut fs::File,
+    file: &mut impl std::io::Write,
     profile: &DesktopProfileGeneration,
     authority: DesktopAuthority,
     candidate: &DesktopAuthorityCandidate,
 ) -> Result<(), DesktopProfileError> {
-    use std::io::Write as _;
-
     writeln!(file, "schema 1")
         .and_then(|_| writeln!(file, "profile-generation {}", profile.generation.raw()))
         .and_then(|_| writeln!(file, "profile-digest \"{}\"", profile.digest))
@@ -70,6 +68,24 @@ fn write_desktop_profile_fragment(
     }
     writeln!(file, "}}").map_err(|error| DesktopProfileError::Stage(error.to_string()))?;
     Ok(())
+}
+
+/// Encode one validated authority in memory using the same lowering and
+/// serializer as file staging. The caller chooses the recipient separately.
+pub fn desktop_profile_fragment(
+    profile: &DesktopProfileGeneration,
+    authority: DesktopAuthority,
+) -> Result<Vec<u8>, DesktopProfileError> {
+    let profile = super::lower_application_commands(profile)?;
+    prepare_desktop_profile_candidates(&profile)?;
+    let mut bytes = Vec::new();
+    write_desktop_profile_fragment(
+        &mut bytes,
+        &profile,
+        authority,
+        &profile.candidates[&authority],
+    )?;
+    Ok(bytes)
 }
 
 pub fn stage_desktop_profile(

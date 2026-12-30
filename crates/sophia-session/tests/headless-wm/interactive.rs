@@ -1,5 +1,6 @@
 //! A private single-output Session for synthetic, CPU-backed surfaces.
 use super::*;
+use policy_transport_worker::ninep::checkpoint::{Receipt, Store};
 const WIDTH: usize = 640;
 const HEIGHT: usize = 360;
 const OFFER: u64 = CAPS
@@ -15,7 +16,7 @@ const OFFER: u64 = CAPS
     | SOPHIA_WM_CAPABILITY_OUTPUT_ACTIONS
     | SOPHIA_WM_CAPABILITY_OUTPUT_POLICY_KEYS;
 
-pub struct Scene(Desktop);
+pub struct Scene(Desktop, Store);
 impl Default for Scene {
     fn default() -> Self {
         Self::new()
@@ -46,20 +47,23 @@ impl Scene {
             transient_owner: None,
             geometry: bounds,
         });
-        Self(Desktop::new(PolicySceneSnapshot {
-            generation: 1,
-            active_output: output,
-            outputs: vec![PolicyOutputSnapshot {
-                output,
+        Self(
+            Desktop::new(PolicySceneSnapshot {
                 generation: 1,
-                policy_key: Some(1),
-                focus: Some(surfaces[0].surface),
-                bounds,
-                work_area: bounds,
-            }],
-            surfaces: surfaces.into(),
-            session_operations: vec![],
-        }))
+                active_output: output,
+                outputs: vec![PolicyOutputSnapshot {
+                    output,
+                    generation: 1,
+                    policy_key: Some(1),
+                    focus: Some(surfaces[0].surface),
+                    bounds,
+                    work_area: bounds,
+                }],
+                surfaces: surfaces.into(),
+                session_operations: vec![],
+            }),
+            Store::default(),
+        )
     }
     pub fn start(
         &mut self,
@@ -67,8 +71,13 @@ impl Scene {
         epoch: u64,
         digest: [u8; 32],
         auth: Box<dyn FileAuthenticationFactory>,
+        policy: Option<std::sync::Arc<[u8]>>,
+        checkpoint_principal: Option<u64>,
     ) -> Session<'_> {
         self.0.reducer.connect(epoch).unwrap();
+        let (checkpoint, receipt) = checkpoint_principal
+            .map(|principal| self.1.begin(principal, digest))
+            .unzip();
         let worker = PolicyTransportWorker::new_private_files(
             stream,
             wm_files::WmFileLimits {
@@ -78,6 +87,8 @@ impl Scene {
             self.0.qids.clone(),
             PolicyProfileIdentity::new(epoch, 1, digest).unwrap(),
             auth,
+            policy,
+            checkpoint,
         )
         .unwrap();
         Session {
@@ -87,6 +98,8 @@ impl Scene {
             phase: Phase::Admission,
             actions: vec![],
             serial: 0,
+            receipt,
+            saving: None,
         }
     }
 }
@@ -98,6 +111,8 @@ pub struct Session<'a> {
     phase: Phase,
     actions: Vec<PolicyActionRegistration>,
     serial: u64,
+    receipt: Option<Receipt<'a>>,
+    saving: Option<u64>,
 }
 impl Drop for Session<'_> {
     fn drop(&mut self) {
@@ -107,6 +122,19 @@ impl Drop for Session<'_> {
 
 impl Session<'_> {
     pub fn ready(&mut self) -> bool {
+        if self.phase == Phase::Saving {
+            let transaction = self.saving.unwrap();
+            if !self.receipt.as_mut().unwrap().collect(transaction).unwrap() {
+                return false;
+            }
+            eprintln!(
+                "WM checkpoint {} {} {}",
+                self.epoch, self.serial, transaction
+            );
+            self.saving = None;
+            self.phase = Phase::Done;
+            return true;
+        }
         let Some(event) = self.worker.try_event().expect("WM disconnected") else {
             return false;
         };
@@ -140,6 +168,12 @@ impl Session<'_> {
             Event::ReadyForCycle { capabilities } => {
                 assert!(matches!(self.phase, Phase::Ready | Phase::Outcome));
                 assert_eq!(capabilities, OFFER);
+                // The private bridge waits for this commit's checkpoint
+                // before it can issue another command or replace the WM.
+                if self.saving.is_some() {
+                    self.phase = Phase::Saving;
+                    return false;
+                }
                 self.phase = Phase::Done;
                 return true;
             }
@@ -152,6 +186,9 @@ impl Session<'_> {
                 match outcome {
                     PolicyProjectionOutcome::Committed => {
                         assert_eq!(self.reducer.commit_serial(), serial + 1);
+                        if self.receipt.is_some() {
+                            self.saving = Some(proposal.transaction.raw());
+                        }
                     }
                     PolicyProjectionOutcome::RejectedInvalid => {
                         assert_eq!(self.reducer.commit_serial(), serial);

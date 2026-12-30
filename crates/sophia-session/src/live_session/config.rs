@@ -59,7 +59,45 @@ enum WmTransportSelection {
     #[default]
     NineP2000L,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WmLaunch {
+    Bubblewrap,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    PrivateBubblewrap,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    Native,
+}
+
+impl WmLaunch {
+    fn parse(args: &[String], standalone: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut flags = args.iter().filter(|s| *s == "--wm-launch" || s.starts_with("--wm-launch="));
+        let flag = flags.next().map(String::as_str);
+        if flags.next().is_some() {
+            return Err("select --wm-launch only once".into());
+        }
+        match flag {
+            None | Some("--wm-launch=bubblewrap") => Ok(Self::Bubblewrap),
+            Some("--wm-launch=native" | "--wm-launch=private-bubblewrap") if !standalone =>
+                Err("private WM launch requires a normal Session with Factotum and one supervised WM without arguments, extra grants or proof controls".into()),
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+            Some("--wm-launch=native") => Ok(Self::Native),
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+            Some("--wm-launch=private-bubblewrap") => Ok(Self::PrivateBubblewrap),
+            Some(value) => Err(format!("unsupported WM launcher {value:?}").into()),
+        }
+    }
+}
+
 impl WmTransportSelection {
+    fn parse(args: &[String], public: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        match arg_value(args, "--wm-transport").as_deref() {
+            None => Ok(Self::NineP2000L),
+            Some("9p2000.L") if public => Ok(Self::NineP2000L),
+            Some("9p2000.L") => Err("--wm-transport requires --wm-process and the public policy interface".into()),
+            Some(other) => Err(format!("--wm-transport expects 9p2000.L; current-ipc is retired, got {other:?}").into()),
+        }
+    }
+
     const fn wire_name(self) -> &'static str {
         match self { Self::NineP2000L => "sophia_wm_fs_v1" }
     }
@@ -172,6 +210,8 @@ struct PersistentXtermSessionConfig {
     shell_proof_restart_after_visible: Option<u32>,
     wm_interface: sophia_config::ExternalWmInterface,
     wm_transport: WmTransportSelection,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    wm_launch: WmLaunch,
     wm_public_fault_after: Option<PublicPolicyFaultPoint>,
     wm_public_restart_after_action: Option<WmActionId>,
     output_proof_peer_loss_after_apply: bool,

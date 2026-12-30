@@ -51,6 +51,7 @@ impl WmStartupContext<'_> {
         &mut self,
         supervisor: ProcessSupervisor,
         command: sophia_runtime::SupervisorCommand,
+        _transport: &mut PublicPolicyTransport,
     ) -> Result<AuthenticatedWmProcess, Box<dyn std::error::Error>> {
         use crate::launch_authentication::startup::Startup;
         let endpoint = self.launches.endpoint();
@@ -61,6 +62,8 @@ impl WmStartupContext<'_> {
             wm_launch_recipe(self.namespace),
             Instant::now(),
         )?;
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+        _transport.prepare_stream(&mut startup)?;
         loop {
             self.wake.begin_pass()?;
             let now = Instant::now();
@@ -171,6 +174,9 @@ impl LiveWmSession {
                     wm_launch_recipe(auth.namespace),
                     now,
                 )?);
+                #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+                pending.transport.as_mut().ok_or("missing WM transport")?
+                    .prepare_stream(pending.startup.as_mut().expect("new WM startup"))?;
             }
             let Some(started) = pending
                 .startup

@@ -540,15 +540,8 @@ impl PersistentXtermSessionConfig {
         if wm_process.is_none() && arg_value(args, "--wm-interface").is_some() {
             return Err("--wm-interface=sophia_wm_v1 requires --wm-process".into());
         }
-        let wm_transport = match arg_value(args, "--wm-transport").as_deref() {
-            None | Some("9p2000.L") => WmTransportSelection::NineP2000L,
-            Some(other) => return Err(format!("--wm-transport expects 9p2000.L; current-ipc is retired, got {other:?}").into()),
-        };
-        if arg_value(args, "--wm-transport").is_some()
-            && (wm_process.is_none() || wm_interface != sophia_config::ExternalWmInterface::SophiaWmV1)
-        {
-            return Err("--wm-transport requires --wm-process and the public policy interface".into());
-        }
+        let public = wm_process.is_some() && wm_interface == sophia_config::ExternalWmInterface::SophiaWmV1;
+        let wm_transport = WmTransportSelection::parse(args, public)?;
         let descriptor_component = components.shell_components.iter()
             .find(|entry| entry.role == sophia_config::ShellComponentRole::Descriptor);
         if frame_transactions {
@@ -707,6 +700,9 @@ impl PersistentXtermSessionConfig {
         };
         let (wm_public_fault_after, wm_public_restart_after_action) =
             wm_proof::parse_wm_proof_controls(args, wm_process.is_some(), max_runtime)?;
+        let _wm_launch = WmLaunch::parse(args, public && normal_session && factotum.is_some()
+            && wm_process_args.is_empty() && wm_process_executable_grants.is_empty()
+            && wm_public_fault_after.is_none() && wm_public_restart_after_action.is_none())?;
         if args.iter().any(|arg| arg == "--output-proof-rollback-after-apply") {
             return Err("--output-proof-rollback-after-apply is retired; use the independent output-file peer-loss proof".into());
         }
@@ -947,6 +943,8 @@ impl PersistentXtermSessionConfig {
             shell_proof_restart_after_visible,
             wm_interface,
             wm_transport,
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+            wm_launch: _wm_launch,
             wm_public_fault_after,
             wm_public_restart_after_action,
             output_proof_peer_loss_after_apply,

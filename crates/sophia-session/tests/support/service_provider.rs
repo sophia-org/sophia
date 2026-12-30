@@ -110,10 +110,9 @@ fn a_provider_that_never_connects_is_one_failure_and_is_reaped() {
     fixture.until("running again", running);
 }
 
-#[test]
-fn an_exit_clears_the_value_and_the_next_launch_supplies_another() {
+fn publishing_provider(label: &str) -> Fixture {
     let program = std::env::current_exe().unwrap();
-    let mut fixture = Fixture::new("exit", program.to_str().unwrap());
+    let mut fixture = Fixture::new(label, program.to_str().unwrap());
     let child = concat!(module_path!(), "::provider_child");
     let mut spec = fixture.provider.spec.clone();
     let domain = spec.protection_domain.take().unwrap();
@@ -123,14 +122,57 @@ fn an_exit_clears_the_value_and_the_next_launch_supplies_another() {
         .arg("--exact")
         .arg(child.split_once("::").unwrap().1)
         .arg("--nocapture");
-    let service = fixture.provider.service.clone();
-    service.state().system.set_readers(1, Instant::now());
-    let available = |p: &ServiceProvider| {
-        matches!(
-            p.service.state().system.current().1,
-            sophia_protocol::service_files::ServiceState::Available(_)
-        )
+    fixture
+        .provider
+        .service
+        .state()
+        .system
+        .set_readers(1, Instant::now());
+    fixture
+}
+
+fn available(provider: &ServiceProvider) -> bool {
+    matches!(
+        provider.service.state().system.current().1,
+        sophia_protocol::service_files::ServiceState::Available(_)
+    )
+}
+
+#[test]
+fn logout_withdraws_facts_without_closing_the_live_providers_stream() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::process::{Pid, PidfdFlags, pidfd_open};
+
+    let mut fixture = publishing_provider("logout");
+    fixture.until("available", available);
+    let provider = &mut fixture.provider;
+    let State::Running { child, .. } = &provider.state else {
+        panic!("no running provider");
     };
+    let pid = Pid::from_raw(child.supervisor.child_id().unwrap() as i32).unwrap();
+    let exit = pidfd_open(pid, PidfdFlags::empty()).unwrap();
+    let mut fds = [PollFd::new(&exit, PollFlags::IN)];
+    let now = Instant::now();
+    provider.transport.withdraw_for_shutdown(now);
+    assert!(!available(provider));
+    let mut connected = false;
+    provider.transport.visit_poll_fds(|_| connected = true);
+    assert!(connected);
+    assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 0);
+
+    // Final withdrawal is idempotent. The supervisor still owns the child.
+    let host = provider.service.clone();
+    drop(ServiceProviders {
+        host,
+        providers: vec![fixture.provider],
+    });
+    assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 1);
+}
+
+#[test]
+fn an_exit_clears_the_value_and_the_next_launch_supplies_another() {
+    let mut fixture = publishing_provider("exit");
+    let service = fixture.provider.service.clone();
     for _ in 0..2 {
         fixture.until("available", available);
         // The child leaves when a lock ends the demand for its value.

@@ -43,6 +43,17 @@ fn contents(fragments: &DesktopProfileFragments) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn in_memory_fragments_match_the_staged_authorities() {
+    let root = StagingRoot::new();
+    let profile = load_desktop_profile(None, ConfigGeneration::INITIAL).unwrap();
+    let active = stage_desktop_profile(&profile, &root.0).unwrap();
+    for authority in DesktopAuthority::ALL {
+        let bytes = sophia_config::desktop_profile_fragment(&profile, authority).unwrap();
+        assert_eq!(bytes, fs::read(active.path(authority)).unwrap());
+    }
+}
+
+#[test]
 fn dropping_a_declined_replacement_preserves_active_fragments_and_allows_retry() {
     let root = StagingRoot::new();
     let first = load_desktop_profile(None, ConfigGeneration::INITIAL).unwrap();

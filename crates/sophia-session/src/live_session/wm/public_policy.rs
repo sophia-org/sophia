@@ -472,6 +472,12 @@ impl PreparedPublicPolicyLaunch {
         let directory = PolicySessionDirectory::create(
             config.wm_socket_path.with_extension("policy"),
         )?;
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+        let directory = {
+            let mut directory = directory;
+            directory.private = PrivatePolicy::prepare(config)?;
+            directory
+        };
         let profile_fragments =
             sophia_config::stage_desktop_profile(&config.desktop_profile, directory.path())?;
         sophia_config::validate_desktop_profile_fragments(
@@ -516,6 +522,10 @@ impl PreparedPublicPolicyLaunch {
         authentication: Option<&mut WmStartupContext<'_>>,
     ) -> Result<StartedPublicPolicyRuntime, Box<dyn std::error::Error>> {
         let mut transport = bind_public_policy_transport(&self.directory, profile_key, config.wm_transport)?;
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+        if matches!(transport, PublicPolicyTransport::Inherited { .. }) && authentication.is_none() {
+            return Err("private WM requires launch authentication".into());
+        }
         let socket_path = transport.socket_path().to_path_buf();
         let output_transport = (config.native_scanout && config.output_process.is_some())
             .then(|| {
@@ -543,7 +553,7 @@ impl PreparedPublicPolicyLaunch {
         );
         supervisor_state = state;
         let (authentication, factory, started) = if let Some(context) = authentication {
-            let started = context.start(supervisor, command)?;
+            let started = context.start(supervisor, command, &mut transport)?;
             supervisor = started.supervisor;
             (Some(started.authentication), Some(started.factory), SupervisorEvent::ProcessStarted)
         } else {
@@ -812,6 +822,14 @@ fn public_session_operations(
     (operations, actions)
 }
 
+fn wm_bubblewrap_domain(
+    config: &PersistentXtermSessionConfig,
+) -> Result<sophia_runtime::ProtectionDomainSpec, sophia_runtime::ProtectionDomainSpecError> {
+    let roles = [sophia_runtime::ProtectionDomainRole::SpatialPolicy];
+    Ok(sophia_runtime::ProtectionDomainSpec::bubblewrap(roles)?
+        .bubblewrap_path(&config.bubblewrap))
+}
+
 fn public_policy_launch_spec(
     config: &PersistentXtermSessionConfig,
     process: &str,
@@ -820,6 +838,17 @@ fn public_policy_launch_spec(
     candidate_path: &std::path::Path,
     require_profile_activation: bool,
 ) -> Result<ProcessLaunchSpec, sophia_runtime::ProtectionDomainSpecError> {
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    if config.wm_launch != WmLaunch::Bubblewrap {
+        let domain = match config.wm_launch {
+            WmLaunch::Native => sophia_runtime::ProtectionDomainSpec::linux_wm_probe(),
+            WmLaunch::PrivateBubblewrap => wm_bubblewrap_domain(config)?,
+            WmLaunch::Bubblewrap => unreachable!(),
+        };
+        return Ok(ProcessLaunchSpec::new(process)
+            .process_group()
+            .protection_domain(domain.path(sophia_runtime::ProtectionPath::read_only(process))?));
+    }
     let spec = ProcessLaunchSpec::new(process)
         .env(config.wm_transport.socket_env(), socket_path)
         .env("SOPHIA_WM_POLICY_CHECKPOINT", checkpoint_path)
@@ -834,9 +863,7 @@ fn public_policy_launch_spec(
         spec,
         |spec, argument| spec.arg(argument),
     );
-    let roles = [sophia_runtime::ProtectionDomainRole::SpatialPolicy];
-    let mut domain = sophia_runtime::ProtectionDomainSpec::bubblewrap(roles)?
-        .bubblewrap_path(&config.bubblewrap)
+    let mut domain = wm_bubblewrap_domain(config)?
         .path(sophia_runtime::ProtectionPath::read_only(candidate_path))?
         .path(sophia_runtime::ProtectionPath::read_only(
             socket_path

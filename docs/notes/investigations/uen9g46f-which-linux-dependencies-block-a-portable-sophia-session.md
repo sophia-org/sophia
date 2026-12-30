@@ -1083,3 +1083,261 @@ the owner waited 1, 5 and 30 seconds and stopped after the fourth failure.
 The desktop, a second audience and host measurements remain outside this
 check. The Mac workspace gates still encounter the Linux dependencies
 listed above.
+
+## Private WM policy over 9P
+
+2026-12-30, Apple silicon host, two disposable QEMU boots from the
+[full ARM64 bundle](../../puredarwin-vm.md#full-arm64-image). The stock
+control compiled a profile with the shipped library and refused the
+unsupported program grant. The positive case used the existing development
+kernel, strict compiler and Procage fork from the
+[launcher trial](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin).
+No operating system or Procage edits were needed for this experiment.
+
+The private owner encoded just the policy authority in memory. The
+child received the launch and role streams, no candidate pathname,
+checkpoint directory or named endpoint. The paired client read the
+bounded fragment on the authenticated root, closed its temporary fid,
+then used the ordinary WM SDK for activation and settlement.
+
+All four committed frames matched the virtual display. The two 308 by
+344 columns had an eight-pixel gap. Super+l moved focus to the right.
+On replacement the scene kept focus on the right, but both columns
+started eight pixels farther left. Super+h moved focus back to the left
+and restored the original positions. Both launches produced the expected
+sandbox denial and retired. An initial test that assumed replacement
+would reset focus failed. The corrected test checks the retained focus,
+column dimensions, gap and in-bounds placement on every frame.
+
+This proves a private read without path grants for these resources.
+It does not prove checkpoint continuity, a stock protected launch,
+production WM support on Darwin or physical display acceptance.
+
+The original file-based control also passed on the full bundle, including
+47 seconds idle, keyboard and tablet input, checkpoint refresh and exact
+recovery of both rectangles and focus in the replacement launch.
+
+## Private WM checkpoint over 9P
+
+2026-12-30. The [paired test](../../puredarwin-vm.md#private-wm-checkpoint-recovery)
+ran on the full ARM64 bundle with the same development kernel, strict
+compiler and Procage fork as the policy experiment. The stock control
+compiled and freed a profile but refused the unsupported launch. The
+experiment required no additional host changes.
+
+The private client read the policy and previous checkpoint on the
+authenticated root. The attached WM dispatcher then saved the committed
+payload on the same stream. Neither launch had a candidate path or
+checkpoint directory. The test used the uninstalled C SDK fixture at
+`c31a9a00a694d00931cedbebb89ea5d5c170d129`.
+
+All 12 display comparisons passed. The replacement started on an empty
+workspace. Returning to the original workspace restored three columns at
+x = −308, 8 and 324, with focus on the right. Subsequent input moved focus
+and scrolled back. A separate peer submitted an invalid scroll. Session
+rejected it, issued no checkpoint receipt for it and restored the three
+columns at x = 8, 324 and 640 with focus in the middle. Only a new request
+moved them. All five comparisons passed in that run.
+
+The Linux worker tests covered pinned readers, malformed and incomplete
+writes, retirement and changes of principal or digest. The C dispatcher
+test covered a concurrent event, a refusal, a short write and a deadline.
+The policy-only guest control also passed. The experiment covers a WM
+restart within one Session. It does not establish durable recovery,
+a public SDK contract, stock kernel confinement or physical acceptance.
+
+## Linux WM control over 9P
+
+2026-12-30. The [Linux control](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#linux-wm-control)
+ran on Crunch with the physical input and rendering devices hidden.
+Bubblewrap started the actual WM. The sole explicit file grant was
+the executable. Session supplied a launch relay and a connected WM
+stream. The WM authenticated through Factotum on each launch. The
+supervisor refused caller-supplied descriptors, a socket name, an extra
+file grant and an issuer.
+
+The client needed a C binding fix. GCC rejected a mutable vector of names
+where the SDK expected a vector of const names. A one-name C helper now
+builds that vector without casting. The full ARM64 recovery test passed
+again with the same client sources.
+
+Twelve runs each committed five projections, saved five checkpoints and
+retired two launches. The scrolled columns at x = −308, 8 and 324 had
+focus on the right. After replacement, reconciliation and a new projection
+the committed CPU frame matched byte for byte. The synthetic scene was
+640 by 360. There was no display or keyboard in this test.
+
+The launcher checked live custody and worker authority immediately before
+each retirement, revoked both, reaped the process and waited for the old
+registration to disappear. In the final twelve runs 20 of the 24 retiring
+clients logged a pending SDK read ending with remote error 116 (`ESTALE`).
+All 20 followed the retirement marker. A pending read can see revocation
+before the child handles the termination signal. A disconnect before
+retirement still fails the check.
+
+This gives a control for changing host enforcement. It proves neither
+a launch without Bubblewrap nor isolation of arbitrary applications.
+
+## Direct Linux WM over 9P
+
+2026-12-30. The [paired test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-direct-linux-wm)
+passed on Crunch with Sophia `9d997ce04`, Linux `6.18.71_1` x86-64,
+Landlock ABI 7 and Bubblewrap 0.13.1. The direct launch used no wrapper,
+mounted 9P tree or kernel changes. Production still uses Bubblewrap.
+
+Session gave the child two streams and no other open descriptors beyond
+stdio on `/dev/null`. The supervisor pinned the direct child with a pidfd
+at spawn. Both launchers used the same Factotum admission, principal,
+profile and checkpoint rules. The direct path used
+[Landlock](https://docs.kernel.org/userspace-api/landlock.html) for the
+four file grants and [seccomp](https://docs.kernel.org/userspace-api/seccomp_filter.html)
+for the syscall list. The first run stopped at `FIOCLEX`. Allowing this
+one close-on-exec request let the client start.
+
+Twelve pairs each ran two launches per backend in a 640 by 360 CPU
+scene. Each backend committed 60 checkpoints and retired 24 launches.
+The frames matched across launchers before and after the action. Every
+replacement restored the scrolled frame with focus on the right.
+Twenty pending reads on the control reported `ESTALE` after retirement
+began. The direct child had no diagnostic stream. Both paths checked
+worker authority and custody before and after revocation.
+
+The [separate process test](../../../crates/sophia-runtime/tests/linux_wm.rs)
+read its own executable. It could neither read nor truncate an unrelated
+file. The kernel also refused to open `/proc/self/status` and `/usr/lib`,
+create Unix, IPv4 or IPv6 sockets, or fork. An unrelated descriptor
+without `CLOEXEC` did not survive exec. The supervisor cancelled one launch before attach,
+rejected its spent generation and reaped a normal exit. A third child
+died by `SIGKILL` when its launching thread ended even though the test
+retained the supervisor and both streams.
+
+### Second Linux host
+
+Bean-void ran the comparison on WSL2 `6.18.33.2-microsoft-standard-WSL2`
+with Landlock ABI 7. Its default umask of `0002` made a new C executable
+and profile group-writable. The launcher and profile reader each refused
+the unsafe mode. The test now checks refusal at mode `0770` and runs the
+child at `0700`, independent of the umask.
+
+Twelve pairs passed with the Crunch binaries. A fresh build of Sophia
+`a44283666` with Rust 1.101.0 on Bean-void passed the denial and exit
+checks and twelve more pairs. The latter had four stale control reads
+after retirement began. These were headless tests inside WSL2.
+
+### Normal Session on three Linux systems
+
+2026-12-30. Sophia `63c36c81f` passed the [private WM checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#try-the-private-wm-in-a-normal-linux-session)
+on three x86-64 kernels. The x13 ran Void directly and hosted two
+disposable QEMU guests with KVM. Bean-void built the same binaries for
+all three runs. The guest disks used overlays of the
+[Debian generic image](https://cloud.debian.org/images/cloud/trixie/latest/)
+and [Arch cloud image](https://geo.mirror.pkgbuild.com/images/latest/).
+The downloads matched the published SHA-512 and SHA-256 sums respectively.
+Arch was updated and rebooted in its overlay. No installed desktop,
+kernel policy or WSL distribution changed.
+
+| System | Kernel | glibc | Landlock ABI | Bubblewrap |
+| --- | --- | --- | --- | --- |
+| Void | `6.18.71_1` | 2.41 | 7 | 0.13.1 |
+| Debian 13.8 | `6.12.122+deb13-amd64` | 2.41 | 6 | 0.12.0 |
+| Arch | `7.3.11-arch1-2` | 2.44 | 11 | 0.13.1 |
+
+The [direct launcher](../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs)
+resolved the interpreter under `/usr/lib` on Void and Arch, and under
+`/usr/lib/x86_64-linux-gnu` on Debian. The original Bubblewrap command
+hid Debian's interpreter symlink. It now uses `usr/lib64` when the
+host's `/lib64` points there. Both allowed targets stay under the
+existing read-only `/usr` grant.
+
+A first Session build used the default Bubblewrap for the private
+control. The workspace test caught the second launcher selection.
+The ordinary and paired WM now use the same trusted choice. A separate
+run on each host counted exactly two WM starts through an explicitly
+selected wrapper, both in the control Session.
+
+A file descriptor opened before changing mount namespaces could not
+supply a bind mount in the child. The [private root](../../../crates/sophia-linux-peer/src/single_process/root.rs)
+now clones each file mount in the child and checks its device and
+inode against the file pinned for Landlock before attaching it. The
+child sees `/wm`, the interpreter, libc and libm. Every file is read-only.
+The launcher drops its namespace capabilities before exec. The C peer
+saw `ENOENT` for both `/etc/passwd` and an absent name. The descriptor,
+socket, fork, cancellation and lifetime checks passed on all three
+systems and on Bean-void. Each normal Session refused a WM with mode
+`0770` before readiness.
+
+Each system passed the synthetic frame comparison and recovery check.
+Pending Bubblewrap reads sometimes reported `ESTALE` after revocation.
+The direct child's stderr went to `/dev/null`. A normal Session then
+admitted the same WM through Factotum on both launchers, managed two
+painted X windows, replaced the WM by request and logged out cleanly.
+The replacement activated the same profile at epoch 2. Both windows
+retained their bounds and the second retained focus. The live checkpoint
+slot belongs to one WM and profile. Its epoch fences late completions.
+A new Session starts empty.
+
+### Physical WM comparison on the x13
+
+2026-12-30. A local login on tty3 ran a private build of the WM
+branch at `5042cabc2` with Hagia `8f648b5`, revision 10 shell
+components, the host's `login` PAM service and a root-owned Factotum
+helper. The first attempt stopped before graphics takeover. The
+trial bundle lacked [the TTY helper](../../../tools/sophia_tty_mode.py).
+After restoring it we checked the display and keyboard modes, then
+started the session on eDP-1 at 1920 × 1200 and 60 Hz.
+
+Both runs used the same profile. Lom updated the panel, Bemenu
+opened and launched a program, and Kleis covered the display.
+The user unlocked the session. In the Bubblewrap run the display
+remained locked through a rejected attempt before unlock.
+
+| Hagia launch | Open terminals | Last focus transaction before restart | First after restart |
+| --- | ---: | ---: | ---: |
+| `native` | 2 | 18 | 2 |
+| `private-bubblewrap` | 3 | 15 | 2 |
+
+In each run the last and first `focus_reconciled` records named
+the same surface and generation with outcome `AlreadyFocused`.
+The replacement activated at epoch 2, preserved the layout and
+moved no surfaces. This checks Session's focus decision. The
+headless comparison also queried X focus from the client.
+
+Both runs reached `logout_complete` with zero protocol errors.
+Session left no application groups or frontend workers. The wrapper
+returned zero and restored the display mode, keyboard mode and
+terminal settings without emergency recovery.
+
+### Provider shutdown on Linux
+
+Both physical runs logged an unexpected EOF from the service
+providers at logout. Session dropped each provider's transport
+while the process could still dispatch. [The owner](../../../crates/sophia-session/src/live_session/service_provider.rs)
+now withdraws all providers' facts and settles outstanding actions
+before waiting for any process. Each supervisor reaps its child
+before the transport closes. An ordinary failure still revokes
+the connection immediately and follows the retry schedule.
+
+On Crunch a disposable Session with the real system and battery
+providers reproduced two disconnects per logout on each launcher.
+With `3a131b6f4`, three runs per launcher produced none. Both
+providers negotiated on every run. The two painted windows kept
+their bounds and the second kept X focus after WM replacement.
+We have not repeated the physical login with this fix.
+
+The shell follows a separate shutdown path. [Session revokes each
+connection before signalling its process](../../../crates/sophia-session/src/shell_component_processes.rs).
+The physical runs recorded signal exits after quiescence. Neither
+proves that a client exited voluntarily.
+
+### Current resumption
+
+The experimental switch affects the WM only. Other roles still use
+their existing launchers. The user and build must remain trusted.
+The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
+remain open. The physical trial used a text login and did not test
+profile reload. WSL's read-only X socket directory blocked the
+whole-Session test there. An outer sandbox hid the root ownership of
+PAM configuration, so the check moved to native Void without relaxing
+Factotum. Keep Bubblewrap as the default and preserve the stock
+PureDarwin refusal. Coordinate the inherited descriptor with the pixel
+source owner before integration. Never combine the two handoffs.

@@ -1,4 +1,6 @@
 use super::*;
+mod handle;
+pub(super) use handle::ProcessHandle;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -167,52 +169,6 @@ pub struct ProcessSupervisor {
 }
 
 #[derive(Debug)]
-pub(super) enum ProcessHandle {
-    Native(Child),
-    #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
-    Procage(Child),
-    #[cfg(all(
-        not(sophia_puredarwin),
-        target_os = "macos",
-        feature = "procage-headless"
-    ))]
-    Procage(Box<procage::Child>),
-}
-
-impl ProcessHandle {
-    fn id(&self) -> u32 {
-        match self {
-            Self::Native(child) => child.id(),
-            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
-            Self::Procage(child) => child.id(),
-        }
-    }
-
-    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
-        match self {
-            Self::Native(child) => child.try_wait(),
-            #[cfg(all(target_os = "macos", feature = "procage-headless"))]
-            Self::Procage(child) => child.try_wait(),
-        }
-    }
-
-    fn kill(&mut self) -> std::io::Result<()> {
-        match self {
-            Self::Native(child) => child.kill(),
-            #[cfg(all(sophia_puredarwin, target_os = "macos", feature = "procage-headless"))]
-            Self::Procage(child) => child.kill(),
-            // Signal only the unreaped program. Procage's kill() also waits.
-            #[cfg(all(
-                not(sophia_puredarwin),
-                target_os = "macos",
-                feature = "procage-headless"
-            ))]
-            Self::Procage(child) => child.signal_program(rustix::process::Signal::KILL.as_raw()),
-        }
-    }
-}
-
-#[derive(Debug)]
 struct ManagedChild {
     child: ProcessHandle,
     peer_pid: u32,
@@ -362,6 +318,14 @@ impl ProcessSupervisor {
         let Some(managed) = &self.child else {
             return Ok(None);
         };
+        #[cfg(feature = "experimental-linux-wm")]
+        if let ProcessHandle::LinuxWm(child, pidfd) = &managed.child {
+            // Pinned at spawn. The direct child is the only authorized peer.
+            if managed.reaped || child.id() != managed.peer_pid {
+                return Ok(None);
+            }
+            return pidfd.try_clone().map(Some);
+        }
         let pid = rustix::process::Pid::from_raw(managed.peer_pid as i32)
             .ok_or_else(|| std::io::Error::other("invalid supervised peer PID"))?;
         let pidfd = match rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()) {
@@ -776,8 +740,8 @@ impl ProcessSupervisor {
                     message: error.to_string(),
                 })?;
         let exited = status.is_some();
-        // The single-process Procage domain cannot fork. Its handle owns
-        // cleanup, and a reaped pid must never select a process group.
+        // Single-process backends cannot fork. Never use a reaped direct
+        // child's PID to select a group. Escalate on the live child alone.
         if matches!(managed.child, ProcessHandle::Native(_))
             && self.spec.process_group
             && (exited || Instant::now() >= deadline)

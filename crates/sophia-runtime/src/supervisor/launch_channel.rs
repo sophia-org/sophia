@@ -34,7 +34,13 @@ pub struct LaunchChannel {
     pub(super) generation: u64,
     pub(super) child: UnixStream,
     pub(super) issuer: Option<OwnedFd>,
-    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "procage-headless"),
+        all(
+            target_os = "linux",
+            any(feature = "test-support", feature = "experimental-linux-wm")
+        )
+    ))]
     pub(super) role_stream: Option<UnixStream>,
     pub(super) reservation: LaunchReservation,
 }
@@ -81,7 +87,13 @@ impl LaunchChannel {
                 generation,
                 child,
                 issuer: None,
-                #[cfg(all(target_os = "macos", feature = "procage-headless"))]
+                #[cfg(any(
+                    all(target_os = "macos", feature = "procage-headless"),
+                    all(
+                        target_os = "linux",
+                        any(feature = "test-support", feature = "experimental-linux-wm")
+                    )
+                ))]
                 role_stream: None,
                 reservation,
             },
@@ -118,7 +130,13 @@ impl LaunchChannel {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "procage-headless"))]
+#[cfg(any(
+    all(target_os = "macos", feature = "procage-headless"),
+    all(
+        target_os = "linux",
+        any(feature = "test-support", feature = "experimental-linux-wm")
+    )
+))]
 impl super::ProcessSupervisor {
     /// Provision a private role stream bound to one protected launch. No caller
     /// supplies a descriptor, and a failed spawn returns neither endpoint.
@@ -126,6 +144,12 @@ impl super::ProcessSupervisor {
         &mut self,
         mut channel: LaunchChannel,
     ) -> Result<UnixStream, super::ProcessSupervisorError> {
+        if channel.role_stream.is_some() || channel.issuer.is_some() {
+            return Err(super::ProcessSupervisorError::SpawnFailed {
+                process: self.process(),
+                message: "launch channel already has a companion".into(),
+            });
+        }
         let (owner, child) =
             launch_stream_pair().map_err(|error| super::ProcessSupervisorError::SpawnFailed {
                 process: self.process(),
@@ -134,6 +158,27 @@ impl super::ProcessSupervisor {
         channel.role_stream = Some(child);
         self.start_with_launch_channel(channel)?;
         Ok(owner)
+    }
+}
+
+/// A single-use WM endpoint. Only the supervisor can make this pair.
+/// Session keeps the owner end private until the registration is active.
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+pub struct WmStreamHandoff(UnixStream);
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+impl WmStreamHandoff {
+    pub fn pair() -> io::Result<(UnixStream, Self)> {
+        let (owner, child) = launch_stream_pair()?;
+        Ok((owner, Self(child)))
+    }
+
+    pub fn attach(self, mut channel: LaunchChannel) -> io::Result<LaunchChannel> {
+        if channel.issuer.is_some() || channel.role_stream.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        channel.role_stream = Some(self.0);
+        Ok(channel)
     }
 }
 

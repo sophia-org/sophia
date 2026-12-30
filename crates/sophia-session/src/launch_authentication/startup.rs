@@ -48,6 +48,8 @@ pub(crate) enum ApplicationStartup {
 }
 
 pub(crate) struct Startup {
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+    pub(crate) wm_stream: Option<sophia_runtime::WmStreamHandoff>,
     #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
@@ -138,6 +140,8 @@ impl Startup {
                 target_has_atomic = "64"
             ))]
             retain_sheet_authority: false,
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+            wm_stream: None,
             supervisor: Some(supervisor),
             spawning: None,
             lease: None,
@@ -390,6 +394,11 @@ impl Startup {
                 let channel = launches
                     .take_channel(registration, now)
                     .map_err(|e| format!("role channel: {e:?}"))?;
+                #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+                let channel = match self.wm_stream.take() {
+                    Some(stream) => stream.attach(channel).map_err(|error| error.to_string())?,
+                    None => channel,
+                };
                 self.spawning = Some(ProtectedSpawn::start_using(
                     self.supervisor.take().ok_or("missing role supervisor")?,
                     channel,

@@ -13,6 +13,9 @@ test = false
 doctest = false
 
 [features]
+# The shared Session worker checks this feature. Its Linux path stays
+# target-gated when this macOS test crate compiles that worker.
+experimental-linux-wm = []
 private-wm = ["dep:sophia-9p", "dep:sophia-protocol", "dep:sophia-runtime", "dep:sophia-engine", "dep:sophia-wake", "dep:sha2"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
