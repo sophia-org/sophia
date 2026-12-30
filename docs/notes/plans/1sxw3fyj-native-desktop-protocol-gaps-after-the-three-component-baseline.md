@@ -182,8 +182,13 @@ Stage 4 is built. In a QEMU guest on crunch, Lom showed the kernel's simulated
 battery through Session and `sophia-battery`: on battery power, charging, then
 plugged in. The text left the bar each time the provider was killed, returned
 after each of the three retries, and stayed away after the fourth failure. CPU
-and memory figures continued throughout. Lom has not been checked with a real
-battery or on a physical display.
+and memory figures continued throughout.
+
+On 2026-12-30 niltempus ran Sophia `234a0649d`, `sophia-services` `212e680` and
+Lom `60c74ec` on the x13's own 1920x1200 panel, with Sophia's test window
+manager and CPU rendering. They saw the bar follow the charger out and in.
+Sophia stopped cleanly through the emergency exit. This was one short trial
+without applications.
 
 Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.
