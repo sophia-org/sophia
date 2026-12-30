@@ -7,6 +7,60 @@ tags: [investigation, rendering, session]
 ---
 # Which shell transfers a private Session can settle
 
+## Cancelling a retained scene under the lock cover, 2026-12-30
+
+On Crunch the installed bar lost its connection 5.602 s after the
+lock covered the output. The journal recorded a wire error. Two
+disposable lock cycles with the installed programs reproduced the exit
+and replacement. The first exit reported a resource retirement timeout.
+
+Two independent waits explained the failure.
+
+1. The bar had lent an image, received acceptance and the source return,
+   then named that resource in a retained commit. Cancelling the scene
+   left the resource accepted. Only an image carried in the commit
+   receives automatic retirement on cancellation. The bar must retire
+   the unused image explicitly and keep its previous picture.
+2. With only that client fix, the next offer timed out in the guest.
+   The receiver tried to reclaim the older destination, still held by
+   the displayed picture. The newer destination had already been
+   released. Waiting for the displayed picture to retire prevented the
+   very replacement that would let the reader drop.
+
+The Runtime test
+`cancelled_successors_reuse_only_the_released_panel_destination`
+returned `Busy` before the fix. On Linux it now exercises three
+successive retirements with the first picture held. It checks refusal
+before the last reader drops and again before the release enters the
+journal. It then checks the actual destination address, whole repair
+for partial damage, stable budget and unchanged displayed bytes.
+Only the panel store can authorize this reuse. A window retains its
+latest picture even during a gap between readers.
+
+With Sophia `1f5c5499f` and the isolated client fix `94b4e32f`, two
+fresh stock Linux guests each completed two lock cycles of about
+14.7 seconds. The bar and launcher kept their respective processes
+and grants within each boot. The bar had 15 then 14 admissions during
+each pair of covers, with no recorded shell frame binding or
+presentation under the cover. All four unlocks had further completed
+frames and an edited launcher opening. Each boot recorded 52 bar
+and four launcher requests with matching admissions. Both components
+reported failed exits after frontend shutdown began. Session exited
+zero and the groups drained.
+
+Crunch evidence is under `source461/lock8` in the retained t461
+experiment directory. Compare `stock2`, `lomonly2`, `joined2` and
+`joined3` with `joined-status.txt` and `joined.sha256`. The two
+successful boots have 42 completed bar bindings after unlock in
+Session. One client line for generation 20 in `joined3` is incomplete.
+The first combined attempt `joined1` refused an unsupported optional WM launch flag before
+startup. The successful runs used the default Bubblewrap launch.
+They used a development bar binary, release Session binary, virtual
+display, CPU lock renderer and a guest authentication fixture.
+The result covers recovery in these guests. Physical login, visibility
+and graceful shell shutdown remain separate checks for
+[t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461).
+
 ## Common 9P intake on Crunch, 2026-12-30
 
 The [stock userspace trial](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#stock-userspace-intake-on-crunch) covers the common window and shell 9P
