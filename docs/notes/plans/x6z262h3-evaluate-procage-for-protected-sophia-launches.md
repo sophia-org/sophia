@@ -229,6 +229,30 @@ of both surfaces, unchanged positions and focus, and clean logout.
 Repeat with each private launcher. Confirm a group-writable executable
 fails before readiness. See [three Linux runs](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#normal-session-on-three-linux-systems).
 
+### Verify an installed login
+
+The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#physical-wm-comparison-on-the-x13)
+started on a text terminal. The installed login still needs these checks.
+
+1. In the desktop repository, build a separate release with a matched
+   WM, the opt-in Session feature and a compatible policy check. Confirm
+   that the release includes the TTY helper and the root-owned PAM
+   helper, and that the launch environment matches its lock service.
+   Keep the existing release available for rollback.
+2. Start through greetd on a spare host. Verify automatic guard
+   arming before graphics takeover, a ready panel, launcher input,
+   two windows, WM restart, keyboard focus, lock, rejected unlock,
+   successful unlock and ordinary logout. Verify the recorded display
+   manager handoff and a second login.
+3. Repeat with the paired Bubblewrap launcher. Test emergency recovery
+   and watchdog recovery separately. Restore the ordinary release,
+   omit the launcher flag and check the fallback session.
+
+The login cycle, lifecycle, fallback and watchdog verifier fixtures
+passed on Linux at Niltempus `faad43fb`. That release pins Sophia
+`1c9638093` and Hagia `2ba92d98`. The fixtures exercise the verifiers
+only. Do not use the old release to claim a native WM login.
+
 ### Integrate the pixel source separately
 
 The trial merge with `t461/integration` at `831bc8ecc` found overlaps in

@@ -1276,12 +1276,66 @@ retained their bounds and the second retained focus. The live checkpoint
 slot belongs to one WM and profile. Its epoch fences late completions.
 A new Session starts empty.
 
+### Physical WM comparison on the x13
+
+2026-12-30. A local login on tty3 ran a private build of the WM
+branch at `5042cabc2` with Hagia `8f648b5`, revision 10 shell
+components, the host's `login` PAM service and a root-owned Factotum
+helper. The first attempt stopped before graphics takeover. The
+trial bundle lacked [the TTY helper](../../../tools/sophia_tty_mode.py).
+After restoring it we checked the display and keyboard modes, then
+started the session on eDP-1 at 1920 × 1200 and 60 Hz.
+
+Both runs used the same profile. Lom updated the panel, Bemenu
+opened and launched a program, and Kleis covered the display.
+The user unlocked the session. In the Bubblewrap run the display
+remained locked through a rejected attempt before unlock.
+
+| Hagia launch | Open terminals | Last focus transaction before restart | First after restart |
+| --- | ---: | ---: | ---: |
+| `native` | 2 | 18 | 2 |
+| `private-bubblewrap` | 3 | 15 | 2 |
+
+In each run the last and first `focus_reconciled` records named
+the same surface and generation with outcome `AlreadyFocused`.
+The replacement activated at epoch 2, preserved the layout and
+moved no surfaces. This checks Session's focus decision. The
+headless comparison also queried X focus from the client.
+
+Both runs reached `logout_complete` with zero protocol errors.
+Session left no application groups or frontend workers. The wrapper
+returned zero and restored the display mode, keyboard mode and
+terminal settings without emergency recovery.
+
+### Provider shutdown on Linux
+
+Both physical runs logged an unexpected EOF from the service
+providers at logout. Session dropped each provider's transport
+while the process could still dispatch. [The owner](../../../crates/sophia-session/src/live_session/service_provider.rs)
+now withdraws all providers' facts and settles outstanding actions
+before waiting for any process. Each supervisor reaps its child
+before the transport closes. An ordinary failure still revokes
+the connection immediately and follows the retry schedule.
+
+On Crunch a disposable Session with the real system and battery
+providers reproduced two disconnects per logout on each launcher.
+With `3a131b6f4`, three runs per launcher produced none. Both
+providers negotiated on every run. The two painted windows kept
+their bounds and the second kept X focus after WM replacement.
+We have not repeated the physical login with this fix.
+
+The shell follows a separate shutdown path. [Session revokes each
+connection before signalling its process](../../../crates/sophia-session/src/shell_component_processes.rs).
+The physical runs recorded signal exits after quiescence. Neither
+proves that a client exited voluntarily.
+
 ### Current resumption
 
 The experimental switch affects the WM only. Other roles still use
 their existing launchers. The user and build must remain trusted.
-The checks cover a headless desktop without physical input, scanout,
-lock or hot reload. WSL's read-only X socket directory blocked the
+The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
+remain open. The physical trial used a text login and did not test
+profile reload. WSL's read-only X socket directory blocked the
 whole-Session test there. An outer sandbox hid the root ownership of
 PAM configuration, so the check moved to native Void without relaxing
 Factotum. Keep Bubblewrap as the default and preserve the stock
