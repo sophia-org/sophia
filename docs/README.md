@@ -180,7 +180,7 @@ candidates that role may exchange.
   references, not supported Sophia policy clients.
 - [Service files](sophia-service-files.md) specifies how confined clients will read
   host facts such as processor and memory use. A Linux session starts
-  the role, but no host provider or SDK module exists.
+  the role, and both SDKs have a client for it.
 - [Renderer Import Boundary](renderer-import-boundary.md), [Live Backend
   Dependency Policy](live-backend-dependency-policy.md), define backend/runtime seams.
 - [Session Lock Coverage Diagnostics](session-lock-diagnostics.md) defines the

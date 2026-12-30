@@ -1,10 +1,10 @@
 # Service files — revision 1
 
-**Status: design accepted on 2026-12-29. Session starts it on Linux, with
-nothing to run yet.** A Linux session launches the configured provider, and
-gives each component that names a service its reader connection. Tests cover
-that with generic processes. No host provider or SDK module exists, a macOS
-session does not start the role, and no real desktop has run it. The
+**Status: design accepted on 2026-12-29.** The implementation is not accepted
+until the [required evidence](#required-evidence) exists on both Linux and
+macOS. The
+[plan](notes/plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
+records what is built and what has been tested. The
 [decision](notes/decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
 records the reasons, and the
 [layout](../protocol/sophia-service-files-v1.kdl) gives
@@ -300,8 +300,8 @@ Each replacement gets a new launch and epoch and starts by negotiating. While
 there is none, the service is `waiting`. A provider failure does not affect the
 desktop, its readers' other connections or another provider.
 
-Sophia ships no host provider. The planned ones live in a separate repository
-and use the public SDK. Sophia's tests use a small generic provider with fixed
+Sophia ships no host provider. They live in a separate repository and use the
+public SDK. Sophia's tests use a small generic provider with fixed
 values.
 
 ## Adding a service
