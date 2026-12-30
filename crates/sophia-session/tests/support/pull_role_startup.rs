@@ -201,3 +201,69 @@ fn guest_a_panel_starts_only_inside_its_leaf_and_a_gated_one_can_be_cancelled() 
     }
     assert!(guest.limits.reserve().is_err(), "no leaf is used twice");
 }
+
+#[cfg(feature = "experimental-linux-wm")]
+#[test]
+#[ignore = "requires sophia-intake and a fresh SOPHIA_SHELL_CGROUP_ROOT in a guest"]
+fn guest_wm_and_panel_are_refused_before_handoff() {
+    use sophia_runtime::WmStreamHandoff;
+
+    let mut source = panel();
+    let (_relay, channel) = LaunchChannel::reserve(1).unwrap();
+    let (_owner, wm) = WmStreamHandoff::pair().unwrap();
+    let mut with_wm = wm.attach(channel).unwrap();
+    assert_eq!(
+        source.attach(&mut with_wm).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    let (_relay, mut channel) = LaunchChannel::reserve(2).unwrap();
+    source.attach(&mut channel).unwrap();
+    let (_owner, wm) = WmStreamHandoff::pair().unwrap();
+    assert_eq!(
+        wm.attach(channel).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+
+    let variable = "SOPHIA_SHELL_CGROUP_ROOT";
+    let mut guest = Guest {
+        auth: factotum::Fixture::new(),
+        wake: sophia_wake::Wake::new().unwrap(),
+        limits: NativeLimits::from_environment(variable).unwrap(),
+        root: std::env::var_os(variable).unwrap().into(),
+    };
+    let mut role = startup(&guest.auth.coordinator, ProtectionDomainRole::MetadataShell);
+    role.with_pull(panel(), guest.limits.reserve().unwrap())
+        .unwrap();
+    let (_owner, wm) = WmStreamHandoff::pair().unwrap();
+    role.wm_stream = Some(wm);
+    let end = Instant::now() + LIMIT;
+    loop {
+        assert!(Instant::now() < end);
+        guest.auth.tick();
+        match role.advance(
+            &mut guest.auth.coordinator,
+            guest.wake.notifier(),
+            Instant::now(),
+        ) {
+            Ok(None) => continue,
+            Ok(Some(_)) => panic!("mixed launch started"),
+            Err(error) => {
+                assert_eq!(error, "a WM stream cannot accompany a pixel source");
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        guest.auth.coordinator.phase(role.registration.unwrap()),
+        Some(Phase::Ready)
+    );
+    assert!(role.wm_stream.is_some() && role.pull.as_ref().unwrap().gate.is_none());
+    assert!(role.spawning.is_none());
+    assert_eq!(guest.number("p1", "pids.peak"), 0);
+    role.cancel(
+        &mut guest.auth.coordinator,
+        Instant::now(),
+        "refused".into(),
+    );
+    assert_eq!(guest.refused(role), "refused");
+}

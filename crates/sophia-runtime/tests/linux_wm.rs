@@ -241,3 +241,25 @@ fn a_launch_channel_has_only_one_companion() {
     let attached = first.attach(channel).unwrap();
     assert!(second.attach(attached).is_err());
 }
+
+#[test]
+fn a_private_wm_stream_cannot_be_used_for_a_host_application() {
+    use sophia_runtime::{ProcessSupervisorError, WmStreamHandoff};
+
+    let mut host = ProcessSupervisor::new(
+        SupervisedProcessKind::NamespaceClient,
+        ProcessLaunchSpec::new("/usr/bin/true"),
+    );
+    let (_relay, channel) = LaunchChannel::reserve(1).unwrap();
+    let (mut owner, wm) = WmStreamHandoff::pair().unwrap();
+    let channel = wm.attach(channel).unwrap();
+    assert!(matches!(
+        host.start_host_namespace_client(channel),
+        Err(ProcessSupervisorError::ProtectedLaunchRequired)
+    ));
+    assert_eq!(host.spawned_process_id(), None);
+    owner
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    assert_eq!(owner.read(&mut [0]).unwrap(), 0);
+}

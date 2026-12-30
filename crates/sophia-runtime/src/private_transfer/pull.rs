@@ -78,7 +78,7 @@ impl PullPanel {
     pub fn attach(&mut self, channel: &mut crate::LaunchChannel) -> io::Result<()> {
         use std::os::fd::AsRawFd;
         let file = self.source.as_ref().ok_or(io::ErrorKind::AlreadyExists)?;
-        if file.as_raw_fd() < 3 || channel.panel_source.is_some() || self.reservation.is_some() {
+        if file.as_raw_fd() < 3 || channel.companion_count() != 0 || self.reservation.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if !self.receiver._queue.expose() {

@@ -471,15 +471,7 @@ impl ProcessSupervisor {
         channel: LaunchChannel,
     ) -> Result<SupervisorEvent, ProcessSupervisorError> {
         self.ensure_process(SupervisedProcessKind::NamespaceClient)?;
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-resident-transfer"
-        ))]
-        if channel.panel_source.is_some() {
-            return Err(ProcessSupervisorError::ProtectedLaunchRequired);
-        }
-        if channel.issuer.is_some() {
+        if channel.companion_count() != 0 {
             return Err(ProcessSupervisorError::ProtectedLaunchRequired);
         }
         if channel.generation <= self.last_launch_generation {

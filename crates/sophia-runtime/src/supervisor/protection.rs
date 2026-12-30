@@ -435,6 +435,22 @@ pub(crate) fn spawn_protected_with_io(
             "private role stream requires Procage".into(),
         ));
     }
+    if launch.environment.iter().any(|(key, _)| {
+        key == GRANT_ISSUER_FD_ENV
+            || key == LAUNCH_AUTH_FD_ENV
+            || key == "SOPHIA_PIXEL_SOURCE_FD"
+            || key == "PROBE_ROLE_FD"
+    }) {
+        return Err(ProtectionDomainLaunchError::ReservedEnvironment);
+    }
+    if channel
+        .as_ref()
+        .is_some_and(|channel| channel.companion_count() > 1)
+    {
+        return Err(ProtectionDomainLaunchError::Spawn(
+            "launch channel has multiple companions".into(),
+        ));
+    }
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     if domain.backend == ProtectionBackendKind::LinuxWmProbe
         && channel.as_ref().is_none_or(|c| c.role_stream.is_none())
@@ -444,22 +460,8 @@ pub(crate) fn spawn_protected_with_io(
         ));
     }
     let reservation = channel.as_ref().map(LaunchChannel::reservation);
-    if launch
-        .environment
-        .iter()
-        .any(|(key, _)| key == GRANT_ISSUER_FD_ENV || key == "SOPHIA_PIXEL_SOURCE_FD")
-    {
-        return Err(ProtectionDomainLaunchError::ReservedEnvironment);
-    }
     let mut command = if let Some(channel) = channel {
         use std::os::fd::AsRawFd as _;
-        if launch
-            .environment
-            .iter()
-            .any(|(key, _)| key == LAUNCH_AUTH_FD_ENV)
-        {
-            return Err(ProtectionDomainLaunchError::ReservedEnvironment);
-        }
         let mut configured = launch
             .clone()
             .env(LAUNCH_AUTH_FD_ENV, channel.child.as_raw_fd().to_string());

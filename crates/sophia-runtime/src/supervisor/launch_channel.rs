@@ -71,6 +71,26 @@ impl PartialEq for LaunchReservation {
 impl Eq for LaunchReservation {}
 
 impl LaunchChannel {
+    /// The issuer, a private role stream and a pixel source share one slot.
+    pub(crate) fn companion_count(&self) -> usize {
+        let count = usize::from(self.issuer.is_some());
+        #[cfg(any(
+            all(target_os = "macos", feature = "procage-headless"),
+            all(
+                target_os = "linux",
+                any(feature = "test-support", feature = "experimental-linux-wm")
+            )
+        ))]
+        let count = count + usize::from(self.role_stream.is_some());
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-resident-transfer"
+        ))]
+        let count = count + usize::from(self.panel_source.is_some());
+        count
+    }
+
     /// Session reserves the monotonic generation before calling this. The first
     /// endpoint stays with its relay; the second can be consumed by one start.
     /// Dropping a failed/unused handoff closes the child end. This provisions a
@@ -156,7 +176,7 @@ impl super::ProcessSupervisor {
         &mut self,
         mut channel: LaunchChannel,
     ) -> Result<UnixStream, super::ProcessSupervisorError> {
-        if channel.role_stream.is_some() || channel.issuer.is_some() {
+        if channel.companion_count() != 0 {
             return Err(super::ProcessSupervisorError::SpawnFailed {
                 process: self.process(),
                 message: "launch channel already has a companion".into(),
@@ -186,7 +206,7 @@ impl WmStreamHandoff {
     }
 
     pub fn attach(self, mut channel: LaunchChannel) -> io::Result<LaunchChannel> {
-        if channel.issuer.is_some() || channel.role_stream.is_some() {
+        if channel.companion_count() != 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         channel.role_stream = Some(self.0);

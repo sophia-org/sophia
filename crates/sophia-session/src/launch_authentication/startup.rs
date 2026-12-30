@@ -492,6 +492,16 @@ impl Startup {
         match launches.phase(registration) {
             Some(Phase::Registering) => Ok(None),
             Some(Phase::Ready) => {
+                // A refusal must leave the channel unconsumed and the pull gate unopened.
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-linux-wm",
+                    feature = "native-pixel-pull"
+                ))]
+                if self.wm_stream.is_some() && self.pull.is_some() {
+                    return Err("a WM stream cannot accompany a pixel source".into());
+                }
                 let channel = launches
                     .take_channel(registration, now)
                     .map_err(|e| format!("role channel: {e:?}"))?;

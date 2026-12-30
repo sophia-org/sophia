@@ -188,3 +188,53 @@ fn lib64_uses_only_the_two_supported_usr_targets() {
     }
     assert_eq!(lib64_target(None), "usr/lib");
 }
+
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-linux-wm",
+    feature = "experimental-resident-transfer"
+))]
+#[test]
+fn a_wm_and_a_pixel_source_cannot_share_a_launch() {
+    let role = ProtectionDomainRole::SpatialPolicy;
+    let process = SupervisedProcessKind::WindowManager;
+    for domain in [
+        ProtectionDomainSpec::linux_wm_probe(),
+        ProtectionDomainSpec::bubblewrap([role]).unwrap(),
+    ] {
+        let program = std::env::current_exe().unwrap();
+        let domain = domain.path(ProtectionPath::read_only(&program)).unwrap();
+        let spec = ProcessLaunchSpec::new(&program).process_group();
+        for reserved in [
+            None,
+            Some("SOPHIA_PIXEL_SOURCE_FD"),
+            Some(LAUNCH_AUTH_FD_ENV),
+            Some(GRANT_ISSUER_FD_ENV),
+            Some("PROBE_ROLE_FD"),
+        ] {
+            let (_relay, channel) = LaunchChannel::reserve(1).unwrap();
+            let (_owner, wm) = WmStreamHandoff::pair().unwrap();
+            let mut channel = wm.attach(channel).unwrap();
+            // Model a malformed internal handoff even though both public
+            // attachment orders reject the second companion.
+            channel.panel_source = Some(std::fs::File::open("/dev/null").unwrap().into());
+            let mut launch = spec.clone();
+            if let Some(name) = reserved {
+                launch = launch.env(name, "9");
+            }
+            let result =
+                spawn_protected_with_io(process, &launch, &domain, Some(channel), None, None, None);
+            if reserved.is_some() {
+                assert!(matches!(
+                    result,
+                    Err(ProtectionDomainLaunchError::ReservedEnvironment)
+                ));
+            } else {
+                assert!(
+                    matches!(result, Err(ProtectionDomainLaunchError::Spawn(ref reason)) if reason == "launch channel has multiple companions")
+                );
+            }
+        }
+    }
+}
