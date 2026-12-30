@@ -70,6 +70,10 @@ impl ShellComponentConnections {
                 );
                 #[cfg(all(any(test,feature="native-pixel-pull"),target_os="linux",target_arch="x86_64",feature="experimental-resident-transfer",feature="experimental-native-frame-transaction"))]
                 if let Some(trial)=connection.trial.as_ref().filter(|t| t.pull.is_some()) {
+                    #[cfg(feature="native-pixel-pull")]
+                    if trial.pull.as_ref().is_some_and(|panel| panel.supports_popout()) {
+                        return connection.transport.begin_popout_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy);
+                    }
                     return connection.transport.begin_pull_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy,trial.retained);
                 }
                 #[cfg(all(test, feature = "experimental-native-frame-transaction"))]

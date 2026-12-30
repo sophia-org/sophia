@@ -141,7 +141,14 @@ impl ShellFiles {
             .as_ref()
             .ok_or(Errno::EACCES)?
             .max_candidate_bytes;
-        let record = decode_shell_frame_record(
+        let decode = decode_shell_frame_record;
+        #[cfg(feature = "native-pixel-pull")]
+        let decode = if self.capabilities == crate::shell_transport::negotiation_panel::PAIRED_BAR {
+            sophia_protocol::shell_files::decode_panel_frame_record
+        } else {
+            decode
+        };
+        let record = decode(
             bytes,
             ShellFileClass::Candidate,
             SHELL_FRAME_REVISION,

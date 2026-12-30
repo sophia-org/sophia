@@ -7,8 +7,12 @@ pub use sophia_linux_peer::intake::Exit as PullExit;
 use sophia_linux_peer::intake::{Job, Worker};
 use std::os::fd::BorrowedFd;
 
+mod paired;
+use paired::Access;
+
+#[derive(Default)]
 pub struct Pull {
-    worker: Option<Worker>,
+    worker: Option<Access>,
     jobs: u64,
     completed: u64,
     copied: u64,
@@ -40,6 +44,7 @@ pub struct PullPanel {
     peer: Option<(u32, crate::LaunchCustody)>,
     pub(crate) grant: Grant,
     pub(crate) receiver: Receiver<Pull>,
+    pub(crate) popout: Option<Receiver<Pull>>,
     pub(crate) wake: std::sync::Arc<std::sync::OnceLock<sophia_wake::Notifier>>,
 }
 
@@ -144,6 +149,7 @@ impl PullPanel {
                 peer: None,
                 grant,
                 receiver,
+                popout: None,
                 wake,
             },
             exit,
@@ -195,13 +201,7 @@ impl Receiver<Pull> {
             }
             None => None,
         };
-        let input = Pull {
-            worker: None,
-            jobs: 0,
-            completed: 0,
-            copied: 0,
-            reads: 0,
-        };
+        let input = Pull::default();
         let mut rx = Self::build(
             input,
             funds,
@@ -219,7 +219,7 @@ impl Receiver<Pull> {
         let [a, b] = rx.free.as_mut_slice() else {
             return Err(Failure::Unbacked);
         };
-        let hold = Quarantine::new();
+        let hold = Quarantine::new(2);
         let retired = hold.clone();
         let debit = rx._queue.clone();
         let (worker, source, exit) = Worker::start(
@@ -235,7 +235,7 @@ impl Receiver<Pull> {
         .map_err(|_| Failure::Unbacked)?;
         a.protect_intake(hold.clone());
         b.protect_intake(hold);
-        rx.input.as_mut().expect("fresh channel").worker = Some(worker);
+        rx.input.as_mut().expect("fresh channel").worker = Some(Access::Single(worker));
         Ok((rx, source, exit))
     }
 
@@ -318,7 +318,7 @@ impl<I: Input> Receiver<I> {
             .worker
             .as_mut()
             .expect("initialized")
-            .begin(dest, command)
+            .with_worker(|worker| worker.begin(dest, command))
         {
             self.close();
             return Err(if e.kind() == io::ErrorKind::TimedOut {
@@ -342,7 +342,12 @@ impl Pull {
             };
         }
         let dest = pending.storage.intake_mapping().ok_or(Failure::Unbacked)?;
-        let report = match self.worker.as_mut().expect("initialized").finish(dest) {
+        let report = match self
+            .worker
+            .as_mut()
+            .expect("initialized")
+            .with_worker(|worker| worker.finish(dest))
+        {
             Ok(r) => r,
             Err(e) => {
                 return match e.kind() {

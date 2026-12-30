@@ -163,6 +163,16 @@ impl Owner {
         if wire.export().parked() {
             return Ok(());
         }
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Some(child) = wire.export().panel_popout()
+            && store.panel_allocation(child.allocation) != Some(child)
+        {
+            return Err(PanelStop::AllocationLost);
+        }
         if self
             .allocations
             .iter()
@@ -368,6 +378,23 @@ impl crate::ShellComponentTransport {
         wire.panel.as_ref()?;
         let (n, output) = wire.export().issued_panel()?;
         Some((n, output, self.endpoint.active_peer()?.pid))
+    }
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn panel_popout(&self) -> Option<&ContentAllocationSnapshot> {
+        self.wire.as_ref()?.export().panel_popout()
+    }
+
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn paired_request(&self) -> Option<[u64; 2]> {
+        self.wire.as_ref()?.export().paired_request()
     }
 }
 

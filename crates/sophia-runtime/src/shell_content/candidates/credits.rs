@@ -59,6 +59,8 @@ pub(super) struct CreditStreams {
     pub(super) entries: BTreeMap<ContentOutputId, Entry>,
     last_stream_id: u64,
     poisoned: bool,
+    // Present only for an owner-selected, two-target bar.
+    pub(super) shown: Option<[Option<ContentResourceId>; 2]>,
 }
 
 impl CreditStreams {
@@ -70,6 +72,15 @@ impl CreditStreams {
 }
 
 impl ContentCandidateStore {
+    #[cfg(feature = "native-pixel-pull")]
+    pub(crate) fn enable_retained_popout(&mut self) {
+        self.streams.shown = Some([None; 2]);
+    }
+
+    fn allowed_surface_count(&self, n: usize) -> bool {
+        n == 1 || (self.streams.shown.is_some() && n == 2)
+    }
+
     /// Open the native CPU profile with exactly one outstanding-frame credit.
     /// The owner supplies fresh context and must separately admit the wire reply.
     pub fn open_native_frame_stream(
@@ -112,6 +123,13 @@ impl ContentCandidateStore {
             || !transaction.is_valid()
             || key.stream_id <= self.streams.last_stream_id
             || !Self::stream_context_matches(key, &context)
+            || (self.streams.shown.is_some()
+                && !context.allocations.iter().any(|a| {
+                    a.allocation == key.allocation
+                        && a.output == key.output
+                        && a.role == 1
+                        && a.edge == 1
+                }))
             || self.streams.entries.contains_key(&key.output)
             || self.demands.contains_key(&key.output)
             || self.permits.contains_key(&key.output)
@@ -282,7 +300,7 @@ impl ContentCandidateStore {
         let deadline = now.checked_add(u64::from(self.limits.candidate_timeout_ms));
         let refusal = invalid.or_else(|| {
             if begin.interaction_generation == 0
-                || begin.surface_count != 1
+                || !self.allowed_surface_count(begin.surface_count as usize)
                 || begin.surface_count > self.limits.max_candidate_surfaces
                 || begin.placement_count > self.limits.max_candidate_placements
                 || begin.target_count > self.limits.max_candidate_targets
@@ -356,7 +374,7 @@ impl ContentCandidateStore {
         {
             let key = entry.ledger.key().expect("opened stream key");
             if !Self::stream_context_matches(key, context)
-                || assembly.surfaces.len() != 1
+                || !self.allowed_surface_count(assembly.surfaces.len())
                 || assembly.surfaces[0].allocation != key.allocation
             {
                 return Err(ContentCandidateError::Stale);

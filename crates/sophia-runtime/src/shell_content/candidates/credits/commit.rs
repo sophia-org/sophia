@@ -54,7 +54,7 @@ impl ContentCandidateStore {
             .saturating_add(scene.surfaces.len().saturating_mul(64))
             .saturating_add(scene.placements.len().saturating_mul(32))
             .saturating_add(scene.targets.len().saturating_mul(48));
-        if scene.surfaces.len() != 1
+        if !self.allowed_surface_count(scene.surfaces.len())
             || scene.placements.len() > self.limits.max_candidate_placements as usize
             || scene.targets.len() > self.limits.max_candidate_targets as usize
             || bytes > self.limits.max_candidate_bytes as usize
@@ -73,6 +73,9 @@ impl ContentCandidateStore {
             })
         {
             return Err(ContentCandidateError::Malformed);
+        }
+        if let Some(shown) = self.streams.shown {
+            validate_change(shown, commit)?;
         }
         if commit.retire.is_some_and(|retire| {
             retire.retire_transaction == commit.transaction
@@ -154,4 +157,40 @@ impl ContentCandidateStore {
             now,
         )
     }
+}
+
+/// Closing a popout uses the same predecessor rule as replacing its
+/// picture. The earlier resource stays named through a failed scene.
+fn validate_change(
+    shown: [Option<ContentResourceId>; 2],
+    commit: &ContentFrameCommit,
+) -> Result<(), ContentCandidateError> {
+    let scene = &commit.scene;
+    if commit.image.is_some()
+        || scene.placements.len() != scene.surfaces.len()
+        || scene.placements.iter().enumerate().any(|(i, p)| {
+            usize::from(p.surface_index) != i || p.destination_x_px != 0 || p.destination_y_px != 0
+        })
+    {
+        return Err(ContentCandidateError::Malformed);
+    }
+    let next = [
+        Some(scene.placements[0].resource),
+        scene.placements.get(1).map(|p| p.resource),
+    ];
+    let mut changes = shown
+        .into_iter()
+        .zip(next)
+        .filter(|(old, next)| old != next);
+    let predecessor = changes.next().and_then(|(old, _)| old);
+    if changes.next().is_some()
+        || (shown[1].is_some() && next[1].is_none() && commit.retire.is_none())
+        || commit
+            .retire
+            .as_ref()
+            .is_some_and(|r| Some(r.resource) != predecessor)
+    {
+        return Err(ContentCandidateError::Stale);
+    }
+    Ok(())
 }

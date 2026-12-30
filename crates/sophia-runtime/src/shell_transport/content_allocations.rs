@@ -119,6 +119,28 @@ impl ShellComponentTransport {
         presented_parents: &[(ContentAllocationId, u64)],
     ) -> Result<(), ShellTransportError> {
         self.require_allocation_output_capacity(epochs, 0)?;
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        let child =
+            if snapshot.role == 2 && super::negotiation_panel::pull_profile(self.capabilities) {
+                if !self
+                    .wire
+                    .as_ref()
+                    .is_some_and(|w| w.export().can_bind_popout(&snapshot, epochs))
+                {
+                    return self.reject_content_allocation(
+                        epochs,
+                        request_id,
+                        ContentAllocationError::Budget,
+                    );
+                }
+                Some(snapshot.clone())
+            } else {
+                None
+            };
         epochs
             .allocations_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
@@ -126,6 +148,14 @@ impl ShellComponentTransport {
         #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
         if let Some(wire) = self.wire.as_mut() {
             wire.join_panel_stream(epochs)?;
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            if let Some(child) = child {
+                wire.export_mut().bind_popout(child);
+            }
         }
         #[cfg(all(
             feature = "experimental-panel-loan",
@@ -253,6 +283,17 @@ impl ShellComponentTransport {
         &mut self,
         epochs: &mut crate::ContentEpochRegistry,
     ) -> Result<(), ShellTransportError> {
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if self.capabilities == super::negotiation_panel::PAIRED_BAR
+            && let Some(wire) = self.wire.as_mut()
+            && let Some(store) = epochs.allocations(self.store_grant)
+        {
+            wire.export_mut().withdraw_popout(store);
+        }
         loop {
             let event = epochs
                 .allocations(self.store_grant)

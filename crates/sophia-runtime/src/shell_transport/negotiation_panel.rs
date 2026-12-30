@@ -26,13 +26,15 @@ const LAUNCHER: u64 = sophia_protocol::SOPHIA_SHELL_CAPABILITY_APPLICATION_CATAL
     | sophia_protocol::SOPHIA_SHELL_CAPABILITY_NATIVE_LAUNCHER;
 pub(super) const LAUNCHER_PULL: u64 = LAUNCHER | (1 << 28);
 const PULL_RETAINED: u64 = PULL | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
+pub(super) const PAIRED_BAR: u64 = PULL_RETAINED | (1 << 29);
+
 pub(super) fn pull_profile(caps: u64) -> bool {
     cfg!(all(
         feature = "experimental-resident-transfer",
         target_arch = "x86_64",
         target_os = "linux"
     )) && (caps == PULL
-        || (cfg!(feature = "native-pixel-pull") && caps == LAUNCHER_PULL)
+        || (cfg!(feature = "native-pixel-pull") && matches!(caps, LAUNCHER_PULL | PAIRED_BAR))
         || (cfg!(feature = "experimental-native-frame-transaction") && caps == PULL_RETAINED))
 }
 pub(super) fn transfer_revision(revision: u16) -> bool {
@@ -47,7 +49,7 @@ pub(super) fn matches_revision(revision: u16, caps: u64) -> bool {
         }
 }
 pub(super) fn retained_profile(caps: u64) -> bool {
-    transfer_profile(caps) && (caps == RETAINED || caps == PULL_RETAINED)
+    transfer_profile(caps) && matches!(caps, RETAINED | PULL_RETAINED | PAIRED_BAR)
 }
 pub(super) fn transfer_profile(capabilities: u64) -> bool {
     pull_profile(capabilities)
@@ -73,6 +75,12 @@ pub(super) enum Profile {
         feature = "experimental-resident-transfer"
     ))]
     Pull(bool),
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    Popout,
     #[cfg(feature = "experimental-native-frame-transaction")]
     Retained,
     #[cfg(all(
@@ -92,7 +100,7 @@ impl Profile {
             target_arch = "x86_64"
         ))]
         {
-            matches!(self, Self::Pull(_))
+            matches!(self, Self::Pull(_) | Self::Popout)
         }
         #[cfg(not(all(
             feature = "native-pixel-pull",
@@ -183,6 +191,22 @@ impl ShellComponentTransport {
         self.begin_private_panel(epochs, epoch, timeout, policy, Profile::Pull(retained))
     }
 
+    /// Select only for a protected bar with both destination pairs prepaid.
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn begin_popout_negotiation(
+        &mut self,
+        epochs: &crate::ContentEpochRegistry,
+        epoch: u64,
+        timeout: Duration,
+        policy: ShellContentAdmissionPolicy,
+    ) -> Result<(), ShellTransportError> {
+        self.begin_private_panel(epochs, epoch, timeout, policy, Profile::Popout)
+    }
+
     fn begin_private_panel(
         &mut self,
         epochs: &crate::ContentEpochRegistry,
@@ -247,6 +271,18 @@ impl ShellComponentTransport {
                 target_arch = "x86_64"
             ))]
             Profile::Pull(true) if launcher => return Err(ShellTransportError::MissingCapability),
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::Popout if launcher => return Err(ShellTransportError::MissingCapability),
+            #[cfg(all(
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::Popout => (PULL_REVISION, PAIRED_BAR),
             Profile::Bytes => (REVISION, WELCOME),
             #[cfg(all(
                 target_os = "linux",
@@ -328,6 +364,13 @@ impl ShellComponentTransport {
             || selected.capabilities != WELCOME & !TRANSFER
         {
             return Err(ShellTransportError::MissingCapability);
+        }
+        #[cfg(feature = "native-pixel-pull")]
+        if welcome == PAIRED_BAR {
+            epochs
+                .active_candidates_mut(self.store_grant)
+                .ok_or(ShellTransportError::WrongContentGrant)?
+                .enable_retained_popout();
         }
         selected.selected_revision = revision;
         selected.capabilities = welcome;

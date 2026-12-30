@@ -194,7 +194,7 @@ impl ShellComponentProcesses {
         feature = "native-pixel-pull"
     ))]
     pub(crate) fn pressure_suspended(&self) -> bool {
-        self.native.is_some() && pressure::check(Role::Shell, pressure::NEW_LANE).is_err()
+        self.native.is_some() && pressure::check(Role::Shell, pressure::SHELL_LAUNCH).is_err()
     }
 
     /// Reserve before preparing device policy. A failed preparation burns its
@@ -215,7 +215,7 @@ impl ShellComponentProcesses {
             feature = "native-pixel-pull"
         ))]
         if self.native.is_some() {
-            pressure::check(Role::Shell, pressure::NEW_LANE).map_err(|e| e.to_string())?;
+            pressure::check(Role::Shell, pressure::SHELL_LAUNCH).map_err(|e| e.to_string())?;
             if self.slots[slot].authentication.is_none()
                 || policy
                     != (ShellContentAdmissionPolicy::Granted {

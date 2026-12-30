@@ -50,6 +50,8 @@ fn supports_transfer(capabilities: u64) -> bool {
     feature = "experimental-resident-transfer"
 ))]
 use crate::private_transfer::{Pull, PullPanel};
+mod issue;
+mod popout;
 #[cfg(all(
     feature = "native-pixel-pull",
     target_os = "linux",
@@ -57,6 +59,7 @@ use crate::private_transfer::{Pull, PullPanel};
 ))]
 mod reopen;
 mod setup;
+mod targets;
 use std::os::fd::{AsFd, BorrowedFd};
 
 pub(in crate::shell_transport) enum Feed {
@@ -180,8 +183,10 @@ struct Lane {
     rx: PanelReceiver<Stream>,
     frame: u64,
     waiting: Option<Waiting>,
+    needs_full: bool,
 }
 struct Waiting {
+    expires: Instant,
     pending: Pending,
     layout: WindowImageLayout,
     damage: Rect,
@@ -208,6 +213,7 @@ pub(super) struct Transfer {
     lanes: Vec<Lane>,
     display: display::Display,
     discovery: Vec<u8>,
+    discovery_due: bool,
     #[cfg(all(
         feature = "native-pixel-pull",
         target_os = "linux",
@@ -216,7 +222,8 @@ pub(super) struct Transfer {
     parked: bool,
     opened: bool,
     last: u64,
-    generations: std::collections::BTreeMap<u64, (usize, u64)>,
+    generations: std::collections::BTreeMap<u64, targets::Binding>,
+    popout: Option<crate::ContentAllocationSnapshot>,
     id_limit: usize,
     uses_store: bool,
     work: Option<sophia_wake::Notifier>,
@@ -278,47 +285,6 @@ impl ShellFiles {
         Some((lane.rx.input.input.as_ref()?.as_fd(), t.deadline?))
     }
 
-    /// A grant may cover several allocations. A retained resource can only
-    /// appear on the target whose transfer established its identity.
-    #[cfg(all(
-        feature = "experimental-native-frame-transaction",
-        feature = "experimental-panel-transfer"
-    ))]
-    pub(in crate::shell_transport) fn retained_target_matches(&self, grant: ContentGrant) -> bool {
-        let Pilot::Active(t) = &self.trial else {
-            return false;
-        };
-        let Some(ShellFrameRecord::Commit(c)) = self.peek_frame_request() else {
-            return false;
-        };
-        let scene = &c.candidate;
-        let [surface] = scene.surfaces.as_slice() else {
-            return false;
-        };
-        let Some(index) = t.lanes.iter().position(|lane| {
-            lane.site.output == [scene.output.id, scene.output.generation]
-                && lane.site.allocation == [surface.allocation.id, surface.allocation.generation]
-        }) else {
-            return false;
-        };
-        self.disclose_transfer()
-            && self.retained_frames()
-            && c.image.is_none()
-            && grant == t.grant
-            && scene.grant == grant
-            && t.topology == scene.facts_generation
-            && scene
-                .placements
-                .iter()
-                .map(|p| p.resource)
-                .chain(c.retire.as_ref().map(|r| r.resource))
-                .all(|id| {
-                    t.generations
-                        .get(&id.id)
-                        .is_some_and(|(target, _)| *target == index)
-                })
-    }
-
     pub(in crate::shell_transport) fn disclose_transfer(&self) -> bool {
         !self.revoked && self.attached && matches!(self.trial, Pilot::Active(_))
     }
@@ -341,11 +307,18 @@ impl ShellFiles {
         t.opened = true;
         Ok(Handle::Plain)
     }
-    pub(super) fn read_transfer(&self, offset: u64, count: u32) -> Result<ReadOutcome, Errno> {
-        let Pilot::Active(t) = &self.trial else {
+    pub(super) fn read_transfer(&mut self, offset: u64, count: u32) -> Result<ReadOutcome, Errno> {
+        let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);
         };
-        Ok(slice(&t.discovery, offset, count))
+        let reply = slice(&t.discovery, offset, count);
+        if t.discovery_due && offset == 0 && count as usize >= t.discovery.len() {
+            t.discovery_due = false;
+            if t.popout.is_none() {
+                t.discover(1);
+            }
+        }
+        Ok(reply)
     }
     pub(in crate::shell_transport::files) fn end_transfer(&mut self) {
         if !matches!(self.trial, Pilot::Active(_)) {
@@ -405,24 +378,21 @@ impl ShellFiles {
                 lane.site.allocation == incoming.allocation && lane.site.output == incoming.output
             })
             .ok_or(Errno::ESTALE)?;
-        if t.sent.as_ref().is_some_and(|p| p.index == index) || t.lanes[index].waiting.is_some() {
-            return Err(Errno::EAGAIN);
-        }
-        // A supplied resource is tied to one allocation for this trial.
-        // Never treat a higher channel number as a resource generation.
-        match t.generations.get(&resource.id) {
-            Some(&(site, generation)) if site != index || resource.generation <= generation => {
-                return Err(Errno::ESTALE);
-            }
-            None if t.generations.len() >= t.id_limit => return Err(Errno::ENOSPC),
-            _ => {}
-        }
+        t.check_loan(index, resource)?;
         let lane = &mut t.lanes[index];
         let size = lane.site.size;
         let frame = lane.frame.checked_add(1).ok_or(Errno::ENOSPC)?;
         let layout = incoming.layout(frame, size)?;
         let extent = layout.bytes().ok_or(Errno::EINVAL)? as u64;
         let damage = incoming.damage;
+        if lane.needs_full
+            && (damage.x != 0
+                || damage.y != 0
+                || damage.width != size.width
+                || damage.height != size.height)
+        {
+            return Err(Errno::EINVAL);
+        }
         lane.rx
             .validate_panel_offer(layout, damage, number)
             .map_err(|e| {
@@ -436,6 +406,7 @@ impl ShellFiles {
         // A waiting reader never reserves the byte stream.
         let [place, status, release] = places(&mut self.journal)?;
         lane.waiting = Some(Waiting {
+            expires: now + LIMIT,
             layout,
             damage,
             place,
@@ -448,8 +419,18 @@ impl ShellFiles {
                 release,
             },
         });
-        t.generations
-            .insert(resource.id, (index, resource.generation));
+        t.generations.insert(
+            resource.id,
+            targets::Binding {
+                index,
+                generation: resource.generation,
+                #[cfg(all(
+                    feature = "experimental-native-frame-transaction",
+                    feature = "experimental-panel-transfer"
+                ))]
+                allocation: lane.site.allocation,
+            },
+        );
         lane.frame = frame;
         t.last = number;
         if let Some(work) = &t.work {
@@ -459,107 +440,6 @@ impl ShellFiles {
             self.start_ready(now, 0, None)?;
         }
         Ok(META as u32)
-    }
-
-    /// At most two candidates. Try the older one first, skipping a lane
-    /// with no private destination. Only an issued request owns the socket.
-    fn start_ready(
-        &mut self,
-        now: Instant,
-        now_msec: u64,
-        mut store: Option<&mut ContentResourceStore>,
-    ) -> Result<Option<Step>, Errno> {
-        let Pilot::Active(t) = &mut self.trial else {
-            return Err(Errno::ESTALE);
-        };
-        debug_assert!(t.sent.is_none());
-        let order = &mut [0, 1][..t.lanes.len()];
-        order.sort_unstable_by_key(|&i| {
-            t.lanes[i]
-                .waiting
-                .as_ref()
-                .map_or(u64::MAX, |w| w.pending.number)
-        });
-        let mut state = None;
-        for &index in order.iter() {
-            let lane = &mut t.lanes[index];
-            let Some(w) = lane.waiting.as_ref() else {
-                continue;
-            };
-            let offer = Offer {
-                layout: w.layout,
-                damage: w.damage,
-                deadline: now + LIMIT,
-            };
-            let start = if let Some(store) = store.as_deref_mut() {
-                // Scale and geometry are fixed by the live allocation.
-                let rows = t
-                    .chunk_limit
-                    .checked_div(w.layout.stride)
-                    .filter(|r| *r != 0)
-                    .ok_or(Errno::EINVAL)?;
-                let height = w.layout.size.height as u32;
-                let description = ContentResourceBegin {
-                    grant: t.grant,
-                    resource: w.pending.resource,
-                    width_px: w.layout.size.width as u32,
-                    height_px: height,
-                    rendered_scale_numerator: lane.site.scale[0],
-                    rendered_scale_denominator: lane.site.scale[1],
-                    pixel_format: 1,
-                    chunk_count: height.div_ceil(rows),
-                    total_bytes: w.pending.extent,
-                };
-                lane.rx.start(
-                    store,
-                    PanelUpload {
-                        description,
-                        transaction: TransactionId::from_raw(w.pending.number),
-                        transfer: w.pending.number,
-                        offer,
-                    },
-                    now,
-                    now_msec,
-                )
-            } else {
-                display::without_store(&mut lane.rx)?.begin_numbered(
-                    lane.scope,
-                    offer,
-                    w.pending.number,
-                    now,
-                )
-            };
-            let request = match start {
-                Ok(r) => r,
-                Err(Failure::Busy) => {
-                    state = Some(Step::Waiting);
-                    continue;
-                }
-                Err(_) => {
-                    self.end_transfer();
-                    return Err(Errno::ESTALE);
-                }
-            };
-            if let Err(e) = self.journal.append_transfer_event(w.place, |seq| {
-                result(t.pull, &w.pending, lane.scope, seq, Ok(request))
-            }) {
-                self.end_transfer();
-                return Err(e);
-            }
-            #[cfg(all(
-                target_os = "linux",
-                target_arch = "x86_64",
-                feature = "experimental-resident-transfer"
-            ))]
-            if t.pull && lane.rx.input.dispatch_pull(lane.scope).is_err() {
-                self.end_transfer();
-                return Err(Errno::EIO);
-            }
-            t.deadline = Some(offer.deadline);
-            t.sent = Some(lane.waiting.take().unwrap().pending);
-            return Ok(Some(Step::Progress));
-        }
-        Ok(state)
     }
 
     /// Only unissued pull work may be refused under pressure. Existing
@@ -676,6 +556,14 @@ impl ShellFiles {
             return Err(Errno::ESTALE);
         }
         let p = t.sent.as_ref().ok_or(Errno::ESTALE)?;
+        #[cfg(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if error.is_none() && p.index == 1 && t.paired() && t.popout.is_none() {
+            return self.discard_popout(store.ok_or(Errno::ESTALE)?);
+        }
         let lane = &mut t.lanes[p.index];
         if t.uses_store != store.is_some() {
             self.end_transfer();
@@ -688,6 +576,9 @@ impl ShellFiles {
                 .publish(lane.scope)
                 .map(|_| Step::Complete),
         };
+        if outcome.is_ok() {
+            lane.needs_full = false;
+        }
         t.deadline = None;
         let p = t.sent.take().unwrap();
         if let Err(cause) = outcome {

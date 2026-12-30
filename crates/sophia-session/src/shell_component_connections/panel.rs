@@ -90,6 +90,12 @@ pub(super) struct Trial {
     pause: Option<&'static str>,
     reports: Option<Receiver<PanelFault>>,
     request: Option<(u64, u64, Instant)>,
+    #[cfg(all(
+        feature = "native-pixel-popout",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    popout: Option<(u64, u64, u32, u32)>,
     #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
     setup: Option<sophia_runtime::private_transfer::PanelSetup>,
 }
@@ -157,6 +163,7 @@ impl ShellComponentConnections {
         (
             sophia_runtime::private_transfer::Grant,
             sophia_runtime::private_transfer::PanelBudget,
+            bool,
         ),
         String,
     > {
@@ -180,7 +187,9 @@ impl ShellComponentConnections {
             queue_bytes: Receiver::<Pull>::source_charge(capacity)
                 .map_err(|e| format!("source size: {e:?}"))?,
         };
-        Ok((grant, connection.panel_budget.clone()))
+        let paired =
+            cfg!(feature = "native-pixel-popout") && connection.role == ShellComponentRole::Bar;
+        Ok((grant, connection.panel_budget.clone(), paired))
     }
 
     #[cfg(all(
@@ -432,6 +441,32 @@ impl Connection {
         };
         #[cfg(not(all(target_os = "linux", feature = "native-pixel-pull")))]
         let critical = false;
+        #[cfg(all(
+            feature = "native-pixel-popout",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        {
+            let current = self.transport.panel_popout().map(|c| {
+                (
+                    c.allocation.id,
+                    c.allocation.generation,
+                    c.pixel.width,
+                    c.pixel.height,
+                )
+            });
+            if current != trial.popout {
+                for (status, site) in [("withdrawn", trial.popout), ("bound", current)] {
+                    if let Some((allocation, generation, width, height)) = site {
+                        crate::session_eprintln!(
+                            "sophia_panel_popout schema=1 status={status} connection_epoch={} allocation={allocation} generation={generation} width={width} height={height}",
+                            key.grant.connection_epoch
+                        );
+                    }
+                }
+                trial.popout = current;
+            }
+        }
         let step = self
             .transport
             .connection(epochs)
@@ -445,6 +480,18 @@ impl Connection {
                     .panel_request()
                     .ok_or(ShellTransportError::WrongContentGrant)?;
                 trial.request = Some((number, output, now));
+                #[cfg(all(
+                    feature = "native-pixel-popout",
+                    target_os = "linux",
+                    target_arch = "x86_64"
+                ))]
+                if let Some([allocation, generation]) = self.transport.paired_request() {
+                    crate::session_eprintln!(
+                        "sophia_panel_trial schema=1 status=request connection_epoch={} number={number} output={output} matched_pid={pid} allocation={allocation} generation={generation}",
+                        key.grant.connection_epoch
+                    );
+                    return Ok(());
+                }
                 crate::session_eprintln!(
                     "sophia_panel_trial schema=1 status=request connection_epoch={} number={number} output={output} matched_pid={pid}",
                     key.grant.connection_epoch

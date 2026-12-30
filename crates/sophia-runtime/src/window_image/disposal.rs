@@ -138,8 +138,10 @@ pub(crate) struct Quarantine(Arc<std::sync::Mutex<Option<Vec<Locked>>>>);
     target_arch = "x86_64"
 ))]
 impl Quarantine {
-    pub(crate) fn new() -> Self {
-        Self(Arc::new(std::sync::Mutex::new(Some(Vec::with_capacity(2)))))
+    pub(crate) fn new(images: usize) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(Some(Vec::with_capacity(
+            images,
+        )))))
     }
     pub(crate) fn reaped(self) {
         let held = self.0.lock().expect("intake retirement").take();
