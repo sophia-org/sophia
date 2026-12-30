@@ -144,8 +144,7 @@ struct Monitor {
 static WATCH: OnceLock<Result<Arc<Monitor>, String>> = OnceLock::new();
 
 pub(super) fn initialize() -> io::Result<()> {
-    #[cfg(test)]
-    if std::env::var_os("SOPHIA_INTAKE_CGROUP_ROOT").is_none() {
+    if cfg!(test) && std::env::var_os("SOPHIA_INTAKE_CGROUP_ROOT").is_none() {
         return Ok(());
     }
     WATCH
@@ -158,8 +157,7 @@ pub(super) fn initialize() -> io::Result<()> {
 pub(crate) fn check(role: Role, projected: u64) -> io::Result<()> {
     match WATCH.get() {
         Some(Ok(m)) if m.views[role as usize].accepts(m.started.elapsed(), projected) => Ok(()),
-        #[cfg(test)]
-        None => Ok(()),
+        None if cfg!(test) => Ok(()),
         _ => Err(io::Error::new(
             io::ErrorKind::WouldBlock,
             "pixel admission suspended by memory pressure",

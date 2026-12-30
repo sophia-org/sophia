@@ -362,3 +362,49 @@ fn a_ring_grant_has_no_pixel_path() {
         ));
     }
 }
+
+#[test]
+fn budget_refusal_of_a_new_window_keeps_the_first_pull_file_live() {
+    use sophia_protocol::application_files::{WindowEnd, WindowEvent};
+    let (mut app, first, grant) = ready();
+    assert_eq!(app.read(4).unwrap(), record::<88>(b"SP1D"));
+    let AppReply::Created { window, .. } = app.create(3) else {
+        panic!("second window refused before configuration")
+    };
+    assert_ne!(first, window);
+    assert_eq!(
+        app.files.files_mut().pixel_work(ID),
+        Some(PixelWork::Opened(window))
+    );
+    app.open_path(5, &[WINDOWS, window.as_bytes(), EVENTS], 2)
+        .unwrap();
+    assert!(app.files.files_mut().configure(ID, window, (64, 32), 120));
+    app.read(5).unwrap();
+    app.write(5, &WindowAck { serial: 1 }.encode().unwrap())
+        .unwrap();
+    assert!(
+        app.files
+            .files_mut()
+            .end_window(ID, window, WindowEnd::Budget)
+    );
+    assert_eq!(
+        app.files.files_mut().pixel_work(ID),
+        Some(PixelWork::Closed(window))
+    );
+    assert!(matches!(
+        WindowEvent::decode(&app.read(5).unwrap()),
+        Ok(WindowEvent::End {
+            cause: WindowEnd::Budget,
+            ..
+        })
+    ));
+    assert!(
+        matches!(AppReply::decode(&app.read(1).unwrap()), Ok(AppReply::Retired {window: w, cause:WindowEnd::Budget,..}) if w == window)
+    );
+    let offer = record::<128>(b"SP1O");
+    app.write(4, &offer).unwrap();
+    assert_eq!(
+        app.files.files_mut().take_pull_offer(ID, first, grant),
+        Ok(Some(offer))
+    );
+}

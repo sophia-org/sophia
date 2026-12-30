@@ -113,13 +113,19 @@ struct Observer {
     monitor: Arc<Monitor>,
     groups: Vec<Group>,
     previous: [Option<State>; 2],
+    last_sample: Duration,
 }
 
 impl Observer {
     fn refresh(&mut self, tick: bool) {
         let at = self.monitor.started.elapsed();
+        let stale = at.saturating_sub(self.last_sample) > FRESH;
+        self.last_sample = at;
         let mut roles = [(Normal, u64::MAX); 2];
         for g in &mut self.groups {
+            if stale {
+                g.gauge.observe(None, false);
+            }
             let sample = g.sample().ok();
             let (level, space) = g.gauge.observe(sample, tick);
             for role in [Native, Shell] {
@@ -201,6 +207,7 @@ pub(super) fn start() -> io::Result<Arc<Monitor>> {
         monitor: monitor.clone(),
         groups,
         previous: [None; 2],
+        last_sample: Duration::ZERO,
     };
     observer.refresh(false);
     thread::Builder::new()

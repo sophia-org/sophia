@@ -20,7 +20,7 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
     let root = std::env::temp_dir().join(format!("pixel-pressure-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let monitor = Arc::new(Monitor {
-        started: Instant::now(),
+        started: Instant::now() - FRESH - PERIOD,
         views: Default::default(),
     });
     let groups = [None, Some(Native), Some(Shell)].map(|role| {
@@ -40,6 +40,7 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
         monitor: monitor.clone(),
         groups: groups.into(),
         previous: [None; 2],
+        last_sample: Duration::ZERO,
     };
     let allowed = || {
         monitor
@@ -47,6 +48,12 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
             .each_ref()
             .map(|s| s.accepts(monitor.started.elapsed(), NEW_LANE))
     };
+    // Simulate a delayed first observation. A stale interval needs the
+    // same four healthy ticks as a lost sample, even without a new event.
+    for _ in 0..3 {
+        obs.refresh(true);
+        assert_eq!(allowed(), [false, false]);
+    }
     obs.refresh(true);
     assert_eq!(allowed(), [true, true]);
     fs::write(root.join("native/memory.high"), "24000000").unwrap();

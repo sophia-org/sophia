@@ -6,6 +6,7 @@ use crate::namespace_launch::pressure::{self, Role};
 use rustix::event::{PollFd, PollFlags};
 use sophia_protocol::{
     ClientAdmissionContext, ContentGrant, ContentReason,
+    application_files::WindowEnd,
     pixel_ring::window_target,
     shell_files::{ShellFileHeader, ShellFileKind, encode_shell_file_resource_status},
 };
@@ -104,7 +105,7 @@ impl Lane {
         size: Size,
         budget: &ImageBudget,
         released: Arc<dyn Fn() + Send + Sync>,
-    ) -> io::Result<Self> {
+    ) -> io::Result<Option<Self>> {
         let capacity = extent(size)?;
         let limits = route.grant.channel();
         let grant = Grant {
@@ -114,7 +115,9 @@ impl Lane {
             capacity,
             queue_bytes: Receiver::<Pull>::source_charge(capacity).map_err(invalid)?,
         };
-        pressure::check(Role::Native, grant.queue_bytes.saturating_mul(3))?;
+        if pressure::check(Role::Native, grant.queue_bytes.saturating_mul(3)).is_err() {
+            return Ok(None);
+        }
         let (allocation, output) = route.sites()?;
         let discovery = wire::discovery(
             true,
@@ -132,14 +135,14 @@ impl Lane {
             .enable_pull(route.id, route.name, route.grant, discovery)
             .map_err(invalid)?;
         let deadline = route.deadline();
-        Ok(Self {
+        Ok(Some(Self {
             route,
             receiver,
             source: Some((source, discovery, deadline)),
             queued: None,
             reading: None,
             sequence: 0,
-        })
+        }))
     }
 
     fn send_source(&mut self, socket: &OwnedFd, files: &mut Login) -> io::Result<bool> {
@@ -150,7 +153,6 @@ impl Lane {
             return Err(io::ErrorKind::TimedOut.into());
         }
         self.route.check(files)?;
-        pressure::check(Role::Native, 0)?;
         let rights = [source.as_fd()];
         let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut control = SendAncillaryBuffer::new(&mut space);
@@ -376,14 +378,15 @@ impl ApplicationImages {
                     owner,
                 };
                 let size = route.size(files, 1).ok_or(io::ErrorKind::InvalidData)?;
-                window.pull = Some(Box::new(Lane::new(
-                    route,
-                    files,
-                    size,
-                    &self.budget,
-                    self.released.clone(),
-                )?));
+                // Refusal is scoped to the new window. Returning an I/O error
+                // here would close the connection and all its funded windows.
+                let prepared = Lane::new(route, files, size, &self.budget, self.released.clone())?;
                 self.worked = true;
+                let Some(lane) = prepared else {
+                    files.files_mut().end_window(id, name, WindowEnd::Budget);
+                    continue;
+                };
+                window.pull = Some(Box::new(lane));
             }
             let lane = window.pull.as_mut().expect("bound");
             #[cfg(all(test, t461_pull))]
@@ -399,6 +402,11 @@ impl ApplicationImages {
                 );
             }
             self.worked |= if lane.source.is_some() {
+                if pressure::check(Role::Native, 0).is_err() {
+                    files.files_mut().end_window(id, name, WindowEnd::Budget);
+                    self.worked = true;
+                    continue;
+                }
                 lane.send_source(socket, files)?
             } else if lane.reading.is_some() {
                 lane.finish(files, self.engine, &mut events)?
