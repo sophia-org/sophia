@@ -285,3 +285,91 @@ fn only_a_provider_gets_the_host_network_and_nothing_beside_it() {
     let channel = HostNetwork::open().unwrap().attach(channel).unwrap();
     assert!(HostNetwork::open().unwrap().attach(channel).is_err());
 }
+
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-linux-wm",
+    feature = "experimental-resident-transfer"
+))]
+#[test]
+fn the_host_network_shares_a_launch_with_neither_a_panel_nor_a_wm() {
+    let reserve = || LaunchChannel::reserve(1).unwrap();
+    let network = || HostNetwork::open().unwrap();
+    let null = || std::fs::File::open("/dev/null").unwrap();
+    // Attachment refuses a second companion in either order.
+    let (_relay, mut channel) = reserve();
+    channel.panel_source = Some(null().into());
+    assert!(network().attach(channel).is_err());
+    let (_owner, wm) = WmStreamHandoff::pair().unwrap();
+    let channel = wm.attach(reserve().1).unwrap();
+    assert!(network().attach(channel).is_err());
+    let (_owner, wm) = WmStreamHandoff::pair().unwrap();
+    assert!(wm.attach(network().attach(reserve().1).unwrap()).is_err());
+
+    // The spawn refuses one that was put together in some other way.
+    let program = std::env::current_exe().unwrap();
+    for (role, process) in [
+        (
+            ProtectionDomainRole::ServiceProvider,
+            SupervisedProcessKind::ServiceProvider,
+        ),
+        (
+            ProtectionDomainRole::MetadataShell,
+            SupervisedProcessKind::Shell,
+        ),
+        (
+            ProtectionDomainRole::SpatialPolicy,
+            SupervisedProcessKind::WindowManager,
+        ),
+    ] {
+        let domain = ProtectionDomainSpec::bubblewrap([role])
+            .unwrap()
+            .path(ProtectionPath::read_only(&program))
+            .unwrap();
+        for panel in [true, false] {
+            for reserved in [
+                None,
+                Some(SERVICE_HOST_FD_ENV),
+                Some("SOPHIA_PIXEL_SOURCE_FD"),
+                Some("PROBE_ROLE_FD"),
+                Some(LAUNCH_AUTH_FD_ENV),
+                Some(GRANT_ISSUER_FD_ENV),
+            ] {
+                let mut channel = network().attach(reserve().1).unwrap();
+                let (_owner, stream) = std::os::unix::net::UnixStream::pair().unwrap();
+                if panel {
+                    channel.panel_source = Some(null().into());
+                } else {
+                    channel.role_stream = Some(stream);
+                }
+                let mut launch = ProcessLaunchSpec::new(&program).process_group();
+                if let Some(name) = reserved {
+                    launch = launch.env(name, "9");
+                }
+                let error = spawn_protected_with_io(
+                    process,
+                    &launch,
+                    &domain,
+                    Some(channel),
+                    None,
+                    None,
+                    None,
+                )
+                .map(drop)
+                .unwrap_err();
+                match reserved {
+                    Some(_) => assert!(matches!(
+                        error,
+                        ProtectionDomainLaunchError::ReservedEnvironment
+                    )),
+                    None => assert!(matches!(
+                        error,
+                        ProtectionDomainLaunchError::Spawn(reason)
+                            if reason == "launch channel has multiple companions"
+                    )),
+                }
+            }
+        }
+    }
+}
