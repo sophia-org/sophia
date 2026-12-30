@@ -402,9 +402,12 @@ relay in `SOPHIA_LAUNCH_AUTH_FD`. Authenticate as `shell` for the
 Set `R7` and `R10` to the absolute canonical paths of the clients.
 The first requests revision 7 with capabilities `0x9a0`. Have it check
 the welcome and read the matching limits before acknowledging the
-journal. Keep it alive until the supervisor withdraws custody. The
-second requests revision 10 with `0x89a0`, including the owned ring.
-It must never retry at a lower revision.
+journal. It must then read the output and application catalog, match
+the selected slot to the current opening, request a parentless surface
+and check the grant before acknowledging it. Keep it alive until the
+supervisor withdraws custody. The second client requests revision 10
+with `0x89a0`, including the owned ring. It must never retry at a lower
+revision.
 
 Build the guest owner separately with the [development kernel and
 compiler](#test-the-rust-launcher-in-puredarwin) and Procage fork
@@ -427,7 +430,13 @@ The stock kernel cannot enforce it.
 Require two successful revision 7 launches with distinct registrations,
 the expected Factotum principal and generation, and loss of authority at
 termination. Check that the first reservation and file factory are stale
-during the second launch. Without an image channel, require the third
-negotiation to fail with `MissingCapability`. Check for leaked content
-reservations, reap each child and verify retirement before proceeding.
-See the [results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-shell-negotiation).
+during the second launch. Change the output and selectable slot between
+launches. Each catalog contains Editor in slot 1 and Viewer in slot 2.
+Only the slot matching the connection epoch is available. Request the
+full width and half the height of the output at unit scale. Expect
+640 × 180 on the first opening and 480 × 160 on the second.
+
+Without an image channel, require the third negotiation to fail with
+`MissingCapability`. Check for leaked content reservations, reap each
+child and verify retirement before proceeding.
+See the [results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#protected-launcher-allocation).

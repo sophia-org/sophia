@@ -916,3 +916,28 @@ ring. With no image channel the owner returned `MissingCapability`.
 All three registrations retired and the reserved byte count returned
 to zero after each launch. The check is headless. It supplies no pixels,
 catalog or seat.
+
+## Protected launcher allocation
+
+On December 29, 2026, the [private shell test](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-private-shell)
+continued beyond the limits acknowledgement on macOS and the full
+ARM64 development guest. The kernel, compiler, Procage fork and C SDK
+matched the negotiation run. The owner supplied two synthetic outputs
+in succession and published one selectable row in each two-entry
+catalog. The client checked the selected label, slot, connection epoch
+and catalog generation before requesting an allocation.
+
+| Launch | Output | Available slot | Acknowledged surface |
+| --- | --- | --- | --- |
+| 1 | 640 × 360 | 1 | 640 × 180 |
+| 2 | 480 × 320 | 2 | 480 × 160 |
+
+The second connection has a fresh store. Its first allocation starts
+at generation 1. Using the connection epoch instead produced
+`ContentAllocation(Malformed)` on the Mac. Two other Mac controls
+changed the expected label or height in a disposable client build.
+Neither reached the first allocation acknowledgement.
+
+The third launch still required an owned ring and received no grant.
+The check ends before pixel transfer. An allocation grants neither
+focus nor permission to execute an application.
