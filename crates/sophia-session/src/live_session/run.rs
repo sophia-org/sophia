@@ -520,7 +520,8 @@ fn run_session(
     wait_for_x_server_socket(&config.socket_path, &mut server)?;
     verify_confined_group_sockets(&group_layout, &group_sockets, &mut server)?;
     let services = match config.service_providers.as_slice() {
-        [] => None,
+        // Session supplies `session` itself, so a bar may need no provider.
+        [] if !config.grants_session_service() => None,
         _ if config.factotum.is_none() => {
             return Err("service providers require Factotum launch authentication".into());
         }

@@ -168,3 +168,26 @@ fn changing_a_service_needs_a_grant_of_its_own() {
         assert!(error.contains("service"), "{label}: {error}");
     }
 }
+
+/// Session supplies `session`, so it needs no provider and accepts none.
+#[test]
+fn the_session_service_has_no_provider() {
+    let acts = component("bar", "services \"session\"; service-actions \"session\"");
+    let panel = session(&acts, "session-act")
+        .unwrap()
+        .components
+        .shell_components[0]
+        .clone();
+    assert_eq!(panel.services, [ServiceName::Session]);
+    assert_eq!(panel.service_actions, [ServiceName::Session]);
+    let reads = component("bar", "services \"session\"");
+    let panel = session(&reads, "session-read")
+        .unwrap()
+        .components
+        .shell_components[0]
+        .clone();
+    assert_eq!(panel.service_actions, [], "denied unless named");
+    let provider = PROVIDER.replace("\"system\"", "\"session\"");
+    let error = session(&provider, "session-provider").expect_err("a provider");
+    assert!(error.contains("Session supplies"), "{error}");
+}

@@ -147,6 +147,8 @@ struct LiveControlState {
     #[cfg(feature = "operator-trial")]
     locked: Option<Box<operator_trial::Locked>>,
     notice_installed: bool,
+    /// Takes the keyboard and pointer while it is open.
+    question: Option<open_question::OpenQuestion>,
     held_command: held_command::HeldCommand,
     operator_keys: std::collections::BTreeSet<(DeviceId, u32)>,
     operator_host: Option<Box<dyn OperatorHost>>,
@@ -277,6 +279,7 @@ impl LiveControlState {
             remote: None,
             lock_activity_proof: None,
             notice_installed: false,
+            question: None,
             held_command: Default::default(),
             operator_keys: Default::default(),
             operator_host: None,

@@ -131,6 +131,7 @@ fn a_recipe_names_the_host_services_its_programs_may_read() {
     for bad in [
         r#"{ services; }"#,
         r#"{ services "music"; }"#,
+        r#"{ services "session"; }"#,
         r#"{ services "volume"; service-actions "volume"; }"#,
         r#"{ services "system" "system"; }"#,
         r#"{ services "system"; services "system"; }"#,

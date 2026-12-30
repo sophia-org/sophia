@@ -183,6 +183,9 @@ fn recipe(node: &KdlNode) -> Result<NamespaceRecipeConfig, ConfigParseError> {
                 }
                 recipe.services = crate::service_providers::parse_grants(child)
                     .or_else(|error| schema_error(error.to_string()))?;
+                if recipe.services.contains(&crate::ServiceName::Session) {
+                    return schema_error("only a shell component may use the session service");
+                }
                 continue;
             }
             exact_shape(child, 1, &[], false)?;

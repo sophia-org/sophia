@@ -26,6 +26,8 @@ pub enum ServiceName {
     Battery,
     Volume,
     Network,
+    /// Supplied by Session itself.
+    Session,
 }
 
 impl ServiceName {
@@ -35,6 +37,7 @@ impl ServiceName {
             Self::Battery => "battery",
             Self::Volume => "volume",
             Self::Network => "network",
+            Self::Session => "session",
         }
     }
 }
@@ -65,6 +68,7 @@ fn service(value: Option<&str>) -> Result<ServiceName, DesktopProfileError> {
         Some("battery") => Ok(ServiceName::Battery),
         Some("volume") => Ok(ServiceName::Volume),
         Some("network") => Ok(ServiceName::Network),
+        Some("session") => Ok(ServiceName::Session),
         _ => Err(invalid("unknown service")),
     }
 }
@@ -75,6 +79,9 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ServiceProviderConfig, DesktopProf
     }
     let id = identity(node).ok_or_else(|| invalid(IDENTITY))?;
     let service = service(node.get(1).and_then(|value| value.as_string()))?;
+    if service == ServiceName::Session {
+        return Err(invalid("Session supplies the session service itself"));
+    }
     let executable = match node.children().map(|children| children.nodes()) {
         Some([child]) if child.name().value() == "executable" => {
             crate::session_candidate::component_arguments(child, 1)?.remove(0)
@@ -92,7 +99,10 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ServiceProviderConfig, DesktopProf
 /// changing it.
 pub(crate) fn parse_actions(node: &KdlNode) -> Result<Vec<ServiceName>, DesktopProfileError> {
     let services = parse_grants(node)?;
-    if services.iter().any(|name| *name != ServiceName::Volume) {
+    if services
+        .iter()
+        .any(|name| !matches!(name, ServiceName::Volume | ServiceName::Session))
+    {
         return Err(invalid("service-actions names a service without actions"));
     }
     Ok(services)
@@ -125,7 +135,7 @@ pub(crate) fn validate_grants(components: &DesktopComponents) -> Result<(), Desk
         .shell_components
         .iter()
         .flat_map(|component| &component.services)
-        .all(|service| provided(*service))
+        .all(|service| *service == ServiceName::Session || provided(*service))
     {
         Ok(())
     } else {

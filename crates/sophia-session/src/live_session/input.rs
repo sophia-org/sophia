@@ -24,6 +24,8 @@ use grab_routing::*;
 mod device_lifecycle;
 #[path = "input/locked.rs"]
 mod locked;
+#[path = "input/question.rs"]
+mod question;
 use device_lifecycle::*;
 
 type SessionPointerPlacement = sophia_engine::OutputUnionPointerState;
@@ -409,7 +411,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         operator.cancel_button(crate::diagnostics::assistant::Stage::SeatChanged);
     }
     let PhysicalInputRoutingContext {
-        control: _,
+        control,
         native_windows: _,
         logout_requested: _,
         session_lock,
@@ -471,6 +473,23 @@ fn route_physical_input<P: NonBlockingInputPoller>(
             virtual_terminal_chord,
             keyboard_coverage,
             content_captures,
+            next_input_delivery,
+            now_msec,
+        );
+    }
+    if let Some(open) = control.question.as_mut() {
+        return question::route_question_input(
+            events,
+            open,
+            client_keys,
+            input_sender,
+            modifiers,
+            key_repeat,
+            emergency_chord,
+            virtual_terminal_chord,
+            keyboard_coverage,
+            content_captures,
+            pointer,
             next_input_delivery,
             now_msec,
         );

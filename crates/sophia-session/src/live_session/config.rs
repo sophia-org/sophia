@@ -334,6 +334,14 @@ fn resolve_desktop_cursor(
 }
 
 impl PersistentXtermSessionConfig {
+    /// Session supplies this service itself, so no provider stands for it.
+    fn grants_session_service(&self) -> bool {
+        let components = &self.session_profile.candidate().components.shell_components;
+        components.iter().any(|component| {
+            component.services.contains(&sophia_config::ServiceName::Session)
+        })
+    }
+
     /// Re-resolves the cursor after the core config changed.
     ///
     /// The desktop profile still wins per key, so a core edit to a theme the

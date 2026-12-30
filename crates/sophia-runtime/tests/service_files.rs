@@ -667,7 +667,7 @@ fn two_services_keep_their_own_demand_facts_and_failures() {
         provider
             .negotiate_up_to(9)
             .contains(&ServiceFileEvent::Negotiated {
-                revision: 4,
+                revision: 5,
                 profile: ServiceProfile::Provider(ServiceId::Battery),
             })
     );
@@ -1059,40 +1059,20 @@ fn a_waiting_provider_is_woken_once_for_each_action() {
     assert_eq!(volume.asked().len(), 1);
 }
 
-/// Their records exist, but nothing here can lock, log out or shut down yet. A
-/// client must not be told otherwise.
+/// Its records exist, but no owner here can shut down yet. Session supplies
+/// `session` itself, so nobody may provide it.
 #[test]
-fn session_and_power_are_not_offered_before_they_can_act() {
+fn power_is_not_offered_and_session_has_no_provider() {
     let services = HostServices::new(false);
     for access in [
-        reads(&[ServiceId::Session]),
         reads(&[ServiceId::System, ServiceId::Power]),
         ServiceAccess::Provider(ServiceId::Power),
+        ServiceAccess::Provider(ServiceId::Session),
     ] {
         let export =
             ServiceFileExport::new(&access, ServiceFileLimits::default(), services.clone());
         assert_eq!(export.err(), Some(Errno::EINVAL), "{access:?}");
     }
-    let mut reader = Peer::with(&services, 1, reads(&[ServiceId::System]));
-    assert!(reader.negotiate_up_to(SERVICE_FILE_REVISION).contains(
-        &ServiceFileEvent::Negotiated {
-            revision: 4,
-            profile: ServiceProfile::Reader,
-        }
-    ));
-    reader.drain();
-    let refused = [
-        ServiceFileCandidate::SessionAction {
-            target_generation: 1,
-            action: SessionAction::Lock,
-        },
-        ServiceFileCandidate::PowerAction {
-            target_generation: 1,
-            action: PowerAction::ShutDown,
-        },
-    ]
-    .map(|action| reader.submit(action));
-    assert_eq!(refused, [Err(Errno::EACCES); 2]);
 }
 
 #[test]
@@ -1137,3 +1117,6 @@ fn network_needs_revision_4_and_loses_its_facts_after_three_seconds() {
     services.state().expire(ServiceId::Network, late);
     assert_eq!(network(&mut reader), Ok(Waiting));
 }
+
+#[path = "service_files/session.rs"]
+mod session;

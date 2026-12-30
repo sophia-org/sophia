@@ -36,6 +36,7 @@ fn service_id(name: ServiceName) -> ServiceId {
         ServiceName::Battery => ServiceId::Battery,
         ServiceName::Volume => ServiceId::Volume,
         ServiceName::Network => ServiceId::Network,
+        ServiceName::Session => ServiceId::Session,
     }
 }
 

@@ -22,6 +22,7 @@ pub enum ServiceFileNode {
     Battery,
     Volume,
     Network,
+    Session,
     Status,
 }
 
@@ -36,12 +37,13 @@ impl Node {
             Node::Battery => Some(ServiceId::Battery),
             Node::Volume => Some(ServiceId::Volume),
             Node::Network => Some(ServiceId::Network),
+            Node::Session => Some(ServiceId::Session),
             _ => None,
         }
     }
 }
 
-const ENTRIES: [(&[u8], Node); 11] = [
+const ENTRIES: [(&[u8], Node); 12] = [
     (b"api", Node::Api),
     (b"limits", Node::Limits),
     (b"events", Node::Events),
@@ -52,6 +54,7 @@ const ENTRIES: [(&[u8], Node); 11] = [
     (b"battery", Node::Battery),
     (b"volume", Node::Volume),
     (b"network", Node::Network),
+    (b"session", Node::Session),
     (b"status", Node::Status),
 ];
 
@@ -145,7 +148,10 @@ impl Export for ServiceFileExport {
             (Node::Limits, _) => self.limits_bytes.len(),
             (Node::Events, _) => self.journal.size() as usize,
             (Node::Status, Some(Handle::Status(line))) => line.len(),
-            (Node::System | Node::Battery | Node::Volume | Node::Network, handle) => {
+            (
+                Node::System | Node::Battery | Node::Volume | Node::Network | Node::Session,
+                handle,
+            ) => {
                 let object = match handle {
                     Some(Handle::Service(_, object)) => Some(object),
                     _ => self
@@ -195,7 +201,7 @@ impl Export for ServiceFileExport {
             return Err(Errno::EACCES);
         }
         let handle = match node {
-            Node::System | Node::Battery | Node::Volume | Node::Network => {
+            Node::System | Node::Battery | Node::Volume | Node::Network | Node::Session => {
                 let service = node.service().ok_or(Errno::EACCES)?;
                 if !self.speaks(service) || self.profile != ServiceProfile::Reader {
                     return Err(Errno::EACCES);
@@ -254,7 +260,7 @@ impl Export for ServiceFileExport {
             }
             (Node::Status, Handle::Status(line)) => line.as_bytes(),
             (
-                Node::System | Node::Battery | Node::Volume | Node::Network,
+                Node::System | Node::Battery | Node::Volume | Node::Network | Node::Session,
                 Handle::Service(_, object),
             ) => &object.bytes,
             (Node::Transaction, Handle::Transaction(id)) => {

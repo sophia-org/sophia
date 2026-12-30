@@ -1224,6 +1224,18 @@ The services are `system`, `battery`, `volume` and `network`. Each has its own p
 a component may name several. [Service files](sophia-service-files.md#configuration)
 lists the errors that refuse a profile. Sophia ships no provider.
 
+Session also supplies `session` itself, with no provider. A bar that names it in
+both `services` and `service-actions` can lock the session or ask to log out.
+Naming `power` is still a configuration error, because nothing serves it yet.
+Only shell components may name `session`.
+
+Session asks before it logs out. The question appears above everything else, and
+an answer counts only while every screen shows it. A key or button answers when
+it is released, and only if it was pressed after the question opened. **Only a
+device that the host reports as hardware can choose or confirm.** A virtual
+device, or one of unknown origin, can only cancel. That includes the virtio
+keyboard and mouse of a virtual machine, where the log out shortcut still works.
+
 Reading `volume` shows a component the names of your sound devices, and a name
 can include a person's, such as "Alex's headphones". Changing the volume needs a
 second permission:

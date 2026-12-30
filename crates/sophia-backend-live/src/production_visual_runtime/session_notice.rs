@@ -61,6 +61,15 @@ impl LiveSessionNotice {
         lines as i32 * LINE + 2 * PAD
     }
 
+    /// The line drawn at this point of a screen that shows so many.
+    pub fn line_at(viewport: Rect, lines: usize, x: f64, y: f64) -> Option<usize> {
+        let (left, top) = (f64::from(viewport.x), f64::from(viewport.y + PAD));
+        let inside = x >= left && x < left + f64::from(viewport.width) && y >= top;
+        inside
+            .then(|| ((y - top) / f64::from(LINE)) as usize)
+            .filter(|line| *line < lines)
+    }
+
     fn node(&self, output: OutputId, row: u16) -> CompositorNodeId {
         match self.lock {
             Some(epoch) => CompositorNodeId::SessionLockNotice {

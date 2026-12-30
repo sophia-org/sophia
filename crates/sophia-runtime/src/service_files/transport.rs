@@ -27,6 +27,8 @@ pub enum ServiceTurn {
 pub struct ServiceFileTransport {
     endpoint: PolicyRoleEndpoint,
     access: ServiceAccess,
+    /// Who connects here, however often. See `ServiceFileExport::set_component`.
+    component: u64,
     limits: ServiceFileLimits,
     service: HostServices,
     /// Creates a login only while its own launch is alive.
@@ -48,9 +50,15 @@ impl ServiceFileTransport {
             ServiceAccess::Provider(_) => PolicyRole::ServiceProvider,
             ServiceAccess::Reader { .. } => PolicyRole::ServiceReader,
         };
+        let component = service
+            .0
+            .epochs
+            .allocate(1)
+            .map_err(|error| PolicyRoleEndpointError::Io(format!("{error:?}")))?;
         Ok(Self {
             endpoint: PolicyRoleEndpoint::bind_role_for_supervised_uid(directory, role, uid)?,
             access,
+            component,
             limits,
             service,
             launch: None,
@@ -158,6 +166,7 @@ impl ServiceFileTransport {
         self.connection = Some(ServiceConnection::adopt(
             stream,
             &self.access,
+            Some(self.component),
             self.limits,
             self.service.clone(),
             launch.as_mut(),

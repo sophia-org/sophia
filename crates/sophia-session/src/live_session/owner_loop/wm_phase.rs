@@ -33,6 +33,7 @@
     include!("operator_turn.rs");
     include!("demo_turn.rs");
     include!("agent_turn.rs");
+    include!("session_service_turn.rs");
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();
     profile_reload_requested |= control_requests.reload_profile;
