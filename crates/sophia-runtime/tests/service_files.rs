@@ -666,7 +666,7 @@ fn two_services_keep_their_own_demand_facts_and_failures() {
         provider
             .negotiate_up_to(9)
             .contains(&ServiceFileEvent::Negotiated {
-                revision: 3,
+                revision: SERVICE_FILE_REVISION,
                 profile: ServiceProfile::Provider(ServiceId::Battery),
             })
     );
@@ -1056,4 +1056,47 @@ fn a_waiting_provider_is_woken_once_for_each_action() {
     assert_eq!(volume.provider.export.advance(now), Ok(true));
     assert_eq!(volume.provider.export.advance(now), Ok(false));
     assert_eq!(volume.asked().len(), 1);
+}
+
+#[test]
+fn network_needs_revision_4_and_loses_its_facts_after_three_seconds() {
+    let services = HostServices::new(false);
+    let network = |peer: &mut Peer| {
+        let bytes = peer.read(Node::Network)?;
+        match decode_service_file_object(&bytes).unwrap() {
+            (_, ServiceFileObject::Network { state, .. }) => Ok(state),
+            other => panic!("{other:?}"),
+        }
+    };
+    let mut old = Peer::with(&services, 1, reads(&[ServiceId::Network]));
+    assert_eq!(published(&old.negotiate_up_to(3)), []);
+    assert_eq!(network(&mut old), Err(Errno::EACCES));
+    assert_eq!(services.state().network.readers(), 0, "no demand");
+
+    let mut provider = Peer::with(&services, 2, ServiceAccess::Provider(ServiceId::Network));
+    let mut reader = Peer::with(&services, 3, reads(&[ServiceId::Network]));
+    provider.negotiate_up_to(4);
+    assert_eq!(published(&reader.negotiate_up_to(4)), [ServiceId::Network]);
+    provider.drain();
+    let state = Available(NetworkFacts {
+        connection: NetworkConnection::Wired,
+        received_bytes_per_second: Some(2048),
+        sent_bytes_per_second: None,
+    });
+    let snapshot = ServiceFileCandidate::NetworkSnapshot {
+        demand_generation: 2,
+        state,
+    };
+    provider.submit(snapshot).unwrap();
+    assert_eq!(network(&mut reader), Ok(state));
+    provider.drain();
+    assert_eq!(
+        provider.submit(snapshot),
+        Err(Errno::EAGAIN),
+        "one a second"
+    );
+
+    let late = Instant::now() + Duration::from_secs(4);
+    services.state().expire(ServiceId::Network, late);
+    assert_eq!(network(&mut reader), Ok(Waiting));
 }

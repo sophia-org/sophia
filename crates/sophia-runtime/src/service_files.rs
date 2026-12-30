@@ -34,6 +34,7 @@ pub struct HostServices(Arc<Shared>);
 pub struct HostState {
     pub system: GrantedService<SystemFacts>,
     pub battery: GrantedService<BatteryFacts>,
+    pub network: GrantedService<NetworkFacts>,
     volume: GrantedService<VolumeFacts>,
     /// Told of every change to `volume`.
     actions: VolumeActions,
@@ -55,6 +56,10 @@ macro_rules! service {
                 let $service = &mut $state.volume;
                 $call
             }
+            ServiceId::Network => {
+                let $service = &mut $state.network;
+                $call
+            }
         }
     };
 }
@@ -65,6 +70,7 @@ impl HostState {
         self.system.set_locked(locked, now);
         self.battery.set_locked(locked, now);
         self.volume.set_locked(locked, now);
+        self.network.set_locked(locked, now);
         if locked {
             self.actions.locked();
         }
@@ -93,6 +99,7 @@ impl HostState {
         self.system.expire(now);
         self.battery.expire(now);
         self.volume.expire(now);
+        self.network.expire(now);
         self.track();
         self.actions.expire(now);
     }
@@ -103,6 +110,7 @@ impl HostState {
             self.system.deadline(),
             self.battery.deadline(),
             self.volume.deadline(),
+            self.network.deadline(),
             self.actions.deadline(),
         ]
         .into_iter()
@@ -145,6 +153,7 @@ impl HostServices {
                 system: GrantedService::new(ServiceId::System, locked),
                 battery: GrantedService::new(ServiceId::Battery, locked),
                 volume: GrantedService::new(ServiceId::Volume, locked),
+                network: GrantedService::new(ServiceId::Network, locked),
                 actions: VolumeActions::new(),
             }),
             qids: FileQids::default(),
@@ -540,6 +549,10 @@ impl ServiceFileExport {
                     };
                     (revision, object)
                 }
+                ServiceId::Network if state.network.published() => {
+                    let (revision, state) = state.network.current();
+                    (revision, ServiceFileObject::Network { generation, state })
+                }
                 _ => return Ok(None),
             }
         };
@@ -663,6 +676,7 @@ impl ServiceFileExport {
                     ServiceFileCandidate::SystemSnapshot { .. } => ServiceId::System,
                     ServiceFileCandidate::BatterySnapshot { .. } => ServiceId::Battery,
                     ServiceFileCandidate::VolumeSnapshot { .. } => ServiceId::Volume,
+                    ServiceFileCandidate::NetworkSnapshot { .. } => ServiceId::Network,
                     _ => return Err(Errno::EINVAL),
                 };
                 if !self.negotiated() || self.profile != ServiceProfile::Provider(service) {
@@ -693,6 +707,12 @@ impl ServiceFileExport {
                             .submit(self.epoch, demand_generation, state, now)?;
                         services.track();
                     }
+                    ServiceFileCandidate::NetworkSnapshot {
+                        demand_generation,
+                        state,
+                    } => services
+                        .network
+                        .submit(self.epoch, demand_generation, state, now)?,
                     _ => return Err(Errno::EINVAL),
                 }
                 drop(services);

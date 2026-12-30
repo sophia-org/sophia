@@ -129,6 +129,30 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             action: action(change),
         })
     };
+    let moving = NetworkFacts {
+        connection: NetworkConnection::Wifi,
+        received_bytes_per_second: Some(5_242_880),
+        sent_bytes_per_second: Some(0),
+    };
+    let network = |state| {
+        object(ServiceFileObject::Network {
+            generation: 6,
+            state,
+        })
+    };
+    let network_snapshot = |state| {
+        candidate(ServiceFileCandidate::NetworkSnapshot {
+            demand_generation: 3,
+            state,
+        })
+    };
+    let unknown = |connection| {
+        Available(NetworkFacts {
+            connection,
+            received_bytes_per_second: None,
+            sent_bytes_per_second: None,
+        })
+    };
     let negotiated = |revision, profile| event(ServiceFileEvent::Negotiated { revision, profile });
     vec![
         (
@@ -348,6 +372,44 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
                 outcome: ActionOutcome::Unknown,
             }),
         ),
+        // Revision 4.
+        ("network_available", "Network", network(Available(moving))),
+        (
+            "network_disconnected",
+            "Network",
+            network(unknown(NetworkConnection::Disconnected)),
+        ),
+        ("network_waiting", "Network", network(Waiting)),
+        ("network_unsupported", "Network", network(Unsupported)),
+        (
+            "negotiated_network_provider",
+            "Negotiated",
+            negotiated(4, ServiceProfile::Provider(ServiceId::Network)),
+        ),
+        (
+            "network_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Network,
+                generation: 6,
+                qid_path: 93,
+            }),
+        ),
+        (
+            "network_snapshot",
+            "NetworkSnapshot",
+            network_snapshot(Available(moving)),
+        ),
+        (
+            "network_snapshot_first",
+            "NetworkSnapshot",
+            network_snapshot(unknown(NetworkConnection::Wired)),
+        ),
+        (
+            "network_snapshot_waiting",
+            "NetworkSnapshot",
+            network_snapshot(Waiting),
+        ),
     ]
 }
 
@@ -356,12 +418,12 @@ fn reencode(block: &str, bytes: &[u8]) -> Option<Vec<u8>> {
     match block {
         "submit" => Some(ServiceFileSubmit::decode(bytes).ok()?.encode().ok()?.into()),
         "ack" => Some(ServiceFileAck::decode(bytes).ok()?.encode().ok()?.into()),
-        "Limits" | "System" | "Battery" | "Volume" => {
+        "Limits" | "System" | "Battery" | "Volume" | "Network" => {
             let (header, value) = decode_service_file_object(bytes).ok()?;
             encode_service_file_object(header.connection_epoch, value).ok()
         }
         "Negotiate" | "SystemSnapshot" | "BatterySnapshot" | "VolumeSnapshot" | "VolumeAction"
-        | "ActionOutcome" => {
+        | "ActionOutcome" | "NetworkSnapshot" => {
             let (header, value) = decode_service_file_candidate(bytes).ok()?;
             encode_service_file_candidate(header.connection_epoch, header.submission_id, value).ok()
         }
@@ -580,6 +642,13 @@ fn contradictory_facts_are_refused() {
         ("volume_linked", body + 40, 4),            // linked, with two defaults
         ("set_mute", body + 16, 2),                 // neither on nor off
         ("set_default", body + 16, 1),              // a choice with a value
+        ("negotiated_network_provider", body, 3),   // network on revision 3
+        ("network_waiting", body + 10, 1),          // a connection while waiting
+        ("network_available", body + 8, 2),         // waiting, with facts
+        ("network_available", body + 10, 0),        // available, without a connection
+        ("network_available", body + 10, 1),        // speeds without a connection
+        ("network_available", body + 16, 2),        // a speed without its bit
+        ("network_disconnected", body + 16, 1),     // zero speed without a connection
     ] {
         let (block, mut changed) = bytes(name);
         if (name, at) == ("system_available", body + 24) {

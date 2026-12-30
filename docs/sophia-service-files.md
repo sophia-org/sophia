@@ -1,4 +1,4 @@
-# Service files — revision 3
+# Service files — revision 4
 
 **Status: design accepted on 2026-12-29.** The implementation is not accepted
 until the [required evidence](#required-evidence) exists on both Linux and
@@ -14,6 +14,8 @@ reports processor, memory and swap use, and `battery`, which revision 2
 [adds](notes/decisions/b7qx2mva-add-battery-as-the-second-read-only-host-service.md).
 Revision 3 adds `volume` and the first [actions](#actions), for the reasons in
 its [decision](notes/decisions/v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md).
+Revision 4 [adds](notes/decisions/n6wq3zke-add-network-as-a-read-only-host-service.md)
+`network`, which has no actions.
 
 No revision changes a record of an earlier one. A client that negotiates an
 older revision keeps every rule it had. Text that names no revision applies to
@@ -47,7 +49,7 @@ shared tree. Loss of the launch or grant revokes every open fid.
 
 A grant to read a service confers nothing else. In particular, shell content,
 GPU and input permissions do not imply it, and it does not imply them.
-In revisions 1 and 2 the role has **no actions**. In revision 3 a reader may
+In revisions 1 and 2 the role has **no actions**. From revision 3 a reader may
 change host state only through an [action](#actions) of a service for which it
 holds a second, separate grant.
 
@@ -163,8 +165,8 @@ gives the steps.
 | Interval between accepted snapshots | At least 1 second. `volume` 100 milliseconds |
 | Actions outstanding for each service | 1 |
 | Time for a provider to answer an action | 2 seconds |
-| Silence before a value is withdrawn | `system` 3 seconds, `battery` and `volume` 30 seconds |
-| Silence before a provider has failed | `system` 30 seconds, `battery` and `volume` 90 seconds |
+| Silence before a value is withdrawn | `system` and `network` 3 seconds, `battery` and `volume` 30 seconds |
+| Silence before a provider has failed | `system` and `network` 30 seconds, `battery` and `volume` 90 seconds |
 | Time from launch to negotiation | 10 seconds |
 
 The two kinds of reader have separate places, so ordinary programs cannot keep a
@@ -189,6 +191,7 @@ so its revision field is 1 and its interval and silence limit are those of
 | `system` | reader, if granted | read | The state and current facts of `system` |
 | `battery` | reader, if granted | read | The state and current facts of `battery`. Needs revision 2 |
 | `volume` | reader, if granted | read | The state and current facts of `volume`. Needs revision 3 |
+| `network` | reader, if granted | read | The state and current facts of `network`. Needs revision 4 |
 
 A walk to an ungranted service fails with `ENOENT`, as does a walk to a name
 this contract does not define. The root lists granted services only.
@@ -222,7 +225,8 @@ refused, but that service does not exist for it: the root lists the name, openin
 it fails with `EACCES`, nothing announces it and the connection creates no demand
 for it. The rest of the connection works as before.
 
-The same rules hold for `volume` and any revision before 3.
+The same rules hold for `volume` and any revision before 3, and for `network` and
+any revision before 4.
 
 A provider then receives its first `Demand`. A reader receives an announcement
 for each granted service. Negotiation works during a lock, but those
@@ -408,9 +412,44 @@ state at least four times a second while demand is active.
 **Names can identify a person**, as those of headphones often do. The service
 says nothing about which programs play or record.
 
+## The `network` service
+
+The service describes the host's **main connection**: the running interface that
+carries its preferred default route, for IPv4 if there is one and otherwise for
+IPv6. If that interface is a tunnel, the provider uses the preferred default
+route over a wired or Wi-Fi interface when there is one. Traffic through a VPN is
+then counted once.
+
+| Fact | Definition |
+| --- | --- |
+| Connection | `none`, `wired`, `wifi` or `other`. Always present while the service is `available` |
+| Received, sent | Bytes per second over the main connection since the previous reading |
+
+The two speeds have presence bits, which follow the rules of `system`.
+
+- `none` means that no running interface has a default route. The service is still
+  `available`, and it has no speeds.
+- `other` is a connection whose kind the provider cannot establish, such as a
+  bridge or a tunnel alone. A provider never guesses `wired`.
+- A speed needs two readings of one connection. It is absent from the first
+  snapshot after demand becomes active, after the main connection changes and
+  after a counter goes down.
+- A host may round its counters, so a slow transfer can read zero.
+
+**A default route does not prove that the internet is reachable.** A provider
+sends no traffic to find out, and a client must not claim it.
+
+A provider that cannot read the host's interfaces submits `waiting` or exits. It
+must not report `none`. `unsupported` is for a host with no such interface to
+read.
+
+**Speeds suggest what someone is doing**, such as watching a video, and the kind
+of connection can suggest where they are. The service leaves out network names,
+signal strength, addresses, interface names, VPN status and totals.
+
 ## Actions
 
-Actions need revision 3. An action states a final value. There is no toggle,
+Actions need revision 3 or later. An action states a final value. There is no toggle,
 step or general command, because a client may be showing an older state than the
 host has.
 
@@ -516,6 +555,15 @@ protected provider yet. **The Linux and macOS interfaces reach further than
 volume**, as far as recording. Such a provider has no network and no user files,
 and Session starts it only when a profile names it.
 
+A `network` provider on Linux gets one rtnetlink socket, which Session opens in the
+host's network and names in `SOPHIA_SERVICE_HOST_FD`. The provider itself has no
+network. A socket it opens sees only an empty one, so it must exit without the
+one it was given. On macOS the provider may read sysctls that begin with
+`net.routetable.0.0.6`, `net.routetable.0.2.1` or `net.routetable.0.30.1`. No other
+provider gets either. **Both reach further than the service**: they also give the
+host's addresses and routes, which the provider must not publish or log. Neither
+lets it send data to another computer.
+
 A later provider that uses D-Bus
 needs a filtered connection limited to named services. The session bus itself
 is never bound into a provider.
@@ -588,5 +636,8 @@ Acceptance requires all of the following from the implementation:
   loss, and no `Perform` read after a lock started
 - a `volume` provider on real devices on Linux and macOS, and in a guest on
   FreeBSD, including a device without a volume control
+- for `network`, access that only its provider gets, and a provider in its real
+  sandbox on Linux and macOS whose speeds agree with the host's counters. Losing
+  the connection shows `none`, and its return causes no false peak
 
 A synthetic run does not establish behavior on a physical desktop.

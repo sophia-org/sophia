@@ -3,12 +3,15 @@
 //! declared value rules. The export owns admission, epochs, demand and custody.
 use crate::BinaryCodecError;
 
+mod network;
 mod volume;
+pub use network::*;
 pub use volume::*;
 
 /// The newest revision with a layout. Revision 1 has only `system`, revision 2
-/// adds `battery` and revision 3 adds `volume` and its actions.
-pub const SERVICE_FILE_REVISION: u16 = 3;
+/// adds `battery`, revision 3 adds `volume` and its actions, and revision 4 adds
+/// `network`.
+pub const SERVICE_FILE_REVISION: u16 = 4;
 pub const SERVICE_FILE_HEADER_BYTES: usize = 32;
 pub const SERVICE_FILE_MAX_RECORD_BYTES: usize = 1024;
 pub const SERVICE_FILE_JOURNAL_RECORDS: u32 = 64;
@@ -52,6 +55,7 @@ pub enum ServiceFileKind {
     System = 2,
     Battery = 3,
     Volume = 4,
+    Network = 5,
     Negotiated = 16,
     Refused = 17,
     Submitted = 18,
@@ -65,6 +69,7 @@ pub enum ServiceFileKind {
     VolumeSnapshot = 259,
     VolumeAction = 260,
     ActionOutcome = 261,
+    NetworkSnapshot = 262,
 }
 
 impl ServiceFileKind {
@@ -74,6 +79,7 @@ impl ServiceFileKind {
             2 => Self::System,
             3 => Self::Battery,
             4 => Self::Volume,
+            5 => Self::Network,
             16 => Self::Negotiated,
             17 => Self::Refused,
             18 => Self::Submitted,
@@ -87,6 +93,7 @@ impl ServiceFileKind {
             259 => Self::VolumeSnapshot,
             260 => Self::VolumeAction,
             261 => Self::ActionOutcome,
+            262 => Self::NetworkSnapshot,
             _ => return Err(BinaryCodecError::UnknownMessageKind(value as u16)),
         })
     }
@@ -97,6 +104,7 @@ impl ServiceFileKind {
             Self::Submitted | Self::Demand | Self::ActionResult | Self::ActionOutcome => 16,
             Self::ObjectPublished | Self::Perform | Self::VolumeAction => 24,
             Self::Limits | Self::Battery | Self::BatterySnapshot => 32,
+            Self::Network | Self::NetworkSnapshot => 40,
             Self::System | Self::SystemSnapshot => 56,
             Self::Volume | Self::VolumeSnapshot => VOLUME_BODY_BYTES,
         }
@@ -442,6 +450,10 @@ pub enum ServiceFileObject {
         target_generation: u64,
         state: ServiceState<VolumeFacts>,
     },
+    Network {
+        generation: u64,
+        state: ServiceState<NetworkFacts>,
+    },
 }
 
 pub fn encode_service_file_object(
@@ -453,6 +465,7 @@ pub fn encode_service_file_object(
         ServiceFileObject::System { .. } => ServiceFileKind::System,
         ServiceFileObject::Battery { .. } => ServiceFileKind::Battery,
         ServiceFileObject::Volume { .. } => ServiceFileKind::Volume,
+        ServiceFileObject::Network { .. } => ServiceFileKind::Network,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -491,6 +504,11 @@ pub fn encode_service_file_object(
             put(body, 24, 8, target_generation);
             put_volume(body, state)?;
         }
+        ServiceFileObject::Network { generation, state } => {
+            require(generation != 0)?;
+            put(body, 0, 8, generation);
+            put_network(body, state)?;
+        }
     }
     Ok(bytes)
 }
@@ -522,19 +540,22 @@ pub fn decode_service_file_object(
                 state: get_volume(body)?,
             }
         }
-        ServiceFileKind::System | ServiceFileKind::Battery => {
+        kind @ (ServiceFileKind::System | ServiceFileKind::Battery | ServiceFileKind::Network) => {
             let generation = get(body, 0, 8);
             require(generation != 0)?;
-            if header.kind == ServiceFileKind::System {
-                ServiceFileObject::System {
+            match kind {
+                ServiceFileKind::System => ServiceFileObject::System {
                     generation,
                     state: get_system(body)?,
-                }
-            } else {
-                ServiceFileObject::Battery {
+                },
+                ServiceFileKind::Battery => ServiceFileObject::Battery {
                     generation,
                     state: get_battery(body)?,
-                }
+                },
+                _ => ServiceFileObject::Network {
+                    generation,
+                    state: get_network(body)?,
+                },
             }
         }
         _ => return Err(invalid()),
@@ -573,6 +594,10 @@ pub enum ServiceFileCandidate {
         action_id: u64,
         outcome: ActionOutcome,
     },
+    NetworkSnapshot {
+        demand_generation: u64,
+        state: ServiceState<NetworkFacts>,
+    },
 }
 
 pub fn encode_service_file_candidate(
@@ -587,6 +612,7 @@ pub fn encode_service_file_candidate(
         ServiceFileCandidate::VolumeSnapshot { .. } => ServiceFileKind::VolumeSnapshot,
         ServiceFileCandidate::VolumeAction { .. } => ServiceFileKind::VolumeAction,
         ServiceFileCandidate::ActionOutcome { .. } => ServiceFileKind::ActionOutcome,
+        ServiceFileCandidate::NetworkSnapshot { .. } => ServiceFileKind::NetworkSnapshot,
     };
     let mut bytes = ServiceFileHeader {
         kind,
@@ -641,6 +667,14 @@ pub fn encode_service_file_candidate(
             put(body, 0, 8, action_id);
             put(body, 8, 2, outcome as u64);
         }
+        ServiceFileCandidate::NetworkSnapshot {
+            demand_generation,
+            state,
+        } => {
+            require(demand_generation != 0)?;
+            put(body, 0, 8, demand_generation);
+            put_network(body, state)?;
+        }
     }
     Ok(bytes)
 }
@@ -678,19 +712,24 @@ pub fn decode_service_file_candidate(
             require(action_id != 0 && outcome != ActionOutcome::Unknown)?;
             ServiceFileCandidate::ActionOutcome { action_id, outcome }
         }
-        ServiceFileKind::SystemSnapshot | ServiceFileKind::BatterySnapshot => {
+        kind @ (ServiceFileKind::SystemSnapshot
+        | ServiceFileKind::BatterySnapshot
+        | ServiceFileKind::NetworkSnapshot) => {
             let demand_generation = get(body, 0, 8);
             require(demand_generation != 0)?;
-            if header.kind == ServiceFileKind::SystemSnapshot {
-                ServiceFileCandidate::SystemSnapshot {
+            match kind {
+                ServiceFileKind::SystemSnapshot => ServiceFileCandidate::SystemSnapshot {
                     demand_generation,
                     state: get_system(body)?,
-                }
-            } else {
-                ServiceFileCandidate::BatterySnapshot {
+                },
+                ServiceFileKind::BatterySnapshot => ServiceFileCandidate::BatterySnapshot {
                     demand_generation,
                     state: get_battery(body)?,
-                }
+                },
+                _ => ServiceFileCandidate::NetworkSnapshot {
+                    demand_generation,
+                    state: get_network(body)?,
+                },
             }
         }
         _ => return Err(invalid()),
@@ -706,6 +745,8 @@ pub enum ServiceId {
     Battery = 2,
     /// Needs revision 3.
     Volume = 3,
+    /// Needs revision 4.
+    Network = 4,
 }
 
 impl ServiceId {
@@ -719,6 +760,7 @@ impl ServiceId {
             Self::System => ServiceFileKind::System,
             Self::Battery => ServiceFileKind::Battery,
             Self::Volume => ServiceFileKind::Volume,
+            Self::Network => ServiceFileKind::Network,
         }
     }
 }
@@ -856,6 +898,9 @@ pub fn decode_service_file_event(
                 (1, 3) if revision >= ServiceId::Volume.revision() => {
                     ServiceProfile::Provider(ServiceId::Volume)
                 }
+                (1, 4) if revision >= ServiceId::Network.revision() => {
+                    ServiceProfile::Provider(ServiceId::Network)
+                }
                 (2, 0) => ServiceProfile::Reader,
                 _ => return Err(invalid()),
             };
@@ -880,6 +925,7 @@ pub fn decode_service_file_event(
                 2 => ServiceId::System,
                 3 => ServiceId::Battery,
                 4 => ServiceId::Volume,
+                5 => ServiceId::Network,
                 _ => return Err(invalid()),
             };
             require(generation != 0 && qid_path != 0)?;

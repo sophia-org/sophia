@@ -13,7 +13,7 @@ use sophia_protocol::service_files::{
 /// slider can follow.
 const fn interval(service: ServiceId) -> Duration {
     match service {
-        ServiceId::System | ServiceId::Battery => {
+        ServiceId::System | ServiceId::Battery | ServiceId::Network => {
             Duration::from_millis(SERVICE_FILE_INTERVAL_MS as u64)
         }
         ServiceId::Volume => Duration::from_millis(100),
@@ -24,7 +24,7 @@ const fn interval(service: ServiceId) -> Duration {
 /// before it has failed. A battery changes slowly, and reading it costs power.
 const fn silence(service: ServiceId) -> (Duration, Duration) {
     match service {
-        ServiceId::System => (
+        ServiceId::System | ServiceId::Network => (
             Duration::from_millis(SERVICE_FILE_SILENCE_MS as u64),
             Duration::from_secs(30),
         ),
