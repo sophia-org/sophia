@@ -200,8 +200,12 @@ switched devices, and PipeWire reported each change. On the Mac mini the same
 provider ran under Procage. It read the real speakers, wrote back their current
 level and default device, and stopped reporting while locked.
 
-Volume still needs a trial on a real Linux sound card, one with a Mac microphone
-and one of change notices on macOS. Lom cannot draw on macOS yet, so nobody has
+On crunch, a private PipeWire server ran a Focusrite Scarlett 2i2 with no sound
+playing. From Session's sandbox the provider set its level from 40% to 33%, muted
+it and chose another default device. The card's own mixer settings did not move.
+
+Volume still needs a trial with a Mac microphone and one of change notices on
+macOS. Lom cannot draw on macOS yet, so nobody has
 clicked it there. FreeBSD's confined launch waits for t256. Media,
 network, Bluetooth and brightness follow it.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
