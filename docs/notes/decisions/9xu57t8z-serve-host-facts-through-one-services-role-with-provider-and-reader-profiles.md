@@ -1,0 +1,127 @@
+---
+id: 9xu57t8z
+date: 2026-12-29
+kind: adr
+status: proposed
+tags: [adr, services, protocol, portability]
+---
+# Serve host facts through one services role with provider and reader profiles
+
+## Context
+
+A native bar can show workspaces and a clock. It cannot show processor load,
+battery charge, volume, media or network state, because no admitted path
+supplies them. The [capability map](../../native-desktop-capabilities.md) lists
+this as an incomplete contract, and [t113](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
+asks for confined access to existing desktop services. t113 merged into t110 on
+2026-12-27.
+
+Shell components run in a protection domain with no session bus. Binding host
+interfaces into that domain would supply the facts on one system only. A
+portable client would then need a backend for each host, and each client would
+repeat that work.
+
+On 2026-12-29 niltempus chose a separate 9P role over an extension of the bar
+role, and asked that host adapters live in their own repository,
+`sophia-org/sophia-services`. This record proposes the contract that follows
+from those choices.
+
+## Decision
+
+Add one role, `sophia_service_fs_v1`, on the shared 9P core. It has two profiles
+that Session fixes before launch. A **provider** publishes bounded facts for one
+service. A **reader** sees the current facts of the services granted to it.
+Session sits between them and owns grants, limits, expiry and the current value.
+
+The [proposed contract](../../sophia-service-files.md) gives the rules and the
+[layout proposal](9xu57t8z-services-layout-proposal.kdl) the bytes. The main
+choices are:
+
+- **Start with `system`:** processor, memory and swap use. It is read-only,
+  exposes little and exists on every intended host.
+- **Keep the newest value only.** Status is not a log. A slow reader costs one
+  retained snapshot.
+- **Expire values.** When a provider stops, its last value is withdrawn.
+- **Sample on demand.** With no reader, or during a lock, providers stop.
+- **Leave actions out.** Changing host state needs its own decision.
+
+## What the source already supports
+
+Reviewed at `962c10f3b`.
+
+| Need | Existing mechanism |
+| --- | --- |
+| Two role connections from one launch | Factotum's `ReserveAudiences` accepts 1 to 64 approved audiences. `LaunchCoordinator::reserve_with_audiences` registers them and `worker_authority_for_audience` narrows each endpoint to one. [Namespace recipes](../../../crates/sophia-session/src/namespace_launch.rs) already launch clients this way |
+| Provider candidates and custody | [Output](../../sophia-output-files.md) and [broker](../../sophia-broker-files.md) exports: bounded assembly, submit, journal and acknowledgement |
+| Latest-only snapshots | The shell role's pinned objects and its replace-and-clear rules for [focused labels](../../sophia-shell-files.md#focused-window-labels-normative) |
+| Endpoint and process admission | [`role_endpoint.rs`](../../../crates/sophia-runtime/src/role_endpoint.rs) and the protected supervisor |
+
+**One change to launch startup is needed.** Ordinary role startup calls
+`reserve` with a single audience in
+[`startup.rs`](../../../crates/sophia-session/src/launch_authentication/startup.rs)
+and binds one endpoint. A component with a service grant must reserve two
+audiences and bind a second endpoint. Factotum and the wire need no change.
+A component without a grant keeps its single-audience registration.
+
+The role also needs new `PolicyRole`, `ProtectionDomainRole` and
+`SupervisedProcessKind` values for providers, and one for service readers at
+the endpoint. A reader's process keeps its shell domain role, so the endpoint
+check must accept that role for a component with a service grant and for no
+other. The implementation must state that rule in code and test its refusal.
+
+On 2026-12-29, a Bubblewrap process on crunch with a private PID namespace, no
+network, no capabilities and a fresh `/proc` read the host's processor counters
+and memory totals. Its arguments resembled the supervisor's but were not
+identical. This supports the claim that a Linux `system` provider needs no
+extra access. It does not prove it for the real launcher or a real provider.
+
+## Alternatives
+
+- **Extend the bar role** with another capability and object, as focused labels
+  did. That needs no second connection. It would limit the facts to bars, grow
+  the shell contract with every service and still require a provider contract.
+- **Give the bar a filtered D-Bus connection.** This would reuse client code
+  soonest. It would also tie each client to one family of hosts and place
+  service authority inside the process that draws arbitrary pixels.
+- **Sample inside Session.** `system` would be simple. Later services would
+  bring bus and audio dependencies, and their faults, into the process that
+  owns the desktop.
+- **Pass services through unchanged** as opaque messages. Readers would again
+  need code for each host, and Session could not bound or redact the content.
+
+## Consequences
+
+- A reader in any language gets portable facts with no host dependency. An
+  outside developer can write a provider with the public SDK.
+- Each service needs a careful definition that several hosts can meet. Some
+  detail is lost. A system tray may have no portable form.
+- A bar with a service grant services two connections and handles the loss of
+  either one.
+- Both SDKs, the KDL, golden fixtures, configuration and supervision all change
+  before a user sees a figure.
+- A provider sees host state. Its protection domain is as important as the
+  reader's grant.
+
+t113 warns against a competing service protocol. This role does not replace
+PipeWire, UPower or a system bus, and applications should keep using them. It
+carries reduced facts from those services to confined desktop clients.
+
+## Open questions
+
+1. What restart limit applies to a provider that keeps failing? The contract
+   says only that its service stays `waiting`.
+2. Which macOS confinement will hold a provider? The Darwin supervisor work
+   under t256 must answer this before a macOS provider is accepted.
+3. Should an ordinary program read services through a namespace recipe in the
+   first release, or only shell components?
+
+## Acceptance and connections
+
+Proposed. Accepting this record would approve the contract for implementation.
+It would not establish that any part works. On acceptance, move the KDL to
+`protocol/`, add codecs and golden records in the same patch, and promote the
+task with `system` as its first slice.
+
+The [staged plan](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
+owns the order of work and its exits. The [task ledger](../../../todo.md) owns
+its state under t110.

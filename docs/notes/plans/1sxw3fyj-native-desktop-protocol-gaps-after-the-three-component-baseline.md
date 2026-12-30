@@ -115,6 +115,28 @@ existing Session commands from new service grants. Portal prompts remain t046,
 secure takeover t034. No settings/tray/authentication UI or power daemon is
 required. Promotion must name the first bounded service slice.
 
+### Proposed design, 2026-12-29
+
+The [proposed decision](../decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
+and [draft contract](../../sophia-service-files.md) define a services role.
+Providers translate existing host services into bounded facts, and granted
+clients read them. They do not replace those services. Nothing is implemented,
+and the task remains deferred until the decision is accepted.
+
+The first slice is **`system`**: processor, memory and swap use, read-only.
+
+| Stage | Work | Exit |
+| --- | --- | --- |
+| 1 | Review and accept the contract | The decision is accepted and its open questions are answered |
+| 2 | Sophia codec, export, configuration, supervision and golden records | The contract's [required evidence](../../sophia-service-files.md#required-evidence) passes with a generic provider and supplied values |
+| 3 | C and Rust SDK modules | Both decode the same golden records and pass matching lifecycle tests. Sophia then updates its pins |
+| 4 | A `system` provider in `sophia-org/sophia-services` | It runs in its real sandbox on Linux and on macOS, using only the public SDK |
+| 5 | A client shows live figures | A disposable session shows them, and they disappear when the provider stops. Physical acceptance is separate |
+
+Battery follows as another read-only service. Media and volume wait for a
+decision on actions. Network, Bluetooth and brightness follow that decision.
+A tray comes last, since its Linux protocol has no direct macOS equivalent.
+
 ## Ordering and shared acceptance
 
 Close existing popout/lifecycle obligations before broadening their consumers.

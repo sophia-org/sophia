@@ -19,6 +19,7 @@ code, and accepting a design does not qualify a release.
 | [Resolve output preferences before allocating heads](../decisions/nrdadhet-resolve-admitted-output-preferences-before-constructing-native-owners.md) | Proposed | Startup and recovery use the admission boundary. The record calls for separate integration review and physical qualification. |
 | [Session lock authority](../decisions/w0seozxx-session-owns-lock-state-and-authentication-lock-providers-only-render.md) | Proposed | Session owns lock state. The [provider](../../sophia-lock-files.md) renders. The pinned introduction predates [device tracking](../../../crates/sophia-session/src/live_session/lock_provider.rs). When a granted render device changes or disappears, Session retires the provider and keeps the lock cover. Attended acceptance remains separate. |
 | [Factotum port](../decisions/hhbejm8k-port-9front-factotum-to-rust-as-sophia-factotum.md) | Proposed | [The agent](../../../crates/sophia-factotum/src/lib.rs) implements pass and PAM. The p9any and dp9ik protocols and trusted prompts remain open. |
+| [Host services role](../decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md) | Proposed 2026-12-29 | [Service files](../../sophia-service-files.md) would carry host facts from confined providers to granted readers. Nothing is implemented. |
 
 ## Transport and clients
 

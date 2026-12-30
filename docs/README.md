@@ -178,6 +178,8 @@ candidates that role may exchange.
 - [Sophia Window Manager API](sophia-wm-api.md) defines the native,
   language-neutral spatial-policy protocol. Legacy X11 WMs are porting
   references, not supported Sophia policy clients.
+- [Service files](sophia-service-files.md) proposes how confined clients would
+  read host facts such as processor and memory use. It is unimplemented.
 - [Renderer Import Boundary](renderer-import-boundary.md), [Live Backend
   Dependency Policy](live-backend-dependency-policy.md), define backend/runtime seams.
 - [Session Lock Coverage Diagnostics](session-lock-diagnostics.md) defines the
