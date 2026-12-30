@@ -6,31 +6,55 @@ tags: [plan, portability, darwin, freebsd]
 ---
 # Evaluate Procage for protected Sophia launches
 
+## Native resources and containment
+
+The [containment decision](../decisions/avnxhod5-give-components-a-9p-namespace-and-enforce-isolation-on-the-host.md) sets the direction
+for [t256](../../../todo.md). The Procage trials below remain controls.
+A port can advance without an upstream change or a new system service.
+An unsupported protected launch stays unavailable.
+
+1. **Read one policy.** Use the existing protected WM connection in a
+   private pair. Serve only the selected authority's immutable fragment.
+   Match the staged bytes, require the established activation identity
+   and deny writes. Launch twice without a candidate file, checkpoint
+   directory or named socket. Verify both frames, input and retirement
+   on the [full guest](../../puredarwin-vm.md#full-arm64-image).
+2. **Recover committed state.** Design a bounded Session-owned checkpoint.
+   Stage a complete replacement for the admitted principal, profile and
+   launch. Publish it atomically only after the corresponding projection
+   commits. Keep the previous value on cancellation, overflow, rejection
+   or partial writes. Pin a reader to one complete version. Reject retired
+   writers and revoke old fids. A newly admitted successor can restore
+   only compatible state for the same principal. Verify exact placement,
+   focus and workspace recovery. Coordinate this with the SDK owner of
+   the live connection so two consumers never drain the same replies.
+3. **Qualify a host.** Compare a Sophia backend against the current
+   launcher for the same role and grants. Exercise dynamic loading,
+   unrelated files, sockets, network, inherited descriptors, subprocess
+   lifetime, cancellation and retirement. Require positive checks and
+   observable denials on an unmodified host before counting a port.
+4. **Publish deliberately.** Any public file needs an agreed contract,
+   matching layout and fixtures where applicable, and C and Rust SDK
+   coverage together. Repeat the trials on real Session startup before
+   changing a default. Keep the existing path for legacy programs until
+   it has equivalent coverage, including rollback.
+
 ## Target order
 
-**PureDarwin first, FreeBSD second.** The next milestone for
-[t256](../../../todo.md) is a protected headless Sophia Session in the
-pinned PureDarwin ARM64 guest under QEMU. macOS hosts the guest and runs
-the [regression tests](#test-the-supervisor). Run Linux comparisons throughout
-the port. Keep Bubblewrap as the Linux default until its replacement
-qualifies. A failed launch must never retry with weaker protection.
+**PureDarwin first, FreeBSD second.** Use macOS for host regressions
+and keep Linux comparisons running throughout. Keep the guest trial
+separate from the physical desktop and the platform application adapter.
 
-1. **PureDarwin.** Keep the [native sandbox check](#run-the-trial)
-   passing. Resolve the compiler and process information requirements
-   before admitting a protected client. Repeat the
-   [headless layout test](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#headless-wm-layout-on-macos)
-   with real Session startup and retirement. Use the existing framebuffer
-   and input demo to bring up a visible desktop, then exercise ordinary
-   X11 applications. The desktop profile belongs in its own repository.
-2. **FreeBSD.** Repeat the same admission, layout and revocation tests in
-   the disposable VM on Crunch. Evaluate Capsicum against those requirements
-   before selecting a launcher. Keep the physical installation detached.
-3. **Linux.** Replace Bubblewrap across all protected roles. Qualify
-   the replacement against the installed launcher, switch the default,
-   verify rollback and then remove the Bubblewrap dependency.
+1. **PureDarwin.** Use the full ARM64 guest under QEMU. Preserve the
+   stock refusal and development-kernel positive case. Investigate
+   enforceable stock launch options separately. Keep the desktop profile
+   in its own repository.
+2. **FreeBSD.** Test a descriptor-based Capsicum launch in the disposable
+   VM on Crunch. Keep the physical installation detached.
+3. **Linux.** Retain Bubblewrap until all protected roles qualify on the
+   installed system. Verify recovery and rollback before removing it.
 4. **macOS.** Defer AppKit until after the two native ports. Run Sophia
-   as a windowed or full-screen application in the user's existing session.
-   Keep the window and input adapter separate from the shared Darwin code.
+   as an application in the existing session.
 
 ## Shared launch requirements
 
@@ -90,24 +114,21 @@ Test a native implementation in the
 enforce the requested policy. Repeat the same positive and negative
 controls on the pinned guest before enabling a role there.
 
-**Linux.** Use Bubblewrap as the control. Procage is a candidate.
+**Linux.** Use Bubblewrap as the control. The earlier Procage comparison
+measured the cost of reproducing path grants.
 The [private stream trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#wm-resources-over-a-private-stream)
 still needs an exact read grant for the policy file (`fs-literal`) and
 trust-handoff protection that holds after spawn (`hd-trust-handoff`).
 A named socket also needs `ipc-unix-sockets`. Reject approximations.
 Verify checkpoint replacement, authentication, revocation and cleanup
-through both launchers on the deployed kernel. Cover device, lock,
+against the control on the deployed kernel. Cover device, lock,
 portal and application roles as well as the WM. Test installed login,
 recovery and rollback before removing the old launcher.
 
-**FreeBSD.** Follow [Procage issue 6](https://github.com/hupe1980/procage/issues/6).
-Start with the FreeBSD 15.2 VM and a small Capsicum feasibility test.
-Check executable loading, access to the intended socket and files, and
-child lifetime. Agree on scope before a pull request. If upstream declines,
-we can carry a separate backend in the fork under the
-[project license](https://github.com/hupe1980/procage/blob/v0.17.1/LICENSE-MIT),
-retaining the notices. That choice makes us responsible for updates,
-platform tests and security maintenance.
+**FreeBSD.** The [upstream discussion](https://github.com/hupe1980/procage/issues/6#issuecomment-8212762647)
+informs the trial. Test executable loading and the two inherited streams
+first. Check access denials and child lifetime before considering an adapter.
+The trial does not depend on a Procage port.
 
 ## Run the trial
 

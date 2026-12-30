@@ -41,6 +41,7 @@ code, and accepting a design does not qualify a release.
 
 | Record | Status | Scope |
 | --- | --- | --- |
+| [9P resources and host containment](../decisions/avnxhod5-give-components-a-9p-namespace-and-enforce-isolation-on-the-host.md) | Accepted 2026-12-30 | Session grants desktop resources. The host enforces process isolation. |
 | [Operator and agent principals](../decisions/ko9z3np7-enroll-operator-and-agent-principals-under-local-control.md) | Accepted 2026-12-20 | The owner controls identity locally. Factotum verifies credentials and Session grants access. Admission remains a design target. |
 | [Independent shell components](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md) | Accepted 2026-12-17 | Select up to one bar, launcher and dock, or one descriptor client. The [ownership audit](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md) covers role negotiation, retry and replacement. Physical acceptance remains separate. |
 | [Desktop readiness](../decisions/adr0001-separate-desktop-readiness-from-application-proofs.md) | Accepted, recorded retrospectively | Application acceptance has a separate lifecycle. |
