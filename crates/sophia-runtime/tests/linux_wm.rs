@@ -6,7 +6,7 @@ use sophia_runtime::{
 };
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -100,6 +100,14 @@ fn direct_child_denials_cancellation_and_exit() {
             .unwrap()
             .success()
     );
+    // A group-writable image must fail even inside our private directory.
+    // Set both modes explicitly so the host's umask cannot select the case.
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o770)).unwrap();
+    let mut rejected = ProcessSupervisor::new(WM, spec(&program));
+    let (_relay, channel) = LaunchChannel::reserve(1).unwrap();
+    assert!(rejected.start_with_private_role(channel).is_err());
+    assert_eq!(rejected.child_id(), None);
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
     // An ordinary dup lacks CLOEXEC. If the pre-exec sweep is missing,
     // this descriptor would carry ambient access through the sandbox.
     let _unrelated = rustix::io::dup(fs::File::open(&other).unwrap()).unwrap();

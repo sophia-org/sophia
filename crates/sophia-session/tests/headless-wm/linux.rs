@@ -26,8 +26,11 @@ mod interactive;
 mod launch;
 
 fn spec(program: &Path) -> ProcessLaunchSpec {
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap();
-    wm_launch(program, domain)
+    wm_launch(program, bubblewrap_domain())
+}
+
+fn bubblewrap_domain() -> ProtectionDomainSpec {
+    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap()
 }
 
 fn wm_launch(program: &Path, domain: ProtectionDomainSpec) -> ProcessLaunchSpec {
@@ -66,31 +69,27 @@ fn a_private_wm_stream_cannot_gain_a_second_resource_or_an_issuer() {
 #[test]
 #[ignore = "requires a paired private WM, profile and action on Linux"]
 fn a_private_wm_recovers_over_bubblewrap() {
-    recover(ProtectionBackendKind::Bubblewrap);
+    recover(bubblewrap_domain(), ProtectionBackendKind::Bubblewrap);
 }
 
 #[cfg(feature = "experimental-linux-wm")]
 #[test]
 #[ignore = "requires a private WM, profile, action and the Linux comparison host"]
 fn native_linux_matches_bubblewrap() {
-    let native = recover(ProtectionBackendKind::LinuxWmProbe);
-    let control = recover(ProtectionBackendKind::Bubblewrap);
+    let native = recover(
+        ProtectionDomainSpec::linux_wm_probe(),
+        ProtectionBackendKind::LinuxWmProbe,
+    );
+    let control = recover(bubblewrap_domain(), ProtectionBackendKind::Bubblewrap);
     assert!(native == control, "different frames across launchers");
 }
 
-fn recover(backend: ProtectionBackendKind) -> (Vec<u8>, Vec<u8>) {
+fn recover(domain: ProtectionDomainSpec, backend: ProtectionBackendKind) -> (Vec<u8>, Vec<u8>) {
     use sophia_config::{
         ConfigGeneration, DesktopAuthority, DesktopProfileActivationKey, desktop_profile_fragment,
         load_prepared_desktop_profile,
     };
     eprintln!("WM backend {backend:?}");
-    let domain = match backend {
-        ProtectionBackendKind::Bubblewrap => {
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap()
-        }
-        #[cfg(feature = "experimental-linux-wm")]
-        ProtectionBackendKind::LinuxWmProbe => ProtectionDomainSpec::linux_wm_probe(),
-    };
     let profile = PathBuf::from(std::env::var_os("SOPHIA_PRIVATE_PROFILE").unwrap());
     let action = std::env::var("SOPHIA_PRIVATE_ACTION").unwrap();
     let prepared =
