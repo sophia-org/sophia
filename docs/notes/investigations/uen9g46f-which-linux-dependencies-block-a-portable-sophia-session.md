@@ -1432,13 +1432,40 @@ installed Session accepted the policy, the user's configuration
 and the launch arguments in its prepared environment. These checks
 opened no display and exercised no physical login.
 
+### Physical login through greetd on the x13
+
+2026-12-30. The user logged into `niltempus-1d8cf31a1169207de2b7`
+through greetd on tty7 and reported from the new desktop. The
+guard armed before graphics takeover. Session committed
+one output, the built-in eDP-1. The live process arguments selected
+`--wm-launch=native` and `--wm-transport=9p2000.L`. Session was the
+WM's direct parent. The recorded process digest matched the packaged
+private executable. Lom and Bemenu negotiated revision 10. Kleis and
+the authenticator were ready. All three shell processes still ran
+under Bubblewrap.
+
+Bemenu presented two openings. The first WM replacement reached
+epoch 2 with the same executable and profile. The journal reported
+`preserved_layout=true` with one surface on both sides of the restart.
+A second Kitty then started. The last transaction before the next
+replacement counted two surfaces, as did the first after it.
+Hagia reached epoch 3 and again reported a preserved layout. Both
+Kitty processes kept their original PIDs, and the user reported
+that the layout and typing looked right.
+
+Kleis covered the sole active output and the user unlocked it on
+the first attempt. Both terminals remained open. At this point the
+session was still running. A rejected attempt, ordinary logout and
+second login remain to be checked on this installed release.
+
 ### Current resumption
 
 The experimental switch affects the WM only. Other roles still use
 their existing launchers. The user and build must remain trusted.
 The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
-still need an attended run on hardware. The physical trial used a
-text login. Both private launchers refuse live profile reload.
+now include an attended native start. The earlier paired physical
+comparison used a text login. Both private launchers refuse live
+profile reload.
 WSL's read-only X socket directory blocked the
 whole-Session test there. An outer sandbox hid the root ownership of
 PAM configuration, so the check moved to native Void without relaxing
