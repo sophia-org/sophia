@@ -336,8 +336,7 @@ could not install the profile. A protected launch still needs the
 
 ## Test a program grant in PureDarwin
 
-Use the local PureDarwin branch `sandbox/strict-program-grant` at
-`7b8e8df`. Follow the [ARM64 build steps](#test-process-information-in-puredarwin)
+Use PureDarwin `sandbox/native-grant` at `b6c30b34`. Follow the [ARM64 build steps](#test-process-information-in-puredarwin)
 and set `PD` and `KC` as above. Cache the
 [Procage profile example](#compare-the-puredarwin-compilers) on the
 Mini. From the Sophia root run both commands.
@@ -349,8 +348,8 @@ tools/darwin/run program-check "$PD" "$KC"
 
 The first boot must accept version 6, refuse version 14 and decline
 to run the command when the kernel ignores a native grant request.
-The second boot repeats the earlier suites, compiles the unchanged
-channel policy and checks its default refusal. The guest launches
+The second boot repeats the earlier suites, compiles the native channel
+policy and checks its default refusal. The guest launches
 a private copy of the test with `sandbox-exec -G`. Require the grant
 to follow the installed profile across a fork. Verify isolation from
 a second installation, case and normalization variants, a replacement
@@ -364,9 +363,12 @@ separate from Procage launcher admission.
 
 ## Test the Rust launcher in PureDarwin
 
-On the Mini, set `PD` to PureDarwin branch `sandbox/single-program`
-at `5fce239` and `PROCAGE` to Procage branch `darwin/native-program-probe`
-at `87fee2f`. Use the [ARM64 build steps](#test-process-information-in-puredarwin)
+On the Mini, set `PD` to [PureDarwin](https://github.com/greenm01/PureDarwin/tree/b6c30b345ae1c0e70d6a59aa2a13de04e3d4dd74)
+branch `sandbox/native-grant` at `b6c30b34` and `PROCAGE` to
+[Procage](https://github.com/greenm01/procage/tree/95702b79db470d9f5daeb49ca46cb712ced1c9d3)
+branch `darwin/native-grant` at `95702b79`. Keep the two revisions
+together. See the [review branches](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-program-filter-and-review-branches)
+for the reason. Use the [ARM64 build steps](#test-process-information-in-puredarwin)
 to build the kernel collection and set `KC` to its path. From the Sophia
 root, cache the dependencies once and run all three checks.
 
@@ -381,8 +383,11 @@ tools/darwin/run program-check "$PD" "$KC"
 ```
 
 The runner builds offline, links the strict compiler from `PD` and
-compares the guest policy with the released Procage example byte for
-byte. The pinned kernel must refuse the launch and both streams must
+compares the guest policy byte for byte against a reference built
+from the released Procage example. Only two lines change. The guest
+uses `(program-file)` for the executable and decimal `2147578994` for
+the ioctl request. Require exactly one of each reference rule.
+The pinned kernel must refuse the launch and both streams must
 close. The development kernel must enforce two separate launches.
 Each child checks its descriptors and uses both streams. Require
 `fork` and `posix_spawn` to fail before and after grant retirement.
@@ -410,8 +415,7 @@ with `0x89a0`, including the owned ring. It must never retry at a lower
 revision.
 
 Build the guest owner separately with the [development kernel and
-compiler](#test-the-rust-launcher-in-puredarwin) and Procage fork
-`2c8188c`. Set `OUT` to an absolute temporary directory.
+compiler and matching Procage fork](#test-the-rust-launcher-in-puredarwin). Set `OUT` to an absolute temporary directory.
 
 ```sh
 export LIBRARY_PATH="$(brew --prefix libxkbcommon)/lib"
@@ -451,10 +455,9 @@ and drives its queue alongside the owner. Keep polling after a failure or
 a stop. Wait for `ready()` before handing the slot to a replacement.
 The owner makes no retry decision.
 
-On the Mini, use the same `PD` and `KC` as the
+On the Mini, use the same `PD`, `PROCAGE` and `KC` as the
 [Rust launcher check](#test-the-rust-launcher-in-puredarwin).
-Set `PROCAGE` to the [development fork](https://github.com/greenm01/procage/tree/245069a4a4c736250c60ecf3fc2222f3b566f8d1)
-at `245069a` and `BUNDLE` to the verified
+Set `BUNDLE` to the verified
 [full ARM64 bundle](../../puredarwin-vm.md#full-arm64-image).
 Use a fresh absolute directory for `OUT`. Run from the Sophia root.
 

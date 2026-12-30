@@ -983,3 +983,73 @@ libraries, native EGL and panel transfers.
 This covers one headless slot. It does not serve system facts, choose
 a restart policy, authenticate a second audience or run a desktop.
 The guest still requires the development compiler and kernel.
+
+## Native program filter and review branches
+
+On December 29, 2026, PureDarwin upstream
+[`7994837c`](https://github.com/PureDarwin/PureDarwin/tree/7994837cbef3cdc4bede955d87bfede56094e73b)
+had no changes since `b2385bf` in the Sandbox extension, libsandbox,
+sandbox-exec or sandbox tests. The full image already provides
+libsandbox. The new branch omits the minimal image packaging patch.
+
+The [PureDarwin fork](https://github.com/greenm01/PureDarwin/branches)
+has one compiler-only branch and a series of eight commits. Review
+each row against its parent. Only the first two rows start directly
+at upstream. The signal semantics and the grant interface need design
+review before submission.
+
+| Branch under `sandbox/` | Commit | Parent | Scope |
+| --- | --- | --- | --- |
+| `review-ioctl` | `17e83680` | upstream | Optional hexadecimal ioctl syntax and compiler test |
+| `review-pidinfo` | `4d50852a` | upstream | PID information rules |
+| `review-sysctl` | `dca3d3d3` | pidinfo | Named and numeric sysctl reads |
+| `review-mach` | `b5664954` | sysctl | Global Mach service prefixes |
+| `review-ports` | `79a09508` | mach | Explicit task port denials |
+| `review-modes` | `ac36f984` | ports | Explicit set-ID execution denials |
+| `review-info` | `64a27d6d` | modes | Process information across profiles |
+| `review-signal` | `1def9568` | info | Deny signals to all non-self targets |
+| `native-grant` | `b6c30b34` | signal | Bind and retire a program, optionally prevent child creation |
+
+The compiler-only check produced the same rule for hexadecimal and
+decimal input. The guest now needs only the existing decimal parser.
+The remaining restrictions depend on what the kernel observes when
+the process makes a request. Procage cannot provide them by filtering
+the launch arguments. The [signal results](#strict-channel-profile-in-puredarwin)
+also show a difference from macOS. The guest denies signals to other
+members of the same sandbox under the rule for others.
+
+The [strict compiler](https://github.com/greenm01/PureDarwin/blob/b6c30b345ae1c0e70d6a59aa2a13de04e3d4dd74/src/Libraries/libsandbox/sbpl.c)
+recognizes `(program-file)` in one read and execution rule. It accepts
+no argument. The launcher supplies the opened file at installation.
+The guest test carries its own policy and runs without Procage.
+The rule binds file identity, leaves file contents mutable and does
+not implement a separate mapping policy.
+
+[Procage `95702b79`](https://github.com/greenm01/procage/tree/95702b79db470d9f5daeb49ca46cb712ced1c9d3)
+renders the native filter and decimal ioctl from typed rules under
+`puredarwin-probe`. The macOS renderer keeps the extension token and
+hexadecimal number. Tests compared both plans with and without file
+grants, including paths containing the strings used in these rules.
+
+The [runner](../../../tools/darwin/sandbox_profiles.py) builds its own
+reference from released Procage 0.17.1. It checks each expected rule
+occurs exactly once before changing the two lines. The old compiler
+at `5fce239` with the original profile and the new compiler with the
+native profile produced identical 68,689-byte strict profiles. Both
+had SHA-256 `5777d37e86083c5452c596a85b24d51a8aa6d73544a3ef8038d62b53aeeff161`.
+
+The [launcher checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-rust-launcher-in-puredarwin)
+used the existing ARM64 development kernel from `5fce239`, SHA-256
+`d7ce119b2aeacff9343980a99fde51184618819c8c5e964a4f22d1eadc01b676`.
+The Sandbox kernel implementation is unchanged apart from header
+comments. The unused class name left the shared header. No new kernel
+was built. Both compiler generations passed the eight guest suites.
+The stock kernel refused the unsupported grant. On the full development
+guest, provider replacement, launcher allocation, WM restart, input
+and workspace restoration passed. This is VM evidence only.
+
+[PureDarwin's contribution guide](https://github.com/PureDarwin/PureDarwin/blob/7994837cbef3cdc4bede955d87bfede56094e73b/CONTRIBUTING.md)
+asks new contributors to discuss kernel and library changes first,
+find a maintainer to own the change and write their own issue and PR
+text. These branches contain AI-generated implementation and tests.
+They are for evaluation. No upstream submission has been made.
