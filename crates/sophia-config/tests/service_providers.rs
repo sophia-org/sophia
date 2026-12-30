@@ -132,7 +132,8 @@ fn a_component_may_read_two_services_from_two_providers() {
 
 #[test]
 fn changing_a_service_needs_a_grant_of_its_own() {
-    let provider = "service-provider \"sound\" \"volume\" { executable \"/opt/sound\"; }";
+    let provider = "service-provider \"sound\" \"volume\" { executable \"/opt/sound\"; }
+        service-provider \"net\" \"network\" { executable \"/opt/net\"; }";
     let load = |settings: &str, label: &str| {
         let body = format!("{PROVIDER}\n{provider}\n{}", component("bar", settings));
         session(&body, label).map(|loaded| loaded.components.shell_components[0].clone())
@@ -140,6 +141,8 @@ fn changing_a_service_needs_a_grant_of_its_own() {
     let reads = load("services \"volume\"", "volume-read").unwrap();
     assert_eq!(reads.services, [ServiceName::Volume]);
     assert_eq!(reads.service_actions, [], "denied unless named");
+    let network = load("services \"network\"", "network-read").unwrap();
+    assert_eq!(network.services, [ServiceName::Network]);
     let acts = "services \"volume\"; service-actions \"volume\"";
     assert_eq!(
         load(acts, "volume-act").unwrap().service_actions,
@@ -154,6 +157,10 @@ fn changing_a_service_needs_a_grant_of_its_own() {
         (
             "act-system",
             "services \"system\"; service-actions \"system\"",
+        ),
+        (
+            "act-network",
+            "services \"network\"; service-actions \"network\"",
         ),
         ("act-nothing", "services \"volume\"; service-actions"),
     ] {

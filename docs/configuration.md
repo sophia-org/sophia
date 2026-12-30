@@ -1220,7 +1220,7 @@ session {
 }
 ```
 
-The services are `system`, `battery` and `volume`. Each has its own provider, and
+The services are `system`, `battery`, `volume` and `network`. Each has its own provider, and
 a component may name several. [Service files](sophia-service-files.md#configuration)
 lists the errors that refuse a profile. Sophia ships no provider.
 
@@ -1239,6 +1239,10 @@ shell-component "panel" "bar" {
 The component can then set the level, mute, and choose the default speaker or
 microphone while the screen is unlocked. Session does not check that a click
 caused it.
+
+Reading `network` shows a component whether the computer is connected, by wire or
+Wi-Fi, and how fast data moves. That can suggest what someone is doing. It never
+shows addresses or the name of a network.
 
 A desktop may select a bar and an application launcher independently:
 

@@ -25,6 +25,7 @@ pub enum ServiceName {
     System,
     Battery,
     Volume,
+    Network,
 }
 
 impl ServiceName {
@@ -33,6 +34,7 @@ impl ServiceName {
             Self::System => "system",
             Self::Battery => "battery",
             Self::Volume => "volume",
+            Self::Network => "network",
         }
     }
 }
@@ -62,6 +64,7 @@ fn service(value: Option<&str>) -> Result<ServiceName, DesktopProfileError> {
         Some("system") => Ok(ServiceName::System),
         Some("battery") => Ok(ServiceName::Battery),
         Some("volume") => Ok(ServiceName::Volume),
+        Some("network") => Ok(ServiceName::Network),
         _ => Err(invalid("unknown service")),
     }
 }
