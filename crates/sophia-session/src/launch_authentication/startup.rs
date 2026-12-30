@@ -84,6 +84,8 @@ pub(crate) enum ApplicationStartup {
 pub(crate) struct Startup {
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     pub(crate) wm_stream: Option<sophia_runtime::WmStreamHandoff>,
+    /// For the `network` provider alone.
+    pub(crate) host_network: Option<sophia_runtime::HostNetwork>,
     #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
@@ -199,6 +201,7 @@ impl Startup {
             retain_sheet_authority: false,
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
             wm_stream: None,
+            host_network: None,
             supervisor: Some(supervisor),
             spawning: None,
             lease: None,
@@ -269,6 +272,19 @@ impl Startup {
         startup.grant = Some(grant);
         startup.host_namespace_client = host_namespace_client;
         Ok(startup)
+    }
+
+    fn has_other_companion(&self) -> bool {
+        let other = false;
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+        let other = other || self.wm_stream.is_some();
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        let other = other || self.pull.is_some();
+        other
     }
 
     /// Revoke before cancelling a spawn. Poll until cancellation returns an
@@ -502,9 +518,16 @@ impl Startup {
                 if self.wm_stream.is_some() && self.pull.is_some() {
                     return Err("a WM stream cannot accompany a pixel source".into());
                 }
+                if self.host_network.is_some() && self.has_other_companion() {
+                    return Err("the host network socket cannot accompany another handoff".into());
+                }
                 let channel = launches
                     .take_channel(registration, now)
                     .map_err(|e| format!("role channel: {e:?}"))?;
+                let channel = match self.host_network.take() {
+                    Some(socket) => socket.attach(channel).map_err(|error| error.to_string())?,
+                    None => channel,
+                };
                 #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
                 let channel = match self.wm_stream.take() {
                     Some(stream) => stream.attach(channel).map_err(|error| error.to_string())?,
@@ -624,3 +647,6 @@ impl Startup {
 
 #[path = "../../tests/support/authenticated_role_startup.rs"]
 mod tests;
+
+#[path = "../../tests/support/startup_companions.rs"]
+mod companions;

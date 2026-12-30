@@ -440,6 +440,7 @@ pub(crate) fn spawn_protected_with_io(
             || key == LAUNCH_AUTH_FD_ENV
             || key == "SOPHIA_PIXEL_SOURCE_FD"
             || key == "PROBE_ROLE_FD"
+            || key == SERVICE_HOST_FD_ENV
     }) {
         return Err(ProtectionDomainLaunchError::ReservedEnvironment);
     }
@@ -475,6 +476,19 @@ pub(crate) fn spawn_protected_with_io(
             configured = configured.env(GRANT_ISSUER_FD_ENV, issuer.as_raw_fd().to_string());
         }
         let extra = channel.issuer;
+        // More than one companion was refused above.
+        let extra = if let Some(socket) = channel.host_network {
+            if process != SupervisedProcessKind::ServiceProvider {
+                return Err(ProtectionDomainLaunchError::RoleMismatch {
+                    process,
+                    required: ProtectionDomainRole::ServiceProvider,
+                });
+            }
+            configured = configured.env(SERVICE_HOST_FD_ENV, socket.as_raw_fd().to_string());
+            Some(socket)
+        } else {
+            extra
+        };
         // A source belongs solely to one protected shell. It never has
         // issuer authority or an issuer environment variable.
         #[cfg(all(

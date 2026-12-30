@@ -15,6 +15,8 @@ pub const LAUNCH_AUTH_FD_ENV: &str = "SOPHIA_LAUNCH_AUTH_FD";
 #[cfg(all(target_os = "macos", feature = "procage-headless"))]
 pub const SERVICE_FD_ENV: &str = "SOPHIA_SERVICE_9P_FD";
 pub const GRANT_ISSUER_FD_ENV: &str = "SOPHIA_GRANT_ISSUER_FD";
+/// Names the socket of a [`HostNetwork`] in its provider's environment.
+pub const SERVICE_HOST_FD_ENV: &str = "SOPHIA_SERVICE_HOST_FD";
 
 /// Open a private duplicate of the inherited launch channel. Its descriptor
 /// number is only a locator; the caller must still perform launch authentication.
@@ -34,6 +36,7 @@ pub struct LaunchChannel {
     pub(super) generation: u64,
     pub(super) child: UnixStream,
     pub(super) issuer: Option<OwnedFd>,
+    pub(super) host_network: Option<OwnedFd>,
     #[cfg(any(
         all(target_os = "macos", feature = "procage-headless"),
         all(
@@ -71,9 +74,10 @@ impl PartialEq for LaunchReservation {
 impl Eq for LaunchReservation {}
 
 impl LaunchChannel {
-    /// The issuer, a private role stream and a pixel source share one slot.
+    /// The issuer, a private role stream, a pixel source and the host's network
+    /// socket share one slot.
     pub(crate) fn companion_count(&self) -> usize {
-        let count = usize::from(self.issuer.is_some());
+        let count = usize::from(self.issuer.is_some()) + usize::from(self.host_network.is_some());
         #[cfg(any(
             all(target_os = "macos", feature = "procage-headless"),
             all(
@@ -113,6 +117,7 @@ impl LaunchChannel {
                 generation,
                 child,
                 issuer: None,
+                host_network: None,
                 #[cfg(any(
                     all(target_os = "macos", feature = "procage-headless"),
                     all(
@@ -210,6 +215,40 @@ impl WmStreamHandoff {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         channel.role_stream = Some(self.0);
+        Ok(channel)
+    }
+}
+
+/// A socket that reads the host's interfaces and routes, for one start of the
+/// `network` provider. The provider itself has no network. The socket also gives
+/// addresses, so never attach it to another provider.
+pub struct HostNetwork(OwnedFd);
+
+impl HostNetwork {
+    #[cfg(target_os = "linux")]
+    pub fn open() -> io::Result<Self> {
+        use rustix::net::{AddressFamily, SocketFlags, SocketType, socket_with};
+        let socket = socket_with(
+            AddressFamily::NETLINK,
+            SocketType::RAW,
+            SocketFlags::CLOEXEC,
+            // The default protocol is NETLINK_ROUTE.
+            None,
+        )?;
+        Ok(Self(above_stdio(socket)?))
+    }
+
+    /// Nothing here can yet limit a provider to the few values it needs.
+    #[cfg(not(target_os = "linux"))]
+    pub fn open() -> io::Result<Self> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn attach(self, mut channel: LaunchChannel) -> io::Result<LaunchChannel> {
+        if channel.companion_count() != 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        channel.host_network = Some(self.0);
         Ok(channel)
     }
 }

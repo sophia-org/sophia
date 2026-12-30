@@ -16,7 +16,7 @@ use sophia_runtime::service_files::{
 };
 use sophia_runtime::service_state::{ServiceHealth, ServiceRetry};
 use sophia_runtime::{
-    ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
+    HostNetwork, ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
     ProtectionPath, SOPHIA_SERVICE_9P_SOCKET_ENV, SupervisedProcessKind, SupervisorCommand,
 };
 
@@ -306,6 +306,20 @@ impl ServiceProvider {
                 }
             };
         }
+        // A fresh socket each time, so that no answer meant for an earlier launch waits
+        // in it.
+        let network = match self.name {
+            ServiceName::Network => match HostNetwork::open() {
+                Ok(socket) => Some(socket),
+                Err(error) => {
+                    return match self.failed(&error.to_string(), now) {
+                        Some(delay) => State::Due(now + delay),
+                        None => State::Stopped,
+                    };
+                }
+            },
+            _ => None,
+        };
         let startup = Startup::new(
             ProcessSupervisor::new(process, spec),
             SupervisorCommand::StartProcess {
@@ -321,7 +335,8 @@ impl ServiceProvider {
             now,
         );
         match startup {
-            Ok(startup) => {
+            Ok(mut startup) => {
+                startup.host_network = network;
                 crate::session_println!(
                     "sophia_live_service_provider schema=1 status=launching service={}",
                     self.name.as_str()

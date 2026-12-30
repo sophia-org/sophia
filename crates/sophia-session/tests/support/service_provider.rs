@@ -264,3 +264,28 @@ fn a_volume_provider_waits_for_the_sound_server_and_reaches_only_its_directory()
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The socket also gives the host's addresses, so no other provider may have it.
+#[test]
+fn only_a_network_provider_is_given_the_host_network_socket() {
+    for (name, expected) in [(ServiceName::System, false), (ServiceName::Network, true)] {
+        let mut fixture = Fixture::new(&format!("host-{}", name.as_str()), "/usr/bin/sleep");
+        fixture.provider.name = name;
+        fixture.provider.spec = fixture.provider.spec.clone().arg("30");
+        fixture.until("running", running);
+        let State::Running { child, .. } = &fixture.provider.state else {
+            unreachable!()
+        };
+        let pid = child.supervisor.protection_evidence().unwrap().peer_pid;
+        let environment = std::fs::read(format!("/proc/{pid}/environ")).unwrap();
+        let socket = environment.split(|byte| *byte == 0).find_map(|entry| {
+            let entry = std::str::from_utf8(entry).ok()?;
+            entry.strip_prefix("SOPHIA_SERVICE_HOST_FD=")
+        });
+        assert_eq!(socket.is_some(), expected, "{name:?}");
+        if let Some(socket) = socket {
+            let link = std::fs::read_link(format!("/proc/{pid}/fd/{socket}")).unwrap();
+            assert!(link.to_str().unwrap().starts_with("socket:"));
+        }
+    }
+}

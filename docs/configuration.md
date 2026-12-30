@@ -1242,7 +1242,8 @@ caused it.
 
 Reading `network` shows a component whether the computer is connected, by wire or
 Wi-Fi, and how fast data moves. That can suggest what someone is doing. It never
-shows addresses or the name of a network.
+shows addresses or the name of a network. Only Linux can start its provider
+so far.
 
 A desktop may select a bar and an application launcher independently:
 

@@ -238,3 +238,50 @@ fn a_wm_and_a_pixel_source_cannot_share_a_launch() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn only_a_provider_gets_the_host_network_and_nothing_beside_it() {
+    let program = std::env::current_exe().unwrap();
+    let launch = |role, process, name: Option<&str>, second: bool| {
+        let domain = ProtectionDomainSpec::bubblewrap([role])
+            .unwrap()
+            .path(ProtectionPath::read_only(&program))
+            .unwrap();
+        let mut spec = ProcessLaunchSpec::new(&program).process_group();
+        if let Some(name) = name {
+            spec = spec.env(name, "9");
+        }
+        let (_relay, channel) = LaunchChannel::reserve(1).unwrap();
+        let mut channel = HostNetwork::open().unwrap().attach(channel).unwrap();
+        if second {
+            channel.issuer = Some(std::fs::File::open("/dev/null").unwrap().into());
+        }
+        spawn_protected_with_io(process, &spec, &domain, Some(channel), None, None, None)
+            .map(drop)
+            .unwrap_err()
+    };
+    let provider = ProtectionDomainRole::ServiceProvider;
+    let kind = SupervisedProcessKind::ServiceProvider;
+    assert!(matches!(
+        launch(
+            ProtectionDomainRole::MetadataShell,
+            SupervisedProcessKind::Shell,
+            None,
+            false
+        ),
+        ProtectionDomainLaunchError::RoleMismatch { required, .. } if required == provider
+    ));
+    // The reserved name is refused first, even beside a second companion.
+    assert!(matches!(
+        launch(provider, kind, Some(SERVICE_HOST_FD_ENV), true),
+        ProtectionDomainLaunchError::ReservedEnvironment
+    ));
+    assert!(matches!(
+        launch(provider, kind, None, true),
+        ProtectionDomainLaunchError::Spawn(reason) if reason == "launch channel has multiple companions"
+    ));
+    let (_relay, channel) = LaunchChannel::reserve(2).unwrap();
+    let channel = HostNetwork::open().unwrap().attach(channel).unwrap();
+    assert!(HostNetwork::open().unwrap().attach(channel).is_err());
+}
