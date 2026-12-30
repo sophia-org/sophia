@@ -138,15 +138,31 @@ Still untested:
 | Stage | Work | Exit |
 | --- | --- | --- |
 | 1 | Contract revision 4, layout, golden records, both SDKs | C and Rust decode the same records. Older clients are unchanged |
-| 2 | Session: the grant, the Linux socket and the macOS rule | Only a `network` provider gets the access. A `system` provider is refused it on both hosts |
+| 2 | Session: the grant and the Linux socket. The macOS rule follows | Only a `network` provider gets the access. A `system` provider is refused it on both hosts |
 | 3 | Providers for Linux, macOS and FreeBSD | Real figures in the real sandbox on Linux and macOS, compared with the host's own counters, and in a guest on FreeBSD. Disconnecting shows `none` and causes no false peak |
 | 4 | Lom: a network module | A disposable session shows live figures and hides them when the provider stops |
 
-Linux and macOS are accepted together. FreeBSD's confined launch waits for t256.
+Linux is finished first. macOS follows once Sophia has its own sandbox there:
+the released Procage cannot express the sysctl rule above, and
+[Sophia is replacing it](avnxhod5-give-components-a-9p-namespace-and-enforce-isolation-on-the-host.md).
+Until then a macOS session cannot start this provider. FreeBSD's confined launch
+is separate work. The service, its records and Lom's module stay the same on all
+three.
+
+A launcher that replaces Bubblewrap must keep these limits for this provider,
+each with a test:
+
+- It has no network of its own.
+- It gets one host socket, opened by Session and named by
+  `SOPHIA_SERVICE_HOST_FD`.
+- On that socket it can send, receive, poll, read socket options, and make the
+  `SIOCGIWNAME` and `SIOCETHTOOL` queries that tell Wi-Fi from wired.
+
 Disconnection is tested in a guest or on a spare interface, never by cutting a
 person's connection without asking. The files that start providers are shared
 with t256 work, so stage 2 agrees their ownership first.
 
 ## Acceptance
 
-niltempus accepted this on 2026-12-30.
+niltempus accepted this on 2026-12-30, and on the same day chose to finish Linux
+before macOS. The two were to be accepted together before.
