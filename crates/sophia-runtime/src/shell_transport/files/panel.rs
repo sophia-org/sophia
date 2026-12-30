@@ -52,7 +52,7 @@ pub struct PanelOutput {
 
 /// The launcher must provide the corresponding stream and admission. The
 /// peer cannot turn this on by setting bits in a hello or environment.
-pub struct PanelChannel {
+pub struct PanelChannel<S = UnixStream> {
     pub admission: ClientAdmissionContext,
     pub grant: ContentGrant,
     pub channel: u64,
@@ -60,7 +60,7 @@ pub struct PanelChannel {
     pub outputs: Vec<PanelOutput>,
     pub engine: EngineInstance,
     pub budget: PanelBudget,
-    pub socket: UnixStream,
+    pub socket: S,
     pub report: std::sync::mpsc::SyncSender<PanelFault>,
 }
 
@@ -75,7 +75,7 @@ pub(super) struct Owner {
 }
 
 impl Owner {
-    fn bind(epochs: &ContentEpochRegistry, config: &PanelChannel) -> Result<Self, PanelStop> {
+    fn bind<S>(epochs: &ContentEpochRegistry, config: &PanelChannel<S>) -> Result<Self, PanelStop> {
         let grant = config.grant;
         if epochs.profile(grant) != Some(ContentStoreProfile::Legacy) {
             return Err(PanelStop::Custody(Errno::EACCES));
@@ -193,10 +193,10 @@ impl Owner {
 }
 
 impl ShellFileWire {
-    pub(super) fn start_panel(
+    pub(super) fn start_panel<S: Into<super::export::transfer::Feed>>(
         &mut self,
         epochs: &ContentEpochRegistry,
-        config: PanelChannel,
+        config: PanelChannel<S>,
         now: Instant,
         prepaid: Option<std::sync::Arc<crate::private_transfer::QueueCharge>>,
     ) -> Result<(), PanelStop> {
@@ -219,7 +219,7 @@ impl ShellFileWire {
                 .map_err(PanelStop::Transfer)?,
             wake: self.server.wake(),
             work: Some(owner.work.notifier()),
-            socket: config.socket,
+            socket: config.socket.into(),
             prepaid,
             budget: config.budget,
             store_engine: Some(config.engine),

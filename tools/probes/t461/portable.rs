@@ -9,3 +9,9 @@ mod queue;
 
 #[path = "../../../crates/sophia-runtime/tests/support/private_transfer.rs"]
 mod receiver;
+
+// The private pixel records are portable even when the host has no
+// native intake implementation.
+use sophia_runtime::private_transfer;
+#[path = "../../../crates/sophia-runtime/tests/support/pull_wire.rs"]
+mod pull_wire;

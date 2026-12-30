@@ -9,14 +9,157 @@ tags: [investigation, rendering, portability]
 
 ## Current resumption
 
-On 2026-12-29 the [single-writer result](#one-writer-with-default-socket-settings)
-ruled out the current Unix stream reservation on Crunch. Keep revision
-18 for conformance. The [Linux guest](#protected-copy-slots-in-a-linux-guest)
-passed the native slot, cancellation and last-writer controls. The
-[application workers](#two-active-applications)
-also passed the overlap and quiet deadline checks. Step 6
-still needs a whole-path cost bound on a deployable carrier. No host
-qualifies.
+Use the [stock userspace intake](#stock-userspace-intake-on-crunch)
+for the next [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
+checks. Keep the [stream refusal](#one-writer-with-default-socket-settings)
+and [kernel experiment](#protected-copy-slots-in-a-linux-guest) as
+historical evidence. No host has qualified the private profile.
+
+## Stock userspace intake on Crunch
+
+On 2026-12-30 the window dispatcher and both SDK bar producers exercised
+[the common 9P file](../../sophia-pixel-pull-v1.md) in disposable x86-64
+guests on Crunch. The [runners](../../../tools/probes/t461/README.md#stock-userspace-intake)
+used the stock Void 6.18.71_1 image, no extra module and increased memory
+lock limits inside the guests only. The tests selected private revision
+19 explicitly. No installed grant or SDK default changed.
+
+The roles share discovery, offer, request, ResourceStatus and return.
+Window responses use the per-window file. Shell responses keep their
+place in the single role journal. Each producer receives one fixed
+source, inherited at launch for the bar or sent once on the authenticated
+image channel for the window. The latter must match the discovery read
+on 9P. All per-frame messages go through 9P. Only the trusted Session
+helper receives the private copy request. One full 1920 × 512 image
+takes one job and four positioned reads directly into an unused image.
+There is no full-frame intermediate buffer or per-chunk handoff.
+
+### Applications and shell overlap
+
+Six protected launches authenticated through the application dispatcher.
+The first trial exposed discovery too early. Now the window export waits
+for the first Configure acknowledgment, rejects an earlier attempt and
+hides the old ring and frames files. A new Configure can supersede the
+old serial even when the extent stays the same. The owner checks live
+admission, window, grant and serial again at publication.
+
+| Second offer | Result after the first accepted image |
+| --- | --- |
+| Current | Accepted and returned, with the new Configure serial |
+| Superseded | Copy completed, cancelled status and return, previous image kept |
+| Revoked | Copy completed, no publication or reusable return |
+| Interrupted | Helper stopped, other clients progressed, owner cancelled |
+| Neighbour | Two images accepted and returned while the interrupted helper stayed stopped |
+| Silent | Helper stopped, original two-second limit expired, no publication |
+
+Ten of twelve copies completed. The owner selected eight images for
+display. Eight accepted loans and one cancellation reached a return.
+The other three channels closed without granting reuse. In the last
+replay the owner observed the two-second expiry 8,545 µs late and
+refused publication. During the stop
+the same worker answered a sibling 9P version request. The C and Rust
+shell peers each completed two frames in turn and returned their charges.
+A separately authenticated neighbour used another worker and shared
+application budget. The trial supplies display selection and separate
+role owners. It establishes neither physical presentation nor fairness
+between two drawing clients on one worker.
+
+The application guest capped the enclosing group at 512 MiB and 64 tasks,
+the owner at 256 MiB and 24 tasks and each producer at 32 MiB and six
+tasks, with swap disabled. Each 3,932,160-byte source and each of two
+destinations cost 3,936,256 bytes in the image account. The three charges
+totalled 11,808,768 bytes. Each held reader kept one image charged through
+helper and producer retirement. Each leaf ended empty and each image
+account returned to zero. A supervised fixture handoff and an empty leaf
+cannot prove the absence of external aliases in a general launch.
+
+### Shell checks
+
+The second guest ran each SDK independently under a fresh aggregate
+256 MiB, 32-task limit with swap disabled. Each completed 120 frames
+beside a partial window, 200 beside a stalled peer and 50 beside a busy
+peer. Two retained transactions presented in the fixture and the
+predecessor retired. A frame-two reader verified the bytes after the
+connection and helper exited. The final reader release returned the
+remaining charge. With one real grant and reserved sibling capacity the
+test reached 16 sources per component, 32 across Session and 64 MiB.
+An excess reservation failed. Closing before negotiation recovered the
+unarmed reservation without requiring a replacement.
+
+A separate run killed each SDK child after the twentieth acceptance.
+After helper exit, keeping the source receipt and frame 20 outstanding
+cost 376,832 bytes. Retiring the producer receipt left 188,416 bytes.
+Dropping the last reader restored zero. The shell launcher and renderer
+are fixtures. The real SDK producers exercised the shell transport.
+Both SDKs checked both roles' records against the same examples. The
+protected window program was a Rust test client.
+
+### What the backing controls establish
+
+| Requirement | Passing controls in the stock guest | Still required for host admission |
+| --- | --- | --- |
+| SIZE_FIXED | Fixed source and two size-sealed destinations. One byte short failed before admission. | Enforce all grants, replacements, source aliases and helper inventory in the ordinary launcher. |
+| PAGES_FIXED | Preallocated, locked and registered destinations. An unregistered destination failed setup. | Qualify residency and all mapping rights through teardown under host pressure. |
+| READ_CANNOT_FAULT | The owner reads a private, read-only mapping. A held image refused reuse. Source rewrites and hole punching left accepted bytes intact. | Verify isolation and final alias lifetime for ordinary same-user launches. Audit every display read under pressure. |
+| PEER_CANNOT_BLOCK | A stopped helper left a neighbour runnable. Timeout or cancellation withheld the new image. Injected short reads and expiry failed the job. | Bound launcher work and fault delays, including a stuck helper, abandoned debt and all replacement attempts. |
+
+The helper has one outstanding job, disables write access before reporting
+completion and cannot authorize publication. The owner checks the report
+and keeps uncertain work charged. Reaping the helper and retiring the
+producer are separate events. The rewrite test exercised concurrent source
+mutation. It did not establish all possible fault timings. No other OS
+has run the native intake checks. The 33 portable checks passed on
+arm64 macOS and x86-64 Linux. They include both record examples and
+the stale-identity and legacy-profile refusals.
+
+### Receiver CPU samples
+
+These earlier receiver-only samples predate the joined application file.
+Each row used 120 warm frames and 2,000 measured frames at width 1920.
+Values are microseconds of CPU per measured frame. Revision 10 counts
+its ring worker. Pull counts the dispatch-through-publication owner
+thread and the helper group. Neither column measures end-to-end 9P,
+client drawing or physical display latency.
+
+| Height | Pacing | Revision 10 | Pull |
+| ---: | --- | ---: | ---: |
+| 24 | Burst | 19.701 | 52.226 |
+| 24 | 60 Hz | 31.895 | 113.071 |
+| 512 | Burst | 417.991 | 809.199 |
+| 512 | 60 Hz | 486.975 | 1068.085 |
+
+All 8,000 measured pull images matched. The paced samples had zero
+missed deadlines. Each of four one-second idle observations recorded
+zero readiness wakes and zero helper CPU. Pull used more CPU in all four
+samples. The seven baseline workload checks included the 960-offer mixed
+settlement run. Its slot-generation and cancellation cases still need
+equivalent tests on the one-loan protocol. These measurements establish
+no parity claim.
+
+### Reproduction inputs
+
+The shared profile is at Sophia `b04db9107`, C SDK `8dee2651` and Rust
+SDK `32aa5d49`. The Sophia implementation and guest scripts accompany
+this entry. The guest executables had the following SHA-256 digests.
+
+```text
+5de45ea643d3c3fe73913c527dabcdd65767abe2ba5370988d82c76d6ccba448  pull-c
+0411390e6077a9a32e5e88c54bed0747a25f5bc1136b6186c9bc05c0610b2bdf  pull-rs
+b369582346b907f520b27f973b25ea0f2fa7e609e25a6091878074bc1f468140  sophia-intake
+```
+
+The retained Crunch transcripts under `source461/pull461` have these
+SHA-256 digests. Each runner checks its own guest transcript. New logs
+will differ in process IDs and timestamps.
+
+```text
+69668ff8e6ae11ad512983067f21710ddcc279ecaf8046f6ace8989b25401f6f  joint-stock.log
+d881c3afb2f80c08f65de0e08e9e53f127043a26e2daa2464271a9ad67a04ba5  shell-final.log
+83fbe0cb2d430b4fb3d04d200d1a449683070cc5d1c130f9c4aaf7051c7659a2  rt-stock.log
+eb9b813c3945cff3d3c0de3017dee695a48f7a28f3136ad13b87c7999edfd75d  ring.log
+e3a446f90b90d69fc76f086f660c4e1eb076c9724e72a404723cb6e66d8eb3cd  24.log
+a56c63346b963b771d885e8408f020acb6da500320ef348b71611b9c6dc0224b  512.log
+```
 
 ## Question
 

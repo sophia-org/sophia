@@ -15,6 +15,7 @@ wins when prose disagrees.
   read-only 9P inspection and shows how to test a change on a disposable desktop.
 
 - [GPU panel over 9P](panel-sheet.md) explains the deployed single-output bar, copy ownership, diagnosis and recovery.
+- [One 9P pixel file](sophia-pixel-pull-v1.md) binds application windows and [revision 19 components](sophia-shell-pull-v1.md) to the same private intake and release records.
 - [Retained frames for revision 18](sophia-shell-transfer-frames-v1.md) adds an explicit frame profile for accepted CPU resources.
 - [Shell transfers into Session storage](sophia-shell-transfer-v1.md) defines the revision 18 bar profile and the conditions for admission.
 - [Shared pixel memory contract](sophia-shared-pixel-memory.md): accepted, version 1, not enabled on any host; storage guarantees a host must prove, the pixel ring's grant, publication, copy, release and limits.

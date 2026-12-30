@@ -89,12 +89,16 @@ impl Application {
         application
     }
 
-    fn ask(&mut self, kind: u8, body: &[u8]) -> Answer {
+    fn send(&mut self, kind: u8, body: &[u8]) {
         let mut frame = (7 + body.len() as u32).to_le_bytes().to_vec();
         frame.push(kind);
         frame.extend(if kind == 100 { u16::MAX } else { 1 }.to_le_bytes());
         frame.extend(body);
         self.wire.receive(&mut self.files, &frame).unwrap();
+    }
+
+    fn ask(&mut self, kind: u8, body: &[u8]) -> Answer {
+        self.send(kind, body);
         let reply = self.wire.output().to_vec();
         self.wire.sent(reply.len());
         let size = u32::from_le_bytes(reply[..4].try_into().unwrap()) as usize;
@@ -252,3 +256,7 @@ fn a_reset_drops_an_open_window_the_keymap_and_an_unread_answer() {
     assert!(client.windows.is_empty() && client.replies.is_empty());
     assert!(client.keymap.is_none() && !client.app_open && !client.creating);
 }
+
+#[cfg(feature = "test-support")]
+#[path = "window_pull.rs"]
+mod pull;

@@ -15,13 +15,23 @@ use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 
 pub(in crate::shell_transport::files) struct Pending {
-    listening: Listening,
+    listening: Binding,
     expected: PolicyPeerIdentity,
     #[cfg(feature = "experimental-resident-transfer")]
     observation: Option<(PanelSetup, bool)>,
     grant: ContentGrant,
     budget: PanelBudget,
     report: SyncSender<PanelFault>,
+}
+
+enum Binding {
+    Stream(Listening),
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    Pull(Box<crate::private_transfer::PullPanel>),
 }
 
 pub(in crate::shell_transport) struct Listening {
@@ -126,6 +136,47 @@ impl ShellComponentTransport {
         Ok(setup)
     }
 
+    /// Bind only the pre-launched source. No producer-facing pixel socket.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    pub fn arm_panel_pull(
+        &mut self,
+        budget: PanelBudget,
+        report: SyncSender<PanelFault>,
+        lane: crate::private_transfer::PullPanel,
+    ) -> Result<(), ShellTransportError> {
+        let refused = || ShellTransportError::WrongContentGrant;
+        let grant = self.content_grant().ok_or_else(refused)?;
+        if !crate::shell_transport::negotiation_panel::pull_profile(self.capabilities)
+            || !self.authentication_required
+            || self.peer_closed
+            || lane.grant.scope.connection != grant.connection_epoch
+            || lane.grant.scope.grant != grant.content_grant_epoch
+        {
+            return Err(refused());
+        }
+        let expected = self.endpoint.active_peer().ok_or_else(refused)?;
+        if !lane.matches(expected.pid, &budget) {
+            return Err(refused());
+        }
+        let wire = self.wire.as_mut().ok_or_else(refused)?;
+        if wire.image.is_some() || wire.panel.is_some() || wire.listener.is_some() {
+            return Err(refused());
+        }
+        wire.listener = Some(Pending {
+            listening: Binding::Pull(Box::new(lane)),
+            expected,
+            observation: None,
+            grant,
+            budget,
+            report,
+        });
+        Ok(())
+    }
+
     /// Arm the selected, authenticated connection before publishing output
     /// facts. A normal welcome cannot open a second socket.
     pub fn arm_panel_stream(
@@ -135,6 +186,7 @@ impl ShellComponentTransport {
     ) -> Result<(), ShellTransportError> {
         let refused = || ShellTransportError::WrongContentGrant;
         if !crate::shell_transport::negotiation_panel::transfer_profile(self.capabilities)
+            || crate::shell_transport::negotiation_panel::pull_profile(self.capabilities)
             || !self.authentication_required
             || self.peer_closed
         {
@@ -155,7 +207,7 @@ impl ShellComponentTransport {
         };
         let listening = Listening::bind(path, &budget.bytes)?;
         let pending = Pending {
-            listening,
+            listening: Binding::Stream(listening),
             expected,
             #[cfg(feature = "experimental-resident-transfer")]
             observation: None,
@@ -189,7 +241,46 @@ impl ShellFileWire {
             return Ok(());
         }
         let pending = self.listener.take().ok_or_else(refused)?;
-        let accepted = pending.listening.accept()?;
+        let listening = match pending.listening {
+            Binding::Stream(listening) => listening,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer"
+            ))]
+            Binding::Pull(pull) => {
+                if !pull.matches(pending.expected.pid, &pending.budget) {
+                    return Err(refused());
+                }
+                let [p] = panels.as_slice() else {
+                    return Err(refused());
+                };
+                let admission = self
+                    .server
+                    .export()
+                    .admission_context()
+                    .ok_or_else(refused)?;
+                let config = PanelChannel {
+                    grant: pending.grant,
+                    admission,
+                    channel: pending.grant.content_grant_epoch,
+                    topology: store.facts_generation(),
+                    outputs: vec![PanelOutput {
+                        output: p.output,
+                        allocation: p.allocation,
+                        target: SurfaceId::new(0, 1),
+                    }],
+                    engine: EngineInstance::next().ok_or_else(refused)?,
+                    budget: pending.budget,
+                    report: pending.report,
+                    socket: super::super::export::transfer::Feed::Pull(pull),
+                };
+                return self
+                    .start_panel(epochs, config, Instant::now(), None)
+                    .map_err(|_| refused());
+            }
+        };
+        let accepted = listening.accept()?;
         #[cfg(feature = "experimental-resident-transfer")]
         sophia_linux_peer::byte_stream::verify(accepted.socket.as_fd()).map_err(io)?;
         let cred =

@@ -27,6 +27,15 @@ pub struct ImageBudget(
 );
 
 impl ImageBudget {
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    pub(crate) fn same_account(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && self.0.iter().zip(&other.0).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+
     pub fn new(limit: u64) -> Self {
         Self(
             Vec::new(),

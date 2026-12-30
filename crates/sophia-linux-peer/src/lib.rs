@@ -38,6 +38,12 @@ pub mod queue_test;
 mod resident_pixels;
 #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
 pub use resident_pixels::PinFailure;
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_arch = "x86_64",
+    target_os = "linux"
+))]
+pub use resident_pixels::intake;
 #[cfg(feature = "experimental-resident-transfer")]
 pub use resident_pixels::{ResidentPixels, ResidentReserveError};
 mod producer_ring;

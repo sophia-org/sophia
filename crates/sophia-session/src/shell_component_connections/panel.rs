@@ -71,6 +71,14 @@ fn registration_detail(result: Result<(), sophia_runtime::private_transfer::Fail
 
 #[derive(Default)]
 pub(super) struct Trial {
+    #[cfg(all(
+        test,
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub(super) pull: Option<sophia_runtime::private_transfer::PullPanel>,
     #[cfg(all(test, feature = "experimental-native-frame-transaction"))]
     pub(super) retained: bool,
     cause: Option<&'static str>,
@@ -271,6 +279,18 @@ impl Connection {
         {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let budget = self.panel_budget.clone();
+            #[cfg(all(
+                test,
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            if let Some(pull) = trial.pull.take() {
+                self.transport.arm_panel_pull(budget, tx, pull)?;
+                trial.reports = Some(rx);
+                return Ok(());
+            }
             #[cfg(not(feature = "experimental-resident-transfer"))]
             let armed = self.transport.arm_panel_stream(budget, tx);
             #[cfg(feature = "experimental-resident-transfer")]
@@ -357,4 +377,4 @@ impl Connection {
 }
 
 #[path = "../../tests/support/private_panel_link.rs"]
-mod tests;
+pub(crate) mod tests;

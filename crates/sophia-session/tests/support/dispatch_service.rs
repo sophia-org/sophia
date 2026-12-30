@@ -4,8 +4,11 @@
 #![cfg(test)]
 use super::*;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+#[cfg(t461_pull)]
+use slot::Key;
 use sophia_runtime::{EndpointGrantLease, WindowImageRef};
 use std::os::fd::OwnedFd;
+#[cfg(not(t461_pull))]
 use t461_slot::{COPYING, Key, STATUS};
 
 pub(in crate::namespace_launch) struct Signals {
@@ -32,6 +35,10 @@ pub(in crate::namespace_launch) fn setup(
     pid: u32,
     deadline: Instant,
 ) -> (ApplicationWindows, Signals) {
+    #[cfg(t461_pull)]
+    {
+        host.grant = host.grant.with_pull();
+    }
     let (links, linked) = mpsc::channel();
     let (revoke, requested) = mpsc::channel();
     let (done, finished) = mpsc::channel();
@@ -79,6 +86,7 @@ impl Setup {
             deadline: start.deadline,
             revoke: start.revoke,
             done: start.done,
+            #[cfg(not(t461_pull))]
             device: io::stdin(),
             queue: WindowImageQueue::new(start.engine),
             case: start.launch.case,
@@ -100,6 +108,9 @@ pub(in crate::namespace_launch) fn check_live(pidfd: &OwnedFd) {
 // nor a pixel grant. Both observations surround the whole exchange.
 pub(in crate::namespace_launch) fn check_sibling(key: Key, directory: &std::path::Path) {
     use sophia_9p_client::pipeline::{Pipeline, PipelineLimits};
+    #[cfg(t461_pull)]
+    key.check_held();
+    #[cfg(not(t461_pull))]
     assert_eq!(key.control(STATUS), COPYING);
     let names = sophia_namespace_client::Namespace::open(directory).unwrap();
     let stream = names.connect("roles/application").unwrap();
@@ -109,7 +120,16 @@ pub(in crate::namespace_launch) fn check_sibling(key: Key, directory: &std::path
         Duration::from_millis(500),
     )
     .unwrap();
+    #[cfg(t461_pull)]
+    key.check_held();
+    #[cfg(not(t461_pull))]
     assert_eq!(key.control(STATUS), COPYING);
+    #[cfg(t461_pull)]
+    println!(
+        "pull sibling epoch={} before=stopped version=9P2000.L after=stopped",
+        key.1
+    );
+    #[cfg(not(t461_pull))]
     println!(
         "slot sibling epoch={} before=copying version=9P2000.L after=copying",
         key.1
@@ -136,6 +156,7 @@ pub(in crate::namespace_launch) struct Service {
     deadline: Instant,
     revoke: mpsc::Sender<Option<Key>>,
     done: mpsc::Sender<WindowImageRef>,
+    #[cfg(not(t461_pull))]
     device: io::Stdin,
     queue: WindowImageQueue,
     case: Case,
@@ -164,7 +185,14 @@ impl Service {
         }
         let mut fds = self.live.poll_fds();
         match self.phase {
+            #[cfg(t461_pull)]
+            Phase::Receiving => {
+                let lane = self.lane.as_ref().unwrap();
+                fds.extend(lane.driver.interest(&lane.rx));
+            }
+            #[cfg(not(t461_pull))]
             Phase::Receiving => fds.push(PollFd::new(&self.device, slot::interests(self.case))),
+            #[cfg(not(t461_pull))]
             Phase::Marker => fds.push(PollFd::new(
                 self.lane.as_ref().unwrap().driver.marker(),
                 PollFlags::IN,
@@ -246,6 +274,12 @@ impl Service {
                         trial.publish(lane, &mut self.queue),
                         Err(Refused::Configure)
                     );
+                    #[cfg(t461_pull)]
+                    lane.driver.settle(
+                        &mut trial,
+                        lane.scope,
+                        sophia_protocol::ContentReason::Cancelled,
+                    );
                     self.phase = Phase::Marker;
                 } else {
                     lane.receive(&mut trial, 4, 2);
@@ -271,6 +305,12 @@ impl Service {
                     }
                     slot::Turn::Complete if lane.serial == 1 => {
                         trial.publish(lane, &mut self.queue).unwrap();
+                        #[cfg(t461_pull)]
+                        lane.driver.settle(
+                            &mut trial,
+                            lane.scope,
+                            sophia_protocol::ContentReason::None,
+                        );
                         let previous = self.queue.use_next(surface, true).unwrap().image;
                         self.queue.shown(previous.id()).unwrap();
                         self.previous = Some(previous);
@@ -284,6 +324,12 @@ impl Service {
                         trial.check(4).unwrap();
                         if self.case.replaces() {
                             trial.publish(lane, &mut self.queue).unwrap();
+                            #[cfg(t461_pull)]
+                            lane.driver.settle(
+                                &mut trial,
+                                lane.scope,
+                                sophia_protocol::ContentReason::None,
+                            );
                             let next = self.queue.use_next(surface, true).unwrap().image;
                             assert_eq!(next.bytes(), picture(2));
                             self.queue.shown(next.id()).unwrap();
@@ -304,7 +350,11 @@ impl Service {
                 }
             }
             Phase::Marker => {
-                if self.lane.as_ref().unwrap().driver.child_ready() {
+                #[cfg(t461_pull)]
+                let done = slot::Driver::drained(&mut trial);
+                #[cfg(not(t461_pull))]
+                let done = self.lane.as_ref().unwrap().driver.child_ready();
+                if done {
                     trial.check(4).unwrap();
                     self.phase = Phase::Revoking;
                     self.revoke.send(None).unwrap();

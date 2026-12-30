@@ -40,6 +40,7 @@ print(lib)' "$1" <"$tmp/build"
 }
 runtime=$(artifact sophia_runtime)
 protocol=$(artifact sophia_protocol)
+core=$(artifact sophia_9p)
 set -- rustc
 if [ -n "$target" ]; then
     # Cross builds put host proc macros outside the target directory.
@@ -48,7 +49,7 @@ if [ -n "$target" ]; then
 fi
 "$@" --edition=2024 -D warnings --test tools/probes/t461/portable.rs \
     -L dependency="$(dirname "$runtime")/deps" --extern "sophia_runtime=$runtime" --extern "sophia_protocol=$protocol" \
-    -o "$tmp/check"
+    --extern "sophia_9p=$core" -o "$tmp/check"
 if [ -n "$out" ]; then
     # Use a new output path. Never overwrite a previous receipt's executable.
     (set -C; cat "$tmp/check" >"$out")
@@ -60,4 +61,4 @@ if ! "$tmp/check" >"$tmp/results"; then
     exit 1
 fi
 cat "$tmp/results"
-grep -q '^test result: ok\. 31 passed; 0 failed; 0 ignored;' "$tmp/results"
+grep -q '^test result: ok\. 33 passed; 0 failed; 0 ignored;' "$tmp/results"

@@ -262,7 +262,7 @@ impl ShellFileWire {
         if let Some((fd, _)) = self.export().transfer_interest() {
             visit(
                 ShellPollRole::ImageSocket,
-                rustix::event::PollFd::new(fd, rustix::event::PollFlags::IN),
+                rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN),
             );
         }
         #[cfg(feature = "experimental-panel-transfer")]

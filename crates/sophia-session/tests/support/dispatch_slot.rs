@@ -4,6 +4,7 @@
 #![cfg(test)]
 use super::*;
 use sophia_protocol::pixel_ring::Epochs;
+use sophia_runtime::private_transfer::Input;
 use sophia_runtime::{
     WindowImageRef,
     image_budget::ImageBudget,

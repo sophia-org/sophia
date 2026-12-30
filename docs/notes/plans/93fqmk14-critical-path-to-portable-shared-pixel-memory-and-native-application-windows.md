@@ -621,6 +621,27 @@ candidate is ready for t466. Its cost is decided there, not here.
 
 ### t461
 
+**2026-12-30, current path.** Use the [common 9P pixel file](../../sophia-pixel-pull-v1.md)
+and a trusted userspace receiver for both windows and components. Keep
+the stream and kernel slot investigations as historical evidence. No
+custom kernel, device or module is needed by the current path.
+
+The [stock guest results](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#stock-userspace-intake-on-crunch)
+cover the application dispatcher, both SDK bar producers, shared record
+fixtures, held images and private source ceilings. The profile stays
+opt-in. The first CPU samples are higher than revision 10. Do not infer
+performance parity or remove the baseline.
+
+For step 6 require the ordinary launch supervisor to enforce admission,
+task and alias limits and retirement through termination. Qualify
+private display storage on at least one host.
+For step 7 use that admitted path for both roles. Keep 16 sources per
+component and 32 across Session within 64 MiB, counting replacements.
+Run the whole t448 comparison, including mixed settlement and producer
+death. Keep the installed defaults and t492 separate.
+
+#### Historical carrier investigations
+
 **2026-12-29, transport decision.** Reject the revision 18 Unix stream
 for protected admission on Crunch. The [single-writer checks](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#one-writer-with-default-socket-settings)
 exceeded the reservation before and after accept. A ceiling on the
@@ -629,7 +650,7 @@ unproved. Stop launch integration for this carrier. Keep revision 18,
 bit 27 and its explicit retained variant available for conformance only.
 The installed profile and existing wire meanings stay unchanged.
 
-#### Replacement design for step 6
+#### Superseded copy slot design for step 6
 
 Try **one fixed copy slot per channel**. The [portable model](../../../crates/sophia-runtime/tests/support/copy_slot.rs)
 uses a 64 KiB slot and the existing receiver. It supplies host events

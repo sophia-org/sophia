@@ -9,7 +9,7 @@ pub(super) struct Incoming {
     pub(super) storage: WindowImageStorage,
     pub(super) offer: Offer,
     pub(super) skipped: bool,
-    request: Request,
+    pub(super) request: Request,
     header: [u8; 16],
     received: usize,
     due: bool,
@@ -42,6 +42,16 @@ impl Incoming {
         self.received == self.header.len() + self.request.bytes
     }
 
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) fn pulled(&mut self, opaque: bool) {
+        self.received = self.header.len() + self.request.bytes;
+        self.opaque = opaque;
+    }
+
     pub(super) fn step(
         &mut self,
         input: &mut impl Input,
@@ -49,6 +59,14 @@ impl Incoming {
     ) -> Result<Step, Failure> {
         if self.complete() {
             return Ok(Step::Complete);
+        }
+        #[cfg(all(
+            feature = "experimental-resident-transfer",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Some(intake) = input.intake() {
+            return intake.finish(self, now);
         }
         self.due |= now >= self.offer.deadline;
         let head = self.header.len();

@@ -919,6 +919,7 @@ fn a_completed_transfer_cannot_outlive_its_recipe_or_configure() {
 
 #[cfg(t461_slot)]
 #[test]
+#[cfg(not(t461_pull))]
 #[ignore = "only guest PID 1 supplies the copy device"]
 fn guest_fixed_slot_publication() {
     use crate::namespace_launch::dispatch::transfer::Case::*;
@@ -941,6 +942,30 @@ fn guest_fixed_slot_publication() {
         Some(22)
     );
     println!("slot attempts=6 excess=22");
+    groups::totals();
+}
+
+#[cfg(t461_slot)]
+#[cfg(t461_pull)]
+#[test]
+#[ignore = "only the disposable pull guest supplies the helper and groups"]
+fn guest_pull_publication() {
+    use crate::namespace_launch::dispatch::transfer::Case::*;
+    use t461_slot::groups;
+    assert!(
+        std::fs::read_to_string("/proc/cmdline")
+            .unwrap()
+            .split_whitespace()
+            .any(|v| v == "sophia.t461=disposable")
+    );
+    groups::parent_limits();
+    groups::member("/cg/lab/owner", std::process::id());
+    println!("\npull dispatch attempts=6");
+    let parent = super::image_budget::ImageBudget::new(super::image_budget::ALL_APPLICATIONS_BYTES);
+    for case in [Current, Superseded, Revoked, Interrupted, Silent] {
+        exercise_publication(case, &parent);
+        assert_eq!(parent.used(), 0);
+    }
     groups::totals();
 }
 
@@ -1007,6 +1032,7 @@ fn exercise_publication(
     #[cfg(t461_slot)]
     let previous = {
         use crate::namespace_launch::dispatch::transfer::{Case, service, slot};
+        #[cfg(not(t461_pull))]
         use t461_slot::{COPYING, STATUS};
         let (windows, signals) = service::setup(host, launch, pid, deadline);
         running
@@ -1023,9 +1049,22 @@ fn exercise_publication(
                     service::check_sibling(key, view.directory());
                     assert_eq!(case, Case::Interrupted);
                     assert_eq!(parent.used(), slot::TOTAL);
+                    #[cfg(t461_pull)]
+                    if std::env::var_os("SOPHIA_PULL_GUEST").is_some() {
+                        for peer in ["/usr/bin/pull-c", "/usr/bin/pull-rs"] {
+                            key.check_held();
+                            crate::shell_component_connections::draw_during_window_stall(peer);
+                            key.check_held();
+                            assert_eq!(parent.used(), slot::TOTAL);
+                            println!("pull overlap held=4 peer={peer} frames=2 refunded=1");
+                        }
+                    }
                     // A separate worker selects both frames for display
                     // and retires while the first copy is still held.
                     exercise_publication(Case::Neighbour, parent);
+                    #[cfg(t461_pull)]
+                    key.check_held();
+                    #[cfg(not(t461_pull))]
                     assert_eq!(key.control(STATUS), COPYING);
                     assert_eq!(parent.used(), slot::TOTAL);
                     println!(

@@ -21,7 +21,7 @@ struct Pending {
 /// One component output, two Session destinations and at most one issued
 /// request. A resource may outlive this owner through an ordinary CPU lease.
 pub struct PanelReceiver<I> {
-    input: Receiver<I>,
+    pub(crate) input: Receiver<I>,
     scope: Scope,
     engine: EngineInstance,
     pending: Option<Pending>,

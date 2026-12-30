@@ -385,7 +385,7 @@ impl ShellComponentTransport {
                 let selected_profile = owned_image;
                 #[cfg(feature = "experimental-panel-transfer")]
                 let selected_profile = selected_profile
-                    || welcome.selected_revision == super::negotiation_panel::REVISION;
+                    || super::negotiation_panel::transfer_revision(welcome.selected_revision);
                 let completed = if selected_profile {
                     wire.export_mut().complete_negotiation_with_image_revision(
                         limits_object,

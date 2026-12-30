@@ -109,7 +109,7 @@ impl ShellFiles {
         )?;
         // A retained frame selects the SFT journal layout without an image source.
         #[cfg(feature = "experimental-panel-transfer")]
-        let transfer = image_revision == crate::shell_transport::negotiation_panel::REVISION;
+        let transfer = crate::shell_transport::negotiation_panel::transfer_revision(image_revision);
         #[cfg(not(feature = "experimental-panel-transfer"))]
         let transfer = false;
         let image_revision = if transfer {

@@ -598,4 +598,4 @@ fn a_killed_private_panel_keeps_only_the_last_reader_charged() {
 #[path = "private_panel_frames.rs"]
 mod frames;
 #[path = "private_panel_peers.rs"]
-mod peers;
+pub(crate) mod peers;

@@ -1,16 +1,19 @@
 //! Private panel file for a disposable owner. No ordinary negotiation
 //! selects it. The owner supplies the channel after the allocations exist.
 use super::*;
-use crate::private_transfer::PanelBudget;
 use crate::private_transfer::{
     Failure, Funding, Grant, Input, Offer, Receiver, Request, Scope, Step, Target,
+};
+use crate::private_transfer::{
+    PanelBudget,
+    wire::{self, Loan},
 };
 use crate::shell_transport::files::journal::JournalReservation;
 use crate::{ContentResourceStore, PanelReceiver, PanelUpload};
 use crate::{EngineInstance, WindowImageLayout};
 use sophia_9p::unix::Wake;
 use sophia_protocol::ContentResourceBegin;
-use sophia_protocol::{ContentReason, ContentResourceStatus, Rect, Size, SurfaceId};
+use sophia_protocol::{ContentReason, Rect, Size, SurfaceId};
 use std::io::{self, IoSliceMut, Read};
 use std::os::unix::net::UnixStream;
 
@@ -19,9 +22,9 @@ use std::os::unix::net::UnixStream;
 #[cfg_attr(test, path = "../../../../tests/support/panel_display.rs")]
 mod display;
 
-const EVENT: usize = 96;
+const EVENT: usize = wire::EVENT_SIZE;
 const STATUS: usize = SHELL_FILE_HEADER_BYTES + 56;
-const META: usize = 128;
+const META: usize = wire::OFFER_SIZE;
 const LIMIT: Duration = Duration::from_secs(2);
 #[cfg(all(test, feature = "experimental-panel-transfer"))]
 pub(in crate::shell_transport) const CAPABILITIES: u64 =
@@ -41,9 +44,53 @@ fn supports_transfer(capabilities: u64) -> bool {
     return capabilities == CAPABILITIES;
 }
 
-/// The producer knows only the byte stream. There is one outstanding
-/// request on it, with separate frame histories for each allocation.
-struct Stream(Arc<ChargedSocket>);
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-resident-transfer"
+))]
+use crate::private_transfer::{Pull, PullPanel};
+mod setup;
+use std::os::fd::{AsFd, BorrowedFd};
+
+pub(in crate::shell_transport) enum Feed {
+    Socket(UnixStream),
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    Pull(Box<PullPanel>),
+}
+impl From<UnixStream> for Feed {
+    fn from(s: UnixStream) -> Self {
+        Self::Socket(s)
+    }
+}
+
+enum Stream {
+    Bytes(Arc<ChargedSocket>),
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    Pull(Pull),
+}
+
+impl AsFd for Stream {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Bytes(stream) => stream.socket.as_fd(),
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer"
+            ))]
+            Self::Pull(p) => p.as_fd(),
+        }
+    }
+}
 
 // Keep this field order on setup failure as well as normal teardown.
 struct ChargedSocket {
@@ -54,8 +101,27 @@ struct ChargedSocket {
 #[cfg(not(feature = "experimental-resident-transfer"))]
 pub(in crate::shell_transport) const SUPPLIED_QUEUE: u64 = 128 * 1024;
 impl Input for Stream {
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    fn intake(&mut self) -> Option<&mut Pull> {
+        match self {
+            Self::Pull(p) => Some(p),
+            Self::Bytes(_) => None,
+        }
+    }
     fn try_receive(&mut self, to: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
-        (&self.0.socket).read_vectored(to)
+        match self {
+            Self::Bytes(stream) => (&stream.socket).read_vectored(to),
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer"
+            ))]
+            Self::Pull(_) => Err(io::ErrorKind::Unsupported.into()),
+        }
     }
 }
 
@@ -96,7 +162,7 @@ pub(in crate::shell_transport) struct Supplied {
     pub topology: u64,
     pub sites: Vec<Site>,
     pub budget: PanelBudget,
-    pub socket: UnixStream,
+    pub socket: Feed,
     pub prepaid: Option<Arc<crate::private_transfer::QueueCharge>>,
     pub wake: Wake,
     pub work: Option<sophia_wake::Notifier>,
@@ -144,7 +210,7 @@ pub(super) struct Transfer {
     work: Option<sophia_wake::Notifier>,
     chunk_limit: u32,
     sent: Option<Pending>,
-    socket: Arc<ChargedSocket>,
+    pull: bool,
     deadline: Option<Instant>,
 }
 impl Pilot {
@@ -156,53 +222,29 @@ impl Pilot {
         }
     }
 }
-fn numbered(magic: &[u8; 4], size: usize, words: &[u64]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(size);
-    bytes.extend_from_slice(magic);
-    bytes.extend_from_slice(&(size as u32).to_le_bytes());
-    for n in words {
-        bytes.extend_from_slice(&n.to_le_bytes());
+fn result(
+    pull: bool,
+    p: &Pending,
+    scope: Scope,
+    seq: u64,
+    event: Result<Request, ContentReason>,
+) -> Vec<u8> {
+    Loan {
+        number: p.number,
+        resource: p.resource,
     }
-    bytes
-}
-fn word(b: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
-}
-fn int(b: &[u8], at: usize) -> i32 {
-    i32::from_le_bytes(b[at..at + 4].try_into().unwrap())
-}
-fn result(p: &Pending, scope: Scope, seq: u64, event: Result<Request, ContentReason>) -> Vec<u8> {
-    let mut b = numbered(
-        if event.is_err() { b"ST1R" } else { b"ST1Q" },
-        EVENT,
-        &[
-            scope.connection,
-            scope.grant,
-            scope.channel,
-            seq,
-            p.number,
-            p.resource.id,
-            p.resource.generation,
-        ],
-    );
-    match event {
-        Err(reason) => {
-            b.resize(88, 0);
-            b.extend_from_slice(&(reason as u64).to_le_bytes());
-        }
-        Ok(request) => {
-            let r = request.area;
-            for v in [r.x, r.y, r.width, r.height] {
-                b.extend_from_slice(&v.to_le_bytes())
-            }
-            b.extend_from_slice(&(request.bytes as u64).to_le_bytes());
-            b.resize(EVENT, 0);
-        }
-    }
-    b
+    .event(pull, scope, seq, event)
 }
 
 impl ShellFiles {
+    pub(super) fn transfer_name(&self) -> &'static [u8] {
+        if matches!(&self.trial,Pilot::Active(t) if t.pull) {
+            wire::FILE
+        } else {
+            b"pixel-transfer-v1"
+        }
+    }
+
     #[cfg(feature = "experimental-panel-transfer")]
     pub(in crate::shell_transport) fn issued_panel(&self) -> Option<(u64, u64)> {
         let Pilot::Active(t) = &self.trial else {
@@ -214,222 +256,14 @@ impl ShellFiles {
 
     /// Only an issued request can have data. A reader-blocked output
     /// must sleep on its wake, even if the producer has data queued.
-    pub(in crate::shell_transport) fn transfer_interest(&self) -> Option<(&UnixStream, Instant)> {
+    pub(in crate::shell_transport) fn transfer_interest(
+        &self,
+    ) -> Option<(BorrowedFd<'_>, Instant)> {
         let Pilot::Active(t) = &self.trial else {
             return None;
         };
-        Some((&t.socket.socket, t.deadline?))
-    }
-
-    /// A test owner has already selected the content profile. No revision
-    /// or image capability in a real hello discloses this file.
-    pub(in crate::shell_transport) fn supply_transfer(
-        &mut self,
-        s: Supplied,
-    ) -> Result<(), SupplyError> {
-        let limits = self.content_limits.as_ref().ok_or(Errno::EACCES)?;
-        let count = s.sites.len();
-        if !matches!(self.trial, Pilot::Eligible)
-            || self.revoked
-            || !self.attached
-            || !self.negotiated
-            || !supports_transfer(self.capabilities)
-            || self.image.is_some()
-            || self.image_revision != 0
-            || !self.content
-            || limits.grant != s.grant
-            || self.epoch != s.grant.connection_epoch
-            || s.channel == 0
-            || s.topology == 0
-            || !matches!(count, 1 | 2)
-            || (limits.max_outputs as usize) < count
-            || (limits.max_allocations_total as usize) < count
-            || limits.pixel_format_mask & 1 == 0
-        {
-            return Err(Errno::EACCES.into());
-        }
-        if let [a, b] = s.sites.as_slice()
-            && (a.output[0] == b.output[0]
-                || a.allocation[0] == b.allocation[0]
-                || a.target == b.target)
-        {
-            return Err(Errno::EINVAL.into());
-        }
-        let stream = s.socket;
-        #[cfg(feature = "experimental-resident-transfer")]
-        let stream_bytes =
-            crate::private_transfer::PanelPlan::queue(&stream).map_err(|_| Errno::EIO)?;
-        #[cfg(not(feature = "experimental-resident-transfer"))]
-        let stream_bytes = SUPPLIED_QUEUE;
-        stream.set_nonblocking(true).map_err(|_| Errno::EIO)?;
-        #[cfg(not(test))]
-        if s.store_engine.is_none() {
-            return Err(Errno::EACCES.into());
-        }
-        let mut lanes = Vec::with_capacity(count);
-        let mut discovery = numbered(
-            b"ST1D",
-            40 + 48 * count,
-            &[
-                self.epoch,
-                s.grant.content_grant_epoch,
-                s.channel,
-                s.topology,
-            ],
-        );
-        let engine = s
-            .store_engine
-            .or_else(EngineInstance::next)
-            .ok_or(Errno::ENOSPC)?;
-        let grants = s
-            .sites
-            .iter()
-            .map(|site| {
-                let Size { width, height } = site.size;
-                if width <= 0
-                    || height <= 0
-                    || width as u32 > limits.max_width_px
-                    || height as u32 > limits.max_height_px
-                    || site.scale.contains(&0)
-                    || site.output.contains(&0)
-                    || site.allocation.contains(&0)
-                    || !site.target.is_valid()
-                {
-                    return Err(Errno::EINVAL);
-                }
-                let capacity = (width as usize)
-                    .checked_mul(height as usize)
-                    .and_then(|n| n.checked_mul(4))
-                    .ok_or(Errno::EINVAL)?;
-                if capacity as u64 > limits.max_resource_bytes {
-                    return Err(Errno::EINVAL);
-                }
-                for v in site
-                    .allocation
-                    .into_iter()
-                    .chain(site.output)
-                    .chain([width as u64, height as u64])
-                {
-                    discovery.extend_from_slice(&v.to_le_bytes());
-                }
-                let scope = Scope {
-                    connection: self.epoch,
-                    grant: s.grant.content_grant_epoch,
-                    channel: s.channel,
-                    target: Target::Component(site.target),
-                };
-                Ok(Grant {
-                    scope,
-                    capacity,
-                    max_width: width,
-                    max_height: height,
-                    queue_bytes: stream_bytes,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        // Check the whole channel before reserving storage or return places.
-        // Split only after both budgets agree. An unfinished attempt rolls back.
-        let mut sources = s
-            .budget
-            .sources
-            .reserve(count as u64)
-            .map_err(|_| Errno::ENOSPC)?;
-        let failure = |cause| match cause {
-            Failure::Unbacked => Errno::EIO,
-            Failure::Invalid => Errno::EINVAL,
-            _ => Errno::ENOSPC,
-        };
-        #[cfg(feature = "experimental-resident-transfer")]
-        let funds = match grants.as_slice() {
-            [a] => Vec::from(
-                Funding::resident([*a], &s.budget.bytes, s.prepaid.as_ref()).map_err(failure)?,
-            ),
-            [a, b] => Vec::from(
-                Funding::resident([*a, *b], &s.budget.bytes, s.prepaid.as_ref())
-                    .map_err(failure)?,
-            ),
-            _ => return Err(Errno::EINVAL.into()),
-        };
-        #[cfg(not(feature = "experimental-resident-transfer"))]
-        let funds = match grants.as_slice() {
-            [a] => Vec::from(
-                Funding::supplied([*a], &s.budget.bytes, s.prepaid.as_ref()).map_err(failure)?,
-            ),
-            [a, b] => Vec::from(
-                Funding::supplied([*a, *b], &s.budget.bytes, s.prepaid.as_ref())
-                    .map_err(failure)?,
-            ),
-            _ => return Err(Errno::EINVAL.into()),
-        };
-        let stream = Arc::new(ChargedSocket {
-            socket: stream,
-            _queue: funds[0].queue.clone(),
-        });
-        let mut prepared = Vec::with_capacity(count);
-        for (site, mut lane) in s.sites.into_iter().zip(funds) {
-            lane.source = Some(sources.split(1).ok_or(Errno::EINVAL)?);
-            let scope = lane.grant.scope;
-            let wake = s.wake.clone();
-            let work = s.work.clone();
-            let notify = move || match &work {
-                Some(n) => n.notify(),
-                None => wake.wake(),
-            };
-            // The resident experiment either gets both allocations or fails
-            // setup. A supplied receipt is a different test build.
-            #[cfg(feature = "experimental-resident-transfer")]
-            let result = Receiver::resident_on(Stream(stream.clone()), lane, notify);
-            #[cfg(not(feature = "experimental-resident-transfer"))]
-            let result = Receiver::from_supplied(
-                Stream(stream.clone()),
-                lane,
-                |buf| {
-                    buf.fill(0);
-                    buf.len()
-                },
-                notify,
-            );
-            prepared.push((site, scope, result.map_err(failure)?));
-        }
-        #[cfg(feature = "experimental-resident-transfer")]
-        Receiver::pin_panel(prepared.iter_mut().map(|(_, _, rx)| rx))
-            .map_err(SupplyError::Registration)?;
-        for (site, scope, rx) in prepared {
-            let rx = PanelReceiver::new(rx, scope, engine).map_err(|_| Errno::EINVAL)?;
-            #[cfg(feature = "experimental-panel-transfer")]
-            let rx = {
-                let mut rx = rx;
-                rx.work = s.work.clone();
-                rx
-            };
-            lanes.push(Lane {
-                site,
-                scope,
-                rx,
-                frame: 0,
-                waiting: None,
-            });
-        }
-        self.trial = Pilot::Active(Box::new(Transfer {
-            report: s.report,
-            grant: s.grant,
-            channel: s.channel,
-            topology: s.topology,
-            lanes,
-            display: Default::default(),
-            discovery,
-            opened: false,
-            last: 0,
-            generations: Default::default(),
-            id_limit: limits.max_resource_ids as usize,
-            uses_store: s.store_engine.is_some(),
-            work: s.work,
-            chunk_limit: limits.max_chunk_bytes,
-            sent: None,
-            socket: stream,
-            deadline: None,
-        }));
-        Ok(())
+        let lane = &t.lanes[t.sent.as_ref()?.index];
+        Some((lane.rx.input.input.as_ref()?.as_fd(), t.deadline?))
     }
 
     /// A grant may cover several allocations. A retained resource can only
@@ -534,24 +368,13 @@ impl ShellFiles {
         if !t.opened {
             return Err(Errno::EACCES);
         }
-        if b.len() != META || &b[..4] != b"ST1O" || int(b, 4) != META as i32 {
-            return Err(Errno::EINVAL);
-        }
-        if word(b, 8) != self.epoch
-            || word(b, 16) != t.grant.content_grant_epoch
-            || word(b, 24) != t.channel
-            || word(b, 88) != t.topology
-        {
-            return Err(Errno::ESTALE);
-        }
-        let number = word(b, 32);
-        let resource = ContentResourceId {
-            id: word(b, 40),
-            generation: word(b, 48),
-        };
-        if number == 0 || resource.id == 0 || resource.generation == 0 {
-            return Err(Errno::EINVAL);
-        }
+        let incoming = wire::Submission::decode(
+            b,
+            t.pull,
+            [self.epoch, t.grant.content_grant_epoch, t.channel],
+            t.topology,
+        )?;
+        let Loan { number, resource } = incoming.loan;
         if number <= t.last {
             return Err(EALREADY);
         }
@@ -559,8 +382,7 @@ impl ShellFiles {
             .lanes
             .iter()
             .position(|lane| {
-                lane.site.allocation == [word(b, 56), word(b, 64)]
-                    && lane.site.output == [word(b, 72), word(b, 80)]
+                lane.site.allocation == incoming.allocation && lane.site.output == incoming.output
             })
             .ok_or(Errno::ESTALE)?;
         if t.sent.as_ref().is_some_and(|p| p.index == index) || t.lanes[index].waiting.is_some() {
@@ -577,27 +399,10 @@ impl ShellFiles {
         }
         let lane = &mut t.lanes[index];
         let size = lane.site.size;
-        if size.width != int(b, 96)
-            || size.height != int(b, 100)
-            || int(b, 104) != size.width * 4
-            || int(b, 108) != 1
-        {
-            return Err(Errno::EINVAL);
-        }
         let frame = lane.frame.checked_add(1).ok_or(Errno::ENOSPC)?;
-        let layout = WindowImageLayout {
-            frame,
-            size,
-            stride: size.width as u32 * 4,
-            format: 1,
-        };
+        let layout = incoming.layout(frame, size)?;
         let extent = layout.bytes().ok_or(Errno::EINVAL)? as u64;
-        let damage = Rect {
-            x: int(b, 112),
-            y: int(b, 116),
-            width: int(b, 120),
-            height: int(b, 124),
-        };
+        let damage = incoming.damage;
         lane.rx
             .validate_panel_offer(layout, damage, number)
             .map_err(|e| {
@@ -716,10 +521,19 @@ impl ShellFiles {
                 }
             };
             if let Err(e) = self.journal.append_transfer_event(w.place, |seq| {
-                result(&w.pending, lane.scope, seq, Ok(request))
+                result(t.pull, &w.pending, lane.scope, seq, Ok(request))
             }) {
                 self.end_transfer();
                 return Err(e);
+            }
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer"
+            ))]
+            if t.pull && lane.rx.input.dispatch_pull(lane.scope).is_err() {
+                self.end_transfer();
+                return Err(Errno::EIO);
             }
             t.deadline = Some(offer.deadline);
             t.sent = Some(lane.waiting.take().unwrap().pending);
@@ -844,6 +658,14 @@ impl ShellFiles {
             Err(Failure::Format | Failure::WrongTransfer) => ContentReason::Malformed,
             Err(_) => ContentReason::Incomplete,
         };
+        // An uncertain helper may still be reading. Closing the grant
+        // abandons its loan. Never emit a reusable source release.
+        if t.pull && outcome.is_err() {
+            self.journal.release_reservation(p.status);
+            self.journal.release_reservation(p.release);
+            self.end_transfer();
+            return Err(Errno::EIO);
+        }
         self.terminal(p, reason, store)?;
         if outcome.is_err() {
             // An issued transfer failed. The stream is ambiguous, so
@@ -866,26 +688,11 @@ impl ShellFiles {
             return Err(Errno::ESTALE);
         };
         let scope = t.lanes[p.index].scope;
-        let status = ContentResourceStatus {
-            grant: t.grant,
+        let record = Loan {
+            number: p.number,
             resource: p.resource,
-            status: match reason {
-                ContentReason::None => 2,
-                ContentReason::Cancelled => 4,
-                _ => 3,
-            },
-            reason: reason as u16,
-            next_ordinal: 0,
-            admitted_bytes: if reason == ContentReason::None {
-                p.extent
-            } else {
-                0
-            },
-        };
-        let record = ShellFileTransactionRecord {
-            transaction: TransactionId::from_raw(p.number),
-            record: ShellContentRecord::ResourceStatus(status),
-        };
+        }
+        .status(t.grant, reason, p.extent);
         if let Some(store) = store
             && !store.claim_panel_status(record.transaction, &record.record)
         {
@@ -912,7 +719,7 @@ impl ShellFiles {
         }
         if let Err(e) = self
             .journal
-            .append_transfer_event(p.release, |seq| result(&p, scope, seq, Err(reason)))
+            .append_transfer_event(p.release, |seq| result(t.pull, &p, scope, seq, Err(reason)))
         {
             self.journal.release_reservation(p.release);
             self.end_transfer();

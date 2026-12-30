@@ -21,6 +21,8 @@ mod limits;
 mod negotiation;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(all(test, t461_pull))]
+pub(crate) use panel::tests::progress::peers::draw_during_window_stall;
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_os = "linux",
@@ -781,6 +783,14 @@ impl ShellComponentConnections {
         }
         #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
         if let Some(trial) = &mut connection.trial {
+            #[cfg(all(
+                test,
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            drop(trial.pull.take());
             trial.observe_backing(key);
         }
         #[cfg(feature = "experimental-panel-transfer")]

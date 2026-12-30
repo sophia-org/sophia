@@ -13,6 +13,8 @@ pub struct PixelGrant {
     channel: Checked<Channel>,
     /// The version 2 guarantee word. None: version 1, which promises them all.
     guarantees: Option<u64>,
+    #[cfg(feature = "test-support")]
+    pull: bool,
 }
 
 impl PixelGrant {
@@ -26,6 +28,8 @@ impl PixelGrant {
         Ok(Self {
             channel,
             guarantees: None,
+            #[cfg(feature = "test-support")]
+            pull: false,
         })
     }
 
@@ -43,11 +47,34 @@ impl PixelGrant {
     pub fn for_channel(&self, channel: Channel) -> Result<Self, PixelRingError> {
         Ok(Self {
             guarantees: self.guarantees,
+            #[cfg(feature = "test-support")]
+            pull: self.pull,
             ..Self::new(channel)?
         })
     }
 
+    /// Select only the private pull file for this grant, before login.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_pull(mut self) -> Self {
+        self.pull = true;
+        self.guarantees = Some(0);
+        self
+    }
+
+    pub(super) fn uses_ring(&self) -> bool {
+        #[cfg(feature = "test-support")]
+        if self.pull {
+            return false;
+        }
+        true
+    }
+
     pub fn version(&self) -> u16 {
+        #[cfg(feature = "test-support")]
+        if self.pull {
+            return 19;
+        }
         if self.guarantees.is_none() { 1 } else { 2 }
     }
 
@@ -56,6 +83,10 @@ impl PixelGrant {
     }
 
     pub(super) fn channel_file(&self) -> &'static [u8] {
+        #[cfg(feature = "test-support")]
+        if self.pull {
+            return b"pixel-channel-pull-v1";
+        }
         match self.guarantees {
             None => b"pixel-channel-v1",
             Some(_) => b"pixel-channel-v2",
@@ -124,8 +155,8 @@ impl ChannelFile {
         }
     }
 
-    /// Whether a window may be created now. In version 2 only an accepted Hello
-    /// is the application's consent. Version 1 may create first.
+    /// Whether a window may be created now. Only version 1 permits Create
+    /// before the owner accepts Hello.
     pub(super) fn may_create(&self) -> bool {
         match self.state {
             ChannelState::Waiting => self.grant.guarantees.is_none(),

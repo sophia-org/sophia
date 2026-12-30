@@ -1,6 +1,6 @@
 //! Real recipe login and window dispatch with a private copy input.
 //! The supplied input uses a manual loop. The guest uses the application
-//! worker. There is no transfer capability on the application wire.
+//! worker. Only the pull guest opts into the shared 9P file.
 #![cfg(test)]
 use super::*;
 use crate::namespace_launch::{
@@ -12,9 +12,11 @@ use sophia_engine::WindowImageQueue;
 use sophia_protocol::{
     ClientAdmissionContext, Rect, Size, SurfaceId, application_files::WindowName,
 };
+#[cfg(not(t461_slot))]
+use sophia_runtime::private_transfer::Input;
 use sophia_runtime::{
     WindowImageLayout,
-    private_transfer::{Grant, Input, MAX_TURN, Offer, Receiver, Scope, Step, Target},
+    private_transfer::{Grant, MAX_TURN, Offer, Receiver, Scope, Step, Target},
 };
 use std::io;
 #[cfg(not(t461_slot))]
@@ -24,7 +26,8 @@ use std::io::{Cursor, IoSliceMut, Read};
 #[path = "dispatch_service.rs"]
 pub(in crate::namespace_launch) mod service;
 #[cfg(t461_slot)]
-#[path = "dispatch_slot.rs"]
+#[cfg_attr(t461_pull, path = "dispatch_pull.rs")]
+#[cfg_attr(not(t461_pull), path = "dispatch_slot.rs")]
 pub(in crate::namespace_launch) mod slot;
 #[cfg(t461_slot)]
 use slot::Pixels;
@@ -66,7 +69,7 @@ impl Input for Pixels {
 
 // Vary pixels by position as well as by frame. A repeated payload
 // from another turn must be observable at the retained reader.
-fn picture(frame: u64) -> Vec<u8> {
+pub(in crate::namespace_launch) fn picture(frame: u64) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(BYTES);
     for i in 0..BYTES / 4 {
         bytes.extend_from_slice(&[
@@ -251,14 +254,22 @@ impl Lane {
     fn receive(&mut self, trial: &mut Trial, serial: u64, frame: u64) {
         trial.check(serial).unwrap();
         self.serial = serial;
-        let now = Instant::now();
-        let offer = Self::offer(frame, now);
-        assert_eq!(self.rx.begin(self.scope, offer, now).unwrap().bytes, BYTES);
-        #[cfg(t461_slot)]
-        self.driver
-            .receive(trial, &mut self.rx, self.scope, offer, serial);
-        #[cfg(not(t461_slot))]
-        assert_eq!(self.rx.turn(self.scope, Instant::now()), Ok(Step::Complete));
+        #[cfg(t461_pull)]
+        {
+            assert_eq!(frame, if serial == 1 { 1 } else { 2 });
+            self.driver.receive(trial, self.scope, serial);
+        }
+        #[cfg(not(t461_pull))]
+        {
+            let now = Instant::now();
+            let offer = Self::offer(frame, now);
+            assert_eq!(self.rx.begin(self.scope, offer, now).unwrap().bytes, BYTES);
+            #[cfg(t461_slot)]
+            self.driver
+                .receive(trial, &mut self.rx, self.scope, offer, serial);
+            #[cfg(not(t461_slot))]
+            assert_eq!(self.rx.turn(self.scope, Instant::now()), Ok(Step::Complete));
+        }
     }
 }
 

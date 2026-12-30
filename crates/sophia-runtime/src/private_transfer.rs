@@ -17,7 +17,20 @@ pub(crate) use queue::QueueCharge;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use queue::Writer;
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+mod pull;
 mod receive;
+pub mod wire;
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub use pull::{Pull, PullExit, PullPanel};
 #[cfg(feature = "experimental-resident-transfer")]
 mod reservation;
 #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
@@ -41,6 +54,16 @@ pub const MAX_TURN: usize = 64 * 1024;
 /// The adapter must implement a single nonblocking receive and preserve
 /// stream order. A short read never completes a frame by itself.
 pub trait Input {
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    #[doc(hidden)]
+    fn intake(&mut self) -> Option<&mut Pull> {
+        None
+    }
+
     fn try_receive(&mut self, to: &mut [IoSliceMut<'_>]) -> io::Result<usize>;
 }
 
@@ -117,7 +140,7 @@ pub enum Failure {
 /// Each receiver has one independently polled channel. It can reserve
 /// exactly two destinations. Reuse requires the last reader to let go.
 pub struct Receiver<I> {
-    input: Option<I>,
+    pub(crate) input: Option<I>,
     _queue: std::sync::Arc<QueueCharge>,
     grant: Grant,
     free: Vec<WindowImageStorage>,

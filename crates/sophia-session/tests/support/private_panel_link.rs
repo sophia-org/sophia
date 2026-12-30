@@ -149,4 +149,4 @@ mod wire;
 
 #[cfg(target_os = "linux")]
 #[path = "private_panel_progress.rs"]
-mod progress;
+pub(crate) mod progress;

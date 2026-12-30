@@ -120,7 +120,40 @@ impl Drop for Ticket {
 
 // The destination never outlives its debit. Even a partly prepared pair
 // needs a checked release, including when the second reservation fails.
+// The helper can outlive a failed connection. Park either retired
+// mapping, its charge and its pin until the exact child is reaped.
+// The renderer still only enqueues a return. Neither release order waits
+// for the other process, nor does teardown block the disposal worker.
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[derive(Clone)]
+pub(crate) struct Quarantine(Arc<std::sync::Mutex<Option<Vec<Locked>>>>);
+
+#[cfg(all(
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+impl Quarantine {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(std::sync::Mutex::new(Some(Vec::with_capacity(2)))))
+    }
+    pub(crate) fn reaped(self) {
+        let held = self.0.lock().expect("intake retirement").take();
+        drop(held);
+    }
+}
+
 struct Mapping {
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    quarantine: Option<Quarantine>,
     pixels: ResidentPixels,
     reservation: Reservation,
     ticket: Ticket,
@@ -149,6 +182,12 @@ impl Locked {
         use crate::private_transfer::Failure;
         match prepare() {
             Ok(pixels) => Ok(Self(Some(Mapping {
+                #[cfg(all(
+                    feature = "experimental-resident-transfer",
+                    target_os = "linux",
+                    target_arch = "x86_64"
+                ))]
+                quarantine: None,
                 pixels,
                 reservation,
                 ticket,
@@ -169,6 +208,15 @@ impl Locked {
         }
     }
 
+    #[cfg(all(
+        feature = "experimental-resident-transfer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) fn protect(&mut self, quarantine: Quarantine) {
+        self.0.as_mut().expect("live mapping").quarantine = Some(quarantine);
+    }
+
     pub(super) fn pixels(&self) -> &ResidentPixels {
         &self.0.as_ref().expect("live mapping").pixels
     }
@@ -182,6 +230,17 @@ impl Locked {
 
 impl Drop for Locked {
     fn drop(&mut self) {
+        #[cfg(all(
+            feature = "experimental-resident-transfer",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Some(held) = self.0.as_mut().and_then(|m| m.quarantine.take())
+            && let Some(waiting) = held.0.lock().expect("intake retirement").as_mut()
+        {
+            waiting.push(Self(self.0.take()));
+            return;
+        }
         self.release_with(ResidentPixels::release);
     }
 }

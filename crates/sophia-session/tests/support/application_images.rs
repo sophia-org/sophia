@@ -397,6 +397,12 @@ impl Application {
 
     /// Creates its window and takes its first size.
     fn new(pipe: Pipeline, root: Fid) -> Self {
+        let mut app = Self::attached(pipe, root);
+        app.create(1);
+        app
+    }
+
+    fn attached(pipe: Pipeline, root: Fid) -> Self {
         let mut app = Self {
             pipe,
             root,
@@ -416,7 +422,6 @@ impl Application {
             },
         };
         app.requests = app.open(&[b"app-v1"], 2);
-        app.create(1);
         app
     }
 
@@ -455,7 +460,11 @@ impl Application {
     }
 
     fn join_channel(&mut self, directory: &Path) {
-        let settings = self.open(&[b"pixel-channel-v1"], 0);
+        self.join_named_channel(directory, b"pixel-channel-v1", 1);
+    }
+
+    fn join_named_channel(&mut self, directory: &Path, name: &[u8], version: u16) {
+        let settings = self.open(&[name], 0);
         let Record::Channel(channel) = self.record(settings, Family::Channel, 160) else {
             panic!("Channel comes first");
         };
@@ -464,7 +473,7 @@ impl Application {
         let path = directory.join(std::str::from_utf8(name).unwrap());
         let address = rustix::net::SocketAddrUnix::new(path).unwrap();
         rustix::net::connect(&self.channel, &address).unwrap();
-        let hello = application_hello(1, &channel.epochs);
+        let hello = application_hello(version, &channel.epochs);
         let flags = rustix::net::SendFlags::empty();
         assert_eq!(rustix::net::send(&self.channel, &hello, flags), Ok(40));
         let ready = self.record(settings, Family::Channel, 160);
@@ -911,8 +920,18 @@ impl ApplicationImages {
     }
 }
 
+#[cfg(t461_pull)]
+#[path = "pull_descriptor.rs"]
+mod pull_descriptor;
+#[cfg(t461_pull)]
+#[path = "pull_producer.rs"]
+mod pull_producer;
+#[cfg(t461_pull)]
+pub(in crate::namespace_launch) use pull_producer::transfer_client;
+
 /// The child uses its real channel and answers each Configure. A second
 /// Create lets the server see that the last acknowledgment has passed.
+#[cfg(not(t461_pull))]
 pub(in crate::namespace_launch) fn transfer_client(pipe: Pipeline, root: Fid) {
     let mut app = Application::new(pipe, root);
     app.join_channel(Path::new("."));

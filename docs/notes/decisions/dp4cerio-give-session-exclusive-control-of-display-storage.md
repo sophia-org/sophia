@@ -32,6 +32,23 @@ ownership boundary and the path into it. A nonblocking operation alone
 proves none of them. A host without the evidence refuses the new path.
 Optimize within these rules.
 
+### Userspace intake, 2026-12-30
+
+A trusted, isolated part of Session may read a fixed producer source
+during a loan. Copy directly to an inactive Session image, with one
+outstanding job. Disable writes before reporting success. Display readers
+never map the source. Keep both destinations and the job charged until
+a stopped writer is known to have exited. Keep every held image through
+its last reader. An uncertain retirement consumes the reservation.
+
+Bound Session's memory and outstanding work before admission. Enforce
+a separate launch budget for producer tasks, aliases and operating
+system costs. Either side can fail admission. A successful helper wait
+proves nothing about the last client alias. A host must supply evidence
+for both sides of this boundary. Use the [same 9P pixel file](../../sophia-pixel-pull-v1.md)
+for applications and shell components, with the appropriate role
+authority at admission and publication.
+
 ## Alternatives
 
 Reading client-writable pages for each snapshot still requires evidence

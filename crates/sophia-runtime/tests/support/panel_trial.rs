@@ -252,7 +252,7 @@ impl Fixture {
             topology: TOPOLOGY,
             sites: self.sites.clone(),
             budget,
-            socket,
+            socket: socket.into(),
             prepaid: None,
             wake: self.wire.server.wake(),
             work: None,

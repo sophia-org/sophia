@@ -16,8 +16,36 @@ pub(super) const WELCOME: u64 =
     BASE | TRANSFER | sophia_protocol::SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION;
 pub(super) const RETAINED: u64 = WELCOME | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
 
+// Isolated conformance profile. A client cannot select this path
+// through an ordinary negotiation, even when both trials are compiled.
+pub(super) const PULL_REVISION: u16 = 19;
+const PULL: u64 = (WELCOME & !TRANSFER) | (1 << 28);
+const PULL_RETAINED: u64 = PULL | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
+pub(super) fn pull_profile(caps: u64) -> bool {
+    cfg!(all(
+        feature = "experimental-resident-transfer",
+        target_arch = "x86_64",
+        target_os = "linux"
+    )) && (caps == PULL
+        || (cfg!(feature = "experimental-native-frame-transaction") && caps == PULL_RETAINED))
+}
+pub(super) fn transfer_revision(revision: u16) -> bool {
+    revision == REVISION || revision == PULL_REVISION
+}
+pub(super) fn matches_revision(revision: u16, caps: u64) -> bool {
+    transfer_profile(caps)
+        && if revision == PULL_REVISION {
+            pull_profile(caps)
+        } else {
+            revision == REVISION && !pull_profile(caps)
+        }
+}
+pub(super) fn retained_profile(caps: u64) -> bool {
+    transfer_profile(caps) && (caps == RETAINED || caps == PULL_RETAINED)
+}
 pub(super) fn transfer_profile(capabilities: u64) -> bool {
-    capabilities == WELCOME
+    pull_profile(capabilities)
+        || capabilities == WELCOME
         || (cfg!(feature = "experimental-native-frame-transaction") && capabilities == RETAINED)
 }
 
@@ -33,6 +61,12 @@ pub(super) const SHEET_WELCOME: u64 =
 #[derive(Clone, Copy)]
 pub(super) enum Profile {
     Bytes,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    Pull(bool),
     #[cfg(feature = "experimental-native-frame-transaction")]
     Retained,
     #[cfg(all(
@@ -105,6 +139,25 @@ impl ShellComponentTransport {
         self.begin_private_panel(epochs, connection_epoch, timeout, policy, Profile::Retained)
     }
 
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    pub fn begin_pull_negotiation(
+        &mut self,
+        epochs: &crate::ContentEpochRegistry,
+        epoch: u64,
+        timeout: Duration,
+        policy: ShellContentAdmissionPolicy,
+        retained: bool,
+    ) -> Result<(), ShellTransportError> {
+        if retained && !cfg!(feature = "experimental-native-frame-transaction") {
+            return Err(ShellTransportError::UnsupportedRevision);
+        }
+        self.begin_private_panel(epochs, epoch, timeout, policy, Profile::Pull(retained))
+    }
+
     fn begin_private_panel(
         &mut self,
         epochs: &crate::ContentEpochRegistry,
@@ -151,6 +204,12 @@ impl ShellComponentTransport {
             .ok_or(ShellTransportError::WrongContentGrant)?;
         let (revision, welcome) = match owner.panel.ok_or(ShellTransportError::WrongContentGrant)? {
             Profile::Bytes => (REVISION, WELCOME),
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-resident-transfer"
+            ))]
+            Profile::Pull(retained) => (PULL_REVISION, if retained { PULL_RETAINED } else { PULL }),
             #[cfg(feature = "experimental-native-frame-transaction")]
             Profile::Retained => (REVISION, RETAINED),
             #[cfg(all(

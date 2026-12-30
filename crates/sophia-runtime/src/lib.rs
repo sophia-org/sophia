@@ -68,6 +68,9 @@ pub mod private_transfer;
 #[cfg(test)]
 #[path = "../tests/support/private_transfer.rs"]
 mod private_transfer_tests;
+#[cfg(test)]
+#[path = "../tests/support/pull_wire.rs"]
+mod pull_wire_tests;
 #[path = "../tests/support/resident_slot.rs"]
 mod resident_slot;
 mod window_image;

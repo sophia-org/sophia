@@ -68,6 +68,10 @@ impl ShellComponentConnections {
                     "sophia_panel_trial schema=1 status=protected slot={} connection_epoch={} expected_pid={}",
                     key.slot,key.grant.connection_epoch,evidence.peer_pid
                 );
+                #[cfg(all(test,target_os="linux",target_arch="x86_64",feature="experimental-resident-transfer",feature="experimental-native-frame-transaction"))]
+                if let Some(trial)=connection.trial.as_ref().filter(|t| t.pull.is_some()) {
+                    return connection.transport.begin_pull_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy,trial.retained);
+                }
                 #[cfg(all(test, feature = "experimental-native-frame-transaction"))]
                 if connection.trial.as_ref().is_some_and(|trial| trial.retained) {
                     return connection.transport.begin_retained_panel_file_negotiation(
@@ -188,6 +192,16 @@ impl ShellComponentConnections {
                     *event = Some((ComponentConnectionKey { slot, grant }, Ok(welcome)));
                 }
                 Err(error) => {
+                    #[cfg(all(
+                        test,
+                        target_os = "linux",
+                        target_arch = "x86_64",
+                        feature = "experimental-resident-transfer",
+                        feature = "experimental-native-frame-transaction"
+                    ))]
+                    if let Some(trial) = connection.trial.as_mut() {
+                        drop(trial.pull.take())
+                    }
                     #[cfg(all(
                         feature = "experimental-panel-loan",
                         target_os = "linux",

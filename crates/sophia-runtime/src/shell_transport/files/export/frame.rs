@@ -31,9 +31,9 @@ impl ShellFiles {
             SHELL_FRAME_LEAN_CAPABILITY, SHELL_FRAME_TERMINAL_ONLY_CAPABILITY,
         };
         #[cfg(feature = "experimental-panel-transfer")]
-        if revision == crate::shell_transport::negotiation_panel::REVISION {
-            use crate::shell_transport::negotiation_panel::{RETAINED, transfer_profile};
-            if !transfer_profile(capabilities)
+        if crate::shell_transport::negotiation_panel::transfer_revision(revision) {
+            use crate::shell_transport::negotiation_panel::{matches_revision, retained_profile};
+            if !matches_revision(revision, capabilities)
                 || self.image.is_some()
                 || self.descriptor
                 || self.catalog_allowed
@@ -43,7 +43,7 @@ impl ShellFiles {
             {
                 return Err(Errno::EACCES);
             }
-            return Ok(capabilities == RETAINED);
+            return Ok(retained_profile(capabilities));
         }
         if revision != SHELL_FRAME_REVISION
             && capabilities
@@ -102,7 +102,7 @@ impl ShellFiles {
             feature = "experimental-native-frame-transaction"
         ))]
         {
-            self.capabilities == crate::shell_transport::negotiation_panel::RETAINED
+            crate::shell_transport::negotiation_panel::retained_profile(self.capabilities)
                 && self.image.is_none()
                 && self.image_revision == 0
         }

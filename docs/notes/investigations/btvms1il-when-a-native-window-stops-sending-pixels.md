@@ -7,6 +7,12 @@ tags: [investigation, session, rendering]
 ---
 # When a native window stops sending pixels
 
+## Common 9P intake on Crunch, 2026-12-30
+
+The [stock userspace trial](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#stock-userspace-intake-on-crunch) now exercises the authenticated window file,
+including overlap with two SDK shell producers and another application.
+The partial-byte trial below uses the earlier stream.
+
 ## Question
 
 Can one window withhold the last byte of a pixel while a second window

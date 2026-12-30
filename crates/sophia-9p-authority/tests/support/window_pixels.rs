@@ -26,7 +26,7 @@ const EPOCHS: Epochs = Epochs {
     channel_generation: 103,
 };
 
-fn grant() -> PixelGrant {
+pub(super) fn grant() -> PixelGrant {
     let mut endpoint = [0; 64];
     endpoint[..10].copy_from_slice(b"image.sock");
     PixelGrant::new(Channel {

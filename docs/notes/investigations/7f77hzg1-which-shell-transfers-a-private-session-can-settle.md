@@ -7,6 +7,12 @@ tags: [investigation, rendering, session]
 ---
 # Which shell transfers a private Session can settle
 
+## Common 9P intake on Crunch, 2026-12-30
+
+The [stock userspace trial](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#stock-userspace-intake-on-crunch) covers the common window and shell 9P
+records, both SDK producers, retained transactions, producer death and
+source limits. Keep the stream results below as historical controls.
+
 ## Large panel and queue lifetime on Crunch, 2026-12-29
 
 A [disposable launch with a higher lock limit](nifmad90-which-pixel-storage-checks-pass-on-each-host.md#resident-panel-replacement-on-crunch)
