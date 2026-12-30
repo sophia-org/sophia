@@ -137,6 +137,10 @@ The first slice is **`system`**: processor, memory and swap use, read-only.
 | 6 | A client shows live figures | A disposable session shows them, and they disappear when the provider stops. Physical acceptance is separate |
 | 7 | Ordinary programs read services through a namespace recipe | A small reader in a language other than Rust shows the same figures. The recipe grant, discovery and refusals are tested, and the reader limit is reviewed |
 
+All seven stages were finished by 2026-12-30. The provider is public at
+[sophia-org/sophia-services](https://github.com/sophia-org/sophia-services).
+Physical acceptance of the panel is still separate and has not been done.
+
 Evidence is recorded for [macOS supervision](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#system-provider-on-darwin)
 and for the [SDKs, the provider, a panel and a C reader](../investigations/k4wv92qe-does-a-real-panel-show-live-host-figures-through-the-services-role.md).
 
