@@ -237,7 +237,7 @@ started on a text terminal. The [packaged logins](../investigations/uen9g46f-whi
 used a virtual seat. An attended run must cover the installed entry
 and the physical seat together.
 
-1. Build the [three matched desktop packages](https://github.com/sophia-org/niltempus/blob/1079272ebed65c3cb905a30b24f9dc0a4d9b72ed/docs/install.md#compare-the-private-linux-wm-launchers).
+1. Build the [three matched desktop packages](https://github.com/sophia-org/niltempus/blob/d9dbea183acf86005ff27f6bbe55612d308c24fa/docs/install.md#compare-the-private-linux-wm-launchers).
    Run the isolated installer and rollback check. Confirm that the
    release includes the TTY helper and the root-owned PAM helper, and
    that the launch environment matches its lock service. Keep the
@@ -251,11 +251,10 @@ and the physical seat together.
    and watchdog recovery separately. Restore the ordinary release,
    omit the launcher flag and check the fallback session.
 
-Before relying on the watchdog archive, match the desktop recorder
-to the current Session diagnostics. Bind the profile and visible
-startup records to the same attempt as the guard, deadline, recovery
-and handoff. Reject missing or inconsistent records. Test that path
-against a guest login as well as the verifier fixtures.
+For the [verified watchdog path](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#verified-watchdog-recovery-in-the-guest),
+use the release's dedicated recovery entry. Require one launch,
+a matching profile, a visible frame on every output and a verified
+archive after handoff. Keep the ordinary login free of deadlines.
 
 ### Integrate the pixel source separately
 

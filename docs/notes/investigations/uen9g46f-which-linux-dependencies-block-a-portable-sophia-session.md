@@ -1390,6 +1390,48 @@ recovery label of `hagia`, while the adapter supplies `managed`.
 The fixture suite passed. The live run cannot count as a verified
 watchdog archive.
 
+### Verified watchdog recovery in the guest
+
+2026-12-30. Sophia `ae2f4fd75` retains the one startup-ready
+measurement in the bounded identity journal alongside the loaded
+desktop profile. The reducer keeps the numeric source count, the
+visual detail flag, output progress and the recovery count on the
+records that produce them. It still drops arbitrary detail text.
+
+[Niltempus `d9dbea1`](https://github.com/sophia-org/niltempus/blob/d9dbea183acf86005ff27f6bbe55612d308c24fa/docs/install.md#verify-watchdog-recovery)
+gives each proof its own diagnostic directory. The ordinary profile
+has an empty startup list. The recovery entry requests a terminal
+and an eight-second startup check, then lets the independent
+45-second watchdog expire. The archive reader matches the profile
+and readiness records to the launch, checks the guard and recovery,
+and accepts the managed handoff only with complete output coverage.
+Schema 4 keeps its historical verifier.
+
+In a fresh guest `niltempus-1d8cf31a1169207de2b7` presented the
+terminal in 1,589 ms on one of one outputs. The watchdog returned
+124 and the greeter reappeared. The installed verifier accepted all
+nine files of the schema 5 archive and refused a copy with altered
+output coverage. Thirteen negative fixtures also exercised the
+verifier independently of file checksums.
+
+The same release then passed two ordinary logins in a separate
+guest with the proposed laptop configuration. The first ran two
+terminals through WM replacement and rejected one unlock before
+accepting the next. Both returned zero. Neither had a deadline.
+The guest substituted an inert browser and used virtual input and
+software rendering.
+
+### Installed native WM on the x13
+
+The x13 imported the 101 store paths for the same release. The
+desktop installer copied the release under the root-owned prefix
+and added a separate greetd entry. The installation matched the
+store output. The PAM service, release hashes, GC root and entry
+matched the staged files. With River still active on tty7, the
+installed Session accepted the policy, the user's configuration
+and the launch arguments in its prepared environment. These checks
+opened no display and exercised no physical login.
+
 ### Current resumption
 
 The experimental switch affects the WM only. Other roles still use
