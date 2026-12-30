@@ -59,6 +59,8 @@ impl Startup {
         let Some(pull) = self.pull.as_mut() else {
             return Ok(channel);
         };
+        crate::namespace_launch::pressure::check(crate::namespace_launch::pressure::Role::Shell, 0)
+            .map_err(|e| e.to_string())?;
         let supervisor = self.supervisor.take().ok_or("missing role supervisor")?;
         let notification = wake.duplicate_notification_fd();
         let gate = notification.and_then(|wake| ExecGate::new(Some(wake)));

@@ -1,17 +1,19 @@
-//! Single-writer intake in a disposable Linux guest. The trusted executable
+//! Single-writer intake on Linux. The trusted executable
 //! and the owner live outside the producer's PID and mount namespaces.
 //! The producer receives only its own source, never this command socket.
 use super::{ResidentPixels, ResidentReserveError, rollback, unmap};
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
-use std::os::unix::{net::UnixDatagram, process::CommandExt};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Instant;
+
+mod placement;
 
 pub(super) struct Destination {
     handle: Option<File>,
@@ -142,7 +144,7 @@ struct Pending {
 }
 
 pub struct Worker {
-    socket: UnixDatagram,
+    socket: OwnedFd,
     readiness: File,
     identity: Arc<()>,
     ready: bool,
@@ -178,10 +180,43 @@ fn monotonic() -> io::Result<u64> {
     Ok(ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64)
 }
 
+// Unlike a datagram pair, SEQPACKET wakes the owner on peer exit even
+// without a report. Buffered terminal reports remain ahead of EOF.
+fn record_pair() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut pair = [-1; 2];
+    let kind = libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC;
+    // SAFETY: socketpair initializes both descriptors on success.
+    if unsafe { libc::socketpair(libc::AF_UNIX, kind, 0, pair.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: each fresh descriptor is transferred exactly once.
+    Ok(unsafe { (OwnedFd::from_raw_fd(pair[0]), OwnedFd::from_raw_fd(pair[1])) })
+}
+
+fn receive(socket: &OwnedFd) -> io::Result<[u64; 6]> {
+    let mut packet = [0_u64; 6];
+    // SAFETY: native-endian words admit all bit patterns. Linux MSG_TRUNC
+    // returns the full record length even when only its prefix fits.
+    let n = unsafe {
+        libc::recv(
+            socket.as_raw_fd(),
+            packet.as_mut_ptr().cast(),
+            size_of_val(&packet),
+            libc::MSG_DONTWAIT | libc::MSG_TRUNC,
+        )
+    };
+    match n {
+        -1 => Err(io::Error::last_os_error()),
+        0 => Err(io::ErrorKind::UnexpectedEof.into()),
+        48 => Ok(packet),
+        _ => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
 // Never lend the command socket, even for polling. Reading or writing
 // through a borrowed descriptor would bypass the exclusive image lease.
 // A level-triggered epoll instance conveys only readiness of this lane.
-fn readiness(socket: &UnixDatagram) -> io::Result<File> {
+fn readiness(socket: &OwnedFd) -> io::Result<File> {
     // SAFETY: the only flag is close-on-exec.
     let fd = unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) };
     if fd < 0 {
@@ -190,7 +225,7 @@ fn readiness(socket: &UnixDatagram) -> io::Result<File> {
     // SAFETY: successful epoll_create1 transfers a fresh descriptor.
     let epoll = unsafe { File::from_raw_fd(fd) };
     let mut event = libc::epoll_event {
-        events: libc::EPOLLIN as u32,
+        events: (libc::EPOLLIN | libc::EPOLLRDHUP) as u32,
         u64: 0,
     };
     // SAFETY: both descriptors are live and the event is fully initialized.
@@ -211,13 +246,13 @@ impl Worker {
         if a.visible != b.visible {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let placement = placement::Placement::prepare()?;
         let identity = Arc::new(());
         let source = fixed_file(a.visible, false)?;
         let read = File::open(format!("/proc/self/fd/{}", source.as_raw_fd()))?;
         let first = a.give_to_worker(&identity, 0)?;
         let second = b.give_to_worker(&identity, 1)?;
-        let (socket, control) = UnixDatagram::pair()?;
-        socket.set_nonblocking(true)?;
+        let (socket, control) = record_pair()?;
         let readiness = readiness(&socket)?;
         // Build-time only. A login environment cannot redirect a worker
         // with write access to Session's destinations.
@@ -243,11 +278,14 @@ impl Worker {
         launch
             .args(fds.map(|n| n.to_string()))
             .arg(a.visible.to_string());
-        // SAFETY: only descriptor syscalls before exec. Their owners stay
+        // SAFETY: only async-signal-safe placement and descriptor calls. Their owners stay
         // live through spawn. The helper closes both destination handles
         // after mapping and before acknowledging initialization.
         unsafe {
             launch.pre_exec(move || {
+                if let Some(group) = &placement {
+                    group.enter()?;
+                }
                 crate::mark_non_stdio_cloexec()?;
                 for fd in fds {
                     if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
@@ -353,8 +391,23 @@ impl Worker {
             h,
             deadline,
             0,
-        ]
-        .map(u64::to_ne_bytes);
+        ];
+        // SAFETY: data is a complete native-endian job. Keep the helper
+        // endpoint blocking and make only this owner operation nonblocking.
+        let sent = unsafe {
+            libc::send(
+                self.socket.as_raw_fd(),
+                data.as_ptr().cast(),
+                size_of_val(&data),
+                libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+            )
+        };
+        if sent < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if sent != 80 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
         // No slice may escape between the send and matching completion.
         d.writing = true;
         self.pending = Some(Pending {
@@ -365,20 +418,7 @@ impl Worker {
             deadline,
         });
         self.seq = seq;
-        if self.socket.send(data.as_flattened())? != 80 {
-            return Err(io::ErrorKind::WriteZero.into());
-        }
         Ok(())
-    }
-
-    fn receive(&self) -> io::Result<[u64; 6]> {
-        let mut packet = [0u8; 49];
-        if self.socket.recv(&mut packet)? != 48 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(std::array::from_fn(|i| {
-            u64::from_ne_bytes(packet[8 * i..8 * i + 8].try_into().unwrap())
-        }))
     }
 
     pub fn finish(&mut self, image: &mut ResidentPixels) -> io::Result<Report> {
@@ -391,12 +431,12 @@ impl Worker {
             })
             .ok_or(io::ErrorKind::InvalidInput)?;
         if !self.ready {
-            if self.receive()? != [0; 6] {
+            if receive(&self.socket)? != [0; 6] {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             self.ready = true;
         }
-        let [seq, status, copied, opaque, reads, completed] = self.receive()?;
+        let [seq, status, copied, opaque, reads, completed] = receive(&self.socket)?;
         if seq != self.seq || completed < pending.issued || completed > monotonic()? {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -427,3 +467,6 @@ impl Drop for Worker {
         }
     }
 }
+
+#[path = "../../../tests/support/intake_exit.rs"]
+mod exit_tests;

@@ -150,11 +150,17 @@ impl ShellComponentConnections {
         target_arch = "x86_64",
         feature = "native-pixel-pull"
     ))]
-    pub(crate) fn fund_native_pull(
+    pub(crate) fn native_pull_plan(
         &self,
         key: ComponentConnectionKey,
-    ) -> Result<sophia_runtime::private_transfer::PullPanel, String> {
-        use sophia_runtime::private_transfer::{Grant, Pull, PullPanel, Receiver, Scope, Target};
+    ) -> Result<
+        (
+            sophia_runtime::private_transfer::Grant,
+            sophia_runtime::private_transfer::PanelBudget,
+        ),
+        String,
+    > {
+        use sophia_runtime::private_transfer::{Grant, Pull, Receiver, Scope, Target};
         self.require_phase(key, ComponentConnectionPhase::Reserved)
             .map_err(|e| e.to_string())?;
         let connection = &self.connections[key.slot];
@@ -174,9 +180,7 @@ impl ShellComponentConnections {
             queue_bytes: Receiver::<Pull>::source_charge(capacity)
                 .map_err(|e| format!("source size: {e:?}"))?,
         };
-        PullPanel::prepare(grant, &connection.panel_budget)
-            .map(|(panel, _)| panel)
-            .map_err(|e| format!("shell intake unavailable: {e:?}"))
+        Ok((grant, connection.panel_budget.clone()))
     }
 
     #[cfg(all(

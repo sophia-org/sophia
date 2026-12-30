@@ -2,6 +2,7 @@
 //! delivers one source per window. All frame traffic stays on the window's
 //! 9P file. A receiver and its deadlines belong to one window only.
 use super::*;
+use crate::namespace_launch::pressure::{self, Role};
 use rustix::event::{PollFd, PollFlags};
 use sophia_protocol::{
     ClientAdmissionContext, ContentGrant, ContentReason,
@@ -113,6 +114,7 @@ impl Lane {
             capacity,
             queue_bytes: Receiver::<Pull>::source_charge(capacity).map_err(invalid)?,
         };
+        pressure::check(Role::Native, grant.queue_bytes.saturating_mul(3))?;
         let (allocation, output) = route.sites()?;
         let discovery = wire::discovery(
             true,
@@ -148,6 +150,7 @@ impl Lane {
             return Err(io::ErrorKind::TimedOut.into());
         }
         self.route.check(files)?;
+        pressure::check(Role::Native, 0)?;
         let rights = [source.as_fd()];
         let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut control = SendAncillaryBuffer::new(&mut space);

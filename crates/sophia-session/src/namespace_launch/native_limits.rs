@@ -69,6 +69,7 @@ impl NativeLimits {
 
     pub fn open(root: PathBuf) -> io::Result<Self> {
         let parent = limits(&root)?;
+        super::pressure::initialize()?;
         limits(&root.join("p1"))?;
         Ok(Self {
             root,
@@ -135,7 +136,18 @@ impl NamespaceLaunchService {
         profile: NamespaceRecipeProfile,
         limit: Option<LaunchLimit>,
     ) -> Result<Option<LaunchLimit>, String> {
-        if limit.is_some() || profile != NamespaceRecipeProfile::Native {
+        if profile != NamespaceRecipeProfile::Native {
+            return Ok(limit);
+        }
+        super::pressure::check(super::pressure::Role::Native, super::pressure::NEW_LANE).map_err(
+            |e| {
+                crate::session_println!(
+                    "sophia_pixel_admission role=native native launch refused: {e}"
+                );
+                format!("native launch refused: {e}")
+            },
+        )?;
+        if limit.is_some() {
             return Ok(limit);
         }
         let refused = |why: &dyn std::fmt::Display| format!("native launch limits: {why}");

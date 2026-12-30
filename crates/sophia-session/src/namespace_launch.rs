@@ -49,6 +49,8 @@ mod limited;
 pub mod native_limits;
 #[cfg(target_os = "linux")]
 pub mod native_windows;
+#[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
+pub(crate) mod pressure;
 #[cfg(target_os = "linux")]
 pub mod reviewed_programs;
 mod selection;

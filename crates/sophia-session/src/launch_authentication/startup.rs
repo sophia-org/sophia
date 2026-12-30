@@ -11,6 +11,12 @@ use std::time::{Duration, Instant};
     target_arch = "x86_64",
     feature = "native-pixel-pull"
 ))]
+pub(crate) mod preparation;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
 mod pull;
 
 pub(crate) struct Recipe {
@@ -104,6 +110,12 @@ pub(crate) struct Startup {
         feature = "native-pixel-pull"
     ))]
     pull: Option<pull::PullLaunch>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    preparing: Option<preparation::Preparation>,
 }
 
 impl Startup {
@@ -204,6 +216,12 @@ impl Startup {
                 feature = "native-pixel-pull"
             ))]
             pull: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "native-pixel-pull"
+            ))]
+            preparing: None,
         })
     }
 
@@ -334,6 +352,12 @@ impl Startup {
             feature = "native-pixel-pull"
         ))]
         self.pull.take();
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        self.preparing.take();
         self.finished = true;
         self.failure.take().map_or(Ok(()), Err)
     }
@@ -434,6 +458,14 @@ impl Startup {
             return Ok(None);
         }
         if now < self.not_before {
+            return Ok(None);
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        if !self.preparation_ready(&wake)? {
             return Ok(None);
         }
         if self.registration.is_none() {

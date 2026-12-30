@@ -28,13 +28,33 @@ static void put(const char *file, const char *val)
     CHECK(close(fd) == 0);
 }
 
+static unsigned long count(const char *path)
+{
+    unsigned long n;
+    FILE *f = fopen(path, "r");
+    CHECK(f && fscanf(f, "%lu", &n) == 1 && fclose(f) == 0);
+    return n;
+}
+
 static void group(const char *path, const char *count, const char *memory)
 {
     CHECK(mkdir(path, 0755) == 0 && chdir(path) == 0);
     put("pids.max", count);
     put("memory.max", memory);
     put("memory.swap.max", "0");
-    CHECK(chown("cgroup.procs", 1000, 1000) == 0);
+    if (strcmp(path, "/cg/lab/owner/session"))
+        CHECK(chown("cgroup.procs", 1000, 1000) == 0);
+}
+
+static void admission(const char *path)
+{
+    CHECK(chdir(path) == 0);
+    unsigned long warning = count("memory.max") * 85 / 100;
+    CHECK(count("memory.current") + 13UL * 1024 * 1024 <= warning);
+    CHECK(count("memory.swap.max") == 0);
+    char high[32];
+    FILE *f = fopen("memory.high", "r");
+    CHECK(f && fgets(high, sizeof high, f) && !strcmp(high, "max\n") && fclose(f) == 0);
 }
 
 static void empty(const char *path)
@@ -81,15 +101,25 @@ int main(int argc, char **argv)
     CHECK(mount("none", "/cg", "cgroup2", 0, NULL) == 0);
     CHECK(mount("tmpfs", "/tmp", "tmpfs", 0, "mode=1777") == 0);
     put("/cg/cgroup.subtree_control", "+memory +pids");
-    group("/cg/lab", "128", "1073741824");
+    group("/cg/lab", "4096", "8589934592");
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/p1", "16", "134217728");
     group("/cg/lab/p2", "16", "134217728");
-    group("/cg/lab/owner", "64", "536870912");
+    group("/cg/lab/owner", "2048", "4294967296");
+    put("cgroup.subtree_control", "+memory +pids");
+    group("/cg/lab/owner/session", "1536", "3221225472");
+    group("/cg/lab/owner/intake", "512", "1073741824");
+    admission("/cg/lab");
+    admission("/cg/lab/owner");
+    admission("/cg/lab/owner/session");
+    admission("/cg/lab/owner/intake");
+    CHECK(count("pids.peak") == 0);
+    // Pressure control before fork.
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (!pid) {
-        put("cgroup.procs", "0");
+        put("/cg/lab/owner/session/cgroup.procs", "0");
+        CHECK(setenv("SOPHIA_INTAKE_CGROUP_ROOT", "/cg/lab/owner/intake", 1) == 0);
         struct rlimit files = {256, 256};
         CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
         struct rlimit lock = {64 * 1024 * 1024, 64 * 1024 * 1024};
@@ -112,7 +142,15 @@ int main(int argc, char **argv)
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     empty("/cg/lab/p1");
     empty("/cg/lab/p2");
+    empty("/cg/lab/owner/session");
+    empty("/cg/lab/owner/intake");
+    unsigned long tasks = count("pids.peak");
+    unsigned long bytes = count("memory.peak");
+    CHECK(tasks > 0 && tasks <= 512 && count("pids.max") == 512);
+    CHECK(count("memory.max") == 1073741824UL && count("memory.swap.current") == 0);
+    empty("/cg/lab/owner");
     empty("/cg/lab");
+    dprintf(1, "pull-intake pids_peak=%lu memory_peak=%lu final=empty\n", tasks, bytes);
     dprintf(1, "launcher guest complete owner=0 p1=empty p2=empty parent=empty\n");
     /* Finish the serial transcript before the kernel prints its shutdown line. */
     CHECK(tcdrain(STDOUT_FILENO) == 0);

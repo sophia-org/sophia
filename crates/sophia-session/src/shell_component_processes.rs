@@ -15,6 +15,13 @@ mod authentication;
 ))]
 mod retirement;
 
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+use crate::namespace_launch::pressure::{self, Role};
+
 #[cfg(all(test, feature = "native-session"))]
 #[path = "../tests/support/component_reconnect/connection.rs"]
 pub(crate) mod reconnect_fixture;
@@ -105,7 +112,7 @@ pub struct ShellComponentProcesses {
         target_arch = "x86_64",
         feature = "native-pixel-pull"
     ))]
-    native: Option<crate::namespace_launch::NativeLimits>,
+    native: Option<crate::launch_authentication::startup::preparation::Queue>,
     slots: [ProcessSlot; MAX_SHELL_COMPONENTS],
     cursor: usize,
 }
@@ -177,9 +184,19 @@ impl ShellComponentProcesses {
         if self.native.is_some() || self.slots.iter().any(|slot| slot.key.is_some()) {
             return Err("native shell launch selection is already fixed".into());
         }
-        self.native = Some(limits);
+        self.native =
+            Some(crate::launch_authentication::startup::preparation::Queue::start(limits)?);
         Ok(())
     }
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn pressure_suspended(&self) -> bool {
+        self.native.is_some() && pressure::check(Role::Shell, pressure::NEW_LANE).is_err()
+    }
+
     /// Reserve before preparing device policy. A failed preparation burns its
     /// epoch. The actual supervisor is installed before spawning, so a returned
     /// launch/negotiation error cannot discard a still-running child.
@@ -198,6 +215,7 @@ impl ShellComponentProcesses {
             feature = "native-pixel-pull"
         ))]
         if self.native.is_some() {
+            pressure::check(Role::Shell, pressure::NEW_LANE).map_err(|e| e.to_string())?;
             if self.slots[slot].authentication.is_none()
                 || policy
                     != (ShellContentAdmissionPolicy::Granted {
@@ -304,16 +322,28 @@ impl ShellComponentProcesses {
             #[cfg(feature = "native-session")]
             if let Some(authentication) = self.slots[slot].authentication.as_mut() {
                 let spec = authentication.offer_services(spec)?;
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "native-pixel-pull"
+                ))]
+                let plan = self
+                    .native
+                    .as_ref()
+                    .map(|queue| {
+                        self.connections
+                            .native_pull_plan(key)
+                            .map(|plan| (queue, plan))
+                    })
+                    .transpose()?;
                 let _pending = authentication.start(spec, policy)?;
                 #[cfg(all(
                     target_os = "linux",
                     target_arch = "x86_64",
                     feature = "native-pixel-pull"
                 ))]
-                if let Some(limits) = &self.native {
-                    let limit = limits.reserve().map_err(|e| format!("shell limit: {e}"))?;
-                    let prepared = self.connections.fund_native_pull(key)?;
-                    _pending.with_pull(prepared, limit)?;
+                if let Some((queue, plan)) = plan {
+                    _pending.prepare_pull(queue, plan);
                 }
                 #[cfg(all(
                     feature = "experimental-panel-loan",
