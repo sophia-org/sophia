@@ -233,13 +233,15 @@ fails before readiness. See [three Linux runs](../investigations/uen9g46f-which-
 ### Verify an installed login
 
 The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#physical-wm-comparison-on-the-x13)
-started on a text terminal. The installed login still needs these checks.
+started on a text terminal. The [packaged logins](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#packaged-wm-logins-through-greetd)
+used a virtual seat. An attended run must cover the installed entry
+and the physical seat together.
 
-1. In the desktop repository, build a separate release with a matched
-   WM, the opt-in Session feature and a compatible policy check. Confirm
-   that the release includes the TTY helper and the root-owned PAM
-   helper, and that the launch environment matches its lock service.
-   Keep the existing release available for rollback.
+1. Build the [three matched desktop packages](https://github.com/sophia-org/niltempus/blob/1079272ebed65c3cb905a30b24f9dc0a4d9b72ed/docs/install.md#compare-the-private-linux-wm-launchers).
+   Run the isolated installer and rollback check. Confirm that the
+   release includes the TTY helper and the root-owned PAM helper, and
+   that the launch environment matches its lock service. Keep the
+   existing release available for rollback.
 2. Start through greetd on a spare host. Verify automatic guard
    arming before graphics takeover, a ready panel, launcher input,
    two windows, WM restart, keyboard focus, lock, rejected unlock,
@@ -249,10 +251,11 @@ started on a text terminal. The installed login still needs these checks.
    and watchdog recovery separately. Restore the ordinary release,
    omit the launcher flag and check the fallback session.
 
-The login cycle, lifecycle, fallback and watchdog verifier fixtures
-passed on Linux at Niltempus `faad43fb`. That release pins Sophia
-`1c9638093` and Hagia `2ba92d98`. The fixtures exercise the verifiers
-only. Do not use the old release to claim a native WM login.
+Before relying on the watchdog archive, match the desktop recorder
+to the current Session diagnostics. Bind the profile and visible
+startup records to the same attempt as the guard, deadline, recovery
+and handoff. Reject missing or inconsistent records. Test that path
+against a guest login as well as the verifier fixtures.
 
 ### Integrate the pixel source separately
 

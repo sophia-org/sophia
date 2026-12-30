@@ -1329,13 +1329,75 @@ connection before signalling its process](../../../crates/sophia-session/src/she
 The physical runs recorded signal exits after quiescence. Neither
 proves that a client exited voluntarily.
 
+### Packaged WM logins through greetd
+
+2026-12-30. The native launcher rejected the installed WM because
+root owned it. Sophia `153c5e9f0` accepts the caller or root as the
+owner of the <a href="../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs">WM image</a>.
+The caller still runs unprivileged. The interpreter and libraries
+must belong to root. The file type, mode, capability and inode
+checks still apply. A regression test reproduced the refusal with
+root's `/usr/bin/true` under an ordinary account.
+
+[Niltempus `1079272`](https://github.com/sophia-org/niltempus/tree/1079272ebed65c3cb905a30b24f9dc0a4d9b72ed)
+built three x86-64 releases with Hagia `8f648b5`. The private builds
+use C SDK `aef70c9` for checkpoint files. Their executables were
+identical. In an isolated installation, the desktop installer
+selected the fallback, native and control in order. Rollback restored
+native, then reinstalling the fallback restored the ordinary entry.
+
+| Release | WM launch | Logins returning zero |
+| --- | --- | ---: |
+| `niltempus-c4a57adbc67433189250` | Native | 2 |
+| `niltempus-ca1607f263dac3e5dbe0` | Private Bubblewrap | 2 |
+| `niltempus-23e10ea5a1ae03eaefdc` | Ordinary Bubblewrap, flag omitted | 2 |
+
+Each release booted in a fresh QEMU guest on Crunch. The guest
+checked the release hashes under the root-owned installation prefix.
+On tty7, greetd and agreety ran the packaged entry twice with the
+same home directory. The first login displayed Lom and Bemenu, opened
+two Kitty terminals and restarted the WM. The replacement reached
+epoch 2. Every pixel below the 24-pixel panel matched across the
+restart on the 1280 × 800 display. Kleis covered the display, rejected
+the first attempt and unlocked on the second. Only the cursor in the
+second terminal changed after unlock. Both logouts restored terminal
+settings and returned to the greeter. A separate disposable X client
+checked geometry and focus with the release binaries. Both private
+launchers kept focus on the second window across replacement.
+
+The guest used virtual input, software rendering, the noop seat
+backend and guest PAM credentials. Kitty needed its `kitten` helper.
+The browser shortcut pointed to an inert executable. The test covers
+neither browser launch nor physical seat switching or GPU behavior.
+
+### Recovery and the installed evidence gap
+
+Two further boots of the native release exercised recovery. With
+automatic arming, the emergency chord returned 130 after graceful
+shutdown. With manual arming and a 45-second deadline, the watchdog
+terminated the process group and returned 124. Both runs restored
+the display mode, keyboard mode and terminal settings. The greeter
+returned. The packaged lifecycle verifier accepted both handoffs.
+
+The watchdog run failed two additional checks. The desktop entry
+selected the Hagia recorder, which requires a single unprefixed
+profile line in `session.log`. There was none. The
+<a href="../../../crates/sophia-session/src/diagnostics/capture.rs">diagnostic capture</a>
+wrote a timestamped profile record in `identity.log` without the
+source count. The full watchdog verifier separately refused the
+missing visible startup record in `session.log`. It also expects a
+recovery label of `hagia`, while the adapter supplies `managed`.
+The fixture suite passed. The live run cannot count as a verified
+watchdog archive.
+
 ### Current resumption
 
 The experimental switch affects the WM only. Other roles still use
 their existing launchers. The user and build must remain trusted.
 The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
-remain open. The physical trial used a text login and did not test
-profile reload. WSL's read-only X socket directory blocked the
+still need an attended run on hardware. The physical trial used a
+text login. Both private launchers refuse live profile reload.
+WSL's read-only X socket directory blocked the
 whole-Session test there. An outer sandbox hid the root ownership of
 PAM configuration, so the check moved to native Void without relaxing
 Factotum. Keep Bubblewrap as the default and preserve the stock
