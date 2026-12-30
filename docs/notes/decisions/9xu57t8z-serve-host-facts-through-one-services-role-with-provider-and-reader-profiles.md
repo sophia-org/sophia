@@ -2,7 +2,7 @@
 id: 9xu57t8z
 date: 2026-12-29
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, services, protocol, portability]
 ---
 # Serve host facts through one services role with provider and reader profiles
@@ -23,7 +23,7 @@ repeat that work.
 
 On 2026-12-29 niltempus chose a separate 9P role over an extension of the bar
 role, and asked that host adapters live in their own repository,
-`sophia-org/sophia-services`. This record proposes the contract that follows
+`sophia-org/sophia-services`. This record sets the contract that follows
 from those choices.
 
 ## Decision
@@ -33,7 +33,7 @@ that Session fixes before launch. A **provider** publishes bounded facts for one
 service. A **reader** sees the current facts of the services granted to it.
 Session sits between them and owns grants, limits, expiry and the current value.
 
-The [proposed contract](../../sophia-service-files.md) gives the rules and the
+The [contract](../../sophia-service-files.md) gives the rules and the
 [layout proposal](9xu57t8z-services-layout-proposal.kdl) the bytes. The main
 choices are:
 
@@ -168,10 +168,9 @@ them.
 
 ## Acceptance and connections
 
-Proposed. Accepting this record would approve the contract for implementation.
-It would not establish that any part works. On acceptance, move the KDL to
-`protocol/`, add codecs and golden records in the same patch, and promote the
-task with `system` as its first slice.
+Accepted by niltempus on 2026-12-29. This approves the contract for
+implementation. It does not establish that any part works. The KDL moves to
+`protocol/` in the patch that adds its codecs and golden records.
 
 The [staged plan](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
 owns the order of work and its exits. The [task ledger](../../../todo.md) owns

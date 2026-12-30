@@ -1,10 +1,10 @@
-# Service files — revision 1 proposal
+# Service files — revision 1
 
-**Status: proposed on 2026-12-29. Nothing here is implemented.** No endpoint,
+**Status: design accepted on 2026-12-29. Nothing here is implemented.** No endpoint,
 configuration node, codec or SDK module exists. The
 [decision](notes/decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
 records the reasons, and the
-[layout proposal](notes/decisions/9xu57t8z-services-layout-proposal.kdl) gives
+[layout](notes/decisions/9xu57t8z-services-layout-proposal.kdl) gives
 the bytes. The first service is `system`: processor, memory and swap use.
 
 A bar that shows processor load or battery charge needs facts from the host.

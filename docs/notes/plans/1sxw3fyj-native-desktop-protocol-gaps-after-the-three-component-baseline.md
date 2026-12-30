@@ -115,19 +115,21 @@ existing Session commands from new service grants. Portal prompts remain t046,
 secure takeover t034. No settings/tray/authentication UI or power daemon is
 required. Promotion must name the first bounded service slice.
 
-### Proposed design, 2026-12-29
+### Accepted design, 2026-12-29
 
-The [proposed decision](../decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
-and [draft contract](../../sophia-service-files.md) define a services role.
+The [accepted decision](../decisions/9xu57t8z-serve-host-facts-through-one-services-role-with-provider-and-reader-profiles.md)
+and [contract](../../sophia-service-files.md) define a services role.
 Providers translate existing host services into bounded facts, and granted
-clients read them. They do not replace those services. Nothing is implemented,
-and the task remains deferred until the decision is accepted.
+clients read them. They do not replace those services. Nothing is implemented.
+
+niltempus promoted t110 for this slice on 2026-12-29. Its idle and accessibility
+work stays deferred.
 
 The first slice is **`system`**: processor, memory and swap use, read-only.
 
 | Stage | Work | Exit |
 | --- | --- | --- |
-| 1 | Review and accept the contract | The decision is accepted. Its three review questions were settled on 2026-12-29 |
+| 1 | Review and accept the contract | Done on 2026-12-29 |
 | 2 | Under t256, a headless Session owner without DRM, libinput or seat dependencies, and a production Procage launch with one inherited role stream | A confined generic process signs in on macOS, is retired and is replaced, without experimental or test-only features |
 | 3 | Sophia codec, export, configuration, golden records, supervision, two-audience component startup, and provider launch policies for Bubblewrap and Procage | The contract's [required evidence](../../sophia-service-files.md#required-evidence) passes with supplied values, except for the items named in stages 4 and 5. Provider checks pass on both systems. Component checks run on Linux |
 | 4 | C and Rust SDK modules | Independent C and Rust clients decode the same golden records and pass matching lifecycle tests. Sophia then updates its pins |
