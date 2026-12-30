@@ -13,13 +13,14 @@ fn supervisor() -> ProcessSupervisor {
 fn exited_peer_before_identity_capture_is_a_dead_assignment() {
     let mut supervisor = supervisor();
     assert!(supervisor.peer_pidfd().unwrap().is_some());
-    let child = match &mut supervisor.child.as_mut().unwrap().child {
-        ProcessHandle::Native(child) => child,
+    match &mut supervisor.child.as_mut().unwrap().child {
+        ProcessHandle::Native(child) => {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
         #[cfg(feature = "experimental-linux-wm")]
         ProcessHandle::LinuxWm(..) => panic!("expected the unprotected output fixture"),
-    };
-    child.kill().unwrap();
-    child.wait().unwrap();
+    }
     assert!(supervisor.peer_pidfd().unwrap().is_none());
 }
 
