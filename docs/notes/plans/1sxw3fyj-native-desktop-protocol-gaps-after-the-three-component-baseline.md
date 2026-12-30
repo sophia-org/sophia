@@ -162,20 +162,21 @@ niltempus accepted the [battery decision](../decisions/b7qx2mva-add-battery-as-t
 Stages 2 and 3 are accepted together.
 
 Stage 1 is built. Session runs one provider for each configured service, and
-both SDKs read and publish `battery`. A battery value has passed between two
-sandboxed SDK programs through the real endpoint. No provider reads a real
-battery yet.
+both SDKs read and publish `battery`.
 
-For stage 2, Session gives a Linux battery provider the listed power files and
-nothing else beneath `/sys`. The provider itself is still to come.
+Stages 2 and 3 are built. Session gives a Linux provider the listed power files
+and nothing else beneath `/sys`. On macOS only a battery provider may look up
+`com.apple.PowerManagement.control`. A test in the real sandbox denies that
+lookup to a `system` provider. The provider is `sophia-battery` in
+`sophia-services`, whose record holds the full results. Its author reports:
 
-Stage 3 needs one Procage rule, for battery providers only: a `mach-lookup` of
-`com.apple.PowerManagement.control`. That name reaches more of `powerd` than
-one reading, so the `system` provider must not get it. macOS returns an empty
-list both when the lookup is refused and when there is no battery, so the
-provider has to tell the two apart before it reports `unsupported`. This comes
-from Apple's published source and a check on the Mac mini. The MacBook Air has not
-been tested.
+| Host | On external power | On battery |
+| --- | --- | --- |
+| x13, Linux | 991 thousandths, holding | 990 thousandths, discharging |
+| MacBook Air, macOS | 620 thousandths, charging, 5,400 seconds left | 650 thousandths, discharging |
+
+The host with no battery on each system, crunch and the Mac mini, reported
+`unsupported`. The x13's kernel gives no time estimate, so none is shown.
 
 Media and volume wait for a
 decision on actions. Network, Bluetooth and brightness follow that decision.
