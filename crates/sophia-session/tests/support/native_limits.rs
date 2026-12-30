@@ -106,6 +106,11 @@ fn used_leaves_are_passed_over_and_a_bad_unused_one_is_not() {
     let spent = Tree::new("spent", &["2", "1"]);
     let error = spent.open().unwrap().reserve().unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    assert!(
+        error
+            .to_string()
+            .contains("exhausted after 2 single-use groups")
+    );
 }
 
 #[test]
@@ -155,6 +160,9 @@ fn guest_each_native_launch_runs_in_its_own_leaf() {
     }
     let request = native(&f);
     let error = start(&mut f, request).err().expect("the tree is spent");
-    assert!(error.contains("p3/pids.peak"), "{error}");
+    assert!(
+        error.contains("exhausted after 2 single-use groups"),
+        "{error}"
+    );
     assert_eq!(f.service.occupied(), 0);
 }

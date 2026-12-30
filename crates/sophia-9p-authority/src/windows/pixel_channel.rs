@@ -65,10 +65,13 @@ impl PixelGrant {
 
     pub(super) fn uses_ring(&self) -> bool {
         #[cfg(feature = "native-pixel-pull")]
-        if self.pull {
-            return false;
+        {
+            !self.pull
         }
-        true
+        #[cfg(not(feature = "native-pixel-pull"))]
+        {
+            true
+        }
     }
 
     pub fn version(&self) -> u16 {

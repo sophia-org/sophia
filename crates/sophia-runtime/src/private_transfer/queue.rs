@@ -131,7 +131,7 @@ impl Writer {
         // excludes LOCAL. Arc keeps the reservation alive through the last use.
         self.queue
             .pending
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 (n < self.limit).then(|| n + 1)
             })
             .ok()?;

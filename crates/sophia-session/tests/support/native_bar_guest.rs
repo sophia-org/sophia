@@ -108,12 +108,14 @@ fn drive(
         .unwrap();
     assert_eq!(image.len(), WIDTH as usize * HEIGHT as usize * 4);
     assert!(
-        image.chunks_exact(4).any(|p| p != &image[..4]),
+        image.as_chunks::<4>().0.iter().any(|p| p != &image[..4]),
         "uniform layout"
     );
     assert!(
         image
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[..3].iter().all(|v| *v <= p[3]))
     );
     use sha2::{Digest, Sha256};
@@ -207,10 +209,9 @@ fn authenticated_bar() {
                     if processes
                         .with_connection(key, |t| drive(t, now, &mut published, &mut digests))
                         .unwrap()
+                        && digests.len() == 2
                     {
-                        if digests.len() == 2 {
-                            shown.get_or_insert_with(Instant::now);
-                        }
+                        shown.get_or_insert_with(Instant::now);
                     }
                     if shown.is_some_and(|t| t.elapsed() >= Duration::from_millis(25)) {
                         if revoke {

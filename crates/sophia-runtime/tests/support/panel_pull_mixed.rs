@@ -196,8 +196,10 @@ impl Trial {
         assert_eq!(&b[..4], magic);
         assert_eq!(b[4..8], 96u32.to_le_bytes());
         let fields: Vec<_> = b[8..64]
-            .chunks_exact(8)
-            .map(|v| u64::from_le_bytes(v.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|v| u64::from_le_bytes(*v))
             .collect();
         assert_eq!(fields, [1, 2, 17, self.sequence, n, n, 1]);
         if magic == b"SP1Q" {

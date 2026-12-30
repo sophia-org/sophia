@@ -86,7 +86,20 @@ impl NativeLimits {
         let (name, leaf) = loop {
             let name = format!("p{next}");
             let leaf = self.root.join(&name);
-            if number(&leaf, "pids.peak")? == 0 {
+            let peak = number(&leaf, "pids.peak").map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound && !leaf.exists() {
+                    io::Error::new(
+                        error.kind(),
+                        format!(
+                            "launch inventory exhausted after {} single-use groups",
+                            *next - 1
+                        ),
+                    )
+                } else {
+                    error
+                }
+            })?;
+            if peak == 0 {
                 break (name, leaf);
             }
             *next += 1;

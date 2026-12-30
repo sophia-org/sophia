@@ -8,6 +8,13 @@ use std::time::Duration;
 #[cfg(feature = "native-session")]
 mod authentication;
 
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+mod retirement;
+
 #[cfg(all(test, feature = "native-session"))]
 #[path = "../tests/support/component_reconnect/connection.rs"]
 pub(crate) mod reconnect_fixture;
@@ -22,6 +29,12 @@ struct ProcessSlot {
         feature = "native-pixel-pull"
     ))]
     limit: Option<sophia_linux_peer::launch_limit::LaunchLimit>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    drain: Option<retirement::Drain>,
     #[cfg(feature = "native-session")]
     authentication: Option<authentication::ComponentAuthentication>,
 }
@@ -42,6 +55,25 @@ impl ProcessSlot {
         process.request_termination()
     }
 
+    fn draining(&self) -> bool {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        ))]
+        {
+            self.drain.is_some()
+        }
+        #[cfg(not(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "native-pixel-pull"
+        )))]
+        {
+            false
+        }
+    }
+
     fn retained(&self) -> bool {
         #[cfg(feature = "native-session")]
         if self
@@ -51,7 +83,7 @@ impl ProcessSlot {
         {
             return true;
         }
-        self.process.is_some()
+        self.process.is_some() || self.draining()
     }
 }
 
@@ -393,6 +425,15 @@ impl ShellComponentProcesses {
             // excuses nothing once the component has left that phase.
             let steady = self.slots[index].key.is_some_and(|key| self.steady(key));
             let slot = &mut self.slots[index];
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "native-pixel-pull"
+            ))]
+            if slot.drain.is_some() {
+                *event = slot.poll_drain();
+                continue;
+            }
             let (Some(key), Some(process)) = (slot.key, slot.process.as_mut()) else {
                 continue;
             };
@@ -418,18 +459,6 @@ impl ShellComponentProcesses {
                     );
                     slot.process = None;
                     #[cfg(all(
-                        target_os = "linux",
-                        target_arch = "x86_64",
-                        feature = "native-pixel-pull"
-                    ))]
-                    if let Some(mut limit) = slot.limit.take()
-                        && let Err(reason) = limit.retire()
-                    {
-                        // Each leaf was burned at reservation. Neither this
-                        // failure nor a clean exit re-arms its source credit.
-                        tracing::error!(%reason, "shell launch capacity withheld");
-                    }
-                    #[cfg(all(
                         feature = "experimental-panel-loan",
                         target_os = "linux",
                         target_pointer_width = "64",
@@ -438,10 +467,19 @@ impl ShellComponentProcesses {
                     if let Some(auth) = slot.authentication.as_mut() {
                         auth.sheet_authority = None;
                     }
-                    *event = Some(ComponentProcessEvent::ProcessRetired(
-                        key,
-                        self.connections.close(key),
-                    ));
+                    let closed = self.connections.close(key);
+                    #[cfg(all(
+                        target_os = "linux",
+                        target_arch = "x86_64",
+                        feature = "native-pixel-pull"
+                    ))]
+                    if let Some(limit) = slot.limit.take() {
+                        // Revoke now even if the kernel still reports a task.
+                        slot.drain = Some(retirement::Drain::new(key, closed, limit));
+                        *event = slot.poll_drain();
+                        continue;
+                    }
+                    *event = Some(ComponentProcessEvent::ProcessRetired(key, closed));
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -628,9 +666,11 @@ impl ShellComponentProcesses {
     pub fn authentication_wait(&self, now: std::time::Instant) -> Duration {
         #[cfg(feature = "native-session")]
         if self.slots.iter().any(|slot| {
-            slot.authentication
-                .as_ref()
-                .is_some_and(|auth| auth.needs_visit())
+            slot.draining()
+                || slot
+                    .authentication
+                    .as_ref()
+                    .is_some_and(|auth| auth.needs_visit())
         }) {
             return self
                 .connections

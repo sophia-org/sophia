@@ -91,10 +91,17 @@ impl Profile {
             target_os = "linux",
             target_arch = "x86_64"
         ))]
-        if matches!(self, Self::Pull(_)) {
-            return true;
+        {
+            matches!(self, Self::Pull(_))
         }
-        false
+        #[cfg(not(all(
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        )))]
+        {
+            false
+        }
     }
 
     fn is_transfer(self) -> bool {

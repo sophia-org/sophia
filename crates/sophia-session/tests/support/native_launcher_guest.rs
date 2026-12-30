@@ -126,6 +126,7 @@ impl Desktop {
             reservation: None,
             gpu: sophia_config::ShellGpuMode::Denied,
             transport: sophia_config::ShellTransportSelection::NineP2000L,
+            services: Vec::new(),
         };
         let (catalog, launches) = catalog(&root, &menu);
         let auth = factotum::Fixture::new();
@@ -458,7 +459,7 @@ fn check_picture(lease: &ContentResourceLease) -> String {
     assert!((64..=320).contains(&image.height_px));
     let bytes = lease.cpu_bytes().unwrap();
     assert_eq!(bytes.len(), (image.width_px * image.height_px * 4) as usize);
-    let shades: std::collections::BTreeSet<&[u8]> = bytes.chunks_exact(4).collect();
+    let shades: std::collections::BTreeSet<_> = bytes.as_chunks::<4>().0.iter().collect();
     assert!(shades.len() > 16, "no text: {} shades", shades.len());
     // Bemenu fills its rows and leaves the space below them transparent.
     assert_eq!(bytes[3], 255);
