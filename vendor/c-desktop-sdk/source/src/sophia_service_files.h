@@ -19,18 +19,21 @@ extern "C" {
 #define SOPHIA_SERVICE_NETWORK_SNAPSHOT_BYTES 72u
 #define SOPHIA_SERVICE_ACTION_BYTES 56u
 #define SOPHIA_SERVICE_OUTCOME_BYTES 48u
-/* The newest revision. Battery needs revision 2, volume revision 3 and network
- * revision 4. */
-#define SOPHIA_SERVICE_REVISION 4u
-/* The least time between two accepted `system`, `battery` or `network`
+#define SOPHIA_SERVICE_POWER_SNAPSHOT_BYTES 64u
+/* A SessionAction or a PowerAction. */
+#define SOPHIA_SERVICE_START_BYTES 48u
+/* The newest revision. Battery needs revision 2, volume revision 3, network
+ * revision 4, and session and power revision 5. */
+#define SOPHIA_SERVICE_REVISION 5u
+/* The least time between two accepted `system`, `battery`, `network` or `power`
  * snapshots. */
 #define SOPHIA_SERVICE_INTERVAL_MS 1000u
 /* How long a `system` or `network` value may go unreplaced before Session
  * withdraws it. */
 #define SOPHIA_SERVICE_SILENCE_MS 3000u
-/* The same for `battery`. */
+/* The same for `battery` and `power`. */
 #define SOPHIA_SERVICE_BATTERY_SILENCE_MS 30000u
-/* The longest a `battery` provider may wait before it submits again. */
+/* The longest a `battery` or `power` provider may wait before it submits again. */
 #define SOPHIA_SERVICE_BATTERY_REFRESH_MS 10000u
 /* The same three for `volume`. */
 #define SOPHIA_SERVICE_VOLUME_INTERVAL_MS 100u
@@ -50,20 +53,26 @@ enum sophia_service_kind {
   SOPHIA_SERVICE_ACTION_RESULT = 20,
   SOPHIA_SERVICE_DEMAND = 32,
   SOPHIA_SERVICE_PERFORM = 33,
+  SOPHIA_SERVICE_PERFORM_POWER = 34,
   SOPHIA_SERVICE_NEGOTIATE = 256,
   SOPHIA_SERVICE_SYSTEM_SNAPSHOT = 257,
   SOPHIA_SERVICE_BATTERY_SNAPSHOT = 258,
   SOPHIA_SERVICE_VOLUME_SNAPSHOT = 259,
   SOPHIA_SERVICE_VOLUME_ACTION = 260,
   SOPHIA_SERVICE_ACTION_OUTCOME = 261,
-  SOPHIA_SERVICE_NETWORK_SNAPSHOT = 262
+  SOPHIA_SERVICE_NETWORK_SNAPSHOT = 262,
+  SOPHIA_SERVICE_POWER_SNAPSHOT = 263,
+  SOPHIA_SERVICE_SESSION_ACTION = 264,
+  SOPHIA_SERVICE_POWER_ACTION = 265
 };
 /* A provider serves one of these. A reader's service is zero. */
 enum sophia_service_id {
   SOPHIA_SERVICE_SYSTEM = 1,
   SOPHIA_SERVICE_BATTERY = 2,
   SOPHIA_SERVICE_VOLUME = 3,
-  SOPHIA_SERVICE_NETWORK = 4
+  SOPHIA_SERVICE_NETWORK = 4,
+  SOPHIA_SERVICE_SESSION = 5, /* Session itself. It has no provider. */
+  SOPHIA_SERVICE_POWER = 6
 };
 /* Session fixes the profile before launch. */
 enum sophia_service_profile {
@@ -186,6 +195,22 @@ struct sophia_service_network_facts {
   uint32_t present;    /* Zero without a connection. */
   uint64_t received_bytes_per_second, sent_bytes_per_second;
 };
+/* Bits of `can_start` for `session`, and the actions themselves. */
+enum sophia_service_session_action {
+  SOPHIA_SERVICE_LOCK = 1,
+  SOPHIA_SERVICE_LOG_OUT = 2
+};
+/* The same for `power`. */
+enum sophia_service_power_action {
+  SOPHIA_SERVICE_RESTART = 1,
+  SOPHIA_SERVICE_SHUT_DOWN = 2
+};
+/* What `session` or `power` could start now. An available service may have no
+ * bits. A bit is no promise: the host can still refuse. */
+struct sophia_service_choices {
+  uint16_t state;
+  uint32_t can_start; /* Zero unless available. */
+};
 /* The two limits an owner may choose. The rest are fixed, and checked. */
 struct sophia_service_limits {
   uint32_t assembly_timeout_ms, ack_progress_timeout_ms;
@@ -203,8 +228,9 @@ struct sophia_service_event {
   uint16_t candidate_kind; /* Submitted */
   uint16_t active;         /* Demand */
   uint16_t result;         /* ActionResult */
-  uint64_t action_id;      /* Perform */
+  uint64_t action_id;      /* Perform, PerformPower */
   struct sophia_service_action action; /* Perform */
+  uint16_t power_action;               /* PerformPower */
 };
 
 /* Checks the whole `api` file against the expected profile. */
@@ -226,6 +252,13 @@ int sophia_service_decode_volume(const void *, size_t, uint64_t epoch,
 int sophia_service_decode_network(const void *, size_t, uint64_t epoch,
                                   uint64_t *generation,
                                   struct sophia_service_network_facts *);
+/* An action must name `target`, which changes whenever a bit does. */
+int sophia_service_decode_session(const void *, size_t, uint64_t epoch,
+                                  uint64_t *generation, uint64_t *target,
+                                  struct sophia_service_choices *);
+int sophia_service_decode_power(const void *, size_t, uint64_t epoch,
+                                uint64_t *generation, uint64_t *target,
+                                struct sophia_service_choices *);
 int sophia_service_decode_event(const void *, size_t, uint64_t epoch,
                                 struct sophia_service_event *);
 /* Offers every revision up to SOPHIA_SERVICE_REVISION. */
@@ -245,12 +278,22 @@ int sophia_service_encode_volume_snapshot(
 int sophia_service_encode_network_snapshot(
     uint64_t epoch, uint64_t submission, uint64_t demand,
     const struct sophia_service_network_facts *, unsigned char out[72]);
+int sophia_service_encode_power_snapshot(uint64_t epoch, uint64_t submission,
+                                         uint64_t demand,
+                                         const struct sophia_service_choices *,
+                                         unsigned char out[64]);
 /* `target` is that of the object that the client showed. */
 int sophia_service_encode_action(uint64_t epoch, uint64_t submission,
                                  uint64_t target,
                                  const struct sophia_service_action *,
                                  unsigned char out[56]);
-/* Answers one Perform. NOT_KNOWN is not a provider's to report. */
+int sophia_service_encode_session_action(uint64_t epoch, uint64_t submission,
+                                         uint64_t target, unsigned action,
+                                         unsigned char out[48]);
+int sophia_service_encode_power_action(uint64_t epoch, uint64_t submission,
+                                       uint64_t target, unsigned action,
+                                       unsigned char out[48]);
+/* Answers one Perform or PerformPower. NOT_KNOWN is not a provider's to report. */
 int sophia_service_encode_result(uint64_t epoch, uint64_t submission,
                                  uint64_t action_id, unsigned result,
                                  unsigned char out[48]);

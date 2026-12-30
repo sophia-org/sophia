@@ -49,6 +49,12 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
         | "network_disconnected"
         | "network_waiting"
         | "network_unsupported" => decode_network(bytes, EPOCH).is_ok(),
+        "session_available" | "session_none" | "session_waiting" => {
+            decode_session(bytes, EPOCH).is_ok()
+        }
+        "power_available" | "power_waiting" | "power_unsupported" => {
+            decode_power(bytes, EPOCH).is_ok()
+        }
         _ => decode_event(bytes, EPOCH).is_ok(),
     }
 }
@@ -56,7 +62,7 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
 #[test]
 fn golden_records_match() {
     let golden = golden();
-    assert_eq!(golden.len(), 51, "a new record needs a check here");
+    assert_eq!(golden.len(), 68, "a new record needs a check here");
     assert_eq!(
         decode_limits(&golden["limits"], EPOCH),
         Ok(Limits {
@@ -148,9 +154,9 @@ fn golden_records_match() {
     ] {
         assert_eq!(decode_event(&golden[name], EPOCH), Ok((13, event)));
     }
-    // The same record as the golden `negotiate_2`, offering two revisions more.
+    // The same record as the golden `negotiate_2`, offering three revisions more.
     let mut offer = golden["negotiate_2"].clone();
-    offer[34] = 4;
+    offer[34] = 5;
     assert_eq!(encode_negotiate(EPOCH, 11).unwrap()[..], offer);
     let first = SystemFacts {
         cpu_busy_permille: None,
@@ -256,7 +262,7 @@ fn changed_and_shortened_records_are_refused() {
         assert!(!accepted(name, &bytes), "{line}");
         cases += 1;
     }
-    assert_eq!(cases, 147);
+    assert_eq!(cases, 171);
     for (name, bytes) in &golden {
         for length in 0..bytes.len() {
             assert!(!accepted(name, &bytes[..length]), "{name} at {length}");
@@ -532,4 +538,99 @@ fn network_records_match() {
     let encode = |demand, facts| encode_network_snapshot(EPOCH, 1, demand, State::Available(facts));
     assert_eq!(encode(1, still), Err(Invalid));
     assert_eq!(encode(0, moving), Err(Invalid));
+}
+
+#[test]
+fn session_and_power_records_match() {
+    let golden = golden();
+    let choices = |state| Choices {
+        generation: 6,
+        target_generation: 2,
+        state,
+    };
+    for (name, state) in [
+        (
+            "session_available",
+            State::Available(SessionFacts {
+                can_lock: true,
+                can_log_out: true,
+            }),
+        ),
+        ("session_none", State::Available(SessionFacts::default())),
+        ("session_waiting", State::Waiting),
+    ] {
+        assert_eq!(decode_session(&golden[name], EPOCH), Ok(choices(state)));
+        assert_eq!(decode_power(&golden[name], EPOCH), Err(Invalid));
+    }
+    let shut_down = State::Available(PowerFacts {
+        can_restart: false,
+        can_shut_down: true,
+    });
+    let choices = |state| Choices {
+        generation: 6,
+        target_generation: 2,
+        state,
+    };
+    for (name, state) in [
+        ("power_available", shut_down),
+        ("power_waiting", State::Waiting),
+        ("power_unsupported", State::Unsupported),
+    ] {
+        assert_eq!(decode_power(&golden[name], EPOCH), Ok(choices(state)));
+    }
+    for (name, state) in [
+        ("power_snapshot", shut_down),
+        (
+            "power_snapshot_none",
+            State::Available(PowerFacts::default()),
+        ),
+        ("power_snapshot_unsupported", State::Unsupported),
+    ] {
+        let bytes = encode_power_snapshot(EPOCH, 11, 3, state).unwrap();
+        assert_eq!(bytes[..], golden[name]);
+    }
+    for (name, action) in [
+        ("lock", SessionAction::Lock),
+        ("log_out", SessionAction::LogOut),
+    ] {
+        let bytes = encode_session_action(EPOCH, 11, 2, action).unwrap();
+        assert_eq!(bytes[..], golden[name]);
+    }
+    for (name, action) in [
+        ("restart", PowerAction::Restart),
+        ("shut_down", PowerAction::ShutDown),
+    ] {
+        let bytes = encode_power_action(EPOCH, 11, 2, action).unwrap();
+        assert_eq!(bytes[..], golden[name]);
+    }
+    let published = |service, qid_path| Event::ObjectPublished {
+        service,
+        generation: 6,
+        qid_path,
+    };
+    for (name, event) in [
+        (
+            "negotiated_power_provider",
+            Event::Negotiated {
+                revision: 5,
+                profile: Profile::Provider(Service::Power),
+            },
+        ),
+        ("session_published", published(Service::Session, 94)),
+        ("power_published", published(Service::Power, 95)),
+        (
+            "perform_power",
+            Event::PerformPower {
+                id: 2,
+                action: PowerAction::ShutDown,
+            },
+        ),
+    ] {
+        let (_, found) = decode_event(&golden[name], EPOCH).unwrap();
+        assert_eq!(found, event, "{name}");
+    }
+    let restart = PowerAction::Restart;
+    assert_eq!(encode_power_action(EPOCH, 1, 0, restart), Err(Invalid));
+    let waiting = State::Waiting;
+    assert_eq!(encode_power_snapshot(EPOCH, 1, 0, waiting), Err(Invalid));
 }

@@ -3,12 +3,13 @@
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_service_client::protocol::{
     Action, ActionOutcome, BatteryFacts, BatteryFlow, Change, Connection, Device, Direction,
-    Endpoint, NetworkFacts, Profile, Service, State, SystemFacts, VolumeFacts,
-    encode_action_outcome, encode_battery_snapshot, encode_network_snapshot, encode_snapshot,
-    encode_volume_action, encode_volume_snapshot,
+    Endpoint, NetworkFacts, PowerAction, PowerFacts, Profile, Service, SessionAction, SessionFacts,
+    State, SystemFacts, VolumeFacts, encode_action_outcome, encode_battery_snapshot,
+    encode_network_snapshot, encode_power_action, encode_power_snapshot, encode_session_action,
+    encode_snapshot, encode_volume_action, encode_volume_snapshot,
 };
 use sophia_service_client::{
-    ActionStatus, Battery, Demand, Error, Network, Outcome, Perform, Session, System,
+    ActionStatus, Battery, Demand, Error, Network, Outcome, Perform, PerformPower, Session, System,
 };
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -16,6 +17,7 @@ use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 const PROVIDER: Profile = Profile::Provider(Service::System);
+const SERVICES: [&str; 6] = ["system", "battery", "volume", "network", "session", "power"];
 const START: u64 = 100;
 const DEADLINE: u64 = 10_000;
 
@@ -81,6 +83,8 @@ struct Peer {
     battery: Result<Vec<u8>, u32>,
     volume: Result<Vec<u8>, u32>,
     network: Result<Vec<u8>, u32>,
+    session: Result<Vec<u8>, u32>,
+    power: Result<Vec<u8>, u32>,
     pinned: Vec<u8>,
     /// Leaves reads of `system` unanswered.
     stalled: Option<(u16, usize, usize)>,
@@ -117,6 +121,8 @@ impl Peer {
             battery: Err(11),
             volume: Err(11),
             network: Err(11),
+            session: Err(11),
+            power: Err(11),
             pinned: vec![],
             stalled: None,
             stall: false,
@@ -172,6 +178,25 @@ impl Peer {
         let snapshot = encode_network_snapshot(7, 1, generation, state).unwrap();
         self.network = Ok(record(5, 0, &snapshot[32..]));
         self.event(19, &words(&[5, generation, 390 + generation]));
+    }
+
+    /// The target is twenty more than the generation.
+    fn publish_choices(&mut self, service: Service, generation: u64, first: bool, second: bool) {
+        let facts = PowerFacts {
+            can_restart: first,
+            can_shut_down: second,
+        };
+        let state = State::Available(facts);
+        let mut snapshot = encode_power_snapshot(7, 1, generation, state).unwrap();
+        snapshot[56..64].copy_from_slice(&(20 + generation).to_le_bytes());
+        let kind = if service == Service::Power { 7 } else { 6 };
+        let object = Ok(record(kind, 0, &snapshot[32..]));
+        if service == Service::Power {
+            self.power = object;
+        } else {
+            self.session = object;
+        }
+        self.event(19, &words(&[kind.into(), generation, 490 + generation]));
     }
 
     fn slice(&mut self, tag: u16, bytes: &[u8], offset: usize, count: usize) {
@@ -260,13 +285,15 @@ impl Peer {
                 if name == "transaction" {
                     self.staged.clear();
                 }
-                if matches!(name.as_str(), "system" | "battery" | "volume" | "network") {
+                if SERVICES.contains(&name.as_str()) {
                     self.opens += 1;
                     let object = match name.as_str() {
                         "system" => &self.system,
                         "battery" => &self.battery,
                         "volume" => &self.volume,
-                        _ => &self.network,
+                        "network" => &self.network,
+                        "session" => &self.session,
+                        _ => &self.power,
                     };
                     match object.clone() {
                         Ok(bytes) => self.pinned = bytes,
@@ -287,10 +314,10 @@ impl Peer {
                         assert!(self.reading.replace((tag, offset, count)).is_none());
                         self.wake();
                     }
-                    "system" | "battery" | "volume" | "network" if self.stall => {
+                    name if self.stall && SERVICES.contains(&name) => {
                         self.stalled = Some((tag, offset, count))
                     }
-                    "system" | "battery" | "volume" | "network" => {
+                    name if SERVICES.contains(&name) => {
                         let pinned = self.pinned.clone();
                         self.slice(tag, &pinned, offset, count);
                     }
@@ -947,5 +974,108 @@ fn actions_need_revision_3_and_a_reader() {
     assert_eq!(rig.session.act(1, SET, START), Err(Error::Invalid));
     // No provider of revision 1 may be asked to act.
     rig.peer.event(33, &perform(1));
+    assert_eq!(rig.settle(), Err(Error::Protocol));
+}
+
+#[test]
+fn a_menu_acts_and_waits_for_the_person() {
+    let mut rig = Rig::new(Profile::Reader, |peer| {
+        peer.answer.1 = [5, 0, 2, 0, 0, 0, 0, 0];
+    });
+    rig.settle().unwrap();
+    assert_eq!(rig.session.session_choices(), None);
+    rig.peer.publish_choices(Service::Session, 1, true, true);
+    rig.peer.publish_choices(Service::Power, 1, true, false);
+    rig.settle().unwrap();
+    let choices = rig.session.session_choices().unwrap();
+    assert_eq!((choices.generation, choices.target_generation), (1, 21));
+    let facts = SessionFacts {
+        can_lock: true,
+        can_log_out: true,
+    };
+    assert_eq!(choices.state, State::Available(facts));
+    let log_out = SessionAction::LogOut;
+    let restart = PowerAction::Restart;
+    assert_eq!(
+        rig.session.act_session(0, log_out, START),
+        Err(Error::Invalid)
+    );
+    rig.session.act_session(21, log_out, START).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(
+        rig.peer.submitted[1],
+        encode_session_action(7, 2, 21, log_out).unwrap()
+    );
+    // The person takes most of the thirty seconds, then cancels.
+    let later = START + 29_000;
+    rig.at(later).unwrap();
+    assert_eq!(rig.session.action_status(), Some(ActionStatus::Pending));
+    assert_eq!(rig.session.act_power(21, restart, later), Err(Error::Busy));
+    rig.peer.event(20, &words(&[2, 2]));
+    rig.settle().unwrap();
+    let ended = ActionStatus::Ended(ActionOutcome::Refused);
+    assert_eq!(rig.session.action_status(), Some(ended));
+
+    let choices = rig.session.power_choices().unwrap();
+    let facts = PowerFacts {
+        can_restart: true,
+        can_shut_down: false,
+    };
+    assert_eq!(choices.state, State::Available(facts));
+    rig.session.act_power(21, restart, later).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(
+        rig.peer.submitted[2],
+        encode_power_action(7, 3, 21, restart).unwrap()
+    );
+
+    // An owner of revision 4 has neither service.
+    let mut rig = Rig::new(Profile::Reader, |peer| {
+        peer.answer.1 = [4, 0, 2, 0, 0, 0, 0, 0];
+    });
+    rig.settle().unwrap();
+    let lock = SessionAction::Lock;
+    assert_eq!(rig.session.act_session(1, lock, START), Err(Error::Invalid));
+    assert_eq!(
+        rig.session.act_power(1, restart, START),
+        Err(Error::Invalid)
+    );
+}
+
+#[test]
+fn a_power_provider_performs_only_power_actions() {
+    const POWER: Profile = Profile::Provider(Service::Power);
+    let state = State::Available(PowerFacts {
+        can_restart: false,
+        can_shut_down: true,
+    });
+    let mut rig = Rig::new(POWER, |peer| peer.answer.1 = [5, 0, 1, 0, 6, 0, 0, 0]);
+    rig.settle().unwrap();
+    rig.peer.demand(1, 1);
+    rig.settle().unwrap();
+    assert_eq!(rig.publish(1, busy(1)), Err(Error::Invalid));
+    rig.session.publish_power(1, state, START).unwrap();
+    rig.settle().unwrap();
+    assert_eq!(
+        rig.peer.submitted[1],
+        encode_power_snapshot(7, 2, 1, state).unwrap()
+    );
+    assert_eq!(rig.session.publish_at(), Some(START + 1001));
+    assert_eq!(rig.session.perform_power(), None);
+    rig.peer.event(34, &words(&[1, 2]));
+    rig.settle().unwrap();
+    let action = PowerAction::ShutDown;
+    assert_eq!(rig.session.perform(), None);
+    assert_eq!(
+        rig.session.perform_power(),
+        Some(PerformPower { id: 1, action })
+    );
+    let done = ActionOutcome::Done;
+    assert_eq!(rig.session.answer(2, done, START), Err(Error::Stale));
+    rig.session.answer(1, done, START).unwrap();
+    assert_eq!(rig.session.perform_power(), None);
+    rig.settle().unwrap();
+    assert_eq!(rig.peer.submitted.len(), 3);
+    rig.peer.event(33, &perform(2));
     assert_eq!(rig.settle(), Err(Error::Protocol));
 }

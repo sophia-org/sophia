@@ -10,7 +10,7 @@ struct record {
   unsigned char bytes[976];
   size_t size;
 };
-static struct record records[64];
+static struct record records[80];
 static size_t record_count;
 
 static void load(void) {
@@ -30,7 +30,7 @@ static void load(void) {
     ++record_count;
   }
   fclose(f);
-  assert(record_count == 51); /* A new record needs a check here. */
+  assert(record_count == 68); /* A new record needs a check here. */
 }
 static const struct record *golden(const char *name) {
   size_t i;
@@ -46,6 +46,7 @@ static int accepted(const char *name, const void *bytes, size_t size) {
   struct sophia_service_battery_facts battery;
   struct sophia_service_volume_facts volume;
   struct sophia_service_network_facts network;
+  struct sophia_service_choices choices;
   struct sophia_service_event event;
   uint64_t generation, target;
   if (!strcmp(name, "limits"))
@@ -64,6 +65,12 @@ static int accepted(const char *name, const void *bytes, size_t size) {
   if (!strncmp(name, "network_", 8) && strcmp(name, "network_published"))
     return !sophia_service_decode_network(bytes, size, EPOCH, &generation,
                                           &network);
+  if (!strncmp(name, "session_", 8) && strcmp(name, "session_published"))
+    return !sophia_service_decode_session(bytes, size, EPOCH, &generation,
+                                          &target, &choices);
+  if (!strncmp(name, "power_", 6) && strcmp(name, "power_published"))
+    return !sophia_service_decode_power(bytes, size, EPOCH, &generation,
+                                        &target, &choices);
   return !sophia_service_decode_event(bytes, size, EPOCH, &event);
 }
 static struct sophia_service_facts full(void) {
@@ -206,8 +213,8 @@ static void golden_records_match(void) {
   assert(e.generation == 4 && !e.active);
 
   assert(!sophia_service_encode_negotiate(EPOCH, 11, out));
-  /* The same record, offering two revisions more. */
-  assert(out[34] == 4);
+  /* The same record, offering three revisions more. */
+  assert(out[34] == 5);
   out[34] = 2;
   assert(!memcmp(out, golden("negotiate_2")->bytes, 40));
   assert(!sophia_service_encode_submit(EPOCH, 11, 88, out));
@@ -237,7 +244,7 @@ static void changed_and_shortened_records_are_refused(void) {
     ++cases;
   }
   fclose(f);
-  assert(cases == 147);
+  assert(cases == 171);
   for (i = 0; i < record_count; ++i)
     for (size = 0; size < records[i].size; ++size)
       assert(!accepted(records[i].name, records[i].bytes, size));
@@ -531,12 +538,78 @@ static void network_records_match(void) {
   assert(e.service == SOPHIA_SERVICE_NETWORK && e.generation == 6 &&
          e.qid_path == 93);
 }
+static void choices_are(const char *name, unsigned state, unsigned can_start) {
+  const struct record *r = golden(name);
+  struct sophia_service_choices got;
+  uint64_t generation, target;
+  assert(!(*name == 's' ? sophia_service_decode_session
+                        : sophia_service_decode_power)(
+      r->bytes, r->size, EPOCH, &generation, &target, &got));
+  assert(generation == 6 && target == 2 && got.state == state &&
+         got.can_start == can_start);
+}
+static void starts(const char *name, unsigned action) {
+  const struct record *r = golden(name);
+  int power = !strcmp(name, "restart") || !strcmp(name, "shut_down");
+  unsigned char out[48];
+  assert(!(power ? sophia_service_encode_power_action
+                 : sophia_service_encode_session_action)(EPOCH, 11, 2, action,
+                                                         out));
+  assert(r->size == sizeof out && !memcmp(out, r->bytes, sizeof out));
+}
+static void power_snapshot_is(const char *name, unsigned state,
+                              unsigned can_start) {
+  const struct record *r = golden(name);
+  struct sophia_service_choices f = {0};
+  unsigned char out[64];
+  f.state = (uint16_t)state;
+  f.can_start = can_start;
+  assert(!sophia_service_encode_power_snapshot(EPOCH, 11, 3, &f, out));
+  assert(r->size == sizeof out && !memcmp(out, r->bytes, sizeof out));
+}
+static void session_and_power_records_match(void) {
+  struct sophia_service_choices f = {SOPHIA_SERVICE_WAITING, 1};
+  struct sophia_service_event e;
+  unsigned char out[64];
+  choices_are("session_available", SOPHIA_SERVICE_AVAILABLE,
+              SOPHIA_SERVICE_LOCK | SOPHIA_SERVICE_LOG_OUT);
+  choices_are("session_none", SOPHIA_SERVICE_AVAILABLE, 0);
+  choices_are("session_waiting", SOPHIA_SERVICE_WAITING, 0);
+  choices_are("power_available", SOPHIA_SERVICE_AVAILABLE,
+              SOPHIA_SERVICE_SHUT_DOWN);
+  choices_are("power_waiting", SOPHIA_SERVICE_WAITING, 0);
+  choices_are("power_unsupported", SOPHIA_SERVICE_UNSUPPORTED, 0);
+  power_snapshot_is("power_snapshot", SOPHIA_SERVICE_AVAILABLE,
+                    SOPHIA_SERVICE_SHUT_DOWN);
+  power_snapshot_is("power_snapshot_none", SOPHIA_SERVICE_AVAILABLE, 0);
+  power_snapshot_is("power_snapshot_unsupported", SOPHIA_SERVICE_UNSUPPORTED,
+                    0);
+  starts("lock", SOPHIA_SERVICE_LOCK);
+  starts("log_out", SOPHIA_SERVICE_LOG_OUT);
+  starts("restart", SOPHIA_SERVICE_RESTART);
+  starts("shut_down", SOPHIA_SERVICE_SHUT_DOWN);
+  /* Nothing can start while the state is not known. */
+  assert(sophia_service_encode_power_snapshot(EPOCH, 1, 1, &f, out));
+  assert(sophia_service_encode_session_action(EPOCH, 1, 1, 0, out));
+  assert(sophia_service_encode_power_action(EPOCH, 1, 1, 3, out));
+  assert(sophia_service_encode_power_action(EPOCH, 1, 0, 1, out));
+
+  e = event("negotiated_power_provider", SOPHIA_SERVICE_NEGOTIATED);
+  assert(e.revision == 5 && e.service == SOPHIA_SERVICE_POWER);
+  e = event("session_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
+  assert(e.service == SOPHIA_SERVICE_SESSION && e.qid_path == 94);
+  e = event("power_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
+  assert(e.service == SOPHIA_SERVICE_POWER && e.qid_path == 95);
+  e = event("perform_power", SOPHIA_SERVICE_PERFORM_POWER);
+  assert(e.action_id == 2 && e.power_action == SOPHIA_SERVICE_SHUT_DOWN);
+}
 int main(void) {
   load();
   golden_records_match();
   battery_records_match();
   volume_records_match();
   network_records_match();
+  session_and_power_records_match();
   changed_and_shortened_records_are_refused();
   values_outside_the_contract_are_not_encoded();
   battery_values_outside_the_contract_are_not_encoded();

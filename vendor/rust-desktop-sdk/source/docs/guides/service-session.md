@@ -1,7 +1,8 @@
 # Host services session
 
 This session reads host facts, or supplies them. The services are `system`, for
-processor and memory use, `battery`, `volume` and `network`. Sophia fixes which of the two a program may do before it starts.
+processor and memory use, `battery`, `volume`, `network`, `session` and `power`.
+Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
 
@@ -92,6 +93,32 @@ later. Do not perform the action again.
 
 A device name can name a person, and a muted microphone is only what the host
 reports.
+
+## Lock, log out, restart and shut down
+
+This needs revision 5 and the `service-actions` grant. **Sophia does not offer
+revision 5 yet**, so today both calls below give nothing.
+
+`session_choices` and `power_choices` say what could start now, with
+the target generation that an action must name.
+
+- Offer nothing without a value, and only what the value says can start. An
+  available service can have nothing to start.
+- Call `act_session` or `act_power`. `action_status` follows
+  it, as it does for `volume`. One action of any service is outstanding at a
+  time.
+- **Do not ask the person yourself.** Session asks before a log out, a restart
+  or a shut down, and not before a lock. The result can take more than half a
+  minute.
+- A cancelled question ends as `ActionOutcome::Refused`. Do not show it as an error.
+- Never send the action again by yourself.
+
+No program provides `session`: Session supplies it. A `power` provider passes
+`publish_power` what the host would allow this user now without a
+password, and refreshes it at least every ten seconds. If it cannot ask the
+host, it sends `State::Waiting`. `perform_power` gives it an action that the
+person has already confirmed. It starts that action and no other, at most once,
+and calls `answer` within two seconds.
 
 ## After an error
 

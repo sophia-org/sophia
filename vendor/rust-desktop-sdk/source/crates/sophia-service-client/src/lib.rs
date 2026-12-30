@@ -8,12 +8,14 @@
 pub use sophia_service_protocol as protocol;
 
 use protocol::{
-    Action, ActionOutcome, BatteryFacts, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES,
-    NetworkFacts, Profile, SILENCE_MS, Service, State, SystemFacts, VOLUME_INTERVAL_MS, Volume,
-    VolumeFacts, decode_api, decode_battery, decode_event, decode_limits, decode_network,
+    Action, ActionOutcome, BatteryFacts, Choices, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES,
+    NetworkFacts, PowerAction, PowerFacts, Profile, SILENCE_MS, Service, SessionAction,
+    SessionFacts, State, SystemFacts, VOLUME_INTERVAL_MS, Volume, VolumeFacts, decode_api,
+    decode_battery, decode_event, decode_limits, decode_network, decode_power, decode_session,
     decode_system, decode_volume, encode_ack, encode_action_outcome, encode_battery_snapshot,
-    encode_negotiate, encode_network_snapshot, encode_snapshot, encode_submit,
-    encode_volume_action, encode_volume_snapshot,
+    encode_negotiate, encode_network_snapshot, encode_power_action, encode_power_snapshot,
+    encode_session_action, encode_snapshot, encode_submit, encode_volume_action,
+    encode_volume_snapshot,
 };
 use sophia_9p_client::pipeline::{IoBudget, IoInterest, Pipeline, PipelineError, Reply};
 use sophia_9p_records::{Fid, QidKind, Tag};
@@ -126,6 +128,13 @@ pub struct Perform {
     pub action: Action,
 }
 
+/// The same for a provider of `power`. Session has already asked the person.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PerformPower {
+    pub id: u64,
+    pub action: PowerAction,
+}
+
 /// Where a reader's last action stands. Whatever it says, show only what the
 /// next object reports, and never send the action again by yourself.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -178,6 +187,8 @@ impl File {
             Self::Service(Service::Battery) => b"battery",
             Self::Service(Service::Volume) => b"volume",
             Self::Service(Service::Network) => b"network",
+            Self::Service(Service::Session) => b"session",
+            Self::Service(Service::Power) => b"power",
         }
     }
 
@@ -251,11 +262,13 @@ pub struct Session {
     interval_end: u64,
     outcome: Option<Outcome>,
     /// In the order of [`SERVICES`].
-    progress: [Progress; 4],
+    progress: [Progress; 6],
     system: Option<System>,
     battery: Option<Battery>,
     volume: Option<Volume>,
     network: Option<Network>,
+    session: Option<Choices<SessionFacts>>,
+    power: Option<Choices<PowerFacts>>,
     revision: u16,
     /// What the candidate being sent is.
     sending: Sending,
@@ -263,6 +276,7 @@ pub struct Session {
     action: u64,
     action_status: Option<ActionStatus>,
     perform: Option<Perform>,
+    perform_power: Option<PerformPower>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -273,11 +287,13 @@ enum Sending {
     Answer,
 }
 
-const SERVICES: [Service; 4] = [
+const SERVICES: [Service; 6] = [
     Service::System,
     Service::Battery,
     Service::Volume,
     Service::Network,
+    Service::Session,
+    Service::Power,
 ];
 
 impl Session {
@@ -302,6 +318,7 @@ impl Session {
             || limits.max_fids < 5
             || limits.max_outstanding < 3
             || !(512..=65536).contains(&wire.msize())
+            || profile == Profile::Provider(Service::Session)
         {
             return Err(Error::Invalid);
         }
@@ -347,11 +364,14 @@ impl Session {
             battery: None,
             volume: None,
             network: None,
+            session: None,
+            power: None,
             revision: 0,
             sending: Sending::Offer,
             action: 0,
             action_status: None,
             perform: None,
+            perform_power: None,
         };
         session.drive()?;
         Ok(session)
@@ -458,23 +478,44 @@ impl Session {
         })
     }
 
+    /// As [`Self::publish`], for a provider of `power`. Claim an action only if
+    /// the host would allow it now without a password.
+    pub fn publish_power(
+        &mut self,
+        demand: u64,
+        state: State<PowerFacts>,
+        now: u64,
+    ) -> Result<(), Error> {
+        self.offer(Service::Power, demand, now, |epoch, submission| {
+            encode_power_snapshot(epoch, submission, demand, state).map(Vec::from)
+        })
+    }
+
     /// The action a provider must perform and then [`Self::answer`]. Session
     /// waits two seconds for the answer. Check that the device still exists.
     pub fn perform(&self) -> Option<Perform> {
         self.perform.filter(|_| self.error.is_none())
     }
 
-    /// Reports how the action from [`Self::perform`] ended. On `Busy`, finish
+    /// The same for a provider of `power`.
+    pub fn perform_power(&self) -> Option<PerformPower> {
+        self.perform_power.filter(|_| self.error.is_none())
+    }
+
+    /// Reports how the action from [`Self::perform`] or [`Self::perform_power`] ended. On `Busy`, finish
     /// the current candidate first: do not perform the action again.
     pub fn answer(&mut self, id: u64, outcome: ActionOutcome, now: u64) -> Result<(), Error> {
         self.advance(now)?;
-        if self.perform.is_none_or(|perform| perform.id != id) {
+        let volume = self.perform.map(|perform| perform.id);
+        let current = volume.or(self.perform_power.map(|perform| perform.id));
+        if current != Some(id) {
             return Err(Error::Stale);
         }
         self.idle()?;
         let answer = encode_action_outcome(self.epoch, self.submission + 1, id, outcome)
             .map_err(|_| Error::Invalid)?;
         self.perform = None;
+        self.perform_power = None;
         self.send(Sending::Answer, &answer)
     }
 
@@ -484,16 +525,49 @@ impl Session {
     /// An action is never repeated. If the connection is lost, show the state
     /// that the next one reports, and let the user decide.
     pub fn act(&mut self, target: u64, action: Action, now: u64) -> Result<(), Error> {
+        self.start(3, now, |epoch, submission| {
+            encode_volume_action(epoch, submission, target, action).map(Vec::from)
+        })
+    }
+
+    /// Starts one action of `session`, as [`Self::act`] does for `volume`.
+    /// Session asks the person before a log out, so do not ask as well. The
+    /// result can take more than half a minute. One action of any service is
+    /// outstanding on a connection.
+    pub fn act_session(
+        &mut self,
+        target: u64,
+        action: SessionAction,
+        now: u64,
+    ) -> Result<(), Error> {
+        self.start(5, now, |epoch, submission| {
+            encode_session_action(epoch, submission, target, action).map(Vec::from)
+        })
+    }
+
+    /// The same for `power`. Session asks before both.
+    pub fn act_power(&mut self, target: u64, action: PowerAction, now: u64) -> Result<(), Error> {
+        self.start(5, now, |epoch, submission| {
+            encode_power_action(epoch, submission, target, action).map(Vec::from)
+        })
+    }
+
+    /// Sends an action that needs `revision`.
+    fn start(
+        &mut self,
+        revision: u16,
+        now: u64,
+        encode: impl FnOnce(u64, u64) -> Result<Vec<u8>, Invalid>,
+    ) -> Result<(), Error> {
         self.advance(now)?;
-        if self.profile != Profile::Reader || (self.ready && self.revision < 3) {
+        if self.profile != Profile::Reader || (self.ready && self.revision < revision) {
             return Err(Error::Invalid);
         }
         if self.action_status == Some(ActionStatus::Pending) {
             return Err(Error::Busy);
         }
         self.idle()?;
-        let bytes = encode_volume_action(self.epoch, self.submission + 1, target, action)
-            .map_err(|_| Error::Invalid)?;
+        let bytes = encode(self.epoch, self.submission + 1).map_err(|_| Error::Invalid)?;
         self.action = self.submission + 1;
         self.action_status = Some(ActionStatus::Pending);
         self.send(Sending::Action, &bytes)
@@ -567,6 +641,17 @@ impl Session {
     /// The same for `network`. Always `None` before revision 4.
     pub fn network(&self) -> Option<Network> {
         self.network.filter(|_| self.error.is_none())
+    }
+
+    /// What `session` could start now. Always `None` before revision 5. Offer
+    /// nothing without a value, and only what it says can start.
+    pub fn session_choices(&self) -> Option<Choices<SessionFacts>> {
+        self.session.filter(|_| self.error.is_none())
+    }
+
+    /// The same for `power`.
+    pub fn power_choices(&self) -> Option<Choices<PowerFacts>> {
+        self.power.filter(|_| self.error.is_none())
     }
 
     /// Does the I/O that is ready, within one byte budget and 32 replies. It
@@ -819,6 +904,8 @@ impl Session {
                         Service::Battery => self.battery = None,
                         Service::Volume => self.volume = None,
                         Service::Network => self.network = None,
+                        Service::Session => self.session = None,
+                        Service::Power => self.power = None,
                     }
                     let progress = &mut self.progress[service as usize];
                     // One announced since then ends the wait at once.
@@ -903,6 +990,14 @@ impl Session {
                         let (generation, state) = decode_network(&self.buffer, self.epoch)?;
                         self.network = Some(Object { generation, state });
                         generation
+                    }
+                    Service::Session => {
+                        let choices = decode_session(&self.buffer, self.epoch)?;
+                        self.session.insert(choices).generation
+                    }
+                    Service::Power => {
+                        let choices = decode_power(&self.buffer, self.epoch)?;
+                        self.power.insert(choices).generation
                     }
                 };
                 // It may be newer than the announcement that prompted the read,
@@ -997,8 +1092,15 @@ impl Session {
             }
             // Session has at most one outstanding. A new one means that it gave
             // up on the last.
-            Event::Perform { id, action } if self.revision >= 3 && provider => {
+            Event::Perform { id, action }
+                if self.negotiated && self.profile == Profile::Provider(Service::Volume) =>
+            {
                 self.perform = Some(Perform { id, action });
+            }
+            Event::PerformPower { id, action }
+                if self.negotiated && self.profile == Profile::Provider(Service::Power) =>
+            {
+                self.perform_power = Some(PerformPower { id, action });
             }
             _ => return Err(Error::Protocol),
         }

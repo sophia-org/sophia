@@ -55,9 +55,11 @@ struct peer {
   uint32_t refusals[16];
   unsigned refusal_count, refused;
   /* `system`: its bytes, or the error an open gets. */
-  unsigned char system[88], battery[64], volume[976], network[72], pinned[976];
+  unsigned char system[88], battery[64], volume[976], network[72];
+  unsigned char session[64], power[64], pinned[976];
   size_t pinned_size;
   uint32_t system_error, battery_error, volume_error, network_error;
+  uint32_t session_error, power_error;
   struct reading stalled;
   unsigned stall, opens;
   uint64_t acknowledged;
@@ -180,12 +182,37 @@ static const char *name_of(struct peer *p, uint32_t fid) {
       return p->names[i].name;
   return "";
 }
+/* A service's bytes and the error an open gets, or NULL for another file. */
+static const unsigned char *object(const struct peer *p, const char *name,
+                                   size_t *size, uint32_t *error) {
+  const struct {
+    const char *name;
+    const unsigned char *bytes;
+    size_t size;
+    uint32_t error;
+  } all[] = {{"system", p->system, sizeof p->system, p->system_error},
+             {"battery", p->battery, sizeof p->battery, p->battery_error},
+             {"volume", p->volume, sizeof p->volume, p->volume_error},
+             {"network", p->network, sizeof p->network, p->network_error},
+             {"session", p->session, sizeof p->session, p->session_error},
+             {"power", p->power, sizeof p->power, p->power_error}};
+  size_t i;
+  for (i = 0; i < sizeof all / sizeof *all; ++i)
+    if (!strcmp(name, all[i].name)) {
+      *size = all[i].size;
+      *error = all[i].error;
+      return all[i].bytes;
+    }
+  return NULL;
+}
 static void answer(struct peer *p, unsigned kind, unsigned tag,
                    const unsigned char *b, size_t size) {
   unsigned char out[32] = {0};
   const char *name = name_of(p, (uint32_t)get(b, 4));
+  const unsigned char *bytes;
   struct reading r;
-  size_t i;
+  uint32_t error;
+  size_t i, length;
   r.tag = tag;
   r.active = 1;
   r.offset = r.count = 0;
@@ -218,28 +245,15 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
                                                                   : 0u));
     if (!strcmp(name, "transaction"))
       p->staged_size = 0;
-    if (!strcmp(name, "system") || !strcmp(name, "battery") ||
-        !strcmp(name, "volume") || !strcmp(name, "network")) {
-      int battery = *name == 'b', volume = *name == 'v', network = *name == 'n';
-      uint32_t error = volume    ? p->volume_error
-                       : battery ? p->battery_error
-                       : network ? p->network_error
-                                 : p->system_error;
+    bytes = object(p, name, &length, &error);
+    if (bytes) {
       ++p->opens;
       if (error) {
         send_error(p, tag, error);
         return;
       }
-      p->pinned_size = volume    ? sizeof p->volume
-                       : battery ? sizeof p->battery
-                       : network ? sizeof p->network
-                                 : sizeof p->system;
-      memcpy(p->pinned,
-             volume    ? p->volume
-             : battery ? p->battery
-             : network ? p->network
-                       : p->system,
-             p->pinned_size);
+      p->pinned_size = length;
+      memcpy(p->pinned, bytes, length);
     }
     put(out + 13, p->iounit, 4);
     send_frame(p, 13, tag, out, 17);
@@ -250,8 +264,7 @@ static void answer(struct peer *p, unsigned kind, unsigned tag,
       assert(!p->reading.active);
       p->reading = r;
       wake(p);
-    } else if (!strcmp(name, "system") || !strcmp(name, "battery") ||
-               !strcmp(name, "volume") || !strcmp(name, "network")) {
+    } else if (object(p, name, &length, &error)) {
       if (p->stall)
         p->stalled = r;
       else
@@ -353,7 +366,7 @@ static void setup(unsigned profile) {
   R.fd = fds[0];
   R.peer.fd = fds[1];
   R.peer.system_error = R.peer.battery_error = R.peer.volume_error =
-      R.peer.network_error = 11;
+      R.peer.network_error = R.peer.session_error = R.peer.power_error = 11;
   R.peer.ack_count = 16;
   R.peer.answer_kind = 16;
   R.peer.answer =
@@ -1007,6 +1020,107 @@ static void actions_need_revision_3_and_a_reader(void) {
   ask(1);
   assert(settle() == SOPHIA_SERVICE_PROTOCOL);
 }
+static void set_choices(unsigned service, uint64_t generation,
+                        unsigned can_start) {
+  struct sophia_service_choices f = {SOPHIA_SERVICE_AVAILABLE, 0};
+  int power = service == SOPHIA_SERVICE_POWER;
+  unsigned char *out = power ? R.peer.power : R.peer.session;
+  f.can_start = can_start;
+  assert(!sophia_service_encode_power_snapshot(7, 1, generation, &f, out));
+  put(out + 6, service + 1, 2);
+  put(out + 16, 0, 8);
+  put(out + 56, 20 + generation, 8);
+  if (power)
+    R.peer.power_error = 0;
+  else
+    R.peer.session_error = 0;
+  event(&R.peer, 19, service + 1, generation, 490 + generation, 3);
+}
+static void a_menu_acts_and_waits_for_the_person(void) {
+  struct sophia_service_choices f;
+  unsigned char want[48];
+  uint64_t g, target;
+  unsigned result = 0;
+  setup(READER);
+  R.peer.answer = 2u << 16 | 5;
+  start(READER);
+  assert(!settle());
+  assert(!sophia_service_session_choices(&R.session, &g, &target, &f));
+  set_choices(SOPHIA_SERVICE_SESSION, 1,
+              SOPHIA_SERVICE_LOCK | SOPHIA_SERVICE_LOG_OUT);
+  set_choices(SOPHIA_SERVICE_POWER, 1, SOPHIA_SERVICE_RESTART);
+  assert(!settle());
+  assert(sophia_service_session_choices(&R.session, &g, &target, &f) &&
+         g == 1 && target == 21 &&
+         f.can_start == (SOPHIA_SERVICE_LOCK | SOPHIA_SERVICE_LOG_OUT));
+  assert(sophia_service_act_session(&R.session, 21, 3, START) ==
+         SOPHIA_SERVICE_INVALID);
+  assert(!sophia_service_act_session(&R.session, 21, SOPHIA_SERVICE_LOG_OUT,
+                                     START));
+  assert(!settle());
+  assert(!sophia_service_encode_session_action(7, 2, 21, SOPHIA_SERVICE_LOG_OUT,
+                                               want));
+  assert(!memcmp(R.peer.submitted[1], want, sizeof want));
+  /* The person takes most of the thirty seconds, then cancels. */
+  assert(!at(START + 29000) && status() == SOPHIA_SERVICE_ACTION_PENDING);
+  assert(sophia_service_act_power(&R.session, 21, SOPHIA_SERVICE_RESTART,
+                                  START + 29000) == SOPHIA_SERVICE_BUSY);
+  event(&R.peer, 20, 2, SOPHIA_SERVICE_NOT_DONE, 0, 2);
+  assert(!settle());
+  assert(sophia_service_action_status(&R.session, &result) ==
+             SOPHIA_SERVICE_ACTION_ENDED &&
+         result == SOPHIA_SERVICE_NOT_DONE);
+
+  assert(sophia_service_power_choices(&R.session, &g, &target, &f) &&
+         target == 21 && f.can_start == SOPHIA_SERVICE_RESTART);
+  assert(!sophia_service_act_power(&R.session, 21, SOPHIA_SERVICE_RESTART,
+                                   START + 29000));
+  assert(!settle());
+  assert(!sophia_service_encode_power_action(7, 3, 21, SOPHIA_SERVICE_RESTART,
+                                             want));
+  assert(!memcmp(R.peer.submitted[2], want, sizeof want));
+
+  /* An owner of revision 4 has neither service. */
+  setup(READER);
+  R.peer.answer = 2u << 16 | 4;
+  start(READER);
+  assert(!settle());
+  assert(sophia_service_act_session(&R.session, 1, SOPHIA_SERVICE_LOCK,
+                                    START) == SOPHIA_SERVICE_INVALID);
+  assert(sophia_service_act_power(&R.session, 1, SOPHIA_SERVICE_RESTART,
+                                  START) == SOPHIA_SERVICE_INVALID);
+}
+static void a_power_provider_performs_only_power_actions(void) {
+  struct sophia_service_choices f = {SOPHIA_SERVICE_AVAILABLE,
+                                     SOPHIA_SERVICE_SHUT_DOWN};
+  unsigned char want[64];
+  unsigned action = 0;
+  uint64_t id = 0;
+  setup(PROVIDER);
+  R.peer.answer = (uint64_t)6 << 32 | 1u << 16 | 5;
+  start_as(PROVIDER, SOPHIA_SERVICE_POWER);
+  assert(!settle());
+  demand(1, 1);
+  assert(!settle());
+  assert(publish(1, busy(1)) == SOPHIA_SERVICE_INVALID);
+  assert(!sophia_service_publish_power(&R.session, 1, &f, START));
+  assert(!settle());
+  assert(!sophia_service_encode_power_snapshot(7, 2, 1, &f, want));
+  assert(!memcmp(R.peer.submitted[1], want, sizeof want));
+  assert(publish_at_is(START + 1001));
+  assert(!sophia_service_perform_power(&R.session, &id, &action));
+  event(&R.peer, 34, 1, SOPHIA_SERVICE_SHUT_DOWN, 0, 2);
+  assert(!settle());
+  assert(performs_nothing()); /* Not an action on volume. */
+  assert(sophia_service_perform_power(&R.session, &id, &action) && id == 1 &&
+         action == SOPHIA_SERVICE_SHUT_DOWN);
+  assert(!sophia_service_answer(&R.session, 1, SOPHIA_SERVICE_DONE, START));
+  assert(!sophia_service_perform_power(&R.session, &id, &action));
+  assert(!settle());
+  assert(R.peer.submissions == 3);
+  ask(2);
+  assert(settle() == SOPHIA_SERVICE_PROTOCOL);
+}
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   alarm(60);
@@ -1026,6 +1140,8 @@ int main(void) {
   a_volume_provider_performs_each_action_once();
   a_reader_acts_once_and_learns_the_result();
   actions_need_revision_3_and_a_reader();
+  a_menu_acts_and_waits_for_the_person();
+  a_power_provider_performs_only_power_actions();
   finish();
   return 0;
 }

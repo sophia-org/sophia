@@ -84,13 +84,15 @@ struct sophia_service_session {
   /* What the caller can ask for. */
   unsigned negotiated, ready, demand_active;
   uint64_t demand, interval_end;
-  struct sophia_service_progress progress[4]; /* In the order of the ids. */
+  struct sophia_service_progress progress[6]; /* In the order of the ids. */
   enum sophia_service_outcome outcome;
   struct sophia_service_facts system;
   struct sophia_service_battery_facts battery;
   struct sophia_service_volume_facts volume;
   uint64_t volume_target;
   struct sophia_service_network_facts network;
+  struct sophia_service_choices session, power;
+  uint64_t session_target, power_target;
   unsigned revision, sending;
   /* A reader's last action. */
   uint64_t action;
@@ -99,6 +101,7 @@ struct sophia_service_session {
   /* What a provider must perform, or zero. */
   uint64_t perform_id;
   struct sophia_service_action perform;
+  uint16_t perform_power;
 };
 /* Borrows an authenticated connection whose only fid is `root`, with room for
  * three requests and five fids. Session fixed `profile` and a provider's
@@ -150,6 +153,16 @@ int sophia_service_network(const struct sophia_service_session *,
                            uint64_t *generation,
                            struct sophia_service_network_facts *);
 
+/* What `session` could start now, from revision 5. An action must name
+ * `target`. Offer nothing without a value, and nothing whose bit is clear. */
+int sophia_service_session_choices(const struct sophia_service_session *,
+                                   uint64_t *generation, uint64_t *target,
+                                   struct sophia_service_choices *);
+/* The same for `power`. */
+int sophia_service_power_choices(const struct sophia_service_session *,
+                                 uint64_t *generation, uint64_t *target,
+                                 struct sophia_service_choices *);
+
 /* Sends one `system` candidate for the demand it was sampled under. An error
  * leaves the session usable unless `error` is set. A candidate is never
  * repeated: if the connection is lost, sign in again and sample afresh. */
@@ -171,10 +184,20 @@ int sophia_service_publish_network(struct sophia_service_session *,
                                    uint64_t demand,
                                    const struct sophia_service_network_facts *,
                                    uint64_t now);
+/* The same for a provider of `power`. Set a bit only if the host would allow the
+ * action now without a password. */
+int sophia_service_publish_power(struct sophia_service_session *,
+                                 uint64_t demand,
+                                 const struct sophia_service_choices *,
+                                 uint64_t now);
 /* The action a provider must perform and then answer. Session waits two seconds
  * for the answer. Check that the device still exists. */
 int sophia_service_perform(const struct sophia_service_session *, uint64_t *id,
                            struct sophia_service_action *);
+/* The same for a provider of `power`, with an enum sophia_service_power_action.
+ * Session has already asked the person. */
+int sophia_service_perform_power(const struct sophia_service_session *,
+                                 uint64_t *id, unsigned *action);
 /* Reports how that action ended, as an enum sophia_service_result. On BUSY,
  * finish the current candidate first: do not perform the action again. */
 int sophia_service_answer(struct sophia_service_session *, uint64_t id,
@@ -184,6 +207,14 @@ int sophia_service_answer(struct sophia_service_session *, uint64_t id,
  * that the next one reports, and let the user decide. */
 int sophia_service_act(struct sophia_service_session *, uint64_t target,
                        const struct sophia_service_action *, uint64_t now);
+/* Starts an enum sophia_service_session_action. Session asks the person before a
+ * log out, so do not ask as well. The result can take more than half a minute.
+ * One action of any service is outstanding on a connection. */
+int sophia_service_act_session(struct sophia_service_session *,
+                               uint64_t target, unsigned action, uint64_t now);
+/* The same for `power`. Session asks before both. */
+int sophia_service_act_power(struct sophia_service_session *, uint64_t target,
+                             unsigned action, uint64_t now);
 /* Where the last action stands. Fills `result` when it has ended. None after the
  * session ends, when an unfinished action has no known result. */
 enum sophia_service_action_status

@@ -7,6 +7,8 @@ enum {
   BATTERY = 3,
   VOLUME = 4,
   NETWORK = 5,
+  SESSION = 6,
+  POWER = 7,
   ALL_FACTS = 15,
   VOLUME_FACTS = 7,
   ROWS = 48,
@@ -70,6 +72,7 @@ static const unsigned char *body(const void *bytes, size_t size, uint64_t epoch,
   case SOPHIA_SERVICE_SUBMITTED:
   case SOPHIA_SERVICE_ACTION_RESULT:
   case SOPHIA_SERVICE_DEMAND:
+  case SOPHIA_SERVICE_PERFORM_POWER:
     length = 16;
     break;
   case SOPHIA_SERVICE_OBJECT_PUBLISHED:
@@ -78,6 +81,8 @@ static const unsigned char *body(const void *bytes, size_t size, uint64_t epoch,
     break;
   case LIMITS:
   case BATTERY:
+  case SESSION:
+  case POWER:
     length = 32;
     break;
   case NETWORK:
@@ -360,6 +365,46 @@ int sophia_service_decode_network(const void *bytes, size_t size,
   *out = f;
   return 0;
 }
+static int choices_valid(const struct sophia_service_choices *f) {
+  return f->state >= SOPHIA_SERVICE_AVAILABLE &&
+         f->state <= SOPHIA_SERVICE_UNSUPPORTED && f->can_start <= 3 &&
+         (f->state == SOPHIA_SERVICE_AVAILABLE || !f->can_start);
+}
+static int decode_choices(const void *bytes, size_t size, uint64_t epoch,
+                          unsigned want, uint64_t *generation, uint64_t *target,
+                          struct sophia_service_choices *out) {
+  struct sophia_service_choices f;
+  unsigned kind;
+  const unsigned char *p = body(bytes, size, epoch, &kind);
+  if (!p || !generation || !target || !out || kind != want || !get(p, 8) ||
+      get(p + 10, 6) || get(p + 20, 4) || !get(p + 24, 8))
+    return -1;
+  f.state = (uint16_t)get(p + 8, 2);
+  f.can_start = (uint32_t)get(p + 16, 4);
+  if (!choices_valid(&f))
+    return -1;
+  *generation = get(p, 8);
+  *target = get(p + 24, 8);
+  *out = f;
+  return 0;
+}
+int sophia_service_decode_session(const void *bytes, size_t size,
+                                  uint64_t epoch, uint64_t *generation,
+                                  uint64_t *target,
+                                  struct sophia_service_choices *out) {
+  return decode_choices(bytes, size, epoch, SESSION, generation, target, out);
+}
+int sophia_service_decode_power(const void *bytes, size_t size, uint64_t epoch,
+                                uint64_t *generation, uint64_t *target,
+                                struct sophia_service_choices *out) {
+  return decode_choices(bytes, size, epoch, POWER, generation, target, out);
+}
+/* The oldest revision that has a provider of this service, or zero. */
+static unsigned provider_since(unsigned service) {
+  if (service == SOPHIA_SERVICE_POWER)
+    return 5;
+  return service <= SOPHIA_SERVICE_NETWORK ? service : 0;
+}
 static int action_valid(const struct sophia_service_action *a) {
   static const uint16_t most[4] = {0, 1000, 1, 0};
   return a->change >= SOPHIA_SERVICE_SET_LEVEL &&
@@ -388,7 +433,8 @@ int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
     /* A provider names its one service, and its revision must have that
      * service. A reader names none. */
     if (e.profile == SOPHIA_SERVICE_PROVIDER
-            ? !e.service || e.service > e.revision
+            ? !provider_since(e.service) ||
+                  provider_since(e.service) > e.revision
             : e.profile != SOPHIA_SERVICE_READER || e.service)
       return -1;
     break;
@@ -401,13 +447,13 @@ int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
     e.candidate_kind = (uint16_t)get(p + 8, 2);
     if (!e.submission || get(p + 10, 6) ||
         e.candidate_kind < SOPHIA_SERVICE_NEGOTIATE ||
-        e.candidate_kind > SOPHIA_SERVICE_NETWORK_SNAPSHOT)
+        e.candidate_kind > SOPHIA_SERVICE_POWER_ACTION)
       return -1;
     break;
   case SOPHIA_SERVICE_OBJECT_PUBLISHED:
     e.generation = get(p + 8, 8);
     e.qid_path = get(p + 16, 8);
-    if (get(p, 8) < SYSTEM || get(p, 8) > NETWORK || !e.generation ||
+    if (get(p, 8) < SYSTEM || get(p, 8) > POWER || !e.generation ||
         !e.qid_path)
       return -1;
     /* Objects are numbered in the order of their services. */
@@ -433,6 +479,13 @@ int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
     e.action.device = (uint32_t)get(p + 12, 4);
     e.action.value = (uint16_t)get(p + 16, 2);
     if (!e.action_id || !action_valid(&e.action) || get(p + 18, 6))
+      return -1;
+    break;
+  case SOPHIA_SERVICE_PERFORM_POWER:
+    e.action_id = get(p, 8);
+    e.power_action = (uint16_t)get(p + 8, 2);
+    if (!e.action_id || e.power_action < SOPHIA_SERVICE_RESTART ||
+        e.power_action > SOPHIA_SERVICE_SHUT_DOWN || get(p + 10, 6))
       return -1;
     break;
   default:
@@ -567,6 +620,43 @@ int sophia_service_encode_action(uint64_t epoch, uint64_t submission,
   put(out + HEADER + 12, action->device, 4);
   put(out + HEADER + 16, action->value, 2);
   return 0;
+}
+int sophia_service_encode_power_snapshot(
+    uint64_t epoch, uint64_t submission, uint64_t demand,
+    const struct sophia_service_choices *facts, unsigned char out[64]) {
+  unsigned char *p;
+  if (!epoch || !submission || !demand || !facts || !out ||
+      !choices_valid(facts))
+    return -1;
+  header(out, SOPHIA_SERVICE_POWER_SNAPSHOT_BYTES, SOPHIA_SERVICE_POWER_SNAPSHOT,
+         epoch, submission);
+  p = out + HEADER;
+  put(p, demand, 8);
+  put(p + 8, facts->state, 2);
+  put(p + 16, facts->can_start, 4);
+  return 0;
+}
+/* Both services number their two actions 1 and 2. */
+static int encode_start(uint64_t epoch, uint64_t submission, uint64_t target,
+                        unsigned kind, unsigned action, unsigned char *out) {
+  if (!epoch || !submission || !target || !out || action < 1 || action > 2)
+    return -1;
+  header(out, SOPHIA_SERVICE_START_BYTES, kind, epoch, submission);
+  put(out + HEADER, target, 8);
+  put(out + HEADER + 8, action, 2);
+  return 0;
+}
+int sophia_service_encode_session_action(uint64_t epoch, uint64_t submission,
+                                         uint64_t target, unsigned action,
+                                         unsigned char out[48]) {
+  return encode_start(epoch, submission, target, SOPHIA_SERVICE_SESSION_ACTION,
+                      action, out);
+}
+int sophia_service_encode_power_action(uint64_t epoch, uint64_t submission,
+                                       uint64_t target, unsigned action,
+                                       unsigned char out[48]) {
+  return encode_start(epoch, submission, target, SOPHIA_SERVICE_POWER_ACTION,
+                      action, out);
 }
 int sophia_service_encode_result(uint64_t epoch, uint64_t submission,
                                  uint64_t action_id, unsigned result,

@@ -1,14 +1,16 @@
-tree 217355ab4e6feb0591dd4fc46e6ca5e886771d46
-parent 6b8e86d06bcc413481d0934f4cac3948e40c63ef
-author Mason Austin Green <mason@greenm01.net> 1798665063 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798665063 -0500
+tree 03efd40d1076bab2a99f504e28c2d3eb14a5bab7
+parent 0a3bbc2f3559f109174503e074c211b754d76bef
+author Mason Austin Green <mason@greenm01.net> 1798666840 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798667367 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazVzaBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJSwQEAu86UAlYKsoY853COdm8Z
- 9Tr8+cNuTOZ4TVTZEgpExpgBAKlo7RZYQ6ujOOSUaEr98+BRF9dKrFgaHskBYZoO
- TS4J
- =6mIk
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazV8aBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGI7mgEA0v4dwsev0uLFxIpkBott
+ Y+AqK5SrL3mG/XWf7F1DdasBAKKLeZyFcATbF2fsAMCWeMgZz3LJntSPCCE7m2wi
+ mNwI
+ =Taru
  -----END PGP SIGNATURE-----
 
-Support a retained bar and popout on a shared revision 19 loan (t461)
+Add the session and power services in contract revision 5 (t110)
+
+Sophia does not offer revision 5 yet.

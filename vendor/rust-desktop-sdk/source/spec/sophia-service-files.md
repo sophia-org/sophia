@@ -1,4 +1,4 @@
-# Service files — revision 4
+# Service files — revision 5
 
 **Status: design accepted on 2026-12-29.** The implementation is not accepted
 until the [required evidence](#required-evidence) exists on both Linux and
@@ -15,7 +15,10 @@ reports processor, memory and swap use, and `battery`, which revision 2
 Revision 3 adds `volume` and the first [actions](#actions), for the reasons in
 its [decision](notes/decisions/v4nk8wtr-let-granted-bars-change-the-volume-through-the-services-role.md).
 Revision 4 [adds](notes/decisions/n6wq3zke-add-network-as-a-read-only-host-service.md)
-`network`, which has no actions.
+`network`, which has no actions. Revision 5
+[adds](notes/decisions/k7r2wmze-let-granted-bars-lock-log-out-restart-and-shut-down.md)
+`session` and `power`. **Session does not serve them yet**: it selects revision 4
+at most, and a profile that names either one is a configuration error.
 
 No revision changes a record of an earlier one. A client that negotiates an
 older revision keeps every rule it had. Text that names no revision applies to
@@ -105,10 +108,11 @@ descriptor component may not. These are configuration errors:
 
 - an unknown or repeated service name
 - two providers for one service
-- a grant for a service with no configured provider
+- a grant for a service with no configured provider, except `session`
+- a provider for `session`, which Session supplies itself
 
 From revision 3, `service-actions` takes one or more names of services that have
-actions, which is `volume` only. Each must also appear in the same component's
+actions: `volume`, and from revision 5 `session` and `power`. Each must also appear in the same component's
 `services`. Any other name is a configuration error, as is `service-actions` in
 a namespace recipe.
 
@@ -117,6 +121,20 @@ shell-component "panel" "bar" {
     executable "/absolute/path/to/bar"
     services "system" "battery" "volume"
     service-actions "volume"
+}
+```
+
+The two later services need separate grants, so that the right to lock never
+brings the right to shut down:
+
+```kdl
+service-provider "host-power" "power" {
+    executable "/absolute/path/to/power/provider"
+}
+shell-component "panel" "bar" {
+    executable "/absolute/path/to/bar"
+    services "session" "power"
+    service-actions "session" "power"
 }
 ```
 
@@ -138,7 +156,8 @@ session {
 }
 ```
 
-Any recipe profile may use `services`, with the same names and errors as above.
+Any recipe profile may use `services`, with the same names and errors as above,
+except that `session` and `power` are for shell components only.
 Session refuses to start when a recipe reads a service that the desktop profile
 gives no provider. An independent grant cannot include services.
 
@@ -164,9 +183,11 @@ gives the steps.
 | Retained versions of each object | The current one and at most one older pinned one |
 | Interval between accepted snapshots | At least 1 second. `volume` 100 milliseconds |
 | Actions outstanding for each service | 1 |
-| Time for a provider to answer an action | 2 seconds |
-| Silence before a value is withdrawn | `system` and `network` 3 seconds, `battery` and `volume` 30 seconds |
-| Silence before a provider has failed | `system` and `network` 30 seconds, `battery` and `volume` 90 seconds |
+| Time for a provider to answer an action | 2 seconds from its `Perform` |
+| Time for a person to answer a [question](#session-asks-first) | 30 seconds |
+| Time for windows to close before `restart` or `shut_down` | 5 seconds |
+| Silence before a value is withdrawn | `system` and `network` 3 seconds, `battery`, `volume` and `power` 30 seconds. `session` none |
+| Silence before a provider has failed | `system` and `network` 30 seconds, `battery`, `volume` and `power` 90 seconds |
 | Time from launch to negotiation | 10 seconds |
 
 The two kinds of reader have separate places, so ordinary programs cannot keep a
@@ -192,6 +213,8 @@ so its revision field is 1 and its interval and silence limit are those of
 | `battery` | reader, if granted | read | The state and current facts of `battery`. Needs revision 2 |
 | `volume` | reader, if granted | read | The state and current facts of `volume`. Needs revision 3 |
 | `network` | reader, if granted | read | The state and current facts of `network`. Needs revision 4 |
+| `session` | reader, if granted | read | The state of `session` and the actions that could start now. Needs revision 5 |
+| `power` | reader, if granted | read | The same for `power`. Needs revision 5 |
 
 A walk to an ungranted service fails with `ENOENT`, as does a walk to a name
 this contract does not define. The root lists granted services only.
@@ -225,8 +248,9 @@ refused, but that service does not exist for it: the root lists the name, openin
 it fails with `EACCES`, nothing announces it and the connection creates no demand
 for it. The rest of the connection works as before.
 
-The same rules hold for `volume` and any revision before 3, and for `network` and
-any revision before 4.
+The same rules hold for `volume` and any revision before 3, for `network` and
+any revision before 4, and for `power` and any revision before 5. For `session`
+only the rule for readers applies, because it has no provider.
 
 A provider then receives its first `Demand`. A reader receives an announcement
 for each granted service. Negotiation works during a lock, but those
@@ -268,7 +292,7 @@ Each service has one object that holds both its state and its facts.
 
 | State | Meaning | Facts |
 | --- | --- | --- |
-| `available` | The facts are current | At least one is present |
+| `available` | The facts are current | At least one is present, except in `session` and `power` |
 | `waiting` | There are no current facts. Some may arrive later | None |
 | `unsupported` | The provider says this host cannot supply the service | None |
 
@@ -447,9 +471,39 @@ read.
 of connection can suggest where they are. The service leaves out network names,
 signal strength, addresses, interface names, VPN status and totals.
 
+## The `session` and `power` services
+
+Each reports two bits, one for each of its actions. A bit is set when that action
+**could be started now**.
+
+| Service | Source | Bits |
+| --- | --- | --- |
+| `session` | Session itself | `lock`, `log_out` |
+| `power` | A host provider | `restart`, `shut_down` |
+
+- `available` with no bits set is a valid state. It means that nothing may be
+  started now. A menu leaves out or disables an action whose bit is clear.
+- A bit is not a promise. The host can still refuse, for example because a running
+  update blocks shutdown.
+- `session` is never `unsupported`, and no demand or silence limit applies to it.
+  `lock` is clear when no lock could be opened again. `log_out` is clear when the
+  profile turns log out off.
+- A `power` provider sets a bit only if the host would allow this user to do it now
+  without a password. If the host would ask for one, the bit is clear. The
+  provider never asks for a password and never gains more rights to avoid one.
+- A host with no way for an ordinary program to ask is `unsupported`. One that
+  cannot be reached is `waiting`. A provider that got no answer must not report
+  clear bits.
+- While demand is active, a `power` provider submits at least every 10 seconds,
+  and sooner when a bit changes, within the interval.
+
+No fact says who else is logged in, what is blocking an action or which host
+interface was asked.
+
 ## Actions
 
-Actions need revision 3 or later. An action states a final value. There is no toggle,
+Actions need revision 3 or later. Those of `volume` follow. Those of `session` and
+`power` [differ](#session-and-power-actions) where stated. An action on `volume` states a final value. There is no toggle,
 step or general command, because a client may be showing an older state than the
 host has.
 
@@ -508,6 +562,50 @@ only what the next object says, and must not resend a level because it differs.
 While a slider moves, a client keeps the newest level only and submits it after
 the last result.
 
+### Session and power actions
+
+These need revision 5. A reader submits `SessionAction` or `PowerAction` with the
+target generation of the object that it showed. That generation changes when a
+bit, the state or the provider connection changes.
+
+| Action | Effect |
+| --- | --- |
+| `lock` | Starts the same lock as the shortcut |
+| `log_out` | Asks, then ends the session as the shortcut does |
+| `restart`, `shut_down` | Asks. If confirmed, tells every window to close and waits up to 5 seconds, then sends the provider one `PerformPower` |
+
+The [order of checks](#order-of-checks) is that of `volume`, with two changes:
+`EINVAL` means that the action's bit is clear, and `EAGAIN` also covers the wait
+after a cancelled question.
+
+#### Session asks first
+
+`log_out`, `restart` and `shut_down` can lose unsaved work, and Session does not
+check that a click caused an action. **Session therefore asks, and no client can
+answer, cover or skip the question.** A client must not ask as well.
+
+- The question is drawn above everything else, names the action and offers Cancel
+  and the action. Cancel is chosen first.
+- It takes the keyboard and pointer while it is open. Keys and buttons that were
+  already down do not count, and synthetic input is refused.
+- Escape, 30 seconds without an answer, a lock or the loss of its screen cancels.
+- One question is open at a time, for either service. After a cancel, Session
+  refuses new questions from that component for 10 seconds with `EAGAIN`.
+
+A result can therefore take more than half a minute. A client shows the action as
+waiting, sets no shorter limit of its own and does not submit it again.
+
+| Outcome | Meaning here |
+| --- | --- |
+| `done` | The lock or log out has started, or the host accepted the request |
+| `refused` | Cancelled, or not possible now |
+| `failed` | The host reported an error. The session stays open, though windows may have closed |
+| `unknown` | The provider ended or did not answer in time. The host may still act |
+
+After `done` a reader usually loses its connection, sometimes before it reads the
+result, and must treat that as normal. `done` does not prove that the computer will
+turn off.
+
 ### Lock and loss
 
 When a lock starts, Session reports `refused` for an action whose `Perform` the
@@ -564,8 +662,8 @@ provider gets either. **Both reach further than the service**: they also give th
 host's addresses and routes, which the provider must not publish or log. Neither
 lets it send data to another computer.
 
-A later provider that uses D-Bus
-needs a filtered connection limited to named services. The session bus itself
+A `power` provider on Linux uses `org.freedesktop.login1`. **A provider that uses
+D-Bus** needs a filtered connection limited to named services. The session bus itself
 is never bound into a provider.
 
 A provider launch fails when any of these happens first. Each launch counts as
@@ -600,7 +698,7 @@ above. It must describe hosts that cannot supply it.
 
 A service with actions follows the rules [above](#actions). One whose action
 states no final value, such as the next song, needs its own decision on lost
-replies.
+replies. `power` has one: after `unknown`, nothing is asked of the host again.
 
 ## Required evidence
 
@@ -639,5 +737,10 @@ Acceptance requires all of the following from the implementation:
 - for `network`, access that only its provider gets, and a provider in its real
   sandbox on Linux and macOS whose speeds agree with the host's counters. Losing
   the connection shows `none`, and its return causes no false peak
+- for `session`, each refusal, a question cancelled by key, click, timeout and
+  lock, no answer from held keys or synthetic input, and one lock and one log out
+  from a bar
+- for `power`, one restart and one shutdown in a guest, the right outcome for a
+  blocked, refused and lost request, and a provider that can call nothing else
 
 A synthetic run does not establish behavior on a physical desktop.
