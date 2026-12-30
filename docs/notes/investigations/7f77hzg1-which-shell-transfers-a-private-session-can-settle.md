@@ -7,6 +7,75 @@ tags: [investigation, rendering, session]
 ---
 # Which shell transfers a private Session can settle
 
+## A retained bar and one popout, 2026-12-30
+
+The [paired profile](../../sophia-shell-pull-v1.md#a-bar-with-one-popout)
+keeps one launch, 9P connection, source file and outstanding loan. The
+helper can write one of four destinations. A bar tick needs no new
+popout pixels. Closing the child uses a bar-only commit and the last
+presented child resource. Removing the allocation stops new work for
+that child without losing the identity needed to retire its picture.
+
+Sophia `655147ed6` ran in a disposable Linux 6.18.71 guest with a
+1920 × 1080 virtual output, CPU lock renderer and supplied authentication.
+The producer was built from `2f1274364` with the Rust SDK sources later
+signed as `df5a3ce8`. The C adapter at `0a3bbc2f` passed its separate
+paired-file tests. The guest used the Rust producer.
+
+The first two runs missed click targets. In the third, 10 calendar
+openings at 340 × 280 and 10 control-center openings at 340 × 352
+alternated on one bar process and connection. There were 97 bar and 33
+child copy requests with 130 acceptances. Eighteen outside clicks and
+two locks withdrew all 20 allocations. Both covers lasted about 14.7 s.
+The same bar continued after each unlock. The helper census contained
+two processes for the bar and launcher together. Both shell processes
+reported failure after frontend shutdown started. Session exited zero
+and the groups drained. This checks virtual presentation and lifecycle.
+Hardware pixels and graceful component shutdown remain unproved.
+
+The journal and replay checks are in `source461/surface8/guest/trial3`
+on Crunch. The SHA-256 of `guest/receipt.sha256` is
+`ec352dfda7b3758415d29bfa6f0b84365539da46f1869818395309335768a7e5`.
+
+### Volume and clock updates
+
+With two virtual audio sinks, a six-second sweep of 60 changes gave
+60 child copy requests and 65 bar requests. The guest recorded 125
+completed presentations over that interval. The control center and
+volume views both reflected level changes. We observed the selected
+device rows change in both directions with unequal levels and with
+both devices set to 80%. These are virtual output checks.
+
+An earlier default-device switch changed the audio server's state
+without an observed child update. That run lacked an independent
+measurement of the other sink's initial level. Repeating the order
+with measured levels did not reproduce the missed update. Keep
+`source461/surface8/volume/vol2` as an unresolved observation.
+In the audio runs, the guest supervisor also had to reap an adopted
+process after Session exited. The groups drained after cleanup.
+The clean shutdown assertion from the first guest does not pass on
+that evidence alone.
+
+### Queue deadline and dismissal controls
+
+A later test held both bar pictures while the producer offered a third.
+With only the helper fd in the wait calculation, Session failed the
+one-nanosecond-before-expiry check. The helper had no job to finish.
+The owner now includes the waiting offer's deadline, without subscribing
+to the helper until it issues the request. The test observes no request,
+a cancelled status and source return at expiry, unchanged held bytes,
+and successful reuse after releasing a reader. A companion test withdraws
+a child before discovery, before issue and after issue. It checks the
+same open fid, absence of a child lease and continued bar service.
+
+To repeat these two controls, compile the runtime library tests with
+`native-pixel-pull`. In a disposable Linux root with the matching
+`/usr/bin/sophia-intake` and sufficient locked memory, run the test
+binary with `--ignored --test-threads=1 pull_mixed::paired`.
+Both passed on Linux. The one-target mixed test still settled 960
+attempts, including 80 pre-request cancellations, and retained the
+source debit when the writer receipt was lost.
+
 ## Cancelling a retained scene under the lock cover, 2026-12-30
 
 On Crunch the installed bar lost its connection 5.602 s after the
