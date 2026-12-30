@@ -166,6 +166,9 @@ both SDKs read and publish `battery`. A battery value has passed between two
 sandboxed SDK programs through the real endpoint. No provider reads a real
 battery yet.
 
+For stage 2, Session gives a Linux battery provider the listed power files and
+nothing else beneath `/sys`. The provider itself is still to come.
+
 Stage 3 needs one Procage rule, for battery providers only: a `mach-lookup` of
 `com.apple.PowerManagement.control`. That name reaches more of `powerd` than
 one reading, so the `system` provider must not get it. macOS returns an empty

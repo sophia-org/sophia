@@ -359,10 +359,24 @@ protected process already has. On macOS it needs the runtime base of the
 Procage policy. That base refuses `vm.swapusage`, so a macOS provider marks swap
 absent unless its policy grants that one name.
 
-Session does not yet supply the host access that a `battery` provider needs on
-either system. Until it does, that provider cannot read a real battery. The
-[plan](notes/plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t113)
-records that work.
+On Linux, a `battery` provider gets a fixed list of files beneath
+`/sys/class/power_supply`, read-only at their usual paths. Session looks for the
+host's supplies before each launch. For each battery it binds those of `type`,
+`scope`, `present`, `status`, `capacity`, `energy_now`, `energy_full`,
+`charge_now`, `charge_full`, `voltage_now`, `time_to_empty_now`,
+`time_to_empty_avg`, `time_to_full_now` and `time_to_full_avg` that exist, and for each charger `type`, `scope` and `online`. It leaves out supplies
+whose scope is `Device`, and binds nothing else beneath `/sys`. A battery added
+while the provider runs is seen at its next launch.
+
+If the host has no battery, `/sys/class/power_supply` is an empty directory, and
+the provider reports `unsupported`. If the directory is missing, the provider was
+given no access and must not report that.
+
+On macOS, a `battery` provider needs one more Procage rule, a lookup of
+`com.apple.PowerManagement.control`. That name reaches more of the power service
+than one reading, so no other provider gets it. macOS returns the same empty list
+when the lookup is refused as when there is no battery. The provider checks the
+lookup first, and reports `unsupported` only if it succeeds.
 
 A later provider that uses D-Bus
 needs a filtered connection limited to named services. The session bus itself

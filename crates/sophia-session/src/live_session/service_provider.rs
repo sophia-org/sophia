@@ -27,6 +27,8 @@ use crate::launch_authentication::{
     startup::{Recipe, SERVICE_PROVIDER_AUDIENCE, Startup},
 };
 
+mod battery;
+
 fn service_id(name: ServiceName) -> ServiceId {
     match name {
         ServiceName::System => ServiceId::System,
@@ -248,8 +250,23 @@ impl ServiceProvider {
 
     fn launch(&mut self, now: Instant) -> State {
         let process = SupervisedProcessKind::ServiceProvider;
+        let mut spec = self.spec.clone();
+        // Batteries come and go, so each launch looks for them again.
+        if self.name == ServiceName::Battery
+            && let Some(domain) = spec.protection_domain.take()
+        {
+            match battery::grant(domain, Path::new(battery::SUPPLIES)) {
+                Ok(domain) => spec.protection_domain = Some(domain),
+                Err(error) => {
+                    return match self.failed(&error, now) {
+                        Some(delay) => State::Due(now + delay),
+                        None => State::Stopped,
+                    };
+                }
+            }
+        }
         let startup = Startup::new(
-            ProcessSupervisor::new(process, self.spec.clone()),
+            ProcessSupervisor::new(process, spec),
             SupervisorCommand::StartProcess {
                 process,
                 delay: Duration::ZERO,
