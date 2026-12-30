@@ -166,6 +166,26 @@ f94aab5583c2ae6e9f13a4cf3a3c550e4c10f91a99619a5e455cc30bedddc027  mixed.log
 e783241a9e3a004bfe5f21e3db5332b1761cdf29126bac7b6058910d97e6aab9  pressure.log
 ```
 
+## Installed baseline on Crunch
+
+On 2026-12-30 the manifest at
+`/opt/sophia-niltempus-desktop/current/manifest` named release
+`niltempus-97eb2e49fa752fb7cf29`, Sophia `487a029e2` and integration
+`71b226754`. The previous release link was intact. The installed
+desktop profile selected Lom for the bar with direct GPU access,
+Bemenu for the application launcher and the native commands
+`sophia-colour-c`, `sophia-colour-rs` and `sophia-focus-demo`.
+The new helper was absent from the release and from its current
+development path at `/usr/bin/sophia-intake`.
+
+In Sophia `3f5009ce2`, the protected shell selection still requires a
+test build. Only the test dispatcher selects the window pull grant.
+The SDK peers exercise a fixed panel. The private window example uses
+a frame below the 4 MiB status limit. A full 1920 × 1080 BGRA frame
+requires 8,294,400 bytes. Production admission must cover real window
+sizes or explicitly refuse them. The guest memory lock allowance was
+local to the test. No login package or live process was changed.
+
 ## Stock userspace intake on Crunch
 
 On 2026-12-30 the window dispatcher and both SDK bar producers exercised

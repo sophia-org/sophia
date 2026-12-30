@@ -49,6 +49,22 @@ for both sides of this boundary. Use the [same 9P pixel file](../../sophia-pixel
 for applications and shell components, with the appropriate role
 authority at admission and publication.
 
+### Installed native clients, 2026-12-30
+
+The installed shell and native Sophia applications must use the same
+9P pixel protocol by default. It is the only native pixel protocol
+available to them. Session grants the role-specific file and each
+producer requests that protocol directly. Neither side advertises,
+negotiates or retries a legacy pixel path. Missing host support,
+authority, budget or protocol support ends the attempt with an explicit
+refusal. Drawing on a GPU does not grant a separate delivery protocol.
+
+Upgrade Session, the helper, both SDKs and the installed clients as a
+single release. Keep the previously installed release available for
+operator rollback. Switching releases is an operator action. A failed
+client connection cannot select a different release or carrier. Existing
+X11 compatibility and role permissions are unchanged.
+
 ## Alternatives
 
 Reading client-writable pages for each snapshot still requires evidence
@@ -62,8 +78,9 @@ of reviewed binaries cannot establish the four properties for all clients.
 Use the same grant, frame and release rules across roles. Give the
 transfer an explicit capability. The existing shared-memory records
 describe a handle and mapping. They cannot stand in for this transfer.
-Keep their published meanings and the current production defaults during
-migration. Retire the earlier ring only through t492.
+Keep their published meanings for old releases and comparison tests.
+Exclude them from native negotiation in the replacement release.
+Retire the earlier ring implementation through t492.
 
 Prefer direct receipt into the final private allocation, two reusable
 destinations, damage tracking and existing frame transactions. Account

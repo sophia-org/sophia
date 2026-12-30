@@ -649,6 +649,31 @@ are shell components. Keep the higher receiver CPU samples visible.
 No production cutover or revision 10 removal is authorized by these
 tests. Removal belongs to t492.
 
+#### Installed native release
+
+The [single-protocol decision](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#installed-native-clients-2026-12-30)
+applies to both roles in the same release. The
+[Crunch installation](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#installed-baseline-on-crunch)
+identifies the daily clients. Make the following checks in order.
+
+1. Move admission, source handoff, the authenticated window worker and
+   protected shell negotiation out of the test harness. Package the
+   trusted helper with Session. Provision the launch groups and memory
+   lock allowance before login. Check the real host and role policy.
+2. Use that path in Lom and Bemenu and the C and Rust native clients.
+   Handle the actual allocation sizes, resize, damage, retained frames,
+   input, exit and restart. Exercise the full desktop in a disposable
+   session. Require a first frame and a changed frame from each client
+   and verify Session received them on the shared 9P file. Check that
+   legacy requests fail and that a denied launch cannot fall back.
+3. Build one matched release. Keep the prior release intact for rollback.
+   From a fresh login verify the panel, launcher and native windows
+   together under normal user limits. No per-client switch is required
+   or offered. Keep the revision 10 comparison outside that session.
+
+The older migration entries below describe earlier experiments. The
+installed native policy above supersedes their compatibility choices.
+
 #### Historical carrier investigations
 
 **2026-12-29, transport decision.** Reject the revision 18 Unix stream
