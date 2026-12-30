@@ -2,7 +2,7 @@
 id: n6wq3zke
 date: 2026-12-30
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, services, protocol, portability]
 ---
 # Add network as a read-only host service
@@ -11,7 +11,8 @@ tags: [adr, services, protocol, portability]
 
 A bar commonly shows whether the computer is connected, how, and how fast data
 moves. The [services role](../../sophia-service-files.md) has no such facts yet.
-This record proposes `network` as its fourth service. Nothing here is built.
+This record makes `network` its fourth service. Nothing here was built when this
+was accepted.
 
 Media was considered first. On macOS an ordinary program is given nothing about
 what other programs play, so media would not be portable. The
@@ -145,3 +146,7 @@ Linux and macOS are accepted together. FreeBSD's confined launch waits for t256.
 Disconnection is tested in a guest or on a spare interface, never by cutting a
 person's connection without asking. The files that start providers are shared
 with t256 work, so stage 2 agrees their ownership first.
+
+## Acceptance
+
+niltempus accepted this on 2026-12-30.

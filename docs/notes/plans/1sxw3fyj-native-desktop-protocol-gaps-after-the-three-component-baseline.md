@@ -208,9 +208,9 @@ Volume still needs a trial with a Mac microphone and one of change notices on
 macOS. Lom cannot draw on macOS yet, so nobody has
 clicked it there. FreeBSD's confined launch waits for t256.
 
-Network is proposed next, in a
-[decision](../decisions/n6wq3zke-add-network-as-a-read-only-host-service.md) that
-is not accepted yet. Media, Bluetooth and brightness follow it.
+Network is next. The accepted
+[decision](../decisions/n6wq3zke-add-network-as-a-read-only-host-service.md) sets
+its facts, host access and stages. Media, Bluetooth and brightness follow it.
 A tray comes last, since its Linux protocol has no direct macOS equivalent.
 
 ## Ordering and shared acceptance
