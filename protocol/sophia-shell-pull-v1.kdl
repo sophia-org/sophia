@@ -1,0 +1,40 @@
+// Shell bar pull, private revision 19. Ordinary envelopes keep api_version 1.
+// Offsets in bytes. Untagged integers are little-endian. No implied padding.
+profile "sophia-shell-pull-v1" revision=19 required=0x10000781 welcome=0x10000783 byte-order="little" {
+    control "pixel-pull-v1" {
+        prefix magic=0 length-u32=4 connection-u64=8 grant-u64=16 channel-u64=24
+        read "SP1D" size="40 + 48 * targets" {
+            u64 offset=32 "topology"
+            repeat offset=40 size=48 min=1 max=1 {
+                u64 offset=0 "allocation" "allocation-generation" "output" "output-generation" "width" "height"
+            }
+        }
+        write "SP1O" size=128 {
+            u64 offset=32 "number" "resource" "generation" "allocation" "allocation-generation" "output" "output-generation" "topology"
+            i32 offset=96 "width" "height" "stride" "format" "x" "y" "damage-width" "damage-height"
+        }
+        // The two events below use the ordinary journal sequence and ACK.
+        event "SP1Q" size=96 {
+            u64 offset=32 "sequence" "number" "resource" "generation"
+            i32 offset=64 "x" "y" "width" "height"
+            u64 offset=80 "bytes" "zero"
+        }
+        event "SP1R" size=96 {
+            u64 offset=32 "sequence" "number" "resource" "generation" "zero" "zero" "zero" "reason"
+        }
+    }
+}
+
+// Additional exact selection. Only retained scenes can be submitted.
+profile "sophia-shell-pull-frames-v1" revision=19 required=0x10040781 welcome=0x10040783 {
+    pull "sophia-shell-pull-v1"
+    layouts "sophia-frame-transactions-v1" {
+        candidate "FrameStreamOpen" kind=279
+        candidate "FrameStreamClose" kind=280
+        candidate "FrameCommit" kind=281 allowed-flags=0x0002 image=#false
+        event "FrameStreamOpened" kind=55
+        event "FrameStreamClosed" kind=56
+        event "FrameRefused" kind=57
+        event "FrameOutcome" kind=58
+    }
+}
