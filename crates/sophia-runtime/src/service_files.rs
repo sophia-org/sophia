@@ -33,6 +33,7 @@ pub struct HostServices(Arc<Shared>);
 pub struct HostState {
     pub system: GrantedService<SystemFacts>,
     pub battery: GrantedService<BatteryFacts>,
+    pub volume: GrantedService<VolumeFacts>,
 }
 
 /// Applies the same call to one service, whatever its facts are.
@@ -47,6 +48,10 @@ macro_rules! service {
                 let $service = &mut $state.battery;
                 $call
             }
+            ServiceId::Volume => {
+                let $service = &mut $state.volume;
+                $call
+            }
         }
     };
 }
@@ -56,6 +61,7 @@ impl HostState {
     pub fn set_locked(&mut self, locked: bool, now: Instant) {
         self.system.set_locked(locked, now);
         self.battery.set_locked(locked, now);
+        self.volume.set_locked(locked, now);
     }
 
     pub fn demand(&mut self, service: ServiceId) -> Option<ServiceDemand> {
@@ -69,15 +75,20 @@ impl HostState {
     fn expire_all(&mut self, now: Instant) {
         self.system.expire(now);
         self.battery.expire(now);
+        self.volume.expire(now);
     }
 
     /// The next silence limit that has not passed.
     fn deadline(&self, now: Instant) -> Option<Instant> {
-        [self.system.deadline(), self.battery.deadline()]
-            .into_iter()
-            .flatten()
-            .filter(|at| *at > now)
-            .min()
+        [
+            self.system.deadline(),
+            self.battery.deadline(),
+            self.volume.deadline(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|at| *at > now)
+        .min()
     }
 
     /// A reader of this service arrived or left.
@@ -104,6 +115,7 @@ impl HostServices {
             state: Mutex::new(HostState {
                 system: GrantedService::new(ServiceId::System, locked),
                 battery: GrantedService::new(ServiceId::Battery, locked),
+                volume: GrantedService::new(ServiceId::Volume, locked),
             }),
             qids: FileQids::default(),
             epochs: FileQids::default(),
@@ -117,6 +129,10 @@ impl HostServices {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
+
+/// The codec also knows revision 3. Session offers it once volume actions have
+/// their grant, target and lock checks.
+const OFFERED_REVISION: u16 = 2;
 
 const BOUNDS: JournalBounds = JournalBounds {
     records: SERVICE_FILE_JOURNAL_RECORDS as usize,
@@ -488,14 +504,16 @@ impl ServiceFileExport {
                     ServiceProfile::Provider(service) => service.revision(),
                     ServiceProfile::Reader => 1,
                 };
-                let revision = maximum_revision.min(SERVICE_FILE_REVISION);
+                let revision = maximum_revision.min(OFFERED_REVISION);
                 let supported = revision >= minimum_revision.max(oldest);
                 self.negotiate(supported.then_some(revision), submitted, now)?;
             }
             snapshot => {
                 let service = match snapshot {
+                    ServiceFileCandidate::SystemSnapshot { .. } => ServiceId::System,
                     ServiceFileCandidate::BatterySnapshot { .. } => ServiceId::Battery,
-                    _ => ServiceId::System,
+                    // Revision 3, which is not offered yet.
+                    _ => return Err(Errno::EACCES),
                 };
                 if !self.negotiated() || self.profile != ServiceProfile::Provider(service) {
                     return Err(Errno::EACCES);
@@ -520,7 +538,7 @@ impl ServiceFileExport {
                     } => services
                         .battery
                         .submit(self.epoch, demand_generation, state, now)?,
-                    ServiceFileCandidate::Negotiate { .. } => return Err(Errno::EINVAL),
+                    _ => return Err(Errno::EINVAL),
                 }
                 drop(services);
                 receipt.commit();

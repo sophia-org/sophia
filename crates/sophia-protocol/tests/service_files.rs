@@ -2,7 +2,7 @@
 //! Regenerate the golden file with SOPHIA_SERVICE_GOLDEN_WRITE=1. A change to
 //! it is a change to the contract, and the SDKs copy both files.
 #[path = "support/file_schema.rs"]
-#[allow(dead_code)] // This fixed-size schema has no rows, tails or surfaces.
+#[allow(dead_code)] // This fixed-size schema has no tails or surfaces.
 mod file_schema;
 
 use file_schema::*;
@@ -26,6 +26,37 @@ fn full() -> SystemFacts {
             total_bytes: 2_147_483_648,
             used_bytes: 1_048_576,
         }),
+    }
+}
+
+/// Two outputs with a level and mute, and one input that has neither.
+fn sound() -> VolumeFacts {
+    let device = |id, name| {
+        Some(VolumeDevice {
+            id,
+            name: VolumeName::new(name).unwrap(),
+        })
+    };
+    let mut output = VolumeEndpoint {
+        default_device: Some(5),
+        level_permille: Some(420),
+        muted: Some(false),
+        can_set_level: true,
+        can_set_muted: true,
+        can_set_default: true,
+        ..Default::default()
+    };
+    output.devices[0] = device(4, "Speakers");
+    output.devices[1] = device(5, "Écouteurs");
+    let mut input = VolumeEndpoint {
+        default_device: Some(5),
+        ..Default::default()
+    };
+    input.devices[0] = device(5, "Microphone");
+    VolumeFacts {
+        linked: false,
+        output,
+        input,
     }
 }
 
@@ -78,6 +109,24 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
         candidate(ServiceFileCandidate::BatterySnapshot {
             demand_generation: 3,
             state,
+        })
+    };
+    let volume = |state| {
+        object(ServiceFileObject::Volume {
+            generation: 6,
+            target_generation: 2,
+            state,
+        })
+    };
+    let action = |change| VolumeAction {
+        direction: VolumeDirection::Output,
+        device: 5,
+        change,
+    };
+    let act = |change| {
+        candidate(ServiceFileCandidate::VolumeAction {
+            target_generation: 2,
+            action: action(change),
         })
     };
     let negotiated = |revision, profile| event(ServiceFileEvent::Negotiated { revision, profile });
@@ -231,6 +280,74 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             "BatterySnapshot",
             battery_snapshot(Unsupported),
         ),
+        // Revision 3.
+        ("volume_available", "Volume", volume(Available(sound()))),
+        (
+            "volume_linked",
+            "Volume",
+            volume(Available(VolumeFacts {
+                linked: true,
+                ..sound()
+            })),
+        ),
+        ("volume_waiting", "Volume", volume(Waiting)),
+        (
+            "negotiated_volume_provider",
+            "Negotiated",
+            negotiated(3, ServiceProfile::Provider(ServiceId::Volume)),
+        ),
+        (
+            "volume_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Volume,
+                generation: 6,
+                qid_path: 92,
+            }),
+        ),
+        (
+            "volume_snapshot",
+            "VolumeSnapshot",
+            candidate(ServiceFileCandidate::VolumeSnapshot {
+                demand_generation: 3,
+                state: Available(sound()),
+            }),
+        ),
+        (
+            "volume_snapshot_unsupported",
+            "VolumeSnapshot",
+            candidate(ServiceFileCandidate::VolumeSnapshot {
+                demand_generation: 3,
+                state: Unsupported,
+            }),
+        ),
+        ("set_level", "VolumeAction", act(VolumeChange::Level(375))),
+        ("set_mute", "VolumeAction", act(VolumeChange::Muted(true))),
+        ("set_default", "VolumeAction", act(VolumeChange::Default)),
+        (
+            "perform",
+            "Perform",
+            event(ServiceFileEvent::Perform {
+                action_id: 2,
+                action: action(VolumeChange::Level(375)),
+            }),
+        ),
+        (
+            "outcome_done",
+            "ActionOutcome",
+            candidate(ServiceFileCandidate::ActionOutcome {
+                action_id: 2,
+                outcome: ActionOutcome::Done,
+            }),
+        ),
+        (
+            "result_unknown",
+            "ActionResult",
+            event(ServiceFileEvent::ActionResult {
+                submission_id: SUBMISSION,
+                outcome: ActionOutcome::Unknown,
+            }),
+        ),
     ]
 }
 
@@ -239,11 +356,12 @@ fn reencode(block: &str, bytes: &[u8]) -> Option<Vec<u8>> {
     match block {
         "submit" => Some(ServiceFileSubmit::decode(bytes).ok()?.encode().ok()?.into()),
         "ack" => Some(ServiceFileAck::decode(bytes).ok()?.encode().ok()?.into()),
-        "Limits" | "System" | "Battery" => {
+        "Limits" | "System" | "Battery" | "Volume" => {
             let (header, value) = decode_service_file_object(bytes).ok()?;
             encode_service_file_object(header.connection_epoch, value).ok()
         }
-        "Negotiate" | "SystemSnapshot" | "BatterySnapshot" => {
+        "Negotiate" | "SystemSnapshot" | "BatterySnapshot" | "VolumeSnapshot" | "VolumeAction"
+        | "ActionOutcome" => {
             let (header, value) = decode_service_file_candidate(bytes).ok()?;
             encode_service_file_candidate(header.connection_epoch, header.submission_id, value).ok()
         }
@@ -262,11 +380,23 @@ fn fields_of(schema: &Schema, block: &str) -> Vec<(usize, Field)> {
     parts
         .into_iter()
         .flat_map(|(name, base)| {
-            schema.blocks[name]
-                .1
-                .iter()
-                .map(move |field| (base + field.offset, field.clone()))
+            schema.blocks[name].1.iter().flat_map(move |field| {
+                let at = base + field.offset;
+                let Some((row, count)) = &field.row else {
+                    return vec![(at, field.clone())];
+                };
+                let (size, columns) = &schema.blocks[row];
+                (0..*count)
+                    .flat_map(|index| {
+                        columns
+                            .iter()
+                            .map(move |column| (at + index * size + column.offset, column.clone()))
+                    })
+                    .collect()
+            })
         })
+        // Names are wider than the checker reads. `no_byte_is_ignored` covers them.
+        .filter(|(_, field)| field.constrained())
         .collect()
 }
 
@@ -415,23 +545,41 @@ fn contradictory_facts_are_refused() {
     };
     let body = SERVICE_FILE_HEADER_BYTES;
     for (name, at, value) in [
-        ("system_available", body + 8, 2),        // waiting, with facts
-        ("system_available", body + 16, 0),       // available, with no facts
-        ("system_available", body + 16, 14),      // processor use without its bit
-        ("system_waiting", body + 8, 1),          // available, with no facts
-        ("system_waiting", body + 10, 1),         // a fact without its bit
-        ("system_available", body + 24, 0),       // memory in use exceeds the total
-        ("negotiated_reader", body + 4, 1),       // a reader assigned a service
-        ("negotiated_provider", body + 4, 0),     // a provider without one
-        ("limits", 16, 1),                        // an object with a submission
-        ("demand_active", 16, 1),                 // an event with a submission
-        ("negotiate", 24, 1),                     // a candidate with a sequence
-        ("battery_waiting", body + 8, 1),         // available, with no facts
-        ("battery_available", body + 8, 2),       // waiting, with facts
-        ("battery_available", body + 12, 0),      // a present flow without a value
-        ("battery_available", body + 12, 3),      // time left when full
-        ("battery_available", body + 16, 13),     // flow without its bit
-        ("negotiated_battery_provider", body, 1), // battery on revision 1
+        ("system_available", body + 8, 2),          // waiting, with facts
+        ("system_available", body + 16, 0),         // available, with no facts
+        ("system_available", body + 16, 14),        // processor use without its bit
+        ("system_waiting", body + 8, 1),            // available, with no facts
+        ("system_waiting", body + 10, 1),           // a fact without its bit
+        ("system_available", body + 24, 0),         // memory in use exceeds the total
+        ("negotiated_reader", body + 4, 1),         // a reader assigned a service
+        ("negotiated_provider", body + 4, 0),       // a provider without one
+        ("limits", 16, 1),                          // an object with a submission
+        ("demand_active", 16, 1),                   // an event with a submission
+        ("negotiate", 24, 1),                       // a candidate with a sequence
+        ("battery_waiting", body + 8, 1),           // available, with no facts
+        ("battery_available", body + 8, 2),         // waiting, with facts
+        ("battery_available", body + 12, 0),        // a present flow without a value
+        ("battery_available", body + 12, 3),        // time left when full
+        ("battery_available", body + 16, 13),       // flow without its bit
+        ("negotiated_battery_provider", body, 1),   // battery on revision 1
+        ("negotiated_volume_provider", body, 2),    // volume on revision 2
+        ("volume_waiting", body + 8, 1),            // available, with no devices
+        ("volume_waiting", body + 10, 1),           // linked while waiting
+        ("volume_waiting", body + 20, 1),           // changeable while waiting
+        ("volume_available", body + 8, 2),          // waiting, with facts
+        ("volume_available", body + 12, 1),         // a device after the count
+        ("volume_available", body + 12, 3),         // a counted device that is zero
+        ("volume_available", body + 16, 0b100_110), // a level without its bit
+        ("volume_available", body + 16, 0b000_111), // an input default without its bit
+        ("volume_available", body + 20, 0b001_111), // an absent level that can change
+        ("volume_available", body + 40, 9),         // a default that is not listed
+        ("volume_available", body + 48, 5),         // the same identifier twice
+        ("volume_available", body + 52, 9),         // a name with a zero in it
+        ("volume_available", body + 56, 0xff),      // a name that is not UTF-8
+        ("volume_available", body + 56, 10),        // a control character
+        ("volume_linked", body + 40, 4),            // linked, with two defaults
+        ("set_mute", body + 16, 2),                 // neither on nor off
+        ("set_default", body + 16, 1),              // a choice with a value
     ] {
         let (block, mut changed) = bytes(name);
         if (name, at) == ("system_available", body + 24) {

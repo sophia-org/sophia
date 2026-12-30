@@ -715,7 +715,7 @@ fn a_reader_sees_only_the_services_it_was_granted() {
         );
         let ungranted = match granted {
             ServiceId::System => Node::Battery,
-            ServiceId::Battery => Node::System,
+            _ => Node::System,
         };
         assert_eq!(reader.read(ungranted), Err(Errno::EACCES));
     }

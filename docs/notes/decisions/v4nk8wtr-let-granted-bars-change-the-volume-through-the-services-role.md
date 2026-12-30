@@ -209,5 +209,5 @@ niltempus accepted this on 2026-12-30 and settled two questions:
    later under t256.
 2. **Device names.** A bar with the read grant sees them.
 
-The [contract](../../sophia-service-files.md) stays at revision 2 until revision
-3 is written there.
+The [contract](../../sophia-service-files.md) now holds revision 3 and is
+normative where the two differ.

@@ -247,7 +247,7 @@ impl HeadlessSession {
             tracing::error!(
                 schema = 1,
                 status = "stopped",
-                service = match self.id { ServiceId::System => "system", ServiceId::Battery => "battery" },
+                service = match self.id { ServiceId::System => "system", ServiceId::Battery => "battery", ServiceId::Volume => "volume" },
                 until = "next_session",
                 error = ?reason,
                 "sophia_live_service_provider"
