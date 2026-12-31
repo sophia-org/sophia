@@ -523,9 +523,9 @@ pub struct LiveProductionVisualRuntime {
     descriptor_overlay: Option<sophia_engine::DescriptorOverlayProjection>,
     descriptor_overlay_interactive: bool,
     policy_presentation: Option<LivePolicyPresentation>,
+    backgrounds: Backgrounds,
     /// While set, every output's display list is the lock cover alone. Only
     /// Session sets or clears it, and clearing it is the unlock's last step.
-    backgrounds: Backgrounds,
     session_lock: Option<sophia_engine::SessionLockCover>,
     session_notice: Option<session_notice::Installed>,
     policy_presentation_revocation: Option<LivePolicyPresentationRevocation>,
