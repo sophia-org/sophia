@@ -158,8 +158,10 @@ fn a_code_list_only_narrows_the_role_library_names() {
             [libc, &extra].into_iter()
         ));
     }
-    assert!(!ProcessPackage::accepts_code(
-        &SingleProcess::System,
-        [libc].into_iter()
-    ));
+    let shell = SingleProcess::Shell {
+        socket: std::fs::File::open("/dev/null").unwrap(),
+        reader: None,
+        config: None,
+    };
+    assert!(!ProcessPackage::accepts_code(&shell, [libc].into_iter()));
 }

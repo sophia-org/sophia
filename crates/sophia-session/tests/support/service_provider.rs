@@ -367,3 +367,10 @@ mod native;
 #[cfg(feature = "experimental-linux-services")]
 #[path = "service_provider_joined.rs"]
 mod joined;
+
+#[cfg(feature = "experimental-linux-services")]
+#[test]
+#[ignore = "requires the disposable native provider guest, four packaged providers and private XDG_RUNTIME_DIR"]
+fn packaged_native_providers() {
+    native::check_packages();
+}

@@ -29,6 +29,10 @@ impl ProcessPackage {
                 | SingleProcess::MetadataBroker(_)
                 | SingleProcess::OutputAuthority(_)
                 | SingleProcess::LockProvider { .. }
+                | SingleProcess::System
+                | SingleProcess::Battery(_)
+                | SingleProcess::Network
+                | SingleProcess::Volume(_)
         ) {
             return false;
         }

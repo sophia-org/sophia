@@ -151,11 +151,7 @@ fn start(
     })
 }
 
-#[cfg(all(
-    feature = "experimental-linux-wm",
-    target_arch = "x86_64",
-    target_pointer_width = "64"
-))]
+#[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
 mod package;
 
 fn restrict(
@@ -163,11 +159,7 @@ fn restrict(
     executable: &File,
     profile: sophia_linux_peer::SingleProcess,
 ) -> Result<(), Error> {
-    #[cfg(all(
-        feature = "experimental-linux-wm",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
+    #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
     if let Some(package) = package::for_profile(executable, &profile)? {
         // Keep the interpreter's own search paths. No host library fallback.
         command.env_remove("LD_LIBRARY_PATH");
