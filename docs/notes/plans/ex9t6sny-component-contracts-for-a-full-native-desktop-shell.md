@@ -31,9 +31,9 @@ critical path, on the ground that Sophia needs them for any full shell.
 The plan is complete when a native client can do all nine without a private
 protocol, a toolkit type on the wire or a wider sandbox than its grants name.
 
-On 2026-12-31 niltempus also requested [window lists](#t542) and
-[a bar on each output](#t543). Both follow the rules below. The
-original nine exits stand.
+On 2026-12-31 niltempus also requested [window lists](#t542),
+[a bar on each output](#t543) and [reloading one desktop part](#t544).
+The original nine exits stand.
 
 These rules bind every task here:
 
@@ -366,6 +366,34 @@ desktop origin and different scales. Check that each output
 reserves only its own bar, a click reaches only its intended target, and no
 stale target survives removal. Repeat with the supported single-output
 profile. Keep guest evidence separate from the physical release checks.
+
+### t544
+
+**Reload one desktop part without logging out.** Decide how to reload
+the bar, launcher or window manager from the release the administrator
+selected. Keep the window manager and its profile together because the
+profile binds shortcuts to its actions. Start with a bar restart from the
+same release.
+
+Before changing the selection during a session, separate installation and
+selection from login preparation, which needs an empty login group. Audit
+deferred application launches and helpers that follow `current`. Pin each
+running part to its verified release and retain the old release for recovery.
+
+The proposal lets a trusted shortcut or an explicitly granted caller name
+one part. Session resolves the selected release once. It refuses caller
+paths, wider grants, a different Sophia revision, and requests during a
+lock, replacement or cleanup. Revoke the old input targets before stopping
+the old owner. Give the replacement a fresh grant and connection. Bound
+the time a missing bar can retain its work area.
+
+**Exit.** Agree on a readiness check and deadline for each part. Show a
+first presented bar, a working launcher and a window manager restored from
+a copy of its last committed checkpoint. Exercise a failed start, a timeout,
+a lock and a selection change during reload. Show that owners never
+overlap, recovery tries the pinned old part at most once, and a failed
+trial cannot replace the saved checkpoint. Keep applications, window
+positions and unrelated parts intact. Report the release running each part.
 
 ## Held for release acceptance
 
