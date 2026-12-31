@@ -74,6 +74,22 @@ The [investigation](../investigations/ldrcw6um-what-the-pull-path-ships-by-defau
 holds the references and names who must settle the second output for t101,
 t081, t492 and stage 2 of t537.
 
+niltempus decided on 2026-12-31 that the default package serves the bar with
+its popout. A read of the source that day found that a Session build accepts
+exactly one bar profile and compares the offered mask for equality. The
+change therefore replaces the profile that the default package serves: it
+accepts `0x30040781` and no longer `0x10040781`, and a client that offers
+only the older mask is refused. niltempus approved it in that form. It is a
+change to the Nix package alone, with no new task row, no change to a Cargo
+default and no change to a default profile. The agent that owns this task
+makes it after the SDK merges, as a separate change.
+
+It is not yet built. Before it is accepted, the package itself is built and
+run with the C and the Rust example client, each presenting the bar and its
+popout, and with a client that offers only the older mask, which must be
+refused. Accepted with it: t538 stays open with two exit cases unproven, and
+nothing beyond daily use has been checked on hardware.
+
 Exit: the component pull profile is stated as supported or as replaced, with
 its revision and masks, the hosts it runs on and whether Session ships it by
 default. Both SDKs build and install it by default. A C client and a Rust
