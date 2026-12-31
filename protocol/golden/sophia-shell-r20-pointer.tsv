@@ -1,0 +1,74 @@
+# Private draft. Ordered cases for TARGET_POINTER. kind (case, control or refuse), name, permissions (hover press drag), target flags, input, records Session sends in order
+case	hover-enter-leave	1 0 0	HOVER	pointer enters A, then leaves	PointerHover(over A); PointerHover(none, reason 1)
+case	hover-sweep-unacknowledged	1 0 0	HOVER on A B C	pointer crosses A, B, C before the first ack	PointerHover(over A); after PointerAck: PointerHover(over C)
+case	hover-repaint-same-target	1 0 0	HOVER	commit keeps id, generation and bounds under the pointer	none
+case	hover-surface-appears-under-still-pointer	1 0 0	HOVER	popout presented under a still pointer	PointerHover(over popout target)
+case	click-without-press-grant	0 0 0	none	primary press and release inside A	Action(kind 1)
+case	press-held-past-ack-timeout	0 1 0	PRESS	primary held for 3 s, released inside	PointerPress; PointerPressEnd(outcome 1); Action(kind 1) with its deadline from the end
+case	press-no-room	0 1 0	PRESS	action ledger full	none; the press is consumed
+case	secondary-release	0 1 0	PRESS	secondary press and release inside A	Action(kind 4)
+case	drag-one-axis	0 1 1	PRESS DRAG_X	press at the left end, move to the middle with acks, release	PointerPress; PointerDrag(x 0); PointerDrag(x half, final 1); PointerPressEnd(outcome 1); no Action
+case	drag-clamped	0 1 1	PRESS DRAG_X	press, move past the right end	PointerDrag(x = drag_axis_steps)
+case	drag-target-missing-one-frame	0 1 1	PRESS DRAG_X	target absent from one presented frame during a press	PointerDrag(final 1); PointerPressEnd(outcome 3, reason 2)
+case	steps-both-axes	0 1 0	STEPS_VERTICAL STEPS_HORIZONTAL	two steps down, one right	PointerSteps(2, 1)
+case	steps-outside-open-popout	0 1 0	STEPS_VERTICAL on a bar target	popout open, steps over the bar	none
+case	popout-opens-during-press-elsewhere	1 1 0	HOVER PRESS	press held in a component, another component's popout presented, pointer still	PointerHover(none, reason 3); PointerPressEnd(outcome 3, reason 3); no Action at release
+case	outside-press-consumed-then-hover	1 1 0	HOVER PRESS	press over A closes another component's popout that covered A, button released	no PointerPress; after the popout has left the picture: PointerHover(over A)
+case	lock-while-hovered	1 0 0	HOVER	lock taken while A is hovered, then unlock with the pointer on A	PointerHover(none, reason 8); after unlock: PointerHover(over A)
+case	lock-while-pressed	1 1 0	HOVER PRESS	lock taken during a press	PointerHover(none, reason 8); PointerPressEnd(outcome 3, reason 8); no Action
+case	output-lost-while-hovered	1 0 0	HOVER	output removed	PointerHover(none, reason 7)
+case	popout-opens-during-own-press	1 1 0	HOVER PRESS	hover on the bar target acknowledged, press held on it, the target stays unchanged, the bar's own popout presented; release inside	nothing when the popout is presented; at release: PointerPressEnd(outcome 1); Action(kind 1); then PointerHover(none, reason 3)
+case	drag-final-while-unacknowledged	0 1 1	PRESS DRAG_X	one PointerDrag unacknowledged, release	PointerDrag(final 1) from its reservation; PointerPressEnd(outcome 1)
+case	drag-press-refused-while-unacknowledged	0 1 1	PRESS DRAG_X	a PointerDrag of an earlier press is unacknowledged, new primary press on the track	none; the press is consumed
+case	drag-rate	0 1 1	PRESS DRAG_X	drag_max_rate_millihz 60000, pointer moves at 1000 Hz for one second with acks, then release 2 ms after a value	at most 60 PointerDrag in that second; then PointerDrag(final 1) at once
+case	secondary-on-drag-target	0 1 1	PRESS DRAG_X	secondary press and release on the track	none
+case	click-with-press	1 1 0	HOVER PRESS	pointer enters A, primary press and release inside A	PointerHover(over A); PointerPress; PointerPressEnd(outcome 1); Action(kind 1)
+case	press-release-outside	1 1 0	HOVER PRESS	hover on A acknowledged, primary press inside A, release outside	PointerPress; PointerHover(none, reason 1); PointerPressEnd(outcome 2)
+case	press-flushes-hover	1 1 0	HOVER PRESS on A B	PointerHover(over A) outstanding, pointer moves to B, primary press	PointerHover(over B) as the required record, two outstanding; PointerPress(B)
+case	press-on-target-without-hover	1 1 0	HOVER PRESS on A, PRESS on B	hover on A, pointer moves to B, primary press and release	PointerHover(none, reason 1); PointerPress(B); PointerPressEnd(outcome 1); Action(kind 1)
+case	action-on-target-without-hover	1 0 0	HOVER on A, none on B	hover on A, pointer moves to B, click	PointerHover(none, reason 1); Action(kind 1, B); A is not left highlighted
+case	lock-with-hover-outstanding	1 0 0	HOVER	PointerHover(over A) outstanding, lock taken	PointerHover(none, reason 8) from its reservation; two outstanding; the lock does not wait
+case	end-not-repeated	1 0 0	HOVER	last PointerHover sent was none, then lock	none
+case	ordinary-hover-waits-for-ack	1 0 0	HOVER	an end is outstanding, unlock, pointer rests on A	none until PointerAck(kind 1) covers it; then PointerHover(over A)
+case	ack-covers-earlier	1 0 0	HOVER	hover sequences 4 and 5 outstanding, PointerAck(kind 1, sequence 5)	both acknowledged
+case	ack-kinds-apart	1 1 0	HOVER STEPS_VERTICAL	global order Hover event 10 (sequence 3), Press event 11, Steps event 12 (sequence 1); PointerAck(kind 3, 1)	the steps record is acknowledged, the hover record is not
+case	steps-count-dropped-on-leave	0 1 0	STEPS_VERTICAL on A B	PointerSteps for A outstanding, two more steps on A counted, pointer moves to B, ack	none for A; the count is discarded
+case	steps-count-dropped-on-target-change	0 1 0	STEPS_VERTICAL	steps counted while one is outstanding, commit changes the target generation, ack	none
+case	steps-count-dropped-on-lock	0 1 0	STEPS_VERTICAL	steps counted while one is outstanding, lock, ack, unlock with the pointer on the target	none
+case	late-ack-accepted	1 0 0	HOVER	PointerAck(kind 1, 5), then PointerAck(kind 1, 4)	accepted, no effect
+case	repeated-ack-accepted	1 0 0	HOVER	PointerAck(kind 1, 5) three times	accepted, no effect
+case	late-ack-after-lock	1 0 0	HOVER	hover 5 and its end 6 outstanding, lock, then PointerAck(kind 1, 5) and PointerAck(kind 1, 6)	both accepted; nothing is sent while locked
+case	dismissal-and-cancel-leave-hover	1 0 0	HOVER on A and on a popout target P	hover on P, press outside closes the popout; later an Action is cancelled while A is hovered	PointerHover(none, reason 3); Action(kind 2); later Action(kind 3) with no hover record
+case	steps-wait-when-hover-cannot-be-current	1 1 0	HOVER STEPS_VERTICAL on B	two PointerHover outstanding, last names A, one step on B, then PointerAck(kind 1) covers both	none at first, the step stays in the count; then PointerHover(over B); PointerSteps(1, 0)
+case	admitted-click-survives-leave-and-reenter	1 1 0	HOVER PRESS on A B	PointerHover(over A) outstanding, press B, pointer leaves B and re-enters it, release inside, no ack at any time	PointerHover(over B) required, two outstanding; PointerPress(B); PointerHover(none, reason 1), three; nothing for the re-entry; at release PointerHover(over B) from its reserved place, four; PointerPressEnd(outcome 1); Action(kind 1)
+case	admitted-click-eight-obligations	1 1 0	HOVER PRESS on A B	PointerHover(over A) outstanding, press B, leave, re-enter, release inside, the action is cancelled, lock, no ack	PointerHover(over B) from the admission credit, two; PointerPress(B); PointerHover(none, reason 1), three; at release PointerHover(over B), four; PointerPressEnd(outcome 1); Action(kind 1); Action(kind 3); PointerHover(none, reason 8), five; every record came from a credit reserved for it
+case	held-reentry-with-ack	1 1 0	HOVER PRESS on B	hover on B acknowledged, press B, leave, ack, re-enter, release inside	PointerHover(none, reason 1); PointerHover(over B) as an ordinary change with its own credits; PointerPressEnd(outcome 1); Action(kind 1); the reserved release pair is given back unused
+case	release-outside-without-ack	1 1 0	HOVER PRESS on B	PointerHover(over B) outstanding, press B, leave, release outside, no ack	PointerPress(B); PointerHover(none, reason 1); PointerPressEnd(outcome 2); no Action; the release pair and the pending-action place are given back
+case	press-refused-at-three-outstanding	1 1 0	HOVER PRESS on B	three PointerHover outstanding, last names B, primary press on B	none; the press is consumed whole although hover already matches
+case	press-refused-when-hover-cannot-be-current	1 1 0	HOVER PRESS on A B	two PointerHover outstanding, last names A, primary press on B	none; the press is consumed whole
+case	press-refused-without-pending-action-place	0 1 0	PRESS	max_pending_actions places all taken, queue credits free	none; the press is consumed whole
+case	dismissal-during-hold-keeps-the-place	0 1 0	PRESS	one pending-action place left, press admitted and held, then a dismissal is due	the dismissal does not take the held place; at release inside: PointerPressEnd(outcome 1); Action(kind 1)
+case	client-never-acks	1 1 0	HOVER PRESS on A B	no PointerAck ever; hover A, then a popout elsewhere, then a press on B	PointerHover(over A); PointerHover(none, reason 3); the press is refused: its required record would be the third outstanding
+control	bit-not-selected	none	revision 20 without TARGET_POINTER, same inputs as click-with-press	primary press and release inside A	Action(kind 1) only, as at revision 19
+control	bit-selected-all-denied	0 0 0	none	hover, click, wheel and drag over A	Action(kind 1) for the click and nothing else
+control	hover-only	1 0 0	HOVER	hover, click and wheel over A	PointerHover(over A); Action(kind 1); no press, steps or drag record
+control	press-only	0 1 0	PRESS STEPS_VERTICAL	hover, click and one step over A	no PointerHover; PointerPress; PointerPressEnd(outcome 1); Action(kind 1); PointerSteps(1, 0)
+control	press-and-drag	0 1 1	PRESS DRAG_X	hover and drag over the track	no PointerHover; PointerPress; PointerDrag values; PointerPressEnd
+control	drag-granted-alone	0 0 1	none	Limits with drag only, click on A	Limits accepted; Action(kind 1)
+control	still-pointer-reported-after-ack	1 0 0	HOVER	a PointerHover(none) is outstanding, the pointer comes to rest on A and does not move again, then PointerAck(kind 1) covers it	PointerHover(over A) on the ack, with no motion
+control	still-pointer-reported-after-unlock-and-press-end	1 1 0	HOVER PRESS on A	pointer at rest on A: once across lock and unlock with acks; once after a press on A that ended while a hover record was outstanding, then an ack	PointerHover(over A) each time, with no motion
+refuse	flag-without-bit	any	HOVER	TARGET_POINTER not selected	commit malformed
+refuse	hover-flag-denied	0 1 0	HOVER	hover_granted is 0	commit malformed
+refuse	drag-without-press	0 1 1	DRAG_X	no PRESS on the row	commit malformed
+refuse	steps-and-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	both on one row	commit malformed
+refuse	unknown-flag	1 1 1	bit 6	flag outside 0x3f	commit malformed
+refuse	press-flag-denied	1 0 0	PRESS	press_granted is 0	commit malformed
+refuse	steps-flag-denied	1 0 0	STEPS_VERTICAL	press_granted is 0	commit malformed
+refuse	drag-flag-denied	1 1 0	PRESS DRAG_X	drag_granted is 0	commit malformed
+refuse	limits-rate-not-whole	limits	drag_max_rate_millihz 60500	Limits object	client refuses the object
+refuse	limits-drag-fields-with-drag-denied	limits	drag_granted 0, drag_axis_steps 1024	Limits object	client refuses the object
+refuse	drag-row-without-press-grant	0 0 1	PRESS DRAG_X	press_granted is 0	commit malformed
+refuse	ack-kind-out-of-range	1 0 0	HOVER	PointerAck(kind 4)	malformed record
+refuse	ack-wrong-grant	1 0 0	HOVER	PointerAck with a stale content epoch	fatal
+refuse	ack-above-sent	1 0 0	HOVER	highest hover sequence sent is 5, PointerAck(kind 1, 9)	fatal
+refuse	ack-sequence-zero	1 0 0	HOVER	PointerAck(kind 1, 0)	malformed record
