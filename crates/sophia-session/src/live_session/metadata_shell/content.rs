@@ -572,14 +572,20 @@ impl LiveContentSession {
             } else {
                 transport.begin_content_submission(output, generation, now)?
             };
-            if bundle.surfaces.iter().any(|surface| {
-                self.actions.dismissal_expired(surface.allocation, now)
-                    || !allocations
-                        .iter()
-                        .any(|allocation| allocation.allocation == surface.allocation)
-            }) {
-                // The popout went while this frame was on its way. Nothing failed.
-                transport.content_submission_cancelled_at(bundle.grant, output, generation, now)?;
+            if let Some(reason) = self
+                .actions
+                .lost_surface(&bundle.surfaces, &allocations, now)
+            {
+                if reason == sophia_protocol::ContentReason::Cancelled {
+                    transport.content_submission_cancelled_at(
+                        bundle.grant,
+                        output,
+                        generation,
+                        now,
+                    )?;
+                } else {
+                    transport.content_renderer_failed_at(bundle.grant, output, generation, now)?;
+                }
                 continue;
             }
             self.submit_bundle(

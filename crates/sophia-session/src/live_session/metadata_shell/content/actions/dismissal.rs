@@ -123,6 +123,26 @@ impl ContentActionLedger {
         }
     }
 
+    /// Why a complete frame may no longer be drawn. A popout withdrawn while the
+    /// frame was on its way is no failure. The loss of any other surface is.
+    pub(in crate::live_session::metadata_shell) fn lost_surface(
+        &self,
+        surfaces: &[sophia_protocol::ContentSurface],
+        allocations: &[sophia_runtime::ContentAllocationSnapshot],
+        now: u64,
+    ) -> Option<ContentReason> {
+        let lost = |id| !allocations.iter().any(|a| a.allocation == id);
+        if surfaces.iter().any(|s| s.role != 2 && lost(s.allocation)) {
+            return Some(ContentReason::RendererFailed);
+        }
+        surfaces
+            .iter()
+            .any(|s| {
+                s.role == 2 && (lost(s.allocation) || self.dismissal_expired(s.allocation, now))
+            })
+            .then_some(ContentReason::Cancelled)
+    }
+
     pub(in crate::live_session::metadata_shell) fn dismissal_expired(
         &self,
         allocation: sophia_protocol::ContentAllocationId,

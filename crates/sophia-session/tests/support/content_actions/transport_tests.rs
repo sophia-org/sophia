@@ -252,3 +252,59 @@ fn dismissal_wire_identity_has_no_coordinates_and_ack_cannot_renew_its_deadline(
     assert!(ledger.dismissal_expired(action.allocation, deadline));
     assert_eq!(ledger.dismissals[0].deadline_msec, deadline);
 }
+
+#[test]
+fn only_a_withdrawn_popout_cancels_a_frame_and_any_other_loss_fails_it() {
+    let id = |id| ContentAllocationId { id, generation: 1 };
+    let held = |allocation, role| sophia_runtime::ContentAllocationSnapshot {
+        native_opening: None,
+        output: ContentOutputId {
+            id: 1,
+            generation: 1,
+        },
+        allocation,
+        scale_generation: 1,
+        scale_numerator: 1,
+        scale_denominator: 1,
+        role,
+        edge: 1,
+        margins: ContentMargins::default(),
+        logical: ContentLogicalRect::default(),
+        pixel: ContentPixelRect::default(),
+        parent: ContentAllocationId::default(),
+        anchor_parent_rect: ContentPixelRect::default(),
+        allowed_reservation_extent: 0,
+    };
+    let drawn = |allocation, role| ContentSurface {
+        allocation,
+        scale_generation: 1,
+        role,
+        edge: 1,
+        margins: ContentMargins::default(),
+        reservation_extent: 0,
+        parent_surface_index: 0,
+        anchor_parent_rect: ContentPixelRect::default(),
+    };
+    let (bar, popout) = (held(id(1), 1), held(id(2), 2));
+    let both = [bar.clone(), popout.clone()];
+    let frame = [drawn(id(1), 1), drawn(id(2), 2)];
+    let mut ledger = ContentActionLedger::default();
+    let (cancelled, failed) = (
+        Some(ContentReason::Cancelled),
+        Some(ContentReason::RendererFailed),
+    );
+    assert_eq!(ledger.lost_surface(&frame, &both, 5), None);
+    assert_eq!(ledger.lost_surface(&frame, &[bar], 5), cancelled);
+    assert_eq!(ledger.lost_surface(&frame, &[popout], 5), failed);
+    assert_eq!(ledger.lost_surface(&frame, &[], 5), failed);
+    for role in [1, 3, 4] {
+        assert_eq!(ledger.lost_surface(&[drawn(id(9), role)], &both, 5), failed);
+    }
+    let grant = ContentGrant {
+        connection_epoch: 1,
+        content_grant_epoch: 1,
+    };
+    ledger.dismiss_covered(grant, &both, 5);
+    assert_eq!(ledger.lost_surface(&frame, &both, 5), cancelled);
+    assert_eq!(ledger.lost_surface(&frame[..1], &both, 5), None);
+}
