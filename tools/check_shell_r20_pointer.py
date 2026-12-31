@@ -227,11 +227,12 @@ class Session:
 
     def reachable(self, name):
         popout = any(t["popout"] for t in self.targets.values())
-        return name in self.targets and not self.foreign and (not popout or self.targets[name]["popout"])
+        return name in self.targets and not self.foreign and not self.dismissed and (
+            not popout or self.targets[name]["popout"])
 
     def want(self):
         key = self.key(self.pointer)
-        if self.locked or self.swallow or not self.flags(key) & HOVER:
+        if self.locked or self.swallow or self.dismissed or not self.flags(key) & HOVER:
             return None
         if self.held:
             return key if key == self.held else None
@@ -242,8 +243,7 @@ class Session:
         if not self.hover or self.want() == self.told:
             return
         if self.want() is None:
-            self.say(None, 3 if reason == 1 and self.pointer in self.targets
-                     and not self.held and not self.reachable(self.pointer) else reason)
+            self.say(None, reason)
         elif not self.outstanding(1) or self.broken == "ordinary-ignores-acks":
             self.say(self.want())
 
@@ -294,7 +294,7 @@ class Session:
         if full or slow or crowded or not self.can_be_current(key):
             return
         self.make_current(key)
-        self.held, self.held_flags, self.place = key, flags, int(not flags & DRAG)
+        self.held, self.held_flags, self.place, self.seen = key, flags, int(not flags & DRAG), None
         self.press_id += 1
         self.send("PointerPress", target=list(key), press_id=self.press_id)
         if flags & DRAG and self.broken != "drag-keeps-steps":
@@ -303,18 +303,20 @@ class Session:
 
     def up(self):
         plain, self.plain = self.plain, None
-        self.swallow = self.dismissed
+        self.swallow = False
         if self.held:
             inside = self.pointer == self.held[0] or self.broken == "outside-is-inside"
             self.end_press(1 if inside else 2)
         elif plain and plain == self.key(self.pointer):
             self.activate(1, plain)
-        self.settle()
+        # A press may have kept hover on a target that a popout has since closed off.
+        blocked = self.pointer in self.targets and not self.reachable(self.pointer)
+        self.settle(3 if blocked else 1)
 
     def secondary(self):
         key = self.key(self.pointer)
         flags = self.flags(key)
-        if self.held or self.locked or not self.reachable(self.pointer):
+        if self.held or self.plain or self.locked or not self.reachable(self.pointer):
             return
         if flags & PRESS and (not flags & DRAG or self.broken == "secondary-on-track"):
             self.activate(4, key)
@@ -344,7 +346,7 @@ class Session:
     def wheel(self, vertical, horizontal=0):
         key = self.key(self.pointer)
         flags = self.flags(key)
-        if self.locked or not self.reachable(self.pointer) or not flags & STEPS:
+        if self.locked or self.swallow or not self.reachable(self.pointer) or not flags & STEPS:
             return
         if self.held and self.held != key and self.broken != "steps-elsewhere-during-press":
             return
@@ -370,7 +372,8 @@ class Session:
     # Drag.
     def drag_value(self):
         if self.held and self.held_flags & DRAG:
-            self.value = True
+            seen, self.seen = self.seen, self.place_on_track()
+            self.value = self.value or seen != self.seen
             self.pace()
 
     def pace(self):
@@ -378,9 +381,12 @@ class Session:
         if self.value and not self.outstanding(2) and not early:
             self.send_value(final=0)
 
-    def send_value(self, final):
+    def place_on_track(self):
         clamp = (lambda v: v) if self.broken == "no-clamp" else (lambda v: max(0, min(self.axis, v)))
-        x, y = (clamp(v) if self.held_flags & f else 0 for v, f in ((self.x, DRAG_X), (self.y, DRAG_Y)))
+        return tuple(clamp(v) if self.held_flags & f else 0 for v, f in ((self.x, DRAG_X), (self.y, DRAG_Y)))
+
+    def send_value(self, final):
+        x, y = self.place_on_track()
         self.value = None
         if not final:
             self.last_value = self.now
@@ -445,10 +451,12 @@ class Session:
         changed = lambda key: key and scene.get(key[0]) != before.get(key[0])
         place = lambda row: row and {k: v for k, v in row.items() if k != "flags"}
         moved = lambda key: key and place(scene.get(key[0])) != place(before.get(key[0]))
-        if changed(self.count_key) and self.broken != "steps-survive":
+        # Steps outside an open popout go nowhere, also those that already wait.
+        covered = self.count_key and not self.reachable(self.count_key[0])
+        if (changed(self.count_key) or covered) and self.broken != "steps-survive":
             self.count = [0, 0]
         if self.dismissed and not any(t["popout"] for t in scene.values()):
-            self.swallow = self.dismissed = False
+            self.dismissed = False
         if self.told and (moved(self.told) or not scene[self.told[0]]["flags"] & HOVER):
             if self.broken == "replaced-directly" and self.want() and not self.held:
                 self.say(self.want())
