@@ -11,6 +11,9 @@ use std::path::Path;
 use std::process::Command;
 use std::ptr::null;
 
+mod application;
+pub use application::ApplicationRoot;
+
 struct Mount {
     path: CString,
     device: u64,
@@ -18,6 +21,7 @@ struct Mount {
     target: CString,
     directory: bool,
     data: bool,
+    change: Option<(i64, i64)>,
 }
 
 impl Mount {
@@ -30,6 +34,7 @@ impl Mount {
             inode: metadata.ino(),
             target: CString::new(target.as_os_str().as_encoded_bytes())?,
             directory: metadata.is_dir(),
+            change: None,
             data: target.starts_with("proc")
                 || target.starts_with("sys")
                 || target == Path::new("pulse")
@@ -56,7 +61,12 @@ impl Mount {
             let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
             check(libc::fstat(tree, stat.as_mut_ptr()))?;
             let stat = stat.assume_init();
-            if stat.st_dev != self.device || stat.st_ino != self.inode {
+            if stat.st_dev != self.device
+                || stat.st_ino != self.inode
+                || self
+                    .change
+                    .is_some_and(|change| change != (stat.st_ctime, stat.st_ctime_nsec))
+            {
                 return Err(io::Error::from_raw_os_error(libc::ESTALE));
             }
             Ok(tree)
@@ -86,7 +96,7 @@ impl Root {
                 Mount::new(program, Path::new(&profile.executable()[1..]))?,
                 Mount::new(loader, Path::new("lib64/ld-linux-x86-64.so.2"))?,
             ],
-            dirs: Default::default(),
+            dirs: [c"lib64".to_owned(), c"lib".to_owned()].into(),
             own_fds: matches!(profile, SingleProcess::LockProvider { .. }),
             readable: vec![],
         };
@@ -164,13 +174,11 @@ impl Root {
         Ok(root)
     }
 
-    fn read_only(&mut self, path: &Path) -> io::Result<()> {
-        let target = path
-            .strip_prefix("/")
-            .map_err(|_| io::ErrorKind::InvalidInput)?;
-        if !target
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_)))
+    fn parents(&mut self, target: &Path) -> io::Result<()> {
+        if target.as_os_str().is_empty()
+            || !target
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -182,6 +190,14 @@ impl Root {
             self.dirs
                 .insert(CString::new(dir.as_os_str().as_encoded_bytes())?);
         }
+        Ok(())
+    }
+
+    fn read_only(&mut self, path: &Path) -> io::Result<()> {
+        let target = path
+            .strip_prefix("/")
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        self.parents(target)?;
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
@@ -220,54 +236,7 @@ impl Root {
                     libc::MS_REC | libc::MS_PRIVATE,
                     null(),
                 ))?;
-                let _keep_pinned = &self.readable;
-                for (tree, mount) in trees.iter_mut().zip(&self.mounts) {
-                    *tree = mount.clone_file()?;
-                }
-                // Do not create any name until the child has its own tmpfs.
-                check(libc::mount(
-                    c"tmpfs".as_ptr(),
-                    c"/tmp".as_ptr(),
-                    c"tmpfs".as_ptr(),
-                    libc::MS_NOSUID | libc::MS_NODEV,
-                    c"mode=0700,size=1M".as_ptr().cast(),
-                ))?;
-                check(libc::chdir(c"/tmp".as_ptr()))?;
-                check(libc::mkdir(c"lib64".as_ptr(), 0o700))?;
-                check(libc::mkdir(c"lib".as_ptr(), 0o700))?;
-                for dir in &self.dirs {
-                    check(libc::mkdir(dir.as_ptr(), 0o700))?;
-                }
-                for (tree, mount) in trees.iter().zip(&self.mounts) {
-                    bind(*tree, mount)?;
-                }
-                if self.own_fds {
-                    // The SDK connects through its own O_PATH descriptor. Resolve
-                    // self in this child, not the launcher. No other procfs tree
-                    // or sibling process is visible in the new root.
-                    let target = c"proc/self/fd".as_ptr();
-                    check(libc::mount(
-                        c"/proc/self/fd".as_ptr(),
-                        target,
-                        null(),
-                        libc::MS_BIND,
-                        null(),
-                    ))?;
-                    check(libc::mount(
-                        null(),
-                        target,
-                        null(),
-                        libc::MS_BIND
-                            | libc::MS_REMOUNT
-                            | libc::MS_RDONLY
-                            | libc::MS_NOSUID
-                            | libc::MS_NODEV
-                            | libc::MS_NOEXEC,
-                        null(),
-                    ))?;
-                }
-                check(libc::chroot(c".".as_ptr()))?;
-                check(libc::chdir(c"/".as_ptr()))?;
+                self.install(&mut trees)?;
                 // Drop namespace capabilities before installing the remaining
                 // restrictions. The same unprivileged UID survives exec.
                 let header = [0x2008_0522_u32, 0]; // _LINUX_CAPABILITY_VERSION_3, self
@@ -276,6 +245,61 @@ impl Root {
             });
         }
         Ok(())
+    }
+    // SAFETY: the caller has isolated mount propagation in the fork child,
+    // mapped credentials and allocated one tree slot per mount before fork.
+    // Any error must end the child without returning to untrusted code.
+    unsafe fn install(&self, trees: &mut [i32]) -> io::Result<()> {
+        // SAFETY: all names and buffers are prepared and pinned in the parent.
+        unsafe {
+            let _keep_pinned = &self.readable;
+            for (tree, mount) in trees.iter_mut().zip(&self.mounts) {
+                *tree = mount.clone_file()?;
+            }
+            // Do not create any name until the child has its own tmpfs.
+            check(libc::mount(
+                c"tmpfs".as_ptr(),
+                c"/tmp".as_ptr(),
+                c"tmpfs".as_ptr(),
+                libc::MS_NOSUID | libc::MS_NODEV,
+                c"mode=0700,size=1M".as_ptr().cast(),
+            ))?;
+            check(libc::chdir(c"/tmp".as_ptr()))?;
+            for dir in &self.dirs {
+                check(libc::mkdir(dir.as_ptr(), 0o700))?;
+            }
+            for (tree, mount) in trees.iter().zip(&self.mounts) {
+                bind(*tree, mount)?;
+            }
+            if self.own_fds {
+                // The SDK connects through its own O_PATH descriptor. Resolve
+                // self in this child, not the launcher. No other procfs tree
+                // or sibling process is visible in the new root.
+                let target = c"proc/self/fd".as_ptr();
+                check(libc::mount(
+                    c"/proc/self/fd".as_ptr(),
+                    target,
+                    null(),
+                    libc::MS_BIND,
+                    null(),
+                ))?;
+                check(libc::mount(
+                    null(),
+                    target,
+                    null(),
+                    libc::MS_BIND
+                        | libc::MS_REMOUNT
+                        | libc::MS_RDONLY
+                        | libc::MS_NOSUID
+                        | libc::MS_NODEV
+                        | libc::MS_NOEXEC,
+                    null(),
+                ))?;
+            }
+            check(libc::chroot(c".".as_ptr()))?;
+            check(libc::chdir(c"/".as_ptr()))?;
+            Ok(())
+        }
     }
 }
 
