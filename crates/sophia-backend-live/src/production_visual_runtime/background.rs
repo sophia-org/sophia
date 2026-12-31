@@ -185,6 +185,19 @@ impl LiveProductionVisualRuntime {
         })
     }
 
+    /// Check a captured target before loading its pixels. Installation
+    /// repeats the check in case the layout changed during the load.
+    pub fn background_target_current(&self, target: &LiveBackgroundTarget) -> bool {
+        !self.native_suspended
+            && Arc::ptr_eq(&target.owner, &self.backgrounds.owner)
+            && self.content_layout_generation == target.generation
+            && self
+                .outputs
+                .output_index(target.output.id)
+                .and_then(|i| self.outputs.output_descriptor(i))
+                == Some(target.output)
+    }
+
     /// A clear retains the high-water mark until this output leaves. An
     /// unchanged image can advance the revision without scheduling a repaint.
     pub fn replace_background(
@@ -193,18 +206,10 @@ impl LiveProductionVisualRuntime {
         revision: u64,
         image: Option<Arc<LiveBackgroundImage>>,
     ) -> Result<bool, &'static str> {
-        let output = target.output;
-        if self.native_suspended
-            || !Arc::ptr_eq(&target.owner, &self.backgrounds.owner)
-            || self.content_layout_generation != target.generation
-            || self
-                .outputs
-                .output_index(output.id)
-                .and_then(|i| self.outputs.output_descriptor(i))
-                != Some(output)
-        {
+        if !self.background_target_current(target) {
             return Err("stale background output");
         }
+        let output = target.output;
         if image
             .as_ref()
             .is_some_and(|i| !i.solid && i.size != output.size)
