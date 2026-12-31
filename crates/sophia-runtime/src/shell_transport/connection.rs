@@ -28,6 +28,16 @@ impl ShellTransportConnection<'_> {
         self.state.supports_persistent_catalog(self.content_epochs)
     }
 
+    /// A bar whose pixels come from the one source it was launched with. It has
+    /// no picture for a second output.
+    pub fn is_pull_bar(&self) -> bool {
+        #[cfg(feature = "experimental-panel-transfer")]
+        let pulls = super::negotiation_panel::pull_profile(self.state.capabilities);
+        #[cfg(not(feature = "experimental-panel-transfer"))]
+        let pulls = false;
+        pulls && !self.state.supports_native_launcher()
+    }
+
     pub fn is_edge_provider(&self) -> bool {
         self.state
             .content_grant()

@@ -24,6 +24,29 @@ pub(in crate::shell_transport::files) struct Pending {
     report: SyncSender<PanelFault>,
 }
 
+#[cfg(all(test, target_arch = "x86_64", feature = "native-pixel-pull"))]
+impl Pending {
+    /// What `arm_panel_pull` stores, for a lane whose peer is this process.
+    pub(in crate::shell_transport::files) fn local_pull(
+        grant: ContentGrant,
+        budget: PanelBudget,
+        report: SyncSender<PanelFault>,
+        lane: crate::private_transfer::PullPanel,
+    ) -> Self {
+        Self {
+            listening: Binding::Pull(Box::new(lane)),
+            expected: PolicyPeerIdentity {
+                pid: std::process::id(),
+                uid: rustix::process::geteuid().as_raw(),
+            },
+            observation: None,
+            grant,
+            budget,
+            report,
+        }
+    }
+}
+
 enum Binding {
     Stream(Listening),
     #[cfg(all(
@@ -242,7 +265,7 @@ impl ShellFileWire {
         };
         let refused = || ShellTransportError::WrongContentGrant;
         let store = epochs.allocations(pending.grant).ok_or_else(refused)?;
-        let count = store.outputs().len();
+        let count = expected_panels(epochs.profile(pending.grant), store);
         let panels = store.snapshots();
         if !matches!(count, 1 | 2) || panels.len() > count {
             return Err(refused());

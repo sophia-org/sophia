@@ -64,6 +64,19 @@ pub struct PanelChannel<S = UnixStream> {
     pub report: std::sync::mpsc::SyncSender<PanelFault>,
 }
 
+/// A launcher shows one picture, on the output of its granted opening. Other
+/// outputs stay in its facts and never owe it a panel. A bar owes one to each.
+fn expected_panels(
+    profile: Option<ContentStoreProfile>,
+    store: &crate::ContentAllocationStore,
+) -> usize {
+    if profile == Some(ContentStoreProfile::NativeLauncher) {
+        1
+    } else {
+        store.outputs().len()
+    }
+}
+
 pub(super) struct Owner {
     // Server::flush consumes the journal wake, even if no further owner
     // turn has started. Keep scheduling of byte work independent.
@@ -89,7 +102,7 @@ impl Owner {
             .ok_or(PanelStop::Custody(Errno::ESTALE))?;
         if config.topology != store.facts_generation()
             || !matches!(config.outputs.len(), 1 | 2)
-            || store.outputs().len() != config.outputs.len()
+            || expected_panels(epochs.profile(grant), store) != config.outputs.len()
         {
             return Err(PanelStop::OutputChange);
         }

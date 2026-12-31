@@ -41,6 +41,8 @@ mod gpu;
 mod idle_neighbor;
 #[path = "component_reconnect/lock.rs"]
 mod lock;
+#[path = "component_reconnect/one_output.rs"]
+mod one_output;
 #[path = "component_reconnect/picker.rs"]
 mod picker;
 #[path = "component_reconnect/reservations.rs"]
@@ -459,6 +461,19 @@ impl Harness {
     }
 
     fn service_in(&mut self, outputs: &[HeadlessOutput], presentation: ComponentPresentation) {
+        self.service_at(
+            outputs,
+            &crate::live_session::wm_output_bounds(outputs),
+            presentation,
+        );
+    }
+
+    fn service_at(
+        &mut self,
+        outputs: &[HeadlessOutput],
+        bounds: &[(OutputId, Rect)],
+        presentation: ComponentPresentation,
+    ) {
         // Use Session's service order, including settlement and the optional witness.
         #[cfg(all(
             feature = "experimental-combined-frame-job",
@@ -483,7 +498,7 @@ impl Harness {
             &LiveProductionCpuScene::new(output().size),
             None,
             outputs,
-            &crate::live_session::wm_output_bounds(outputs),
+            bounds,
             &mut self.wm,
             presentation,
             &self.lock,
@@ -520,7 +535,7 @@ impl Harness {
             &LiveProductionCpuScene::new(output().size),
             None,
             outputs,
-            &crate::live_session::wm_output_bounds(outputs),
+            bounds,
             &mut self.wm,
             presentation,
             &self.lock,

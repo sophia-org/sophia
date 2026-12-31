@@ -394,6 +394,23 @@ impl ShellComponentSession {
     pub fn authentication_wait(&self, now: std::time::Instant) -> std::time::Duration {
         // Pausing cancels authority but still owns pending spawn/reap work.
         let wait = self.processes.authentication_wait(now);
+        // A stopped attempt keeps its service. Only a served one still waits.
+        let wait = self
+            .ready
+            .iter()
+            .flatten()
+            .filter(|ready| {
+                self.available
+                    && !self.stopping
+                    && self.processes.phase(ready.key).ok()
+                        == Some(ComponentConnectionPhase::Connected)
+            })
+            .filter_map(|ready| match &ready.service {
+                ShellComponentService::Bar(bar) => bar.placement_deadline(),
+                _ => None,
+            })
+            .map(|at| at.saturating_duration_since(now))
+            .fold(wait, std::cmp::min);
         #[cfg(all(
             feature = "experimental-panel-loan",
             target_os = "linux",

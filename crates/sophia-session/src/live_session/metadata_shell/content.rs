@@ -283,6 +283,11 @@ impl LiveContentSession {
         self.work_area = std::mem::take(&mut previous.work_area);
     }
 
+    /// Give up what a predecessor reserved on outputs this panel never serves.
+    pub(super) fn keep_work_area_on(&mut self, output: OutputId) {
+        self.work_area.retain(|&claimed, _| claimed == output);
+    }
+
     pub(super) fn reproject_work_area(&mut self, bounds: &[(OutputId, Rect)], root: Rect) {
         self.work_area.retain(|output, claims| {
             let Some((_, rect)) = bounds.iter().find(|(id, _)| id == output) else {

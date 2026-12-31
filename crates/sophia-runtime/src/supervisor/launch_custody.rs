@@ -43,6 +43,21 @@ impl LaunchCustody {
         }
     }
 
+    /// Supplied custody of this test process. It never exits under the test.
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn of_this_process() -> Self {
+        let handle = || {
+            let me = rustix::process::getpid();
+            rustix::process::pidfd_open(me, rustix::process::PidfdFlags::empty()).unwrap()
+        };
+        Self::new(Arc::new(AtomicBool::new(true)), handle(), handle())
+    }
+
     fn process_fds(&self) -> [PollFd<'_>; 2] {
         [
             PollFd::new(&self.inner.wrapper, PollFlags::IN),

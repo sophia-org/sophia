@@ -180,6 +180,7 @@ pub(crate) fn service_error(
 pub(crate) fn service_message(message: &str) -> &'static str {
     const PHRASES: &[(&str, &str)] = &[
         ("launcher output is not published", "output_unpublished"),
+        ("bar output is not published", "output_unpublished"),
         ("targets a removed output", "output_removed"),
         ("did not release a closed opening", "close_unfinished"),
         ("targets stale output facts", "output_removed"),
