@@ -461,6 +461,9 @@ pub struct LiveProductionVisualRuntime {
     /// said and until the surface is removed.
     input_regions: BTreeMap<SurfaceId, sophia_protocol::Region>,
     input_projections: Vec<LivePresentedInputProjection>,
+    /// Kept apart from the projections, where a popout can come and go before
+    /// Session looks.
+    opened_popouts: sophia_engine::OpenedPopouts,
     presentation_feedback: crate::LiveProductionPresentFeedbackCoordinator,
     present_scheduler: LiveProductionPresentScheduler,
     surface_content_stream: SurfaceContentStream<LiveProductionAuthorityGroup>,

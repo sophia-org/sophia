@@ -30,7 +30,7 @@ fn projection(
 }
 
 /// A bar's popout covers 0..100 on both axes of the first output.
-fn popout() -> sophia_engine::PresentedContentBinding {
+pub(super) fn popout() -> sophia_engine::PresentedContentBinding {
     let allocation = ContentAllocationId {
         id: 5,
         generation: 2,

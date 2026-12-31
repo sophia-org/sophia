@@ -791,4 +791,13 @@ impl LiveProductionVisualRuntime {
     pub fn input_projections(&self) -> &[LivePresentedInputProjection] {
         &self.input_projections
     }
+
+    /// Call before routing new events, so a press made after a popout closed
+    /// stays.
+    pub fn end_presses_under_opened_popouts(
+        &mut self,
+        captures: &mut sophia_engine::ContentCaptureState,
+    ) {
+        captures.popouts_opened(std::mem::take(&mut self.opened_popouts));
+    }
 }

@@ -1,7 +1,7 @@
 use sophia_engine::{
-    ContentCaptureState, ContentPointerDisposition as Outcome, PresentedContentBinding,
-    PresentedContentTarget, PresentedContentTransform, reconcile_content_continuity,
-    resolve_content_pointer_stack,
+    ContentCaptureState, ContentPointerDisposition as Outcome, OpenedPopouts,
+    PresentedContentBinding, PresentedContentTarget, PresentedContentTransform,
+    reconcile_content_continuity, resolve_content_pointer_stack,
 };
 use sophia_protocol::{
     ContentAllocationId, ContentGrant, ContentLogicalRect, ContentOutputId, ContentPixelRect,
@@ -213,6 +213,92 @@ fn a_component_drawn_over_a_popout_is_outside_it() {
     assert!(matches!(press(75.0), Outcome::OutsideDismiss(_)));
 }
 
+/// A bar over 0..100 with its own target, and its popout over 100..200.
+fn bar_with_popout() -> PresentedContentBinding {
+    let mut bar = component(1, 0);
+    let popout = ContentAllocationId {
+        id: 2,
+        generation: 1,
+    };
+    let (parent, mut logical, pixel) = bar.allocations[0];
+    logical.x = 100;
+    bar.allocations.push((popout, logical, pixel));
+    bar.popouts.push(sophia_engine::PresentedContentPopout {
+        allocation: popout,
+        parent,
+        surface_index: 1,
+    });
+    bar
+}
+
+#[test]
+fn a_press_on_the_bar_itself_dismisses_its_popout_and_activates_nothing() {
+    let bar = bar_with_popout();
+    let popout = bar.popouts[0].allocation;
+    let mut closed = bar.clone();
+    closed.popouts.clear();
+    closed.allocations.pop();
+    let mut state = ContentCaptureState::default();
+    let press = pointer(&mut state, std::slice::from_ref(&bar), 20.0, true);
+    assert!(
+        matches!(&press, Outcome::OutsideDismiss(dismissal) if dismissal.allocation == popout),
+        "{press:?}"
+    );
+    let closed = [closed];
+    assert_eq!(
+        pointer(&mut state, &closed, 20.0, false),
+        Outcome::Consumed,
+        "the bar's own target does not activate"
+    );
+    assert_eq!(pointer(&mut state, &closed, 20.0, true), Outcome::Captured);
+    assert!(matches!(
+        pointer(&mut state, &closed, 20.0, false),
+        Outcome::Activated(_)
+    ));
+}
+
+#[test]
+fn a_press_held_on_the_bar_continues_when_its_popout_opens() {
+    let open = [bar_with_popout()];
+    let mut before = open[0].clone();
+    before.popouts.clear();
+    before.allocations.pop();
+    let mut state = ContentCaptureState::default();
+    assert_eq!(
+        pointer(&mut state, &[before], 20.0, true),
+        Outcome::Captured
+    );
+    state.popouts_opened(OpenedPopouts::Of(open[0].grant));
+    assert!(matches!(
+        pointer(&mut state, &open, 20.0, false),
+        Outcome::Activated(_)
+    ));
+}
+
+#[test]
+fn a_press_held_on_a_component_below_the_bar_ends_when_a_popout_opens() {
+    let other = component(2, 200);
+    let mut state = ContentCaptureState::default();
+    let press = pointer(&mut state, std::slice::from_ref(&other), 250.0, true);
+    assert_eq!(press, Outcome::Captured);
+    assert_eq!(
+        pointer(&mut state, &[other, bar_with_popout()], 250.0, false),
+        Outcome::Cancelled
+    );
+}
+
+#[test]
+fn a_press_held_on_a_component_above_the_bar_ends_when_a_popout_opens() {
+    let other = component(2, 200);
+    let mut state = ContentCaptureState::default();
+    let press = pointer(&mut state, std::slice::from_ref(&other), 250.0, true);
+    assert_eq!(press, Outcome::Captured);
+    assert_eq!(
+        pointer(&mut state, &[bar_with_popout(), other], 250.0, false),
+        Outcome::Cancelled
+    );
+}
+
 #[test]
 fn overlapping_components_select_topmost_not_numeric_epoch_or_target_id() {
     let stack = [component(100, 0), component(2, 20)];
@@ -313,4 +399,31 @@ fn stale_transform_cannot_open_a_clickthrough_hole_on_a_relocated_output() {
     let mut state = ContentCaptureState::default();
     assert_eq!(pointer(&mut state, &[old], 600.0, true), Outcome::Consumed);
     assert_eq!(pointer(&mut state, &[], 600.0, false), Outcome::Consumed);
+}
+
+#[test]
+fn popouts_opened_between_events_end_every_press_but_their_owners() {
+    let (own, other) = (component(1, 0), component(2, 200));
+    // Who opened popouts since the last event, and whether `own` keeps its press.
+    let cases: [(&[ContentGrant], bool); 5] = [
+        (&[], true),
+        (&[own.grant, own.grant], true),
+        (&[other.grant], false),
+        (&[own.grant, other.grant], false),
+        (&[other.grant, own.grant, own.grant], false),
+    ];
+    for (owners, kept) in cases {
+        let mut state = ContentCaptureState::default();
+        let own = std::slice::from_ref(&own);
+        assert_eq!(pointer(&mut state, own, 20.0, true), Outcome::Captured);
+        let mut opened = OpenedPopouts::default();
+        owners.iter().for_each(|owner| opened.add(*owner));
+        state.popouts_opened(opened);
+        let release = pointer(&mut state, own, 20.0, false);
+        assert_eq!(matches!(release, Outcome::Activated(_)), kept, "{owners:?}");
+        assert!(
+            kept || release == Outcome::Cancelled,
+            "the release stays owed"
+        );
+    }
 }
