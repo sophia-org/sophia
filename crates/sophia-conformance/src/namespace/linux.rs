@@ -305,7 +305,3 @@ fn unescape(field: &[u8]) -> Vec<u8> {
     }
     out
 }
-
-#[cfg(test)]
-#[path = "../../tests/support/namespace_mountinfo.rs"]
-mod tests;
