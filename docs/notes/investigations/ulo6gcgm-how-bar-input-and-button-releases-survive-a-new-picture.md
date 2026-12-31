@@ -93,13 +93,41 @@ press on both `68da4a561` and `2103dd887`. The new regression and 15 other
 focused checks passed in a Linux guest after the fix. The public merge
 `facd70285` adds only documentation and task tracking to that fix.
 
-## Validation and remaining work
+## Motion to picture in a disposable guest
 
-The guest times above measure a change in volume. Measuring the first
-displayed picture requires matching the input to the display timestamp.
+On 2026-12-31 the measurement clients used the published C and Rust
+revisions from the workspace check above. They kept the examples'
+retry timing. Each run joined 200 motions per cell to displayed frames
+on a 75 Hz virtual output, then measured five unlocks per case after a
+popout was withdrawn. The table shows motion p95 and the slowest first
+correct picture for each unlock case, in milliseconds.
+
+| Client | Bar hover | Popout hover | Drag | Moved onto bar | Resting on bar | Away from bar |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C, idle | 2.80 | 3.28 | 3.08 | 1008.7 | 1004.8 | 886.8 |
+| Rust, idle | 2.93 | 3.36 | 2.87 | 1007.2 | 1177.5 | 1223.0 |
+| Rust, eight busy loops | 5.42 | 6.45 | 5.00 | 1014.9 | 1193.6 | 824.5 |
+
+Three refreshes took 40 ms. The guest motion figures and the loaded
+run are for comparison only. Every idle unlock had to fit within one
+second plus six refreshes (1080 ms). Rust missed that mark with the
+pointer resting on the bar and away from it. C met it in the full
+idle run. An earlier short C run took 1128.2 ms after motion. The
+client received that motion in 1.5 ms and woke about 259 ms after
+the retry deadline. A client that waits a full second after each
+unrelated wake can sleep past a pending retry.
+
+The first reader timed unlock from observing the log line. Three fast
+pictures preceded that observation. For those cases the corrected
+reader uses the earlier unlocking key timestamp, keeping the original
+logs and marks. The deliberately delayed client missed all three motion
+marks and one unlock mark. The first C load run cannot count because
+the driver required two lock messages in a fixed order.
+
+Crunch holds the original consoles under
+`~/dev/tmp-p6-m2p-published-2/kit/out/published-1231-1651-*/`.
 The [t535 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
-includes hover, drag, interference from another component and recovery
-after unlock. Injected input on one output leaves physical acceptance open.
+still needs recovery within the mark and measurements on real hardware.
 
 ## Connections
 

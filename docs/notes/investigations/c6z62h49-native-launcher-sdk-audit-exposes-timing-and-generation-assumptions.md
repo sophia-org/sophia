@@ -311,3 +311,28 @@ the exit code. The guest evidence on Crunch is in
 `~/.local/state/sophia/development-evidence/t547-logout-proof-162542`.
 Its corrected manifest `SHA256SUMS-2` has SHA-256
 `0999720019a8e639a3c3890995cdf97e7971c1f95e698bec6487be226c42446b`.
+
+### Package and controls on 2026-12-31
+
+The package at `3816122f8` used Sophia `facd70285`, Konche `f9cb2eb`,
+C SDK `eb74b371e` and Rust SDK `141d86edf`. It passed 35 normal checks,
+three desktop runs and 39 typing checks with each launcher. All eleven
+guests drained their login groups and powered down. Two negative cases
+lost typing for 5.27 seconds. One lacked a launcher entry and the other
+named a missing executable. Crunch holds the 177 files in
+`~/.local/state/sophia/development-evidence/t550-package-3816122f8`.
+The SHA-256 of `SHA256SUMS` is
+`7f9cd19ffeede8d37a20360bc4eaaf7f53f5579eadbc80f58d307b3771b661ff`.
+
+Replacing Sophia with `8b8e8fd0c` in the guest gave an immediate
+`open_refused` with cause `unavailable` and no lost letter when the
+profile omitted the launcher. A selected executable that could not
+start still held keys for 5.27 seconds.
+
+Two repeats of the logout drive at `70bf517f6` obtained lit samples.
+A separate control forced all three samples black. With the same black
+bar, `facd70285` failed after draining and `70bf517f6` exited cleanly
+with zero nonzero exports. Requesting `--direct-overlay-proof` on the
+latter still failed for lack of a lit sample. These substitutions test
+the two fixes separately. The final packaged login still needs its own
+check.

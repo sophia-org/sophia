@@ -19,7 +19,8 @@ trial on two monitors, how many outputs can a bar on that path present on?
 The [independent clients](#independent-bar-clients-on-2026-12-31) and
 [packaged Session](#nix-package-comparison-on-2026-12-31) passed on one
 virtual output. The [second output](#who-needs-the-second-output) remains
-outside those comparisons.
+outside those comparisons. A [later check](#one-bar-on-a-desktop-with-several-outputs)
+covers a single bar on a selected output while other outputs are present.
 
 ## Evidence
 
@@ -296,3 +297,62 @@ No guest was repeated to replace the original verdict.
 
 These runs did not exercise a physical screen, a second output or the
 remaining [t538 cases](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t538).
+
+## One bar on a desktop with several outputs
+
+On 2026-12-31, `c61711c27` gave a revision 19 or 20 pull bar a single
+logical output for the launch. It also corrected a separate launcher
+failure. The launcher had to join as many panels as Session published
+outputs, although it had only the panel for its opening. A supervised
+launcher in a Linux guest completed three openings with an unrelated
+output listed first. Removing the join fix lost the connection. The
+test supplied the display state.
+
+With that tree the focused Linux runs passed 479 Runtime tests, 304
+Session tests with the pull features and 445 with all features, 680
+backend tests and 25 Engine head composition tests. The Session sets
+overlap. A separate `shell.sh` guest ran the C and Rust producers from
+`eb74b371e` and `141d86edf`. Each gave four frame receipts and a producer
+death. The `run.sh` guest that also starts an application stopped before
+the window helper signed in, on both `2103dd887` and `c61711c27`. That
+application check remains unproved.
+
+At `c936dc66c` the profile can [prefer a connector](../../configuration.md#independent-shell-components).
+Two tests first failed when the parser accepted the setting but Session
+ignored it. The wrong output won and an ambiguous connector was accepted.
+All ten [placement tests](../../../crates/sophia-session/tests/support/component_reconnect/one_output.rs)
+then passed on Linux with the pointer feature enabled and disabled.
+The cases include both row orders, stacked and offset outputs, a mirror
+group, missing and ambiguous connectors, a change in primary and loss of
+the pinned output. Selection uses committed heads. A staged layout
+cannot redirect a running bar.
+
+The focused checks on the Mini are in
+`~/.local/state/sophia/t535-session.yDl66RYf/t543-named/` with manifest SHA-256
+`ea8c7f49ec21b9de6a160be24c9ee4f5649707739be8aa20022b92ed17775b72`.
+None of these checks exercised two physical monitors, two simultaneous
+bars or a surviving bar during a hotplug.
+
+### Workspace runs
+
+The first offline check at `c61711c27` stopped after 7,509 passes and
+three failures. The setup script had created `.artifacts` with mode
+0775. The same test binary refused three reviewed program paths at
+0775 and passed all six checks at 0755. The original log has SHA-256
+`49aba3205f4357d300b57c1f55450b4913f921f3c5370b70a02ed5af6de4de9d`.
+The next run set umask 022 before creating any directories.
+
+The complete offline `cargo xtask check` passed on Bean at
+`c936dc66c99b8026449a4fa80d3d2820df71b172`, tree
+`fbd64cdd6ac7565b96ea57e606a595d603ee042c`. Its 1,032 test groups
+reported 12,405 passes, zero failures and 421 ignored. The log at
+`~/sophia-t543-c58CwAE3/gate-c936/gate.log` and the copy on the Mini
+at `~/.local/state/sophia/t535-session.yDl66RYf/gate-c936/gate.log`
+have SHA-256
+`8e75986e43fb70f2b1b522b6fe2b1ed02137ba8f3b8eb35a7dc01ce6b2f01eb9`.
+
+The supervised guests above ran on the parent. No supervised guest
+exercised the connector preference here. Bean had no graphics device
+for the buffer age, GLX or EGL pixel checks and there was no direct
+scanout archive. The existing portal client and ring transport warnings
+remain.

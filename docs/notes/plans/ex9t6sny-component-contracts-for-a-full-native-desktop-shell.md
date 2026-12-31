@@ -417,6 +417,12 @@ funded, Session reports which output it skipped and leaves the others
 alone. A legacy client gets the output named in the profile or the
 committed primary if the preferred output is absent or unspecified.
 
+The [first step](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#one-bar-on-a-desktop-with-several-outputs)
+keeps a revision 19 or 20 pull bar on one selected logical output.
+The launcher can join on the output of its opening even when Session
+publishes more than one output. A second bar still needs its own
+source and binding on the same connection.
+
 This is a Linux 0.1 requirement. Settle the draft and implement the
 binding lifecycle in Session and both SDKs. Specify how the trusted profile
 selects the sources before launch, what each costs, and how Session
