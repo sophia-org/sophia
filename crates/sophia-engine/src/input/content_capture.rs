@@ -433,7 +433,9 @@ fn resolve(
                     .iter()
                     .find(|target| super::content_target_continues(target, &capture.target))
             });
-        capture.valid &= current.is_some();
+        // Another component's open popout ends a press that is held here.
+        let popout_of_another = left.is_some_and(|(owner, _)| owner.grant != capture.target.grant);
+        capture.valid &= current.is_some() && !popout_of_another;
         let InputEventKind::PointerButton { button, pressed } = kind else {
             state.captures.insert(seat, capture);
             return ContentPointerDisposition::Consumed;
