@@ -321,23 +321,49 @@ reason 2 (Budget).
 
 A cleanup commit leaves out one or both withdrawn children and changes nothing
 else. While the lock cover is installed, every such commit is cancelled, and
-nothing tells the client about the unlock. The client therefore paces itself.
+no record tells the client about the unlock. The client therefore paces itself.
+This holds for every E, also without extensions.
 
 When a cleanup commit ends as `CandidateOutcome` kind 3, reason 11, the client
 starts one monotonic timer of 1000 ms from the receipt of that outcome.
 
-- Until it is due, the client sends no commit and opens no stream. Redraws of
-  the bar are combined and wait. After the cleanup is presented, the next
-  commit may carry the newest bar picture.
-- When it is due, the client makes one fresh attempt, even without motion or
-  new data. If that is cancelled too, the timer starts again.
+- Until the next attempt, the client sends no commit and opens no stream.
+  Redraws of the bar and every other wake are combined and wait. After the
+  cleanup is presented, the next commit may carry the newest bar picture.
+- When the timer is due, the client makes one fresh attempt, even without
+  motion or new data. If that is cancelled too, the timer starts again.
+- One input record may bring the attempt forward, as set out below.
 - Throughout, the client keeps reading events and settles releases, loans and
   every other obligation.
 - The credit can expire before the timer. The stream then closes as it does
-  today. The client does not keep or reuse that credit. When the timer is due
-  it opens a stream and commits with the new credit.
+  today. The client does not keep or reuse that credit. For the next attempt,
+  timed or early, it opens a stream and commits with the new credit.
 - The client retries only while the same bar allocation and grant live. If
   either ends, it drops the timer and the attempt.
+
+**An early attempt.** The first record that meets all of these conditions uses
+up the timer, and the client makes its one attempt at once:
+
+- it is a `PointerHover` that says over, a `PointerPress`, a `PointerSteps`, or
+  an `Action` of kind 1 or 4;
+- its journal sequence is higher than that of the `FrameOutcome` that cancelled
+  the cleanup, and the client has not handled it before;
+- it names a target that is still live on the same bar allocation.
+
+Nothing else counts: not a `PointerHover` that says none, a `PointerPressEnd`, a
+`PointerDrag`, an `Action` of kind 2 or 3, or input for a withdrawn child.
+
+Such a record is only a hint about when to try. It does not prove that the
+session is unlocked, because the journal can deliver older records and a lock
+sends records of its own. If the early attempt is cancelled, the client waits
+the full 1000 ms from that cancellation, and no record shortens that wait. The
+timed attempt that follows ends this restriction.
+
+**Known delay.** The cleanup leaves the bar picture unchanged. Without an
+eligible record, the bar can therefore show an old picture for up to 1000 ms
+after an unlock, and until one more commit is presented. With one, two commits
+are still needed before the bar can show a new look. How long hover feedback
+takes on this path has not been measured.
 
 Session does not hold back the terminal outcome, its credit or a retirement for
 the unlock. They stay one step, as at revision 19.
@@ -616,7 +642,9 @@ Under a lock the grant stays live. Session sends the ends before the cover,
 from their reservations. It sends no pointer record while locked. After unlock
 it sends the current hover as a new state. Unlock restores the last presented
 picture, so a hovered or pressed look drawn before the lock shows until the
-client's first commit after unlock.
+first presented commit that changes the bar picture. If the lock withdrew a
+popout or an overlay, a cleanup commit comes first. See
+[Retrying a cancelled cleanup](#retrying-a-cancelled-cleanup).
 
 Revoking the endpoint clears all of this state and sends nothing.
 

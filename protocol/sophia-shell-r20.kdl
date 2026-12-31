@@ -79,7 +79,12 @@ scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 re
     reconcile surfaces="bar" bar-picture="unchanged" dropped="popout overlay" when="both withdrawn by Session" predecessor="popout | overlay" required=#true
     // Client pacing for a cleanup of one or both withdrawn children, counted
     // from receipt of CandidateOutcome kind 3, reason 11.
-    retry-after-cancel milliseconds=1000 clock="monotonic" attempts-per-timer=1
+    retry-after-cancel milliseconds=1000 clock="monotonic" attempts-per-timer=1 {
+        // A scheduling hint, never proof of unlock. Only a record journaled
+        // after the cancelling FrameOutcome, for a live target on the same bar.
+        early "PointerHover over" "PointerPress" "PointerSteps" "Action 1" "Action 4" max=1
+        early-cancelled wait-milliseconds=1000 early=#false
+    }
 }
 
 // ---------------------------------------------------------------------------
