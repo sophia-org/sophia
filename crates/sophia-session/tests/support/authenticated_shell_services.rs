@@ -4,7 +4,10 @@ use super::*;
 use crate::live_session::tests::service_peer;
 use sophia_protocol::service_files::ServiceId;
 use sophia_runtime::service_files::HostServices;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
+
+const READER_PROGRESS: &str = "SOPHIA_TEST_READER_PROGRESS";
 
 #[test]
 fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
@@ -26,6 +29,13 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
         .unwrap();
     let wake = sophia_wake::Wake::new().unwrap();
     let program = std::env::current_exe().unwrap();
+    let progress = directory.with_extension("reader-progress");
+    std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&progress)
+        .unwrap();
     let child = concat!(module_path!(), "::component_child");
     let key = owner
         .start(
@@ -37,12 +47,15 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
                     .arg(child.split_once("::").unwrap().1)
                     .arg("--nocapture")
                     .env(SOPHIA_SERVICE_9P_SOCKET_ENV, "/supplied/by/the/profile")
+                    .env(READER_PROGRESS, &progress)
                     .protection_domain(
                         ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
                             .unwrap()
                             .path(ProtectionPath::read_only(socket.parent().unwrap()))
                             .unwrap()
                             .path(ProtectionPath::read_only(&program))
+                            .unwrap()
+                            .path(ProtectionPath::read_write(&progress))
                             .unwrap(),
                     ))
             },
@@ -50,9 +63,12 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
         )
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
-    // The child is a reader, leaves, uses its bar connection and returns.
-    for expected in [1, 0, 1] {
-        while service.state().system.readers() != expected {
+    // The server counts a reader before its submit reply and final clunks
+    // reach the child. Wait for the child's second negotiation before revoke.
+    for (expected, settled) in [(1, false), (0, false), (1, true)] {
+        while service.state().system.readers() != expected
+            || (settled && std::fs::read(&progress).unwrap() != b"ready")
+        {
             assert!(Instant::now() < deadline, "readers {expected}");
             auth.tick();
             let visit = owner.visit_authenticated(
@@ -66,6 +82,9 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
                 "{:?}",
                 visit.processes
             );
+        }
+        if expected == 0 {
+            std::fs::write(&progress, b"reconnect").unwrap();
         }
     }
     assert_eq!(
@@ -88,6 +107,7 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
             Instant::now(),
         );
     }
+    std::fs::remove_file(progress).unwrap();
 }
 
 impl ShellComponentProcesses {
@@ -151,9 +171,17 @@ fn component_child() {
     drop(Peer::negotiate(first.role, first.root));
     let api = open(&mut bar.role, bar.root, b"api", 0);
     assert!(!read(&mut bar.role, api, 0).is_empty());
-    // Long enough for the parent to see that no reader is left.
-    std::thread::sleep(Duration::from_millis(100));
+    let progress = std::env::var_os(READER_PROGRESS).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::fs::read(&progress).unwrap() != b"reconnect" {
+        assert!(
+            Instant::now() < deadline,
+            "parent did not see the reader leave"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let second = reader(first.relay);
     let _reader = Peer::negotiate(second.role, second.root);
+    std::fs::write(&progress, b"ready").unwrap();
     std::thread::sleep(Duration::from_secs(20));
 }
