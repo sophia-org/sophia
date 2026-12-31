@@ -58,37 +58,82 @@ and takes precedence, as in the
 
 ### 2. Only the user starts a lease
 
-A component cannot take the keys. A lease begins in one of two ways:
+A component cannot take the keys. A lease begins in one of two ways.
 
-- the user activates a target in the presented popout that the component
-  marked as taking keys;
-- the popout was opened by a [named opening](ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md)
-  that a key requested, and it presents such a target. The lease then starts
-  at presentation. A request from a caller on the control path does not
-  count.
+**A click.** The user activates a target in the presented popout that the
+component marked as taking keys.
 
-A popout opened by a click on the bar, or by the component on its own, gets
-no lease until the user clicks inside it.
+**A key-requested opening.** The user's key requested a
+[named opening](ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md),
+and the popout that answers it presents a key-taking target. The component
+receives the same record whether a key or a caller asked, so Session keeps
+the link itself. When it sends a request that a key caused, it records one
+association for that request. The association is collected once, by the
+first popout allocation that the component asks for after acknowledging that
+request, under the same grant and on the same output. The lease starts when
+that allocation is first presented. The association is dropped unused when
+the acknowledgement or the presentation is late, when another request
+supersedes it, when the popout closes, at a lock and when the component is
+lost. A popout that was already open, or one the component opens later on
+its own, collects nothing. A request from a caller on the control path
+creates no association.
+
+A popout opened by a click on the bar, by a caller, or by the component on
+its own gets no lease until the user clicks a key-taking target inside it.
 
 ### 3. What the component receives
 
-The records are the launcher's: committed text and the named kinds for
-movement, deletion, next and previous, and Accept. There are no keycodes, no
-keysyms and no modifiers. The component is told that the lease began and that
-it ended, with a reason.
+**Records of its own.** The lease does not reuse the launcher's records,
+which carry launcher opening and catalog identities and close the launcher
+when a deadline passes. It has a begin record, an input record, an
+acknowledgement and an end record with a reason. A lease has one identity
+from begin to end, and a repaint does not change it.
 
-Two rules differ from the launcher's:
+**The launcher's meanings.** Input is committed text of up to 256 bytes or a
+named kind. The kinds are the launcher's for movement, deletion, paging and
+Accept, with two more for moving between fields. There are no keycodes, no
+keysyms and no modifiers.
 
-- **Repeat.** A held key repeats for text, movement and deletion, at the
-  rate and delay of the keyboard settings. Accept does not repeat. Repeats
-  that have not been sent are dropped when the lease ends.
-- **Shortcuts.** A key that a profile binding claims is resolved as a
-  shortcut first, as it is with no lease. The lease receives only what no
-  binding claims. A key with Control, Alt or Logo that no binding claims
-  produces nothing, as for the launcher.
+| Keys | Delivered as |
+| --- | --- |
+| Text keys, with Shift or with AltGr | Committed text |
+| Left, Right, Home, End, Backspace, Delete | Their kinds |
+| Up, Down, Page Up, Page Down | Previous, Next, PagePrevious, PageNext |
+| Tab, Shift+Tab | FieldNext, FieldPrevious (new) |
+| Return | Accept |
+| Control+Backspace, Control+U, Control+K | DeleteWord, DeleteToStart, DeleteToEnd |
+| Any other key with Control, Alt or Logo that no binding claims | Nothing |
 
-Escape closes the popout. Engine takes the key, as the transient rule says,
-and the component receives a dismissal and no key.
+AltGr selects a level of the layout and produces text. Alt does not.
+
+**Shortcuts come first.** A key goes through the protected chords and the
+profile's bindings as it does with no lease. Only a key that this path has
+finished with and not claimed goes to the lease. The launcher's own order
+does not change.
+
+- A key that could still begin a longer chord or a hold is withheld until
+  that is settled. If it becomes a shortcut, the lease never sees it. If
+  not, it is delivered then, in its place.
+- A key that was already held when the lease began belongs to whoever
+  received its press. Its repeats and its release do not reach the lease.
+- A key pressed during the lease and still held when the lease ends is
+  finished by Engine. The application receives neither its repeats nor its
+  release.
+- Bare Escape closes the popout ahead of any profile binding on bare Escape.
+  The protected chords still come before it. The component receives a
+  dismissal and no key.
+
+**Repeat.** A held key repeats for text, movement and deletion, at the rate
+and delay of the keyboard settings. Accept and the field kinds do not repeat.
+A repeat is made only when Session can send it at once. One that falls due
+while the pending count is at its limit is skipped, and skipped repeats are
+never made up later.
+
+**Accounting.** Input records are counted apart from the action ledger. At
+most 32 are unacknowledged. Session keeps one further place for the end
+record. An acknowledgement names one record and settles every earlier one. A
+late or repeated one does nothing. The deadline for a record runs from its
+issue, and a repaint does not renew it.
 
 ### 4. Where keys do not go
 
@@ -105,12 +150,16 @@ The WM contract does not change.
 | A press outside the popout | The popout closes under the transient rule and the lease ends. |
 | The launcher or another Session opening | The popout is withdrawn and the lease ends. |
 | The session locks | The lease ends before the cover. Queued text is discarded and nothing is kept for the unlock. |
+| A presented picture has no key-taking target | The lease ends. The popout stays. |
 | The grant is revoked | The lease ends. The popout stays. |
-| The component misses the acknowledgement deadline for an input record | The lease ends. The popout stays, and keys go to the application again. |
-| The user activates a target that does not take keys | The lease stays. Only the causes above end it. |
+| The component misses the deadline for an input record, or a real key arrives with 32 unacknowledged | The lease ends and Session withdraws the popout. |
 
-A repaint keeps the lease, as it does for the launcher: each presented
-picture gets a new lease value, and input continues.
+Activating a target that does not take keys leaves the lease in place.
+
+**No key falls through.** When a lease ends for any cause, keys go to no one
+until every key is released. When it ends because the component fell behind,
+the popout is withdrawn as well, so that the user sees that typing has
+stopped before the next key reaches an application.
 
 ### 6. Secrets
 
@@ -129,8 +178,9 @@ the lock provider's model.
   all or copy, do not work. More named kinds can be added. Key events with
   modifiers would need a grant of their own.
 - **One field at a time.** The component moves its own caret between fields
-  with Next and Previous. Session knows of one lease, not of fields.
-- **A new revision.** The target flag and the lease records for a bar need a
+  on FieldNext and FieldPrevious. Session knows of one lease, not of fields.
+- **No selection or clipboard.**
+- **A new revision.** The target flag and the lease records need a
   negotiated shell revision or extension, assigned by the
   [allocation ledger](../../../protocol/sophia-shell-allocations.md).
 
@@ -156,9 +206,9 @@ the lock provider's model.
 ## Choices for niltempus
 
 **A. Who starts a lease.** Recommended: the user only, by a click in the
-popout or by a key-requested opening.
+popout or by a key-requested opening that Session itself ties to the popout.
 
-**B. What is delivered.** Recommended: the launcher's text and named kinds,
+**B. What is delivered.** Recommended: text and named kinds as in the table,
 with no raw keys.
 
 **C. Shortcuts during a lease.** Recommended: they keep firing. The cost is
@@ -183,7 +233,18 @@ Tests required before this is complete:
 - a lock while typing, with nothing delivered after unlock;
 - a bound shortcut pressed during a lease fires and is not delivered;
 - Escape closes the popout and delivers no key;
-- a missed acknowledgement ends the lease and leaves the popout;
+- a missed acknowledgement, and a real key at 32 unacknowledged, end the
+  lease and withdraw the popout, and the next key reaches no application
+  until every key is released;
+- a key held before the lease, and one held across its end;
+- a key that begins a longer chord, in both outcomes;
+- bare Escape with a profile binding on Escape;
+- a held key at the pending limit skips repeats and sends none later;
+- a key-requested opening whose popout is late, one already open, and a
+  later popout opened by the component alone, none of which gets a lease;
+- a late and a repeated acknowledgement;
+- AltGr text, Tab and Shift+Tab, and the three Control deletions;
+- a repaint without a key-taking target ends the lease;
 - refusal for a surface that is not presented, for the bar, for an overlay
   and for a component without the grant;
 - a client in each SDK edits a line of text in a popout.
