@@ -144,20 +144,20 @@ impl ShellComponentConnections {
         &self,
         key: ComponentConnectionKey,
         selected: &sophia_config::ShellComponentConfig,
-    ) -> Result<&Path, ComponentConnectionError> {
+    ) -> Result<reserved_socket::ReservedSocket<'_>, ComponentConnectionError> {
         self.require_phase(key, ComponentConnectionPhase::Reserved)?;
         let connection = &self.connections[key.slot];
-        // prepare_native_pull switches the owner away from shell.sock. The
-        // ordinary listener stays open for later attempts and must stay hidden.
-        let socket = connection.transport.socket_path();
         if connection.id != selected.id
             || connection.role != selected.role
             || connection.wire != selected.transport
-            || socket.file_name() != Some(std::ffi::OsStr::new("t533.9p"))
         {
             return Err(ComponentConnectionError::InvalidSelection);
         }
-        Ok(socket)
+        connection
+            .pull_socket
+            .ok_or(ComponentConnectionError::InvalidSelection)?
+            .checked(connection.transport.socket_path())
+            .map_err(|_| ComponentConnectionError::InvalidSelection)
     }
 
     #[cfg(all(
@@ -175,7 +175,24 @@ impl ShellComponentConnections {
         }
         c.transport
             .prepare_panel_listener()
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        // Record only the byte-only listener. The ordinary shell listener
+        // stays open for a future attempt and must never enter this request.
+        #[cfg(all(
+            test,
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        {
+            let identity = reserved_socket::SocketIdentity::capture(c.transport.socket_path())
+                .map_err(|error| {
+                    c.transport.cancel_panel_listener();
+                    error.to_string()
+                })?;
+            c.pull_socket = Some(identity);
+        }
+        Ok(())
     }
 
     #[cfg(all(
@@ -297,6 +314,15 @@ impl ShellComponentConnections {
             return;
         }
         self.connections[slot].transport.cancel_panel_listener();
+        #[cfg(all(
+            test,
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        {
+            self.connections[slot].pull_socket = None;
+        }
     }
 
     pub(crate) fn select_trial(

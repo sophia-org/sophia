@@ -6,17 +6,29 @@ use crate::live_session::metadata_shell::component_launch::{
     ShellComponentLaunch,
     linux::{Component, ShellRequest},
 };
+use crate::shell_component_connections::reserved_socket::{ReservedSocket, SocketIdentity};
 use sophia_config::{
     ServiceName, ShellComponentConfig, ShellComponentEdge, ShellComponentReservation, ShellGpuMode,
 };
 use sophia_protocol::service_files::ServiceId;
 use sophia_runtime::service_files::HostServices;
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
 const GRANTED: ShellContentAdmissionPolicy = ShellContentAdmissionPolicy::Granted {
     discrete_input: true,
 };
+
+fn expected_socket(path: &Path) -> ReservedSocket<'_> {
+    let file = fs::symlink_metadata(path).unwrap();
+    ReservedSocket {
+        path,
+        identity: SocketIdentity {
+            device: file.dev(),
+            inode: file.ino(),
+        },
+    }
+}
 
 struct Pair {
     owner: ShellComponentProcesses,
@@ -168,7 +180,7 @@ fn paired_requests_select_only_their_reserved_byte_stream_and_leave_the_grant_un
         ShellRequest {
             key: bar,
             executable: Path::new("/opt/bin/lom"),
-            shell: &pair.root.0.join("panel/t533.9p"),
+            shell: expected_socket(&pair.root.0.join("panel/t533.9p")),
             component: Component::Panel {
                 config: &pair.root.0.join("panel.kdl"),
                 thickness: 24.try_into().unwrap(),
@@ -181,7 +193,7 @@ fn paired_requests_select_only_their_reserved_byte_stream_and_leave_the_grant_un
         ShellRequest {
             key: launcher,
             executable: Path::new("/opt/bin/bemenu-sophia"),
-            shell: &pair.root.0.join("menu/t533.9p"),
+            shell: expected_socket(&pair.root.0.join("menu/t533.9p")),
             component: Component::Launcher,
         }
     );
@@ -214,7 +226,7 @@ fn service_reader_belongs_to_the_panel_that_requested_it() {
     let reader = pair.root.0.join("services.0/service-reader.sock");
     assert!(matches!(
         panel.linux_request(&pair.owner, bar, GRANTED).unwrap().component,
-        Component::Panel { reader: Some(socket), .. } if socket == reader
+        Component::Panel { reader: Some(socket), .. } if socket == expected_socket(&reader)
     ));
     fs::set_permissions(&reader, fs::Permissions::from_mode(0o660)).unwrap();
     assert!(panel.linux_request(&pair.owner, bar, GRANTED).is_err());
@@ -242,6 +254,42 @@ fn a_configured_reader_does_not_extend_the_native_launcher_profile() {
     config.services.push(ServiceName::Volume);
     config.service_actions.push(ServiceName::Volume);
     pair.refused(config, key);
+}
+
+#[test]
+fn another_private_socket_cannot_replace_either_listener_before_the_first_request() {
+    for replace_reader in [false, true] {
+        let mut pair = Pair::new();
+        pair.grant_reader(0);
+        let mut config = pair.panel();
+        config.services.push(ServiceName::Volume);
+        let panel = plan(config);
+        let Some(bar) = pair.owner.reserve_linux_shell_fixture(0) else {
+            return;
+        };
+        let Some(menu_key) = pair.owner.reserve_linux_shell_fixture(1) else {
+            return;
+        };
+        let target = if replace_reader {
+            pair.root.0.join("services.0/service-reader.sock")
+        } else {
+            pair.root.0.join("panel/t533.9p")
+        };
+        // Bind first so the kernel cannot reuse the original inode.
+        let other = pair.root.0.join("replacement.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&other).unwrap();
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::rename(&other, target).unwrap();
+        assert!(
+            panel.linux_request(&pair.owner, bar, GRANTED).is_err(),
+            "reader={replace_reader}"
+        );
+        assert!(
+            plan(menu())
+                .linux_request(&pair.owner, menu_key, GRANTED)
+                .is_ok()
+        );
+    }
 }
 
 #[test]

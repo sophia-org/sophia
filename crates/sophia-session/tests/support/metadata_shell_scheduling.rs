@@ -38,7 +38,7 @@ fn linux_shell_request_follows_the_selected_plan_until_shutdown() {
         request.executable,
         Path::new("/nonexistent-sophia-component")
     );
-    assert_eq!(request.shell, root.0.join("bar/t533.9p"));
+    assert_eq!(request.shell.path, root.0.join("bar/t533.9p"));
     assert_eq!(
         request.component,
         Component::Panel {

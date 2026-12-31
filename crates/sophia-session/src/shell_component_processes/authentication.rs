@@ -29,6 +29,13 @@ pub(super) struct ComponentAuthentication {
 
 /// A component's second endpoint. Losing it never ends the component.
 struct ServiceReader {
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    socket: reserved_socket::SocketIdentity,
     transport: ServiceFileTransport,
     endpoint: EndpointBudget,
 }
@@ -150,7 +157,7 @@ impl ShellComponentProcesses {
         key: ComponentConnectionKey,
         principal: u64,
         role: &str,
-    ) -> Result<Option<&Path>, &'static str> {
+    ) -> Result<Option<reserved_socket::ReservedSocket<'_>>, &'static str> {
         let slot = self
             .slots
             .get(key.slot)
@@ -169,10 +176,11 @@ impl ShellComponentProcesses {
         {
             return Err("shell launch identity does not match the component");
         }
-        Ok(auth
-            .services
+        auth.services
             .as_ref()
-            .map(|reader| reader.transport.socket_path()))
+            .map(|reader| reader.socket.checked(reader.transport.socket_path()))
+            .transpose()
+            .map_err(|_| "shell reader socket changed")
     }
 
     pub(crate) fn authenticated_supervisor(
@@ -275,6 +283,14 @@ impl ShellComponentProcesses {
         )
         .map_err(|e| e.to_string())?;
         auth.services = Some(ServiceReader {
+            #[cfg(all(
+                test,
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            socket: reserved_socket::SocketIdentity::capture(transport.socket_path())
+                .map_err(|error| error.to_string())?,
             transport,
             endpoint,
         });
