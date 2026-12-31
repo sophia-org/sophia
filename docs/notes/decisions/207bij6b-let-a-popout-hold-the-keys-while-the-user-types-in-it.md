@@ -68,14 +68,15 @@ component marked as taking keys.
 and the popout that answers it presents a key-taking target. The component
 receives the same record whether a key or a caller asked, so Session keeps
 the link itself. When it sends a request that a key caused, it records one
-association for that request. The association is collected once, by the
-first popout allocation that the component asks for after acknowledging that
-request, under the same grant and on the same output. The lease starts when
-that allocation is first presented. The association is dropped unused when
+association for that request, privately. The component's popout request
+names the opening request that it answers. Session accepts that once, from
+the same component and connection, after the acknowledgement and before a
+short deadline. The lease starts when that allocation is first presented.
+Keys typed before then go to the application. The association is dropped unused when
 the acknowledgement or the presentation is late, when another request
 supersedes it, when the popout closes, at a lock and when the component is
-lost. A popout that was already open, or one the component opens later on
-its own, collects nothing. A request from a caller on the control path
+lost. A popout that was already open, one that names no request, and one
+the component opens later on its own collect nothing. A request from a caller on the control path
 creates no association.
 
 A popout opened by a click on the bar, by a caller, or by the component on
@@ -119,21 +120,37 @@ does not change.
 - A key pressed during the lease and still held when the lease ends is
   finished by Engine. The application receives neither its repeats nor its
   release.
-- Bare Escape closes the popout ahead of any profile binding on bare Escape.
-  The protected chords still come before it. The component receives a
-  dismissal and no key.
+- The application's own held key stops repeating when the lease begins, and
+  its release still reaches the application.
+- Escape belongs to a chord or a hold that is already under way, and ends
+  it. Otherwise bare Escape closes the popout, ahead of a profile binding on
+  bare Escape, so that a popout can always be closed from the keyboard. The
+  protected chords still come first. The component receives a dismissal and
+  no key.
 
 **Repeat.** A held key repeats for text, movement and deletion, at the rate
 and delay of the keyboard settings. Accept and the field kinds do not repeat.
-A repeat is made only when Session can send it at once. One that falls due
-while the pending count is at its limit is skipped, and skipped repeats are
-never made up later.
+At most one repeat is unacknowledged. The next is made only after its
+acknowledgement, and repeats that fell due in between are skipped and never
+made up. A slow client therefore sees a slower repeat, and a stopped one
+sees none.
 
 **Accounting.** Input records are counted apart from the action ledger. At
 most 32 are unacknowledged. Session keeps one further place for the end
 record. An acknowledgement names one record and settles every earlier one. A
 late or repeated one does nothing. The deadline for a record runs from its
-issue, and a repaint does not renew it.
+issue, and a repaint does not renew it. A fault in this accounting ends the
+lease. It never stops the component, and it takes no place from clicks or
+dismissals.
+
+**The lease belongs to the allocation, not to a picture.** Queued input
+survives a repaint. Between two pictures the lease still holds, and no key
+goes to the application.
+
+Keypad keys without NumLock count as the navigation keys they show. The
+Control deletions follow the layout's letters, not key positions. Accept says
+only that Return was pressed. It carries no row and no revision, and its
+place among the text is its place in the order of records.
 
 ### 4. Where keys do not go
 
@@ -149,7 +166,9 @@ The WM contract does not change.
 | The popout is withdrawn, dismissed, replaced by another allocation, or its owner ends | The lease ends with it. |
 | A press outside the popout | The popout closes under the transient rule and the lease ends. |
 | The launcher or another Session opening | The popout is withdrawn and the lease ends. |
-| The session locks | The lease ends before the cover. Queued text is discarded and nothing is kept for the unlock. |
+| The session locks | The lease ends before the cover. Queued text is discarded and nothing is kept for the unlock. A key held across the lock does not repeat and does not arrive afterwards. |
+| The switcher, the reference sheet or a WM capture that takes keys opens | The lease ends. The popout stays. |
+| Window focus changes, by a shortcut, a new window or the WM | The lease ends. The popout stays. |
 | A presented picture has no key-taking target | The lease ends. The popout stays. |
 | The grant is revoked | The lease ends. The popout stays. |
 | The component misses the deadline for an input record, or a real key arrives with 32 unacknowledged | The lease ends and Session withdraws the popout. |
@@ -179,7 +198,9 @@ the lock provider's model.
   modifiers would need a grant of their own.
 - **One field at a time.** The component moves its own caret between fields
   on FieldNext and FieldPrevious. Session knows of one lease, not of fields.
-- **No selection or clipboard.**
+- **No selection, copy or paste.** Shift with a movement key arrives as the
+  movement alone. Paste is the lack a user will notice first in a search
+  field.
 - **A new revision.** The target flag and the lease records need a
   negotiated shell revision or extension, assigned by the
   [allocation ledger](../../../protocol/sophia-shell-allocations.md).
@@ -245,13 +266,28 @@ Tests required before this is complete:
 - a late and a repeated acknowledgement;
 - AltGr text, Tab and Shift+Tab, and the three Control deletions;
 - a repaint without a key-taking target ends the lease;
+- a repaint while input is queued keeps the lease, loses no input and lets
+  no key reach the application;
+- the switcher, the reference sheet and a WM capture opened during a lease,
+  and a shortcut that moves window focus;
+- a popout request that names no opening request, a used one and an expired
+  one;
+- a client that stops acknowledging while a key is held, after which the
+  bar still runs;
+- an application's key held when the lease begins, and a key held across a
+  lock;
+- Escape during a pending chord;
 - refusal for a surface that is not presented, for the bar, for an overlay
   and for a component without the grant;
 - a client in each SDK edits a line of text in a popout.
 
 Not determined: whether Help or the switcher closes an independent launcher
 today, and whether any test shows that ordinary chords are declined during
-the launcher's capture. Both findings above are from reading code.
+the launcher's capture. Both findings above are from reading code. A reading
+of the launcher's code also suggests that a picture presented while input is
+queued leaves it without focus for a moment, so that keys could reach the
+application. That needs a test before it is called a defect. Whether
+injected input can start a lease or type into one has not been traced.
 
 ## Connections
 
