@@ -406,6 +406,9 @@ fn lower_with(
                         sophia_engine::CompositorImageSource::Shell(lease) => {
                             shell_content_handle(lease.description().resource)
                         }
+                        sophia_engine::CompositorImageSource::Background(image) => {
+                            image.pixel_version().get()
+                        }
                         sophia_engine::CompositorImageSource::Lock(image) => {
                             crate::lock_image_handle(image.identity)
                         }

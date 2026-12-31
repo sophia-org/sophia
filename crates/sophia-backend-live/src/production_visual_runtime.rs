@@ -14,6 +14,9 @@ type CpuCycleOutcome = (
 );
 
 mod authority;
+mod background;
+use background::Backgrounds;
+pub use background::{LiveBackgroundImage, LiveBackgroundReservation, LiveBackgroundTarget};
 mod background_present;
 mod output_capture;
 pub use background_present::LivePresentClockPlacement;
@@ -522,6 +525,7 @@ pub struct LiveProductionVisualRuntime {
     policy_presentation: Option<LivePolicyPresentation>,
     /// While set, every output's display list is the lock cover alone. Only
     /// Session sets or clears it, and clearing it is the unlock's last step.
+    backgrounds: Backgrounds,
     session_lock: Option<sophia_engine::SessionLockCover>,
     session_notice: Option<session_notice::Installed>,
     policy_presentation_revocation: Option<LivePolicyPresentationRevocation>,

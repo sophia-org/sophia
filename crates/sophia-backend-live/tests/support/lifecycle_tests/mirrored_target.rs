@@ -2,6 +2,8 @@
 use super::*;
 use crate::production_visual_runtime::mirrored_composition_test_target::MirroredTarget;
 
+#[path = "background.rs"]
+mod background;
 #[path = "focus_frame.rs"]
 mod focus_frame;
 #[path = "input_shape_epoch.rs"]

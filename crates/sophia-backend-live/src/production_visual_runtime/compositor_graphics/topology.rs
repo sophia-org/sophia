@@ -25,6 +25,10 @@ impl LiveProductionVisualRuntime {
             return Err("topology render-target projection is incomplete".into());
         }
         let mut frames = Vec::with_capacity(targets.len());
+        // Do not stretch old pixels onto a changed output, or mutate the
+        // live owner before the provisional topology succeeds.
+        let mut backgrounds = self.backgrounds.clone();
+        backgrounds.retain_outputs(&resolved.outputs);
         for viewport in &resolved.logical_viewports {
             // Topology first-frame accounting owns this generation. A WM
             // preview cannot replace it with an ordinary recovery generation.
@@ -35,6 +39,7 @@ impl LiveProductionVisualRuntime {
                     &source_set.committed,
                     &source_set.presentation_order,
                     None,
+                    &backgrounds,
                 )
                 .map_err(|_| "topology composition display list invalid")?;
             let snapshot = sophia_engine::output_scene_snapshot_from_committed_in_view(

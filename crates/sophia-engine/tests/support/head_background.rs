@@ -187,3 +187,109 @@ fn even_an_opaque_frame_cannot_hide_an_image_above_it() {
     ));
     assert!(!plan.direct_scanout.is_eligible());
 }
+
+struct Opaque([u8; 32]);
+
+impl BackgroundPixels for Opaque {
+    fn size(&self) -> Size {
+        Size {
+            width: 4,
+            height: 2,
+        }
+    }
+    fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+    fn pixel_version(&self) -> std::num::NonZeroU64 {
+        std::num::NonZeroU64::new(97).unwrap()
+    }
+}
+
+fn internal_background() -> OutputSceneSnapshot {
+    let mut scene = scene_with_background();
+    scene.display_list.commands.remove(0);
+    let pixels = std::sync::Arc::new(Opaque([255; 32]));
+    scene
+        .display_list
+        .prepend_background(pixels.size(), pixels)
+        .unwrap();
+    scene
+}
+
+#[test]
+fn mirrors_project_one_base_layer_without_a_shell_or_lock_identity() {
+    let scene = internal_background();
+    let targets = [
+        target(1, 4, 2, OutputHeadMapping::Fit),
+        target(2, 8, 4, OutputHeadMapping::Fit),
+    ];
+    let plans = build_output_head_plans(&scene, &targets).unwrap();
+    assert_eq!(plans.len(), 2);
+    for plan in &plans {
+        let [
+            HeadCompositorCommand::ContentImage(ref content),
+            HeadCompositorCommand::Surface { .. },
+        ] = plan
+            .compositor
+            .iter()
+            .filter(|c| !matches!(c, HeadCompositorCommand::Background(_)))
+            .cloned()
+            .collect::<Vec<_>>()[..]
+        else {
+            panic!("background must precede the application")
+        };
+        assert_eq!(
+            content.geometry,
+            Rect {
+                x: 0,
+                y: 0,
+                width: plan.native_size.width,
+                height: plan.native_size.height
+            }
+        );
+        assert_eq!(content.clip, content.geometry);
+        assert_eq!(
+            content.image.node,
+            CompositorNodeId::Background {
+                output: scene.output
+            }
+        );
+        assert!(content.image.resource.shell().is_none());
+        assert!(content.image.resource.identity().shell().is_none());
+        let damage = head_output_damage_snapshot(plan);
+        assert!(presented_session_lock_image(scene.output, &[Some(&damage)]).is_none());
+    }
+    assert!(opaque_plan(&scene).direct_scanout.is_eligible());
+}
+
+#[test]
+fn background_cannot_stand_in_for_granted_content_or_be_raised() {
+    let mut background = internal_background();
+    let mut shell = scene_with_background();
+    let rejects = |scene: &OutputSceneSnapshot| {
+        assert!(matches!(
+            build_head_composition_plan(scene, target(1, 4, 2, OutputHeadMapping::Fit)),
+            Err(HeadCompositionPlanError::InvalidSnapshot)
+        ));
+    };
+    background.display_list.commands.swap(0, 1);
+    rejects(&background);
+    background.display_list.commands.swap(0, 1);
+    let CompositorDisplayCommand::ContentImage(a) = &mut background.display_list.commands[0] else {
+        unreachable!()
+    };
+    let CompositorDisplayCommand::ContentImage(b) = &mut shell.display_list.commands[0] else {
+        unreachable!()
+    };
+    std::mem::swap(&mut a.node, &mut b.node);
+    rejects(&background);
+    rejects(&shell);
+    let mut other = internal_background();
+    let CompositorDisplayCommand::ContentImage(image) = &mut other.display_list.commands[0] else {
+        unreachable!()
+    };
+    image.node = CompositorNodeId::Background {
+        output: OutputId::from_raw(2),
+    };
+    rejects(&other);
+}

@@ -14,6 +14,7 @@ pub enum LiveCpuPixelStorage {
     Window(sophia_runtime::WindowImageRef),
     /// Immutable lock backing, including a retained validated sealed mapping.
     Lock(sophia_runtime::SharedPixels),
+    Background(Arc<dyn sophia_engine::BackgroundPixels>),
     /// A combined frame job's validated pixels, shared by every occurrence
     /// for one render. No pixel version: a bound layer always uploads.
     /// Dropping the last clone frees memory or unmaps a sealed mapping only.
@@ -25,6 +26,7 @@ impl LiveCpuPixelStorage {
     pub fn pixel_version(&self) -> Option<std::num::NonZeroU64> {
         match self {
             Self::Content(lease) => lease.pixel_version(),
+            Self::Background(image) => Some(image.pixel_version()),
             Self::Lock(pixels) => pixels.pixel_version(),
             Self::Shared(_) | Self::Bytes(_) | Self::Window(_) => None,
             #[cfg(feature = "experimental-combined-frame-job")]
@@ -47,6 +49,7 @@ impl TryFrom<sophia_engine::CompositorImageSource> for LiveCpuPixelStorage {
     type Error = sophia_engine::CompositorImageSource;
     fn try_from(source: sophia_engine::CompositorImageSource) -> Result<Self, Self::Error> {
         match source {
+            sophia_engine::CompositorImageSource::Background(image) => Ok(Self::Background(image)),
             sophia_engine::CompositorImageSource::Shell(lease) => lease
                 .into_cpu()
                 .map(Self::Content)
@@ -73,6 +76,7 @@ impl core::ops::Deref for LiveCpuPixelStorage {
             Self::Content(lease) => lease.bytes(),
             Self::Bytes(bytes) => bytes,
             Self::Window(image) => image.bytes(),
+            Self::Background(image) => image.bytes(),
             Self::Lock(pixels) => pixels,
             #[cfg(feature = "experimental-combined-frame-job")]
             Self::Validated(pixels) => pixels.bytes(),
