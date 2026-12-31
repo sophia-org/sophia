@@ -741,3 +741,54 @@ fn a_withdrawal_waits_for_the_frame_in_the_renderer_and_then_completes() {
         ComponentConnectionPhase::Connected
     );
 }
+
+/// Another component holds a press. A popout opens and closes, both presented,
+/// while the pointer neither moves nor changes a button.
+#[test]
+fn a_popout_that_came_and_went_under_a_still_pointer_ends_a_press_held_elsewhere() {
+    let other = {
+        let mut h = Harness::new();
+        open_popout(&mut h);
+        let mut other = h.backend.runtime().input_projections()[0].content[0].clone();
+        other.popouts.clear();
+        other.grant.connection_epoch += 1000;
+        other.targets[0].grant = other.grant;
+        other
+    };
+    let at = other.targets[0].allocation_logical;
+    let mut state = ContentCaptureState::default();
+    let mut button = |state: &mut ContentCaptureState, pressed| {
+        resolve_content_pointer_stack(
+            state,
+            SeatId::from_raw(1),
+            DeviceId::from_raw(2),
+            InputEventKind::PointerButton {
+                button: sophia_engine::CHROME_PRIMARY_BUTTON,
+                pressed,
+            },
+            Some(Point {
+                x: f64::from(at.x),
+                y: f64::from(at.y),
+            }),
+            std::slice::from_ref(&other),
+            None,
+            false,
+        )
+    };
+    assert_eq!(
+        button(&mut state, true),
+        ContentPointerDisposition::Captured
+    );
+    let mut h = Harness::new();
+    let (key, _peer, child) = open_popout(&mut h);
+    assert!(
+        h.backend
+            .withdraw_popout(key.grant, OUTPUT, child.allocation)
+    );
+    flip(&mut h);
+    assert!(bar_binding(&h, key).popouts.is_empty());
+    assert_eq!(
+        button(&mut state, false),
+        ContentPointerDisposition::Cancelled
+    );
+}
