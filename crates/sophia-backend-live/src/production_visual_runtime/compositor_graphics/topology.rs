@@ -50,7 +50,7 @@ impl LiveProductionVisualRuntime {
                 .copied()
                 .filter(|target| target.output == viewport.output)
                 .collect::<Vec<_>>();
-            let plans = sophia_engine::build_output_head_plans(&snapshot, &output_targets)?;
+            let plans = head_plans::build(&snapshot, &output_targets, &source_set.sources)?;
             for plan in &plans {
                 let mut frame = sophia_renderer_live::lower_head_composition_plan_with_caches(
                     plan,

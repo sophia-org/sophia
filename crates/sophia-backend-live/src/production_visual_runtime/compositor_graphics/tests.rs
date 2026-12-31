@@ -390,3 +390,142 @@ fn rollback_rearms_all_discarded_claims_after_settling_presented_frames() {
     assert!(runtime.retained_projection_pending);
     assert!(runtime.topology_rebind_quiescent());
 }
+
+/// A real shell lease under a single committed window. Only the window's
+/// DMA-BUF metadata is used here, without importing or scanning out its fd.
+fn background_scene() -> (OutputSceneSnapshot, HeadRenderTarget) {
+    use crate::production_visual_runtime::lifecycle_tests::resources::{shell_frame, upload};
+
+    let size = Size {
+        width: 4,
+        height: 2,
+    };
+    let output = HeadlessOutput {
+        id: OutputId::from_raw(1),
+        size,
+        scale: 1,
+    };
+    let grant = ContentGrant {
+        connection_epoch: 7,
+        content_grant_epoch: 9,
+    };
+    let mut store =
+        sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(grant)).unwrap();
+    let lease = upload(
+        &mut store,
+        grant,
+        ContentResourceId {
+            id: 1,
+            generation: 1,
+        },
+    );
+    let image = shell_frame(output, 1, lease).images.remove(0);
+    let surface = SurfaceId::new(7, 1);
+    let window = CommittedSurfaceState {
+        surface,
+        committed_generation: 1,
+        geometry: image.geometry_px,
+        content: SurfaceContentSet::singleton(BufferSource::DmaBuf { handle: 3 }, size),
+        damage: Region::single(image.geometry_px),
+    };
+    let list = CompositorDisplayList {
+        output: output.id,
+        commands: vec![
+            CompositorDisplayCommand::ContentImage(image),
+            CompositorDisplayCommand::Surface { surface },
+        ],
+    };
+    let snapshot = output_scene_snapshot_from_committed(output, 1, &[window], list, None).unwrap();
+    let target = HeadRenderTarget {
+        head: RenderHeadId::from_raw(1),
+        output: output.id,
+        target_generation: 1,
+        native_size: size,
+        scale: 1,
+        refresh_millihz: 60_000,
+        transform: OutputTransform::Normal,
+        mapping: OutputHeadMapping::Fit,
+    };
+    (snapshot, target)
+}
+
+fn window_source(format: u32) -> LiveOwnedHeadCompositionSource {
+    let mut frame = direct_test_frame();
+    frame.width = 4;
+    frame.height = 2;
+    frame.format = format;
+    frame.planes[0].as_mut().unwrap().stride = 16;
+    retained_layer_source(
+        SurfaceId::new(7, 1),
+        BufferSource::DmaBuf { handle: 3 },
+        &direct_test_layer(437),
+        Some(frame),
+    )
+}
+
+#[test]
+fn only_the_selected_frames_pixel_format_can_hide_the_image() {
+    let (mut scene, target) = background_scene();
+    assert_eq!(scene.surfaces[0].opacity_millis, 1_000);
+    let argb = window_source(LIVE_RENDERER_SCANOUT_FORMAT_ARGB8888);
+    let xrgb = window_source(LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888);
+    for (frame, opaque) in [(&argb, false), (&xrgb, true)] {
+        let plan = head_plans::build(&scene, &[target], std::slice::from_ref(frame))
+            .unwrap()
+            .remove(0);
+        let visible = plan
+            .compositor
+            .iter()
+            .any(|cmd| matches!(cmd, HeadCompositorCommand::ContentImage(_)));
+        assert_eq!(visible, !opaque);
+        assert_eq!(plan.direct_scanout.is_eligible(), opaque);
+    }
+
+    // A bare ARGB frame remains eligible for the backend's existing tests.
+    scene.display_list.commands.remove(0);
+    let plans = head_plans::build(&scene, &[target], &[argb]).unwrap();
+    assert!(plans[0].direct_scanout.is_eligible());
+}
+
+#[test]
+fn absent_stale_or_ambiguous_sources_cannot_hide_the_image() {
+    let (scene, target) = background_scene();
+    let visible = |sources: &[LiveOwnedHeadCompositionSource]| {
+        let plan = head_plans::build(&scene, &[target], sources)
+            .unwrap()
+            .remove(0);
+        assert!(!plan.direct_scanout.is_eligible());
+        assert!(
+            plan.compositor
+                .iter()
+                .any(|cmd| matches!(cmd, HeadCompositorCommand::ContentImage(_)))
+        );
+    };
+    let opaque = || window_source(LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888);
+    visible(&[]);
+    visible(&[window_source(0)]);
+    visible(&[opaque(), opaque()]);
+    visible(&[
+        opaque(),
+        window_source(LIVE_RENDERER_SCANOUT_FORMAT_ARGB8888),
+    ]);
+    let mut other = opaque();
+    other.surface = SurfaceId::new(7, 2);
+    visible(&[other]);
+    let mut stale = opaque();
+    stale.source = BufferSource::DmaBuf { handle: 4 };
+    visible(&[stale]);
+    let mut wrong_size = opaque();
+    let LiveOwnedHeadCompositionSourceKind::DmaBuf { frame, .. } = &mut wrong_size.kind else {
+        unreachable!()
+    };
+    frame.width = 3;
+    visible(&[wrong_size]);
+    let mut retained = opaque();
+    retained.kind = LiveOwnedHeadCompositionSourceKind::RendererImage {
+        image_id: LiveRendererImageId::from_raw(437),
+        size: target.native_size,
+        format: LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888,
+    };
+    visible(&[retained]);
+}

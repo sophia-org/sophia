@@ -1,6 +1,8 @@
 use sophia_engine::*;
 use sophia_protocol::*;
 use sophia_runtime::{ContentResourceStore, IsbPixelValidation, ValidatedIsbPixels};
+#[path = "support/head_background.rs"]
+mod head_background;
 #[path = "../../sophia-runtime/tests/support/content_isb.rs"]
 mod isb;
 

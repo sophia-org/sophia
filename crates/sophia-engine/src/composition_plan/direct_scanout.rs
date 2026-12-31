@@ -160,20 +160,34 @@ fn command_requires_composition(command: &HeadCompositorCommand) -> Option<&'sta
     }
 }
 
-/// Whether this exact frame can go to the plane without being composed.
-///
-/// Engine proves structure only. Whether the buffer's format and modifier can
-/// actually be scanned out is the backend's atomic test to answer, and no
-/// verdict here promises a flip will be accepted.
-///
-/// Every check is stated against the finished plan rather than the scene it
-/// came from, because the plan is what reaches the screen: a frame is
-/// eligible or not, never a surface or a session.
-pub fn direct_scanout_verdict(plan: &HeadCompositionPlan) -> DirectScanoutVerdict {
-    if plan.layers.len() != 1 {
-        return DirectScanoutVerdict::LayerCount(plan.layers.len());
+// Only a window's own draw command covers earlier images. A surface
+// sampled solely by a preview has no such command.
+fn covered_image_prefix(
+    layers: &[HeadLayerBinding],
+    native_size: Size,
+    commands: &[CompositorDisplayCommand],
+    opaque: &dyn Fn(&HeadLayerBinding) -> bool,
+) -> usize {
+    let [layer] = layers else { return 0 };
+    if !layer_scanout_verdict(layer, native_size).is_eligible() {
+        return 0;
     }
-    let layer = &plan.layers[0];
+    let mut image = false;
+    for (index, command) in commands.iter().enumerate() {
+        match command {
+            CompositorDisplayCommand::ContentImage(_) => image = true,
+            CompositorDisplayCommand::Surface { surface } if *surface == layer.surface => {
+                return if image && opaque(layer) { index } else { 0 };
+            }
+            _ => {}
+        }
+    }
+    0
+}
+
+// Pixel alpha matters when covering another image. It does not change
+// eligibility for a lone layer with nothing behind it.
+fn layer_scanout_verdict(layer: &HeadLayerBinding, native_size: Size) -> DirectScanoutVerdict {
     if layer.outcome != HeadBindingOutcome::Active {
         return DirectScanoutVerdict::LayerNotActive;
     }
@@ -194,13 +208,34 @@ pub fn direct_scanout_verdict(plan: &HeadCompositionPlan) -> DirectScanoutVerdic
     if layer.native_geometry.x != 0 || layer.native_geometry.y != 0 {
         return DirectScanoutVerdict::LayerOffset;
     }
-    if layer.native_geometry.width != plan.native_size.width
-        || layer.native_geometry.height != plan.native_size.height
+    if layer.native_geometry.width != native_size.width
+        || layer.native_geometry.height != native_size.height
     {
         return DirectScanoutVerdict::LayerNotHeadSized;
     }
     if layer.native_clip != layer.native_geometry {
         return DirectScanoutVerdict::LayerClipped;
+    }
+    DirectScanoutVerdict::Eligible
+}
+
+/// Whether this exact frame can go to the plane without being composed.
+///
+/// Engine proves structure only. Whether the buffer's format and modifier can
+/// actually be scanned out is the backend's atomic test to answer, and no
+/// verdict here promises a flip will be accepted.
+///
+/// Every check is stated against the finished plan rather than the scene it
+/// came from, because the plan is what reaches the screen: a frame is
+/// eligible or not, never a surface or a session.
+pub fn direct_scanout_verdict(plan: &HeadCompositionPlan) -> DirectScanoutVerdict {
+    if plan.layers.len() != 1 {
+        return DirectScanoutVerdict::LayerCount(plan.layers.len());
+    }
+    let layer = &plan.layers[0];
+    let verdict = layer_scanout_verdict(layer, plan.native_size);
+    if !verdict.is_eligible() {
+        return verdict;
     }
     if plan.cursor.is_some() {
         return DirectScanoutVerdict::ComposedCursor;

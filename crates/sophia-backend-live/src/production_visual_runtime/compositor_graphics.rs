@@ -2,6 +2,7 @@ use super::*;
 
 #[cfg(feature = "experimental-combined-frame-job")]
 pub(in crate::production_visual_runtime) mod combined_scene;
+mod head_plans;
 mod retained_sources;
 mod topology;
 
@@ -346,7 +347,7 @@ impl LiveProductionVisualRuntime {
             None,
         )?;
         let targets = native_scanout.head_targets(output);
-        let plans = sophia_engine::build_output_head_plans(&snapshot, &targets)?;
+        let plans = head_plans::build(&snapshot, &targets, sources)?;
         if plans.len() != targets.len() {
             return Err("head composition planner returned partial target coverage".into());
         }
