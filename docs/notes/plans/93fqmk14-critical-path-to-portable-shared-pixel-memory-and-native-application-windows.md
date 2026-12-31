@@ -894,10 +894,12 @@ Added on 2026-12-27, step 8 of the contract's
 [migration](../../sophia-shared-pixel-memory.md#11-migration). The old ring goes
 only when all of this is shown:
 
-- the shell runs on the shared contract and t461's exit is met;
-- [revision 13 frame transactions](../../sophia-frame-transactions-wire.md) have a
-  replacement there, with their cases passing;
-- no supported client, SDK release or installed desktop still asks for it.
+- The shell runs on the shared contract and meets the t461 exit.
+- The [per-output bar](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
+  covers the supported multi-monitor layouts on that path.
+- The replacement for [revision 13 frame transactions](../../sophia-frame-transactions-wire.md)
+  passes their cases on the same path.
+- No supported client, SDK release or installed desktop still asks for the ring.
 
 Exit: the old ring's code, records and tests are gone from Sophia and both SDKs, a
 client that asks for it gets a clear refusal, and the full check passes.

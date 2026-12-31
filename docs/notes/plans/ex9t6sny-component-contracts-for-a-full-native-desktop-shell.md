@@ -33,7 +33,9 @@ protocol, a toolkit type on the wire or a wider sandbox than its grants name.
 
 On 2026-12-31 niltempus also requested [window lists](#t542),
 [a bar on each output](#t543) and [reloading one desktop part](#t544).
-The original nine exits stand.
+The original nine exits stand. The [Linux 0.1 scope](queue-01-critical-path.md#sophia-01)
+identifies the checks needed for that release. The full shell plan also
+covers later work.
 
 These rules bind every task here:
 
@@ -157,6 +159,24 @@ including once across an unlock that withdrew a popout.
 
 The contract is drafted as [shell revision 20](../../sophia-shell-r20.md). No
 host offers it yet.
+
+### t548
+
+**Input between launcher acceptance and presentation.** Session owns the
+opening and Engine owns input routing. The [two-client guest trial](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#typing-during-launcher-startup)
+found a letter in the previously focused window. Trace the interval from
+accepting an opening until the first presented picture. The launcher
+still needs that picture before it receives a focus lease.
+
+Exit requires a deterministic check with the first presentation held
+back. Type immediately before acceptance, during the delay and after
+presentation. The previous application must receive no ordinary input
+intended for the accepted opening. No input may reach an unpresented
+launcher. Specify whether early keys are consumed or held. Any held input
+must be bounded, tied to this opening and discarded on failure, dismissal,
+lock, timeout or replacement. Test release and repeat across each boundary,
+keep protected shortcuts available, and verify ordinary routing resumes.
+Repeat with both launchers in a disposable session.
 
 ### t536
 
@@ -349,7 +369,8 @@ funded, Session reports which output it skipped and leaves the others
 alone. A legacy client gets the output named in the profile or the
 committed primary if the preferred output is absent or unspecified.
 
-The next step is the contract draft. Specify how the trusted profile
+This is a Linux 0.1 requirement. Settle the draft and implement the
+binding lifecycle in Session and both SDKs. Specify how the trusted profile
 selects the sources before launch, what each costs, and how Session
 settles a binding before reusing a source. Start with a bar on one
 output, add a second, then unplug it during a copy. Show why the first
@@ -368,6 +389,10 @@ stale target survives removal. Repeat with the supported single-output
 profile. Keep guest evidence separate from the physical release checks.
 
 ### t544
+
+Parallel design work for independently released desktops. The first
+deliverable is a reviewed decision covering release selection, authority
+and recovery. The Linux 0.1 exit does not require live reload.
 
 **Reload one desktop part without logging out.** Decide how to reload
 the bar, launcher or window manager from the release the administrator

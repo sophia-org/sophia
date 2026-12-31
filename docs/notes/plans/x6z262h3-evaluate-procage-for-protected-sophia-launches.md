@@ -219,6 +219,24 @@ dedicated launch checks too. No test may quietly skip a missing external
 launcher. Preserve prior evidence. Do not count a source check or a
 synthetic desktop as installed acceptance.
 
+### t547
+
+**Installed Linux login and recovery.** Use one signed desktop with the
+native namespace launcher. Identify the release, Sophia binary, SDK
+pins, root profile and previous working release. Check the guest image
+and runtime closure for an external launcher. The
+[guest and first login](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#first-native-login-on-crunch)
+cover different parts of this test.
+
+Exit requires the packaged login on hardware. Confirm the window manager,
+bar, launcher and granted providers start. Check an application and its
+helper, isolation after a denied launch, bar restart, lock and unlock.
+Log out cleanly, check that no children or resource charges remain, and
+log in a second time with fresh grants. Rehearse rollback to the previous
+matched release. Record any differences from the guest and repeat the
+affected checks when a release changes. Do this at the operator's chosen
+login window.
+
 ### Check the Linux namespace launcher
 
 Set `umask 022` before cloning into a private directory. A group-writable

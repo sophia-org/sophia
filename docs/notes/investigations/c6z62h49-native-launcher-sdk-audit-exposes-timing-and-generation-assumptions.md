@@ -87,3 +87,20 @@ remain open in [the task file](../../../todo.md).
 - [Shell file contract](../../sophia-shell-files.md) owns the clarified rules.
 - [Extraction checkpoint](../milestones/i7pfnyzy-desktop-sdk-extraction-checkpoint-before-application-adoption.md)
   records tested SDK slices and their remaining limits.
+
+## Typing during launcher startup
+
+On 2026-12-31, a software guest based on `niltempus-1bd464f84e2aad54240b`
+sent a letter about 60 ms after the opener. The previously focused window
+received the letter on three of 15 openings with one launcher and one of
+15 with another. Each client had one run. These results establish that
+both clients can encounter the problem. They do not compare their speeds
+or establish where in the routing path the problem occurs.
+
+[Launcher focus](../../sophia-shell-files.md) requires an actual presentation.
+The interval between acceptance and presentation needs a
+[controlled check](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t548).
+The trial predates the native namespace package on Crunch. Its evidence is
+in `~/.local/state/sophia/development-evidence/launcher-trial-20261231/` on
+Crunch, with SHA256SUMS digest
+`4aa6ceb2e46ef3592e26a21a8f2e7419f489b259141fb9a103f55f78ffd869b6`.

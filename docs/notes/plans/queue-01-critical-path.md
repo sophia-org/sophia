@@ -20,36 +20,65 @@ on an identified, signed package. Record the Sophia revision, both SDK
 revisions, the desktop and component pins, the selected profile, the
 displays and the recovery path. Repeat affected checks when a pin changes.
 
+Run `zk tasks ls +v0-1` for the release subset of [the queue](../../../todo.md).
+The `order:` keys set priority. Work that has its prerequisites can proceed
+while a physical check waits for the operator. Record a pass only against
+the build that was tested.
+
 ### Linux acceptance
 
-| What the user does | Evidence for the release |
-| --- | --- |
-| Log in, restart a component and log out | Run the [native namespace launcher](x6z262h3-evaluate-procage-for-protected-sophia-launches.md#retire-bubblewrap-on-linux) with Bubblewrap absent. Check the packaged shell, window manager, providers and applications, including denied grants, cleanup and rollback. |
-| Point, click, scroll and drag | Run the [pointer checks](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535) with both SDKs. Show continuous slider updates, correct cancellation and a measured hover response, including after unlock. |
-| Use two different displays | Exercise a [bar on each logical output](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543), stacked and offset layouts, mixed scales, hotplug and a popout on the intended output. Include the [physical checks](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#held-for-release-acceptance). |
-| Work in a terminal and browser | Check clipboard, file and URI handling, [application grants and recovery](queue-16-portals-and-confined-applications.md#t045). Check that typing immediately after opening the launcher cannot operate the window behind it. |
-| Lock, resume and recover | Exercise [lock and display changes](8jcykhdc-secure-session-lock-authority-and-lock-provider-role.md#t297-attended-acceptance), [interruption and suspend](jsschoen-converge-public-roles-on-one-9p-core.md#t387) and the [warmed workload and teardown](queue-07-5-close-milestone-14.md#t020) on the installed candidate. |
+The [packaged login](x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
+is the starting point. Test the actual desktop with its grants and a
+working way back to the previous release. Software guests give early
+coverage of failure paths.
 
-Keep guest results and physical observations separate. Existing task exits
-still apply, including any named client or rollback checks. The release
-review should say which combinations passed and which remain untested.
+A usable shell needs [pointer feedback and continuous controls](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535),
+[safe input while the launcher opens](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t548)
+and a [bar on each logical output](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543).
+Check stacked and offset outputs, mixed scales and hotplug. Test the
+[named opening](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t540)
+and [popout key lease](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t536)
+together. The [transient checks](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t538)
+need both Escape and a second popout owner from
+[expanded surface admission](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t537).
+
+[Retire the old pixel ring](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t492)
+only after the replacement serves every supported client and display
+configuration. Retain the [named component and rollback checks](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
+and [installed workflows](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081).
+A working Konche bar alone cannot settle the Lom and Bemenu checks.
+
+On the release candidate, combine the [physical shell checks](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#held-for-release-acceptance),
+[terminal and browser grants](queue-16-portals-and-confined-applications.md#t045),
+[lock and display changes](8jcykhdc-secure-session-lock-authority-and-lock-provider-role.md#t297-attended-acceptance)
+and [interruption and suspend](jsschoen-converge-public-roles-on-one-9p-core.md#t387).
+The latter retains its [desktop access prerequisite](queue-13-authority-and-lifecycle-hardening.md#t497).
+Keep unobserved cases open. Review the [warmed workload, latency and teardown](queue-07-5-close-milestone-14.md#t020)
+before [recording the milestone](queue-07-5-close-milestone-14.md#t021).
+Report exactly which combinations passed on hardware.
 
 ### Desktop releases
 
-Niltempus can ship its own appearance, defaults and applets independently.
-Pin a tested desktop for the Sophia release. When a desktop issue reproduces
-across clients, test the shared behavior in Sophia. Keep client-specific
-presentation in the client. A change to a grant, input routing or a public
-contract needs its own review even if it starts as a desktop change.
+Niltempus can polish its bar, panels, shortcuts and launcher on its own
+schedule. Pin one tested desktop for the Sophia release. When an issue
+reproduces across clients, test the shared behavior in Sophia. Review any
+change to grants, input routing or a public contract separately.
+
+[Service access](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t110)
+and [live component reload](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t544)
+can proceed in parallel. [Application notices](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t541)
+remain part of the full shell plan beyond the Linux 0.1 review.
 
 ### Handoff to FreeBSD development
 
-Once the Linux release is solid, move daily work to the x13. Before
-switching Crunch to FreeBSD, use the x13 for a normal development session
-and verify login, terminal and browser work, project access, lock and
-resume, logout and recovery. Keep the known working Linux release available
-for rollback. Once the x13 carries daily work, boot Crunch into FreeBSD
-for development. This handoff follows Linux acceptance.
+#### t549
+
+After Linux 0.1 acceptance, use the x13 for a normal development session.
+Verify login, terminal and browser work, project access, lock and resume,
+logout and recovery. Record the working Linux revision and keep it
+available for rollback. Keep Crunch on Linux until the x13 carries daily
+work. Then boot Crunch into FreeBSD for development and record the boot
+separately.
 
 ### Experimental platforms
 

@@ -2298,3 +2298,33 @@ could not allocate a terminal. A private devpts instance and a link
 from `/dev/ptmx` to `pts/ptmx` restored terminal allocation. The enrolled
 xterm check passed twice at `7d20bb24b`, including resume. Neither run
 qualified an installed desktop, PAM, GPU or physical seat.
+
+## First native login on Crunch
+
+On 2026-12-31 niltempus installed `niltempus-2e57c3b729ff51fb59a3` with
+Sophia `6b4d68c4a` and Niltempus `dbe11cacc`. The Sophia executable
+and root profile digests in the live session matched the reviewed package.
+The profile differed from the preceding release only in the release ID.
+
+The retained guest image for run 140640 contained the 95 inventory files,
+the inventory and the manifest, all byte-identical to the package. It
+contained no Bubblewrap executable. The guest exercised the bar, popout,
+workspace changes, virtual audio controls, lock, unlock, forced bar
+restart and logout. The guest used xterm, a logout shortcut and virtual
+devices. This run did not exercise the separate namespace smoke helper.
+
+On hardware, the first login used one 1920 by 1080 display. The bar and
+launcher negotiated revision 19. The lock rejected the first attempt and
+unlocked on the next. Logout returned zero and restored the keyboard and
+terminal. It waited five seconds for one terminal before quiescence.
+The same wait occurred on older builds. The second login used the same
+release. Neither bar reached a leaf limit.
+
+The evidence directories on Crunch are `konche-release-2e57c3b7` and
+`konche-release-2e57c3b7-live` under
+`~/.local/state/sophia/development-evidence/`. Their SHA256SUMS digests are
+`f406d2f087982689018c5f0f4e9616cc1240b84b3742ae487d460b3c9c13cece`
+and `50f09d0d2c8892ef70b82c3efda19b3312fc8ec824fdebfa65f1f78cde8bda0c`.
+The [installed check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
+still needs rollback. This single display run cannot establish the
+two-output lock, hotplug or per-output bar results.
