@@ -78,6 +78,11 @@ impl LiveBackgroundImage {
 }
 
 impl LiveBackgroundReservation {
+    /// The exact dimensions the loader must match before allocating pixels.
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
     /// Validation is done in bounded steps by the producer before installation.
     pub fn finish(
         self,

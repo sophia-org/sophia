@@ -35,6 +35,18 @@ fn list(runtime: &LiveProductionVisualRuntime, output: OutputId) -> CompositorDi
 }
 
 #[test]
+fn equal_pixel_counts_keep_their_distinct_reserved_dimensions() {
+    let budget = ImageBudget::new(8);
+    for (width, height) in [(2, 1), (1, 2)] {
+        let size = Size { width, height };
+        let reserved = LiveBackgroundImage::reserve(&budget, size).unwrap();
+        assert_eq!(reserved.size(), size);
+        assert_eq!(budget.used(), 8);
+    }
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
 fn debit_precedes_storage_and_only_exact_opaque_images_can_finish() {
     let budget = ImageBudget::new(BYTES);
     let size = outputs()[0].size;
