@@ -22,13 +22,16 @@ new entry, `v2`. That is the only thing a version 1 client can notice.
 The delegated command root has no `v2`. Its only new owner would be denied
 there, and an operator would see component names that it can never use.
 
-A client that knows version 2 opens `v2/api`. If the directory is absent the
-host is older, or the root is a delegated one, and the client uses version 1
-and has no component commands. Neither side negotiates.
+A client that knows version 2 opens `v2/api`. If the directory is truly
+absent the host is older, or the root is a delegated one, and the client uses
+version 1 and has no component commands. Any other error is an error: the
+client does not fall back, and it never repeats a request in the other
+version. Neither side negotiates.
 
 A connection uses one version. Reading either `api` commits to nothing. The
-first open of any other file fixes the version, and an open of a file of the
-other set is then refused. A connection therefore has one catalog, one
+first successful open of any other file fixes the version, and an open of a
+file of the other set then fails. The choice lasts for the connection, across
+a new `Tversion` and a reattach. A connection therefore has one catalog, one
 generation, one `status` and one request counter, as in version 1. The
 admission, the grant, the connection identity and the three deadlines in
 `info` are the same in both.
@@ -86,54 +89,75 @@ decoder checks the count and the total before it allocates rows.
 A component row exists only while that component is connected and its
 current list holds the name. The catalog is still one immutable snapshot.
 
-**Generation.** Version 2 has a generation of its own. It rises when the
-version 1 catalog changes, when a component connects or is lost, and when a
-component replaces its list with a different one. An identical list raises
-nothing. The version 1 generation does not rise for a component.
+**Generation.** A connection holds one bounded snapshot of the catalog, as
+in version 1, and the version 2 generation names that snapshot. It is a
+counter of its own that never wraps. It rises when the version 1 catalog
+changes, when a component is launched or lost, and when a component's list
+changes. A list equal byte for byte to the current one raises nothing, and
+Session coalesces replacements as the shell contract bounds them. The
+version 1 generation does not rise for a component.
 
-A rising number tells a client to read the catalog again. It does not by
-itself make an invoke stale. Session checks an invoke against the part of
-the snapshot that its row came from:
+A rising number tells a client to read the catalog again. At dispatch
+Session checks only the owner of the row that was invoked, against what the
+snapshot held for it:
 
-- a `policy` or `session` invoke is stale only if the version 1 catalog
-  changed since that snapshot. Internally it carries the version 1 generation,
-  which is also what the WM is asked about at dispatch;
-- a `component` invoke is stale only if that component reconnected or
-  replaced its list since that snapshot.
+- for `policy` and `session`, the version 1 generation, which is also what
+  the WM is asked about;
+- for `component`, that component's exact launch and list version. A name
+  that left the list and came back is a new version, and the invoke is stale.
 
-A component that keeps replacing its list can therefore never make `logout`
-or a WM action stale. How often a list may be replaced is bounded in the
-shell contract.
+One component can therefore never make `logout`, a WM action or another
+component's command stale.
 
-**Without a WM.** Component rows need no WM. They are listed and served
-while the WM is absent, being replaced or stopped, whenever the component
-itself is connected. While the session is stopping they end as
-`unavailable`.
+**What a component command depends on.** A live Session and that
+component's bar, presented and eligible. It does not depend on the WM, and
+is served while the WM is absent, being replaced or stopped.
 
 ## Invoking a component command
 
 Session sends the component one opening request, with no argument. It never
 tells the component that a caller asked, and a caller's request can never
-give a popout the keys.
+give a popout the keys. The request names the bar's live presentation, with
+real identities. A bar with nothing presented cannot be asked.
 
-| Outcome | When |
-| --- | --- |
-| `completed` | The component acknowledged the request as consumed. Nothing says that anything is shown. |
-| `unavailable` | Before the request is sent: the session is locked or stopping, the launcher is open, or the component or the name is gone. Also when the component acknowledges the request as stale, so that nothing was opened. |
-| `overloaded` | The component already has an opening request pending, or its action ledger is full. Nothing was sent. |
-| `timed-out` | The command deadline passed before the request was sent. Nothing was sent. |
-| `indeterminate` | The request was sent and its answer was lost: the component missed its deadline or was lost, or a lock or a Session stop came first. The component may have acted. A caller must not repeat a toggle on this outcome. |
-| `stale` | The row's part of the snapshot is not current. |
-| `denied` | The caller has no control grant. |
-| `rejected`, `committed`, `unchanged` | Never produced for this owner. |
+**Before and after the claim.** Session claims the request before its first
+effect outside itself. Withdrawing another component's popout is such an
+effect, and so is sending the request. Before the claim the command can
+still be cancelled cleanly. After it, an answer that does not arrive is an
+uncertain outcome. Nothing is replayed, and custody that is not settled is
+not released.
 
-`timed-out` keeps its version 1 meaning, before dispatch. This is narrower
-than the accepted decision's wording, which names `timed-out` for a
-component that does not answer. The decision needs a line to match once the
-allocation owner has ruled.
+Session checks in this order, and the first that applies gives the outcome.
 
-The command line takes the identity and the opening as two arguments. The
-`ID/NAME` spelling in the decision is the profile's binding syntax only.
+| Order | Condition | Outcome | DETAIL |
+| --- | --- | --- | --- |
+| 1 | The caller has no control grant | `denied` | empty |
+| 2 | The component was relaunched or its list changed since the snapshot | `stale` | empty |
+| 3 | The session is stopping | `unavailable` | `stopping` |
+| 4 | The session is locked | `unavailable` | `locked` |
+| 5 | The component's grant was revoked | `unavailable` | `revoked` |
+| 6 | The bar has nothing presented | `unavailable` | `absent` |
+| 7 | The launcher is open | `unavailable` | `launcher` |
+| 8 | An opening request is pending for the component, or its ledger is full | `overloaded` | empty |
+| 9 | The command deadline passed, or the caller cancelled, before the claim | `timed-out` | empty |
+| — | Claimed. Another component's popout, if open, is withdrawn. The request is sent. | | |
+| 10 | The component acknowledged it as consumed | `completed` | empty |
+| 11 | The component acknowledged it as stale | `unavailable` | `declined` |
+| 12 | No answer: a missed deadline, a lost component, a lock or a Session stop | `indeterminate` | empty |
+
+`completed` says that the component took the request. Nothing says that
+anything is shown. A stale acknowledgement means the opening did not happen.
+It does not bring back a popout that was withdrawn for it. On
+`indeterminate` the component may have acted, and a caller must not repeat a
+toggle. `rejected`, `committed` and `unchanged` are never produced for this
+owner.
+
+`timed-out` keeps its version 1 meaning, a proven cancellation before
+dispatch. The accepted decision names `timed-out` for a component that does
+not answer. It gets a clarifying line.
+
+The command line spells the two tokens as one argument, `ID/NAME`, as a
+profile binding does. The file grammar keeps two tokens.
 
 **Locked.** Component rows stay in the catalog while the session is locked,
 and every invoke of one ends as `unavailable`. Nothing is kept for the
