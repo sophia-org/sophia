@@ -38,6 +38,12 @@ int main(int argc, char **argv) {
     REQUIRE(can_open("/proc/meminfo") == system);
     REQUIRE(!can_open("/proc/self/status") && !can_open("/sys/devices"));
     REQUIRE(!can_open("/etc/passwd") && !can_open("/usr/lib") && !can_open("/wm"));
+#ifdef LIBDIR
+    REQUIRE(!getenv("LD_LIBRARY_PATH"));
+    REQUIRE(can_open(LIBDIR "/libc.so.6"));
+    REQUIRE(!can_open(LIBDIR "/unlisted") && !can_open("/etc/hidden"));
+    REQUIRE(!can_open("/lib/libc.so.6") && !can_open("/nix/store"));
+#endif
     REQUIRE(!can_open("/pulse") && !can_open("/pulse/cookie"));
     REQUIRE(open("/provider", O_WRONLY) < 0 && errno == EPERM);
     REQUIRE(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0) < 0 && errno == EPERM);

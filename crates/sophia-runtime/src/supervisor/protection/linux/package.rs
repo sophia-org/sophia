@@ -94,8 +94,11 @@ pub(super) fn for_profile(
         SingleProcess::WindowManager
         | SingleProcess::MetadataBroker(_)
         | SingleProcess::OutputAuthority(_)
-        | SingleProcess::LockProvider { .. } => Scope::Code(profile),
-        _ => return Ok(None),
+        | SingleProcess::LockProvider { .. }
+        | SingleProcess::System
+        | SingleProcess::Battery(_)
+        | SingleProcess::Network
+        | SingleProcess::Volume(_) => Scope::Code(profile),
     };
     load(program, scope)
 }
