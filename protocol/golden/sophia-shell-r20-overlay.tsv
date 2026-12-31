@@ -11,7 +11,9 @@ case	popout-closes-under-overlay	granted, both shown	popout released	SP1D has ba
 case	read-before-result	granted	SP1D read before the AllocationResult is read	the extra entry is ignored until its result is read
 case	bytes-at-limit	granted	1024 by 256 pixels, 1048576 bytes	AllocationResult 1
 case	refused-overlay-bar-updates	denied by the profile	request, then a bar commit	AllocationResult 2 reason 4; the commit is presented
-case	lifetime-from-last-change	granted, lifetime 5000	picture at 0 ms, new picture at 3000, commit with the same picture at 6000	AllocationResult 4 reason 8 at 8000
+case	lifetime-from-last-change	granted, lifetime 5000	picture at 0 ms, new picture at 3000	AllocationResult 4 reason 8 at 8000
+case	bar-commit-does-not-restart	granted, lifetime 5000	picture at 0 ms, commit that changes only the bar at 3000	AllocationResult 4 reason 8 at 5000
+case	identical-bytes-restart	granted, lifetime 5000	picture at 0 ms, commit at 3000 that replaces it with a new resource generation holding identical bytes	AllocationResult 4 reason 8 at 8000
 case	owner-stops	granted, lifetime 5000	client sends nothing after the first picture	AllocationResult 4 reason 8 at 5000; the bar stays shown
 case	first-picture-never-comes	granted, lifetime 5000	granted, no commit	AllocationResult 4 reason 8 at 5000 after the grant
 case	press-through	granted	press and release on an application under the overlay	the application receives both; no Action; the overlay stays

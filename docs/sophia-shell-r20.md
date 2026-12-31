@@ -188,10 +188,18 @@ once, without an `Action` and without waiting for its owner:
 | the output is lost | 7 (OutputLost) |
 | the permission is revoked | 12 (Revoked) |
 
-The time starts when the first picture is presented. A commit that keeps the
-same picture does not restart it. A granted overlay whose first picture is
-never presented ends after the same time from the grant. Unlock does not bring
-an overlay back.
+The time starts when the first picture is presented. It restarts only when a
+presented commit replaces the overlay's picture, that is, when its placement
+names another resource id or generation. A commit that leaves the picture in
+place does not restart it. Session never compares pixels, so a new picture with
+identical bytes counts as a change.
+
+**Added by this contract.** The decision counts only from the last presented
+change. Here a granted overlay whose first picture is never presented also ends,
+after the same time from the grant. Otherwise an owner that hangs could hold it
+for as long as it stays connected.
+
+Unlock does not bring an overlay back.
 
 After a withdrawal, a pending loan, a racing offer and a racing commit settle as
 for a [dismissed popout](sophia-shell-pull-v1.md#a-bar-with-one-popout).
