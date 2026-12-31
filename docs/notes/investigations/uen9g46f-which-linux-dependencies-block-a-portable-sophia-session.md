@@ -1622,6 +1622,119 @@ and the new values. The runs used no physical audio device. They did
 not start a desktop, test a packaged closure or establish that the
 system can do without Bubblewrap.
 
+## Linux launch requests for the protected panel and menu
+
+2026-12-30. The [Linux migration](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#retire-bubblewrap-on-linux)
+needs a shell profile of its own. The private [request adapter](../../../crates/sophia-session/src/live_session/metadata_shell/component_launch/linux.rs)
+uses the selected plan and a reserved attempt. It runs only in Linux
+x86-64 tests with `native-pixel-pull`. The installed launcher is unchanged.
+
+| Resource | Lom panel | Bemenu launcher | Refusal |
+| --- | --- | --- | --- |
+| Identity | Shell principal and audience 4, role name `bar` | Shell principal and audience 6, role name `launcher` | Wrong role, slot, ID, epoch, unavailable presentation or retained attempt |
+| 9P | Its own `t533.9p` | Its own `t533.9p` | Ordinary `shell.sock`, neighboring endpoint, replaced or nonprivate socket |
+| Services | One distinct `service-reader.sock` only for selected services | None in this profile | Missing or extra reader, action outside the read grant |
+| Configuration | One regular file, top bar, positive thickness | None | Missing panel file, directory, changed symlink, launcher reservation or configuration |
+| Content | CPU, discrete input, one source, four destinations with popouts | CPU, discrete input, one source, two destinations | Direct GPU, unavailable content or denied input |
+
+Session records the filesystem device and inode immediately after the
+listener binds. A test substituted another mode-0600 socket of the same
+UID before the first request. The old path and mode checks accepted it.
+The new check refused the substitution on either endpoint and left the
+neighbor available. The reader belongs to the authenticated slot. Its
+9P export still decides which facts and actions the client receives.
+
+The [tests](../../../crates/sophia-session/tests/support/linux_shell_request.rs)
+also exercise a fresh reservation after revocation. Run the Session
+library tests filtered by `linux_shell_request` with
+`SOPHIA_T533_REQUIRE_PASSRIGHTS=1` to require the real byte-only listener.
+Without kernel support the fixture checks refusal before reservation.
+The comparison ends before taking the authentication channel.
+
+On Crunch with Linux 6.18.71_1, all nine request tests and six existing
+selection and retry tests passed on `b79f1dd68` with the kernel option
+required. The Mini cross-built with Rust 1.96.1. One build used
+`native-session,native-pixel-pull`. The other enabled
+`native-session,native-pixel-popout,experimental-linux-broker,experimental-linux-services`.
+The existing Bubblewrap source inventory check passed separately on
+the second build with the corresponding Session sources mounted at
+their build path.
+
+### Packaged input inventory
+
+On Crunch, static inspection of release `niltempus-9151749b60886c305c21`
+used Lom `b8e22f185` and Bemenu `a2bc2ed97`. Following the ELF interpreter
+and recursive `DT_NEEDED` entries through the recorded library paths
+gave 13 distinct loader and library names across 9 store outputs for
+Lom, and 40 across 27 outputs for Bemenu. The direct dependency counts
+were 5 and 12. These counts exclude the programs themselves, runtime
+loads and font data. They describe this build only.
+
+Both executables import thread creation and join. Lom uses a CPU worker.
+Bemenu names private DejaVu Sans and Sans Mono directories. Its library
+dependencies include X11 libraries. That gives no reason to expose an X
+socket, display credentials, font search across the host or the whole
+store. A packaged comparison still needs pinned files at the correct
+loader paths and worker threads without permission to fork descendants.
+
+Both SDKs check the connected Unix streams, peer credentials, peer pidfds,
+access mode and file seals. The Rust producer also reads
+`/proc/self/fdinfo/N` and reopens `/proc/self/fd/N` read-write. The
+current direct profiles cannot run these clients unchanged. Qualify a
+narrow way to access the inherited source without exposing host procfs.
+
+### Hold the selected files through preparation
+
+2026-12-30. The private [Runtime check](../../../crates/sophia-runtime/src/supervisor/linux_shell.rs)
+in `87faf5b10` holds an `O_PATH` descriptor from the first capture of
+each listener. A request borrows the descriptors from its reserved
+attempt and pins the panel configuration. Runtime checks that each
+name still denotes the same device and inode with the expected type,
+owner and permissions. The open descriptors prevent inode reuse after
+unlink. They do not freeze the contents of a regular file.
+
+The x13 ran the [reservation tests](../../../crates/sophia-session/tests/support/linux_shell_request.rs)
+in a private temporary directory. All eleven passed in each of two
+builds. The Mini cross-built both with Rust 1.96.1. One used
+`native-session,native-pixel-pull`, the other
+`native-session,native-pixel-popout,experimental-linux-lock,experimental-linux-services`.
+Run the Session library tests filtered by `linux_shell_request` with
+`SOPHIA_T533_REQUIRE_PASSRIGHTS=1` and `--test-threads=1`. This requires
+a real byte-only listener.
+
+Each replacement after preparation kept the same owner and mode.
+Changing the shell listener, service reader or configuration rejected
+the panel request and left the menu request valid. Granting group
+write access also failed the check, even on the original inode.
+The comparison ended before channel handoff or process creation.
+No installed desktop, display or input device took part.
+
+After the regular-file check landed in `64ba1ef63`, the x13 passed
+all twelve tests in each profile on `7e8a7125f`. Selection rejected
+a directory before reservation and preserved the system's `NotFound`
+error for a missing file. Changing the operator's original symlink
+did not redirect the selected path. A directory or a new symlink at
+that resolved path failed both a new request and the final check of
+the existing request.
+
+### Outstanding launch checks
+
+The child mount setup must use the pins and verify the mounted objects.
+A final pathname check alone cannot protect the interval between that
+check and use. The first capture still follows bind. The child must
+connect from its own PID. Keep the exact `--serve` invocation, the authenticated
+launch relay and the pixel source as the sole launch companion. Reject
+reserved environment overrides and mixed companions before consuming
+the channel and again at spawn. No shell or service endpoint needs
+another inherited descriptor.
+
+Keep the existing execution gate, placement in the reserved cgroup,
+peer custody and source accounting through cancellation and reap.
+Test a fault stop separately from bounded normal logout. With a direct
+child there is no inner process to signal through the wrapper. The
+packaged pair still needs real sign-in, denial, restart, lock, unlock
+and empty-login checks against the Bubblewrap control.
+
 ## Native Linux metadata broker
 
 2026-12-30. The [broker comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-linux-metadata-broker)

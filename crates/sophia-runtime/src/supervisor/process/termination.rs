@@ -84,6 +84,30 @@ impl ProcessSupervisor {
                     message: error.to_string(),
                 });
         }
+        // A pull producer is its own peer. Faults end it immediately.
+        // Logout gives it the same TERM interval as a wrapped producer.
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-linux-shell"
+        ))]
+        if self.process == SupervisedProcessKind::Shell
+            && let ProcessHandle::LinuxDirect(_, pidfd) = &managed.child
+        {
+            use rustix::process::{Signal, pidfd_send_signal};
+            let signal = if inner_first {
+                Signal::KILL
+            } else {
+                Signal::TERM
+            };
+            return match pidfd_send_signal(pidfd, signal) {
+                Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+                Err(error) => Err(ProcessSupervisorError::WaitFailed {
+                    process: self.process,
+                    message: error.to_string(),
+                }),
+            };
+        }
         if self.spec.process_group {
             let pid =
                 rustix::process::Pid::from_raw(managed.child.id() as i32).ok_or_else(|| {

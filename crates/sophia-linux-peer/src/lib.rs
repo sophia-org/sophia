@@ -23,6 +23,13 @@ mod darwin_launch;
 mod exec_gate;
 #[cfg(all(target_os = "linux", feature = "experimental-linux-direct"))]
 mod single_process;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    target_pointer_width = "64",
+    feature = "experimental-linux-direct"
+))]
+pub use single_process::ApplicationRoot;
 #[cfg(all(target_os = "linux", feature = "experimental-linux-direct"))]
 pub use single_process::{SingleProcess, restrict_single_process_on_exec};
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]

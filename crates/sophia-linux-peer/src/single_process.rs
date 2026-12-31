@@ -8,11 +8,19 @@ use std::process::Command;
 mod filter;
 #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
 mod root;
+#[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
+pub use root::ApplicationRoot;
 
 /// The host view is selected by the supervisor. There is no generic
 /// mount list, extra environment or caller-supplied syscall policy.
 pub enum SingleProcess {
     WindowManager,
+    /// One pull producer. The service reader and config are never directories.
+    Shell {
+        socket: File,
+        reader: Option<File>,
+        config: Option<(std::path::PathBuf, File)>,
+    },
     MetadataBroker(File),
     OutputAuthority(File),
     LockProvider {
@@ -31,6 +39,7 @@ impl SingleProcess {
     pub fn libraries(&self) -> &'static [&'static str] {
         match self {
             Self::WindowManager => &["libc.so.6", "libm.so.6"],
+            Self::Shell { .. } => &["libc.so.6", "libgcc_s.so.1", "libm.so.6"],
             Self::OutputAuthority(_) | Self::LockProvider { .. } => &["libc.so.6"],
             _ => &["libc.so.6", "libgcc_s.so.1"],
         }
@@ -39,6 +48,7 @@ impl SingleProcess {
     pub fn executable(&self) -> &'static str {
         match self {
             Self::WindowManager => "/wm",
+            Self::Shell { .. } => "/shell",
             Self::MetadataBroker(_) => "/broker",
             Self::OutputAuthority(_) => "/output",
             Self::LockProvider { .. } => "/lock",
@@ -81,6 +91,8 @@ pub fn restrict_single_process_on_exec(
                     filter::directory(rules.as_raw_fd(), c"/sys/class/power_supply")?;
                 } else if matches!(profile, SingleProcess::LockProvider { .. }) {
                     filter::directory(rules.as_raw_fd(), c"/endpoints")?;
+                } else if matches!(profile, SingleProcess::Shell { .. }) {
+                    filter::descriptor_info(rules.as_raw_fd())?;
                 }
                 if libc::syscall(libc::SYS_landlock_restrict_self, rules.as_raw_fd(), 0) != 0 {
                     return Err(io::Error::last_os_error());

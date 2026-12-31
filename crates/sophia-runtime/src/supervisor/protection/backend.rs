@@ -4,6 +4,12 @@ use super::{BTreeSet, ProtectionDomainRole};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProtectionBackendKind {
     Bubblewrap,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-linux-shell"
+    ))]
+    LinuxShell,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     LinuxWmProbe,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]

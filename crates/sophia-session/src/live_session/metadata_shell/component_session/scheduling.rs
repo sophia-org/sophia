@@ -38,6 +38,37 @@ fn retry_delay(attempts: u32) -> Duration {
 }
 
 impl ShellComponentSession {
+    #[cfg(all(
+        feature = "experimental-linux-shell",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(in crate::live_session) fn select_direct_shell(&mut self) {
+        self.direct_shell = true;
+    }
+
+    /// Project the selected plan for a private comparison before startup.
+    /// No caller-provided executable, endpoint or service grant.
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    fn linux_request(
+        &self,
+        key: ComponentConnectionKey,
+    ) -> Result<super::super::component_launch::linux::ShellRequest<'_>> {
+        if !self.available || self.stopping || self.revoked.len() != 0 {
+            return Err("component presentation unavailable or cleanup retained".into());
+        }
+        let plan = self
+            .plans
+            .get(key.slot)
+            .ok_or("unknown component selection")?;
+        plan.linux_request(&self.processes, key, self.policy)
+    }
+
     pub fn start(&mut self, slot: usize) -> Result<ComponentConnectionKey> {
         if !self.available || self.stopping || self.revoked.len() != 0 {
             return Err("component presentation unavailable or cleanup retained".into());
@@ -56,6 +87,21 @@ impl ShellComponentSession {
         let plan = self.plans.get(slot).ok_or("unknown component selection")?;
         if !plan.gpu.available() {
             return Err("direct shell GPU access has no admitted render device".into());
+        }
+        #[cfg(all(
+            feature = "experimental-linux-shell",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if self.direct_shell {
+            if self.pilot.is_some() {
+                return Err("a direct shell cannot substitute a rehearsal program".into());
+            }
+            let result = self.processes.start_linux_shell(slot, plan, self.policy);
+            if let Ok(key) = result {
+                self.launch_evidence[slot] = Some((key, None));
+            }
+            return self.finish_start(slot, previous, result);
         }
         #[cfg(feature = "experimental-panel-transfer")]
         let program = self
@@ -132,6 +178,15 @@ impl ShellComponentSession {
         if let Some(pilot) = &mut self.pilot {
             pilot.started(slot, result.as_ref().ok().copied(), Instant::now());
         }
+        self.finish_start(slot, previous, result)
+    }
+
+    fn finish_start(
+        &mut self,
+        slot: usize,
+        previous: Option<ComponentConnectionKey>,
+        result: std::result::Result<ComponentConnectionKey, String>,
+    ) -> Result<ComponentConnectionKey> {
         match result {
             Ok(key) => Ok(key),
             Err(error) => {
