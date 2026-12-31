@@ -28,7 +28,9 @@ version 1 and has no component commands. Any other error is an error: the
 client does not fall back, and it never repeats a request in the other
 version. Neither side negotiates.
 
-A connection uses one version. Reading either `api` commits to nothing. The
+A connection uses one version. Reading either `api` commits to nothing, and
+neither do the root's other files, `profile`, `agent` and `agent-log`, which
+belong to no command grammar. The
 first successful open of any other file fixes the version, and an open of a
 file of the other set then fails. The choice lasts for the connection, across
 a new `Tversion` and a reattach. A connection therefore has one catalog, one
@@ -103,14 +105,17 @@ snapshot held for it:
 
 - for `policy` and `session`, the version 1 generation, which is also what
   the WM is asked about;
-- for `component`, that component's exact launch and list version. A name
+- for `component`, that component's exact connection and list version. A
+  component that reconnects publishes a new list, with or without a relaunch. A name
   that left the list and came back is a new version, and the invoke is stale.
 
 One component can therefore never make `logout`, a WM action or another
 component's command stale.
 
 **What a component command depends on.** A live Session and that
-component's bar, presented and eligible. It does not depend on the WM, and
+component's presented surface. In shell revision 21 only a bar advertises
+openings, so the catalog holds at most 8 component rows from one component.
+The bounds above leave room for the other roles. It does not depend on the WM, and
 is served while the WM is absent, being replaced or stopped.
 
 ## Invoking a component command
@@ -127,19 +132,26 @@ still be cancelled cleanly. After it, an answer that does not arrive is an
 uncertain outcome. Nothing is replayed, and custody that is not settled is
 not released.
 
-Session checks in this order, and the first that applies gives the outcome.
+The service ends a queued command as `timed-out` by itself when its
+deadline passes or the caller cancels, at any time before the claim and
+whatever the order below would have said. The order covers a request that
+Session comes to dispatch. The first row that applies gives the outcome.
+
+Session reserves the pending place and the queue credit for the request
+before it claims, so that nothing is withdrawn for a request that cannot be
+sent.
 
 | Order | Condition | Outcome | DETAIL |
 | --- | --- | --- | --- |
 | 1 | The caller has no control grant | `denied` | empty |
-| 2 | The component was relaunched or its list changed since the snapshot | `stale` | empty |
-| 3 | The session is stopping | `unavailable` | `stopping` |
-| 4 | The session is locked | `unavailable` | `locked` |
-| 5 | The component's grant was revoked | `unavailable` | `revoked` |
-| 6 | The bar has nothing presented | `unavailable` | `absent` |
-| 7 | The launcher is open | `unavailable` | `launcher` |
-| 8 | An opening request is pending for the component, or its ledger is full | `overloaded` | empty |
-| 9 | The command deadline passed, or the caller cancelled, before the claim | `timed-out` | empty |
+| 2 | GENERATION is not the connection's snapshot, or the component reconnected or its list changed since | `stale` | empty |
+| 3 | The identity and opening were not a row of the snapshot | `unavailable` | `unknown` |
+| 4 | The session is stopping | `unavailable` | `stopping` |
+| 5 | The session is locked | `unavailable` | `locked` |
+| 6 | The component's grant was revoked | `unavailable` | `revoked` |
+| 7 | The bar has nothing presented | `unavailable` | `absent` |
+| 8 | The launcher is open | `unavailable` | `launcher` |
+| 9 | An opening request is pending for the component, or no place or credit can be reserved | `overloaded` | empty |
 | — | Claimed. Another component's popout, if open, is withdrawn. The request is sent. | | |
 | 10 | The component acknowledged it as consumed | `completed` | empty |
 | 11 | The component acknowledged it as stale | `unavailable` | `declined` |

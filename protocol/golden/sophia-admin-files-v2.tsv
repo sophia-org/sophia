@@ -45,10 +45,16 @@ case	without-wm	invoke of a component row while the WM is being replaced	served 
 case	deadline-after-claim	the command deadline passes after the claim, while another popout is being withdrawn	indeterminate
 case	revoked	the component's grant was revoked, list unchanged	unavailable revoked
 case	stopping	invoke while the session is stopping	unavailable stopping
-case	locked-and-stale	locked, and the list changed since the snapshot	stale; order 2 comes before order 4
+case	locked-and-stale	locked, and the list changed since the snapshot	stale; order 2 comes before order 5
 case	name-reused	a name left the list and returned before the invoke	stale
-case	other-component-replaces	the dock replaces its list, then a bar row from the older snapshot is invoked	served, not stale
+case	other-component-replaces	a later revision with two advertising components: one replaces its list, then a row of the other from the older snapshot is invoked	served, not stale; not reachable at shell revision 21, where only a bar advertises
 case	error-is-not-absence	v2/api fails with an error other than absence	the client reports it and does not use version 1
 case	no-replay	an invoke ends as indeterminate	the client does not repeat it in either version
 case	version-across-reattach	a connection fixed to version 2 sends Tversion and attaches again	still version 2; an open of the version 1 commands fails
 case	cli-spelling	sophia msg component bar/calendar	writes v2 invoke with tokens bar and 8:calendar
+case	never-in-snapshot	a well-formed invoke for bar and an opening that the snapshot never held	unavailable unknown
+case	wrong-generation	an invoke whose GENERATION is not the connection's snapshot	stale
+case	deadline-wins-over-order	the deadline passes for a queued command that would have been stale or locked	timed-out
+case	no-credit-before-claim	another component's popout is open and no queue credit is free	overloaded; the other popout stays
+case	reconnect-without-relaunch	the bar reconnects on the same process and publishes the same names, then an older row is invoked	stale
+case	neutral-files	a connection reads profile and agent, then opens v2/commands	accepted
