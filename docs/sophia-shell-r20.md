@@ -409,7 +409,9 @@ The reserved word at offset 44 of a target row becomes `pointer_flags`.
 | `DRAG_X`, `DRAG_Y` | `drag_granted`, and `PRESS` on the same row | `PointerDrag` |
 
 A flag whose permission is denied makes the commit malformed. Session does
-not ignore it. A row sets step flags or drag flags, not both.
+not ignore it. A row may set both step and drag flags. It still needs
+`PRESS`, `press_granted` and `drag_granted`. The axes are independent.
+For example, a horizontal track can accept vertical wheel steps.
 
 A row with a drag flag is a drag target. It receives a press, values and one
 end, and no `Action` of any kind, including kind 4 for the secondary button.
@@ -618,9 +620,20 @@ vertical and a horizontal count, each from -16 to 16, not both zero. It
 carries no raw delta. Movement while one is outstanding stays in a count
 bounded at 16 for each axis.
 
-During a press, only steps on the pressed target are eligible, subject
-to the usual checks. Drop steps over any other target immediately. They
-never accumulate or move to the pressed target.
+During a press on a target without a drag flag, only steps on that
+target are eligible, subject to the usual checks. Drop steps over any
+other target immediately. They never accumulate or move to the pressed
+target.
+
+On admission of a drag press, discard the unsent step count. Drop all
+wheel input during the drag, including steps over its own track. Never
+replay those steps. A refused press leaves the count alone.
+
+A step record already sent still needs its own acknowledgement. It
+cannot block a drag. Its acknowledgement during capture cannot flush any
+steps. After the drag ends, count only fresh wheel input. If the earlier
+record is still outstanding, the fresh count waits for its acknowledgement
+as usual.
 
 The count belongs to one target and its presentation. Session discards
 it when the pointer leaves the target, when the target changes (including
