@@ -3,6 +3,7 @@ use super::*;
 
 impl PullPanel {
     /// This process stands in for the supervised producer.
+    #[cfg(feature = "native-pixel-pull")]
     pub(crate) fn local_peer(&mut self) {
         let custody = crate::LaunchCustody::of_this_process();
         self.peer = Some((std::process::id(), custody));

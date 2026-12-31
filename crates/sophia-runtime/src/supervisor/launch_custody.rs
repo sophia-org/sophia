@@ -44,7 +44,12 @@ impl LaunchCustody {
     }
 
     /// Supplied custody of this test process. It never exits under the test.
-    #[cfg(test)]
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
     pub(crate) fn of_this_process() -> Self {
         let handle = || {
             let me = rustix::process::getpid();

@@ -33,6 +33,16 @@ const OUTPUT: HeadlessOutput = HeadlessOutput {
     scale: 1,
 };
 
+/// Another connected output, listed first. The menu never opens there.
+const NEIGHBOUR: HeadlessOutput = HeadlessOutput {
+    id: OutputId::from_raw(2),
+    size: Size {
+        width: 1024,
+        height: 768,
+    },
+    scale: 1,
+};
+
 #[derive(Clone, Copy)]
 enum Launch {
     Wrapped,
@@ -54,6 +64,7 @@ struct Desktop {
     launch: component_launch::ShellComponentLaunch,
     catalog: ComponentCatalog,
     launches: SessionLaunchQueue,
+    outputs: Vec<HeadlessOutput>,
     display: SessionContentFixture,
     scene: LiveProductionCpuScene,
     root: PathBuf,
@@ -191,7 +202,8 @@ impl Desktop {
             launch: component_launch::ShellComponentLaunch::new(menu, None, None).unwrap(),
             catalog,
             launches,
-            display: SessionContentFixture::new(&[OUTPUT]).unwrap(),
+            outputs: vec![NEIGHBOUR, OUTPUT],
+            display: SessionContentFixture::new(&[NEIGHBOUR, OUTPUT]).unwrap(),
             scene: LiveProductionCpuScene::new(OUTPUT.size),
             root,
         }
@@ -284,15 +296,9 @@ impl Desktop {
             .reconcile_connections(&[menu.key.grant], &mut self.launches)
             .unwrap();
         catalog.settle_open_request(display.runtime(), ComponentPresentation::Active);
-        let bounds = [(
-            OUTPUT.id,
-            Rect {
-                x: 0,
-                y: 0,
-                width: OUTPUT.size.width,
-                height: OUTPUT.size.height,
-            },
-        )];
+        let outputs = &self.outputs;
+        let bounds = crate::live_session::wm_output_bounds(outputs);
+        let root = crate::live_session::wm_root_bounds(&bounds).unwrap();
         let scene = &self.scene;
         let mut stage = "publish";
         self.owner
@@ -316,9 +322,9 @@ impl Desktop {
                     display.runtime_mut(),
                     scene,
                     None,
-                    &[OUTPUT],
+                    outputs,
                     &bounds,
-                    bounds[0].1,
+                    root,
                     &mut stage,
                 )?;
                 menu.presented += waiting - content.content.pending.len();
@@ -531,7 +537,9 @@ fn direct_pull_menu_opens_draws_and_exits() {
 fn exercise_menu(launch: Launch) {
     let mut desktop = Desktop::new(launch);
     let mut expected = None;
-    for (name, openings) in [("p1", 2), ("p2", 1)] {
+    // The first process has a second output beside its own, the next does not.
+    for (name, openings, outputs) in [("p1", 2, vec![NEIGHBOUR, OUTPUT]), ("p2", 1, vec![OUTPUT])] {
+        desktop.outputs = outputs;
         let mut menu = desktop.start(launch);
         let mut process = None;
         for opening in 1..=openings {
