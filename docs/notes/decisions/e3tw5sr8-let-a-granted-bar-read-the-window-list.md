@@ -2,44 +2,38 @@
 id: e3tw5sr8
 date: 2026-12-31
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, metadata, privacy]
 ---
 # Let a granted bar read the window list
 
 ## Context
 
-A bar that draws its own pixels cannot show which windows are open. A
-taskbar, a window list and the title of the focused window all need that.
-Source and contract references are to `d7aec6cc7`.
+A retained bar needs an authorized source of windows for a taskbar. A bar
+that shows only the focused label needs much less information. Source and
+contract references are to `d7aec6cc7`.
 
-**No feed lists the windows.** The
-[descriptor profile](../../sophia-shell-descriptors.md) has two nearby
-things, and neither is a window list.
+The [descriptor profile](../../sophia-shell-descriptors.md) has two related
+features. Neither covers every window.
 
-- `Tabs` holds the tab groups that the WM put in its projection. A window
-  the WM did not group is not in it, and a WM that sends no groups gives an
-  empty object. Groups also follow rules that a list must not: an output with
-  a fullscreen window has none, and a minimized member is refused. Its flow
-  runs from Session to the shell and back as a candidate that Engine draws.
-  Its owner holds one snapshot, one candidate and one activation for one
-  connection, so it cannot serve a second reader as it is.
-- The switcher asks for a candidate over every surface that policy manages
-  in the layout, with the broker's label, trust, attention and action token
-  for each. It is built on request for the descriptor role and is not
-  published as an object. It also misses windows: the layout holds only what
-  the WM placed, so a minimized window, and one the WM placed on no output,
-  are absent from it and cannot be focused through it.
-- The policy scene, the snapshot that Session gives the WM, has every
-  surface with its kind, its current output if it has one and whether it is
-  minimized. It is built from planning and authority facts and not from the
-  layout. This is the set a taskbar wants.
+- `Tabs` contains only the WM's tab groups. An output with a fullscreen
+  window has no groups. A member cannot remain minimized. The shell
+  returns a candidate that Engine draws. Session holds a single snapshot,
+  candidate and activation for that connection.
+- The switcher requests a candidate for the policy-managed surfaces in
+  the layout. Only placed windows appear there. A minimized window and a
+  window the WM placed on no output are both absent.
 
-Both use one entry layout of 196 bytes. Session assigns the `descriptor`
-role before negotiation, to a sole component that cannot be mixed with
-content components. On an ordinary content bar the descriptor bit is inert.
+The two descriptor features use a 196-byte entry. Session assigns the
+descriptor role to a sole component before negotiation. It cannot run
+beside content components. On a content bar the descriptor bit is inert.
 
-**What is disclosed is the broker's choice.** The
+Session also has a policy scene. The snapshot it gives the WM comes from
+planning and authority facts. It includes managed surfaces even when the
+WM has placed them on no output. The bar can receive a projection of that
+scene without learning the surface identities.
+
+**The broker sets a ceiling.** The
 [metadata broker](../../sophia-broker-files.md) holds a rule for each window:
 `None`, `ClassOnly` or `Full`. Session applies the broker's rules and
 descriptors, and raw application metadata has no route to the WM or a shell.
@@ -51,22 +45,18 @@ under `focused-label "class"` on that component. It exists at revision 10
 and is reserved at revision 14. t043 is the deferred task to offer it with a
 choice of class, title or nothing.
 
-**The retained bar has neither.** Revisions 19 to 21 carry the WM's
-[indicators](../../sophia-indicator-descriptor.md), which is how a bar draws
-workspaces. That contract keeps identity out on purpose: "a taskbar needs
-window titles and icons; those come from the metadata broker under separate
-authorization."
+Revision 19 and the drafts of revisions 20 and 21 describe
+[indicators](../../sophia-indicator-descriptor.md) for workspaces.
+They deliberately exclude window identities. A taskbar needs a separate
+grant for those facts.
 
 ## Decision
 
 ### 1. A grant on the component
 
-The profile may grant a bar the window list, with one of three settings:
-`none`, `class` or `title`. The default is `none`. The grant is per
-component and can be revoked without ending the component's surfaces.
-
-In this stage it applies to the retained bar. A dock or an edge provider can
-receive the same grant once it has a content profile of its own.
+A retained bar's profile can select `none`, `class` or `title`. The default
+is `none`. The grant is per component and can be revoked without ending
+the bar's surfaces. This decision covers only the retained bar.
 
 ### 2. A new read-only object from the policy scene
 
@@ -78,9 +68,14 @@ for a window that has no current output, and a bar must accept that. The
 slots, the recipient epoch and the labels are this bar's own. The object is
 read-only. The bar submits no candidate for it and holds no credit for it.
 
-A window with no current broker entry is listed with no label and no token,
-so it can be shown and cannot be raised. One such window never holds the
-whole object back.
+Keep a window in the list even when the broker has no current entry.
+Give it a local slot and generation, no label, unknown trust, no reported
+attention and no action. It cannot be raised. Other rows remain usable.
+Use the same absence of action if there is no current activation grant.
+All fields of an absent action are zero together. A present action must
+match the row, its generation, the broker issuer and this recipient. The
+existing descriptor decoder requires a nonzero token, so the new object
+needs its own validation.
 
 It is an optional extension of a later shell revision. The
 [allocation ledger](../../../protocol/sophia-shell-allocations.md) assigns
@@ -109,42 +104,48 @@ The broker's files have no separate class under a `Full` rule. A bar granted
 whose broker discloses titles gets an unlabelled bar unless the bar is
 granted `title`.
 
-A label that the shell text rule refuses is dropped, so that a window title
-can never end the bar's connection. An entry with an absent label is still
-listed, so the bar can draw a place for the window and the user can raise
-it. An absent label does not say why.
+Drop text the shell text rule refuses. A withheld or invalid label does
+not explain its absence. The row remains visible and can still be used
+when it carries a valid action.
 
-**What a bar learns without any label.** How many windows each output has,
-which is focused and which are minimized, and the trust and attention level
-of each. The grant is what permits that, at `class` as at `title`.
+Even without labels the list reveals window counts, output assignment,
+focus, minimization and, where available, trust and attention. Granting
+either `class` or `title` permits that disclosure.
 
-### 4. One request, tied to a click
+### 4. One click on a presented row
 
-Today nothing lets a bar send an entry's token. The bar gets a new request,
-on the pattern of indicator activation. It names a row's token and the
-`event_id` of an `Action` of kind 1 on one of the bar's own targets, in the
-bar or in its popout. Each such `Action` serves one request, and only before
-its acknowledgement deadline. A bar therefore cannot raise a window without
-a click from the user.
+When presenting a target in the bar or its popout, the component binds
+that target to one row of the current object. Session retains this binding
+with the presented target. The new request names the row's action token
+and the `event_id` of a kind 1 `Action` for that target. The action must
+still await acknowledgement on the same connection, before its deadline.
+It authorizes one attempt. An unrelated click, a target rebound to a
+different row, or a token substituted after the click cannot authorize it.
 
-Session resolves the token with the broker, checks the window against the
-policy scene and queues the existing focus request. It does not use the
-layout check that guards a pointer click on a stale window, and that check
-is not loosened. Whether a minimized window is restored is the WM's choice.
+At admission Session checks the live grant, object generation, row and
+presented binding, resolves the token with the current broker and checks
+membership in the policy scene. It can then queue a focus request to the
+WM. Preserve the layer check for ordinary pointer focus. The WM decides
+whether to restore a minimized window. An admitted request promises no
+focus change. The bar learns only whether the request was taken or stale
+and gains no ability to close, move or resize a window.
 
-The bar cannot close, move or resize a window, and it learns only whether
-the request was taken or was stale.
+Lock ends outstanding activation authority and stops publication. Serve
+no more list bytes or requests under cover. After applied unlock, require
+a fresh snapshot and a fresh click. Never replay an old request. Revoking
+the grant withdraws the object and invalidates reads and actions without
+ending the surfaces. A lower disclosure ceiling clears obsolete labels
+and invalidates the old snapshot before any new read. A broker restart
+invalidates its tokens. No withdrawal can erase bytes already delivered.
 
 ### 5. The focused window
 
-The focused flag follows each output's committed focus and is not set for a
-window that cannot take input, as the focused label does today. With that,
-the object gives the retained bar what t043 asks for.
-
-Two rules of the existing focused label differ from this record and have to
-be settled in the contract: it defaults to class once granted, and it treats
-withdrawal as the end of the connection. This record proposes a default of
-`none` and revocation that leaves the surfaces alone.
+Use committed per-output focus. Clear the flag when the window can no
+longer take input. The [focused label](../plans/queue-14-native-wm-and-shell-product.md#t043)
+remains independent. Its reader receives at most one read-only label per
+output, with no list, identity, trust or action. An operator can grant
+that label without granting a window list. This decision neither changes
+the focused label's defaults nor completes t043.
 
 ### 6. Limits of this decision
 
@@ -166,63 +167,57 @@ withdrawal as the end of the connection. This record proposes a default of
 - **Serve the bar the `Tabs` object.** Rejected after review. It lists the
   WM's tab groups and not the windows, loses windows that are fullscreen or
   minimized, and its owner serves one connection.
-- **A wholly new entry layout.** Rejected. The descriptor entry already has
-  redaction, trust, attention and a scoped token, and both SDKs decode it.
+- **Copy the descriptor entry unchanged.** Rejected. Reuse its disclosure
+  rules and checked fields, with an explicit form for a row that carries
+  no action.
+
 - **Grant the class to every bar.** Rejected. Which applications are open is
   private, and a third-party bar should have to be told it may know.
 
-## Choices for niltempus
+## Acceptance
 
-**A. The default.** Recommended: `none`. A bar shows no windows until the
-profile says it may.
+On 2026-12-31 niltempus approved the following choices subject to the
+integration lead's review. The lead reviewed the corrections and agreed
+on the same day. The original suggestion to close t043 was withdrawn.
 
-**B. Whether titles can be granted at all.** Recommended: yes, as a setting
-the profile must name. A title can hold a document name, a site or a
-recipient. Without it a taskbar shows application classes at best, and no
-text at all for a window whose broker rule is `Full`.
+- **A.** Default to `none`. A bar sees no window list without a grant.
+- **B.** Allow titles only with an explicit `title` setting, subject to
+  the broker's rule for each window.
+- **C.** Keep rows whose labels are withheld. Missing tokens prevent
+  activation without hiding the window.
+- **D.** Keep t043 independent of the window list.
+- **E.** Require a fresh click on the corresponding presented row for
+  each request to raise a window.
 
-**C. Windows whose label is withheld.** Recommended: listed without a label.
-The other course hides them, and then a window can exist that the bar cannot
-show or raise.
-
-**D. t043.** Recommended: count it as met by this object on the retained
-bar, once the focused flag is defined as above.
-
-**E. A click for every activation.** Recommended: yes. A bar may raise a
-window only in answer to a click on itself.
+This accepts the design. [t542](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t542)
+tracks the contract, implementation and evidence. No wire number is assigned.
 
 ## Consequences
 
-Tests required before this is complete:
+Before completion, show all of the following.
 
-- a bar without the grant has no object and a walk to it is refused;
-- each row of the table in section 3;
-- a window whose rule changes from `Full` to `None` loses its label in the
-  next object, and the bar keeps no newer text;
-- revocation while the bar shows a list, and no object after it;
-- a request with a token from an older object, from another connection,
-  after revocation and with no fresh click, each refused;
-- a fullscreen window, a minimized one, one in no tab group and one on no
-  output are listed, and each can be asked for;
-- a window with no broker entry is listed without a token and the rest of
-  the object is published;
-- the same `Action` named in two requests, refused the second time, and one
-  named after its deadline;
-- a title that the text rule refuses is dropped and the connection stays;
-- the focused flag follows a focus change and is absent for a window that
-  cannot take input;
-- the object's own bounds;
-- a bar in each SDK draws a list and raises a window.
+- A bar without the grant cannot walk to the object. A focused-label
+  grant alone discloses no list.
+- Exercise every row of the table in section 3. A change from `Full` to
+  `None` prevents further reads of the old text even by a stalled reader.
+  Invalid text is dropped without losing the connection.
+- Lock and grant withdrawal stop reads and requests. Unlock restores only
+  a fresh publication for a still-granted bar. A connected bar survives
+  revocation, and a broker restart cannot revive an old token.
+- Include fullscreen, minimized, ungrouped and unplaced windows. Admit a
+  focus request for each with a valid token. Keep the other rows usable
+  when one lacks a broker entry. Reject a partially populated action.
+- Reject clicks on another row, targets rebound since the click, repeated,
+  cancelled, acknowledged and late actions, and tokens from an old object
+  or a different connection. Exercise clicks in both bar and popout.
+- Follow committed focus and clear the flag on loss of input eligibility.
+- Check the object's bounds. Have independent C and Rust clients draw a
+  list and request focus, and distinguish admission from the WM's response.
 
-Not determined: the object's bounds and how its snapshot is charged to a
-bar; how often it is republished while titles change; what each WM does
-with a focus request for a minimized window; and where icons come from.
-
-The switcher, which reads the layout, cannot show a minimized window today.
-That is present behaviour and a separate question.
-
-Reviewed twice against the source on 2026-12-31. The first draft proposed
-the `Tabs` object and the second the switcher's source. Each loses windows. Nothing was run.
+The contract must still set bounds, a snapshot budget and a publication
+rate for changing titles. Each WM's response to a focus request needs
+testing. The switcher's handling of minimized windows is a separate
+question. No implementation or runtime test accompanied this decision.
 
 ## Connections
 

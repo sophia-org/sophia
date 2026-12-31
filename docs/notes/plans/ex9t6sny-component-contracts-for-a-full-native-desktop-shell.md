@@ -31,6 +31,9 @@ critical path, on the ground that Sophia needs them for any full shell.
 The plan is complete when a native client can do all nine without a private
 protocol, a toolkit type on the wire or a wider sandbox than its grants name.
 
+[Window lists](#t542) were requested separately on 2026-12-31. They
+share the rules below and leave the original nine exits unchanged.
+
 These rules bind every task here:
 
 - Contracts stay generic. No task names a toolkit or a shell, and none adds a
@@ -39,6 +42,8 @@ These rules bind every task here:
   with an independent C client and a Rust client reading the same records.
 - Every grant is denied by default and revocable. A component learns nothing
   about another component, an application or the desktop outside its surface.
+  For [t542](#t542), the exception is limited to the window facts that the
+  profile explicitly grants and the broker allows.
 - Lom is the existing consumer. A minimal independent probe is enough to prove
   a contract. No task requires a new shell.
 
@@ -298,6 +303,31 @@ contract states the bounds on senders and live notices, what a presenter
 learns about the sender, and what happens with no presenter. History and
 do-not-disturb stay client features unless a contract is needed for them.
 
+### t542
+
+**A window list for a granted bar.** The
+[decision](../decisions/e3tw5sr8-let-a-granted-bar-read-the-window-list.md)
+was accepted on 2026-12-31. Session projects eligible top-level windows
+and dialogs from the policy scene, including minimized and unplaced
+windows. The broker and the component grant both limit disclosure.
+Only a fresh click bound to the corresponding presented row can request
+focus. The WM chooses whether to restore a minimized window.
+
+Keep [t043](queue-14-native-wm-and-shell-product.md#t043) independent. A
+bar showing just the focused label needs no list, trust or activation.
+
+First test a minimized dialog and an unplaced top-level window with one
+broker entry missing. Both rows must appear, only the authorized one may
+request focus, and its click must fail on the other row.
+
+**Exit.** Specify bounds, publication rate, read lifetime and budget.
+Deliver the contract, layout, fixtures and both SDKs together. Exercise
+the decision's disclosure table, lock, revocation, broker restart,
+stale snapshots and action checks. Show independent C and Rust clients
+reading the list and requesting focus against a live Session. Record
+what the WM actually did and verify the focused-label grant alone
+cannot open the list.
+
 ## Held for release acceptance
 
 niltempus decided on 2026-12-31 that these are checked in one sitting at the
@@ -323,8 +353,9 @@ different bar on each screen.
 
 The [services role](../../sophia-service-files.md) supplies host facts and is
 tracked under t110. Bluetooth, brightness, media and a tray follow there and
-are not repeated here. Background surfaces remain t049, the focused label and
-a window feed t043, and idle observation the deferred part of t110.
+are not repeated here. Background surfaces remain t049. The focused label is
+t043, the window list is [t542](#t542), and idle observation remains
+part of t110.
 
 The [concept note](../concepts/uy81of9i-separate-shell-processes-stay-consistent-by-sharing-modules-and-session-facts.md)
 gives the reason for one process for each role. [todo.md](../../../todo.md)
