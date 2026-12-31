@@ -142,8 +142,10 @@ fn two_outputs_load_in_order_and_the_final_install_alone_wakes_an_idle_desktop()
         assert!(
             active
                 .bytes()
-                .chunks_exact(4)
-                .all(|p| p == [5, 4, red, 255])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| *p == [5, 4, red, 255])
         );
     }
     assert_eq!(owner.budget.used(), 8 + 4 * (64 * 32 + 32 * 32));

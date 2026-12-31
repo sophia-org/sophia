@@ -71,7 +71,7 @@ fn debit_precedes_storage_and_only_exact_opaque_images_can_finish() {
         assert_eq!(budget.used(), BYTES);
         assert!(LiveBackgroundImage::solid(&budget, RGB).is_err());
         let mut bytes = vec![0; len as usize];
-        for pixel in bytes.chunks_exact_mut(4) {
+        for pixel in bytes.as_chunks_mut::<4>().0 {
             pixel[3] = 255;
         }
         *bytes.last_mut().unwrap() = alpha;
@@ -236,7 +236,9 @@ fn solid_is_output_local_and_lock_omits_every_background() {
         frame
             .frame
             .bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|pixel| pixel[..3] == [10, 20, 30])
     );
     let snapshot = output_composition::OutputCompositionSnapshot::capture(&runtime);
