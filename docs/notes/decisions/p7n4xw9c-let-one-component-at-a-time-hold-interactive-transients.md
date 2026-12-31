@@ -54,6 +54,15 @@ also started by Session and follow the launcher's row.
 A refusal says only that the allocation is unavailable. It does not say why or
 name another component. Existing limits on popouts within one component stay.
 
+### Pointer state when one opens
+
+Opening a popout ends hover on everything outside it. It cancels a press or
+drag held in another component. A press held on an unchanged target of the
+popout's own component continues, as it does today. Opening the launcher ends
+hover and cancels a press or drag in every other component. The
+pointer records for this belong to
+[t535](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535).
+
 ### Closing a popout
 
 | Event | Result |
@@ -124,6 +133,8 @@ Tests required before this is complete:
 - the launcher opened over a popout, and the popout absent after it closes;
 - a popout requested while the launcher or another component's popout is open;
 - two components able to own popouts, with presses on each;
+- a press held in another component and one held on the bar when the bar's
+  popout opens;
 - an owner that has stopped answering, for a press, a launcher opening and a
   lock;
 - a withdrawal deferred by a busy renderer, with the component still running;

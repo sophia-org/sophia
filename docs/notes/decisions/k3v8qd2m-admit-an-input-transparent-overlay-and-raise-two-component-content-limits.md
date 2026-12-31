@@ -57,7 +57,7 @@ never takes part in input.
 | Reservation | None. |
 | Order | Above the bar and its popout, in the bar's existing layer. The dock, an edge provider and the launcher stay above it. |
 | Input | None, as defined below. |
-| Lifetime | Session withdraws it five seconds after the last presented change to its picture. The component may withdraw it sooner. |
+| Lifetime | Session withdraws it a set time after the last presented change to its picture. The profile sets the time from 1 to 10 seconds, 5 by default. The component may withdraw it sooner. |
 | Lock | A lock withdraws it. A request during a lock is refused. Unlock does not bring it back. |
 
 **No input is Engine's rule, not a promise by the client.** Engine leaves the
@@ -70,8 +70,9 @@ held on an unchanged target.
 **It needs the bar.** The frame stream belongs to the bar and every commit
 names the whole scene. If the bar's allocation ends, so does the overlay.
 
-**Session ends it if the owner hangs.** The five seconds need no
-acknowledgement. The invalidated allocation is the only notice. The deadline
+**Session ends it if the owner hangs.** The deadline needs no
+acknowledgement. Its default and range are a judgment about how long a brief
+display is useful, not a measurement, so the profile can change the value. The invalidated allocation is the only notice. The deadline
 protects against a stuck client. It does not stop a granted component from
 repainting to stay visible, which it can already do with a popout. Revoking
 the grant does.
@@ -178,6 +179,7 @@ Tests required before this is complete:
 - a refused overlay leaves the bar and popout updating, and a refused popout
   leaves the bar and overlay updating;
 - the owner stops while its overlay is shown, and Session withdraws it;
+- a lifetime of 1 and 10 seconds is accepted, and 0 and 11 are refused;
 - a lock while it is shown, a request during the lock, and unlock;
 - output loss and revoked permission while it is shown;
 - a component without the permission is refused.
