@@ -4,12 +4,14 @@
 use crate::BinaryCodecError;
 
 mod battery;
+mod content;
 mod control;
 mod network;
 mod power;
 mod system;
 mod volume;
 pub use battery::*;
+pub use content::*;
 pub use control::*;
 pub use network::*;
 pub use power::*;
@@ -18,9 +20,11 @@ pub use volume::*;
 
 /// The newest revision with a layout. Revision 1 has only `system`, revision 2
 /// adds `battery`, revision 3 adds `volume` and its actions, revision 4 adds
-/// `network`, and revision 5 adds `session` and `power`.
-pub const SERVICE_FILE_REVISION: u16 = 5;
+/// `network`, revision 5 adds `session` and `power`, and revision 6 adds `theme`
+/// and `settings`.
+pub const SERVICE_FILE_REVISION: u16 = 6;
 pub const SERVICE_FILE_HEADER_BYTES: usize = 32;
+/// For every record except `theme` and `settings`.
 pub const SERVICE_FILE_MAX_RECORD_BYTES: usize = 1024;
 pub const SERVICE_FILE_JOURNAL_RECORDS: u32 = 64;
 pub const SERVICE_FILE_JOURNAL_BYTES: u32 = 4096;
@@ -58,6 +62,8 @@ pub enum ServiceFileKind {
     Network = 5,
     Session = 6,
     Power = 7,
+    Theme = 8,
+    Settings = 9,
     Negotiated = 16,
     Refused = 17,
     Submitted = 18,
@@ -88,6 +94,8 @@ impl ServiceFileKind {
             5 => Self::Network,
             6 => Self::Session,
             7 => Self::Power,
+            8 => Self::Theme,
+            9 => Self::Settings,
             16 => Self::Negotiated,
             17 => Self::Refused,
             18 => Self::Submitted,
@@ -110,6 +118,7 @@ impl ServiceFileKind {
         })
     }
 
+    /// The whole body, or for `theme` and `settings` the part before the contents.
     pub const fn body_bytes(self) -> usize {
         match self {
             Self::Negotiated | Self::Refused | Self::Negotiate => 8,
@@ -118,6 +127,7 @@ impl ServiceFileKind {
             Self::ObjectPublished | Self::Perform | Self::VolumeAction => 24,
             Self::Limits | Self::Battery | Self::BatterySnapshot => 32,
             Self::Session | Self::Power | Self::PowerSnapshot => 32,
+            Self::Theme | Self::Settings => SERVICE_FILE_CONTENT_PREFIX_BYTES,
             Self::Network | Self::NetworkSnapshot => 40,
             Self::System | Self::SystemSnapshot => 56,
             Self::Volume | Self::VolumeSnapshot => VOLUME_BODY_BYTES,
@@ -187,7 +197,14 @@ pub fn decode_service_file_record(
     };
     header.validate()?;
     let body = &bytes[SERVICE_FILE_HEADER_BYTES..];
-    require(body.len() == header.kind.body_bytes())?;
+    let fixed = header.kind.body_bytes();
+    let contents = match header.kind {
+        ServiceFileKind::Theme | ServiceFileKind::Settings if body.len() >= fixed => {
+            get(body, 16, 4) as usize
+        }
+        _ => 0,
+    };
+    require(contents <= SERVICE_FILE_MAX_CONTENT_BYTES && body.len() == fixed + contents)?;
     Ok((header, body))
 }
 
@@ -712,13 +729,23 @@ pub enum ServiceId {
     Session = 5,
     /// Needs revision 5.
     Power = 6,
+    /// Needs revision 6. The session's theme file, without a provider.
+    Theme = 7,
+    /// Needs revision 6. The component's own settings file, without a provider.
+    Settings = 8,
 }
 
 impl ServiceId {
+    /// Whether a provider supplies it. Session supplies the others itself.
+    pub const fn has_provider(self) -> bool {
+        !matches!(self, Self::Session | Self::Theme | Self::Settings)
+    }
+
     /// The oldest revision that has this service.
     pub const fn revision(self) -> u16 {
         match self {
             Self::Session | Self::Power => 5,
+            Self::Theme | Self::Settings => 6,
             earlier => earlier as u16,
         }
     }
@@ -731,6 +758,8 @@ impl ServiceId {
             Self::Network => ServiceFileKind::Network,
             Self::Session => ServiceFileKind::Session,
             Self::Power => ServiceFileKind::Power,
+            Self::Theme => ServiceFileKind::Theme,
+            Self::Settings => ServiceFileKind::Settings,
         }
     }
 }
@@ -808,7 +837,7 @@ pub fn encode_service_file_event(
             require((1..=SERVICE_FILE_REVISION).contains(&revision))?;
             let (profile, service) = match profile {
                 ServiceProfile::Provider(service) => {
-                    require(revision >= service.revision() && service != ServiceId::Session)?;
+                    require(revision >= service.revision() && service.has_provider())?;
                     (1, service as u64)
                 }
                 ServiceProfile::Reader => (2, 0),
@@ -912,6 +941,8 @@ pub fn decode_service_file_event(
                 5 => ServiceId::Network,
                 6 => ServiceId::Session,
                 7 => ServiceId::Power,
+                8 => ServiceId::Theme,
+                9 => ServiceId::Settings,
                 _ => return Err(invalid()),
             };
             require(generation != 0 && qid_path != 0)?;

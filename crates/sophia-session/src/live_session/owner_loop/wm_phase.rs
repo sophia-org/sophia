@@ -64,7 +64,10 @@
             let outcome = wm.reload_desktop_profile(config)?;
             profile_reload_requested = matches!(outcome, DesktopProfileReloadOutcome::Deferred);
             scripting.settle_reload(outcome, wm);
-            if !profile_reload_requested { scripting.note_agent_reload(config); }
+            if !profile_reload_requested {
+                scripting.note_agent_reload(config);
+                if let Some(files) = content_files.as_mut() { files.reload(); }
+            }
         }
         if wm_restart_requested {
             wm_restart_requested = false;

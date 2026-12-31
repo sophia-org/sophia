@@ -17,7 +17,9 @@ const fn interval(service: ServiceId) -> Duration {
         | ServiceId::Battery
         | ServiceId::Network
         | ServiceId::Session
-        | ServiceId::Power => Duration::from_millis(SERVICE_FILE_INTERVAL_MS as u64),
+        | ServiceId::Power
+        | ServiceId::Theme
+        | ServiceId::Settings => Duration::from_millis(SERVICE_FILE_INTERVAL_MS as u64),
         ServiceId::Volume => Duration::from_millis(100),
     }
 }
@@ -30,9 +32,12 @@ const fn silence(service: ServiceId) -> (Duration, Duration) {
             Duration::from_millis(SERVICE_FILE_SILENCE_MS as u64),
             Duration::from_secs(30),
         ),
-        ServiceId::Battery | ServiceId::Volume | ServiceId::Session | ServiceId::Power => {
-            (Duration::from_secs(30), Duration::from_secs(90))
-        }
+        ServiceId::Battery
+        | ServiceId::Volume
+        | ServiceId::Session
+        | ServiceId::Power
+        | ServiceId::Theme
+        | ServiceId::Settings => (Duration::from_secs(30), Duration::from_secs(90)),
     }
 }
 

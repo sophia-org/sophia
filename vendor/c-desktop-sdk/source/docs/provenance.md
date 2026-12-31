@@ -49,9 +49,9 @@ and `protocol/golden/sophia-shell-transfer-v1.tsv`. The copies in `spec/`
 and `spec/golden/` are unchanged. The hashes are in `spec/SHA256SUMS`.
 The opt-in revision 18 peer checks the four single-target examples.
 
-## Host services files v1, revision 5, 2026-12-30
+## Host services files v1, revision 6, 2026-12-30
 
-Signed Sophia revision `77511dcdeae6be41a32af502b92b84db69d9db8c` supplies
+Signed Sophia revision `acdc847e0b223fcdd5f92edc00d0916cceebc2de` supplies
 `docs/sophia-service-files.md`, `protocol/sophia-service-files-v1.kdl` and
 `protocol/golden/sophia-service-files-v1.records`. The copies in `spec/` and
 `spec/golden/` are byte for byte the same, and `spec/SHA256SUMS` checks them.
