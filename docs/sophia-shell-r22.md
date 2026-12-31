@@ -309,9 +309,8 @@ contract judges a record against a binding.
 Line 2 comes before the state of the output. An old generation is Stale
 whether its output is absent, is None, is still Retiring, or has returned
 and is waiting or Bound again, with the same output generation or another.
-From the moment input is revoked on a binding
-([below](#changes-to-the-outputs)), its generation is no longer Bound for
-this table.
+A generation stops being Bound for this table when its row is published as
+Retiring ([below](#changes-to-the-outputs)), and not before.
 
 A granted result repeats the binding generation. A rejected one carries the
 value the request named.
@@ -340,7 +339,8 @@ change of `OutputBindings`. It matches every row to a grant it holds and
 never infers a grant from a read. An offer names its target as today; its
 `topology` is that target's binding generation, and it must be painted in
 the source that the target's row names. An offer on any other source is
-refused. An offer whose `topology` is not a Bound generation is refused
+refused. Its `topology` is judged by [the order](#allocation): 0 or a generation
+never issued is malformed, and one that is Retiring or retired is refused
 with `ESTALE`, as a stale offer is today.
 
 ### Streams and credit
@@ -389,11 +389,11 @@ row and not its `output_generation`
 What changes is the row and the binding. For that binding alone, in this
 order:
 
-1. Session revokes input and new work at once. No fresh input begins on
-   the binding: no activation, hover, press, step or key lease. From this
-   point Session refuses every `AllocationRequest`, `FrameStreamOpen`,
-   `FrameCommit` and `SP1O` that names the binding, as the table below
-   says. An Opening pending on the binding, or acknowledged as consumed
+1. Session revokes input at once. No fresh input begins on the binding: no
+   activation, hover, press, step or key lease. New work that names the
+   binding is still judged by the ordinary rules until step 3, so a change
+   that is rolled back leaves no client holding a refusal that nothing
+   corrects. An Opening pending on the binding, or acknowledged as consumed
    there with no popout yet requested, loses its association now, so an
    ack that arrives later creates none.
 2. Session still sends what it owes for input already begun, each once: the
@@ -404,10 +404,17 @@ order:
    revision 22 reason 6 for a change to an output applies to the bars of
    that binding only. A press held on another output's bar continues.
 3. Session publishes the row as Retiring. This is the point at which the
-   retirement is committed.
-4. Session settles everything pending on the binding exactly once,
-   children before their parent: the overlay, then the popout, then the
-   bar. The runtime refuses to end a bar that has a live child
+   retirement is committed. From here Session refuses every
+   `AllocationRequest`, `FrameStreamOpen`, `FrameCommit` and `SP1O` that
+   names the binding, as the table below says.
+4. Session settles everything pending on the binding exactly once. First
+   it answers each request admitted and not yet granted, once, with status
+   2, reason 1 and that request's `allocation_request_id`. Such a request
+   has no allocation, status 4 carries request id 0, and the runtime will
+   not end an allocation that a pending request names as its prior or its
+   parent (`crates/sophia-runtime/src/shell_content/allocations.rs:417-420`).
+   Then come the allocations, children before their parent: the overlay,
+   then the popout, then the bar. The runtime refuses to end a bar that has a live child
    (`crates/sophia-runtime/src/shell_content/allocations.rs:416`). For
    each allocation Session sends `AllocationResult` with status 4. The
    reason is 7 (OutputLost) only when the output has left `Outputs`. It is
@@ -434,13 +441,15 @@ order:
    for the popout's pair and for the overlay's pair if either was bound
    there. The row of an output that is gone is removed. An output that is
    still present keeps its source: its row becomes Bound with a new
-   generation when it is eligible, and None otherwise. A resize therefore
-   frees no source, and an output waiting with reason 2 stays waiting.
+   generation when it is eligible, and None otherwise. While it stays
+   eligible it frees no source, and an output waiting with reason 2 stays
+   waiting. When the new scale is one that placement refuses, its row
+   becomes None with reason 1 and the source goes to a waiting output.
 
 The source and its destinations are not refunded, lent or bound again
 before step 7.
 
-Anything that still names the binding after step 1 is refused as stale:
+Anything that still names the binding after step 3 is refused as stale:
 
 | Record | Refusal |
 | --- | --- |
@@ -458,6 +467,13 @@ component keeps its authority, so a race on one output cannot end the bar
 on another. A permit that is not current on a Bound binding keeps today's
 rule.
 
+A revision 22 bar paces by the credit of its streams and sends no
+`FrameDemand`; in the pull profile the demand belongs to the launcher
+(`docs/sophia-shell-pull-v1.md:131`). The rule that a stale
+`FrameDemandCancel` revokes the component therefore has nothing of a
+binding to reach, and this revision leaves it as it is (*proposed*: a
+`FrameDemand` from a revision 22 bar is refused as unsupported).
+
 The same holds after the same `output_id` returns, with or without the same
 `output_generation`: the returning output gets a fresh binding generation,
 and no earlier record can match it.
@@ -467,8 +483,10 @@ and their loans are not cancelled.
 
 **Rolled back.** The retirement of a binding is committed when its row is
 published as Retiring. When a change to the outputs is rolled back before
-that, the binding stays as it was, its input is restored and nothing is
-settled. After it, the retired generation never returns: the retirement
+that, the binding keeps its generation and stays Bound, fresh input is
+admitted again, and no allocation, frame, loan or picture is settled. What
+steps 1 and 2 already did is not undone: an end or a cancel that was sent
+stands, and an Opening that lost its association does not regain it. After it, the retired generation never returns: the retirement
 runs to its end, an output that is present again gets a fresh binding
 generation, and the component asks again. Nothing is settled twice.
 
@@ -482,10 +500,11 @@ reason 7. After the unlock each bar returns with no input replayed.
 
 ## A client on the one-output shape
 
-A bar launched under the first shape is served exactly as today, on one
+A bar launched under the first shape keeps today's launch and wire, on one
 selected output. The launch has one source, one `SP1D` with one or two
 entries, `facts_generation` with its present meaning, and the mask of the
-build. Nothing in this revision reaches it.
+build. What changes for it is the projection described below, and nothing
+else.
 
 Session selects the output at launch: the one the profile names for the bar
 when it names one and that output is present (*proposed* syntax:
@@ -546,7 +565,11 @@ wider scope: today the limit is counted for each output. While a popout is
 live, a request to acquire another, on any output, is refused with status
 2 and reason 2 (Budget). Nothing waits and nothing queues. The component
 closes the open popout with its own release and asks again once that
-release is settled. Session closes nothing on the strength of the second
+release is settled. The refusal lasts until the pair is free, however the
+popout ended: after a dismissal, a lock or the loss of its output the
+allocation is gone while the pair may still be draining, and a request in
+that time is also refused with Budget. The component knows the pair is
+free when it has the last `ResourceReleased` for the popout's pictures. Session closes nothing on the strength of the second
 request, so a slow owner delays only itself. `opening_claim_ms` keeps
 running throughout and is not extended. The release is another popout
 request, so by revision 21 it drops the association: a bar that closes one

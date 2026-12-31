@@ -23,7 +23,7 @@ case	m19-lock-and-unlock	bars on A and B	lock, then unlock	both covered; binding
 case	m20-memory-pressure	bars on A and B	a picture on A is cancelled with status 4 and reason 11	A offers again later; offers and commits on B proceed meanwhile
 case	bindings-follow-outputs	two outputs	Outputs is published	OutputBindings follows with the same facts_generation and one row for each output
 case	binding-left-out	profile leaves B out	launch	row B None with reason 3
-case	binding-settling	three sources bound, A lost and Retiring, C waiting	A is still settling	row C None with reason 4; when A has settled row C is Bound
+case	binding-settling	three sources bound, A lost and Retiring, C waiting	A was lost and is still settling	row C None with reason 4; when A has settled row C is Bound
 case	facts-generation-alone	bars on A and B	Outputs with a new facts_generation and equal rows	no record becomes stale
 case	request-current	row A Bound with generation 3	AllocationRequest for a bar on A with binding_generation 3	judged by the ordinary rules; the result repeats 3
 refuse	request-stale-binding	row A Bound with generation 6	AllocationRequest with binding_generation 3	status 2, reason 1
@@ -70,10 +70,14 @@ case	pointer-ack-crosses-retirement	TARGET_POINTER, PointerHover sequence 4 sent
 refuse	pointer-ack-above-sent	TARGET_POINTER, highest hover sequence sent is 6, A retired	PointerAck hover 7	fatal, as at revision 20
 case	owed-ends-after-revocation	TARGET_POINTER, a press held on a target of the bar on A, an Action unacknowledged there	A is removed	the press is cancelled with reason 7 and the Action with kind 3, each once, after input was revoked; no fresh input for A
 case	resize-ends-hover-on-that-binding-only	TARGET_POINTER, hover on A, a press held on the bar on B	A is resized	hover on A ends with reason 6; the press on B continues
-case	late-retirement-crosses-fresh-binding	A resized: generation 2 retired, generation 5 Bound on A with a grant	FrameCommit and Candidate for generation 2 arrive, then ResourceReleased for its last picture	each record for 2 is refused as stale by line 2 without ending the connection; the release is counted once for 2; the bar and stream of generation 5 are untouched
+case	late-retirement-crosses-fresh-binding	A resized: generation 2 retired, generation 5 Bound on A with a grant	FrameCommit and Candidate for generation 2 arrive, then a ResourceRetire for a picture of 2 already released	each record for 2 is refused as stale by line 2 without ending the connection; the retire is accepted and has no effect; the bar and stream of generation 5 are untouched
 refuse	generation-above-issued	last generation issued is 5	AllocationRequest with binding generation 6	malformed by line 1: never issued
 case	rolled-back-grant-uses-no-generation	last generation issued is 5; a binding for C is prepared and rolled back before OutputBindings is published	the next binding is published	it has generation 6; no generation was skipped
 case	generations-exhausted	the last generation issued is the largest u64	an output becomes eligible	its row is None with reason 5; bound bars continue; no number is reused
 case	bindings-change-without-facts-change	two outputs, C waiting with reason 4, Outputs unchanged	the retiring binding settles	OutputBindings is published with the next bindings_revision and the same facts_generation; C is Bound
 case	bindings-ahead-of-outputs	client holds Outputs facts 7; OutputBindings announced for facts 8	client reads it	the Outputs for facts 8 is earlier in the journal; the client reads it and sends no new bar request until the pair agrees
 case	outputs-ahead-of-bindings	client has read Outputs facts 8 and OutputBindings for facts 7	client would ask for a bar	it waits for the OutputBindings of facts 8, which follows; work on held bindings goes on
+case	pending-request-on-retiring-binding	A Bound with a popout request admitted and not yet granted; A lost	retirement of A	the pending request gets status 2, reason 1 and its own request id, once, before any allocation is ended; then the bar gets status 4 with request id 0
+case	rollback-before-retiring	A Bound; input revoked on A, row not yet Retiring; the change is rolled back	FrameCommit for A during the window	judged by the ordinary rules and not refused as stale; A keeps its generation; ends and cancels already sent stand
+refuse	popout-pair-draining	the popout on A was dismissed by Session; its pictures not yet all released	a popout request on B	status 2, reason 2 (Budget) until the last ResourceReleased for the first popout's pictures
+refuse	sp1o-topology-never-issued	two bindings, last issued generation 2	SP1O with topology 0 or 3	malformed by line 1; with topology of a retired generation ESTALE

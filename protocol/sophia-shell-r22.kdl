@@ -81,8 +81,9 @@ rebind "SP1O" field="topology" carries="binding_generation"
 //   reason 0. state 2 Retiring: the retiring values, reason 0.
 // state 3 None: binding_generation 0, source 0, reason 1 unsupported
 //   scale, 2 every source bound, 3 left out by the profile, 4 a source is
-//   settling. A binding generation rises within the connection and is
-//   never used twice. A source number appears in at most one row.
+//   settling, 5 binding generations exhausted. A binding generation rises
+//   within the connection and is never used twice. A source number appears
+//   in at most one row.
 object "OutputBindings" max-bytes=1024 proposed=#true
 // bindings_revision is 1 at first and rises by one. facts_generation is
 // that of the Outputs this was built from, which is published first.
