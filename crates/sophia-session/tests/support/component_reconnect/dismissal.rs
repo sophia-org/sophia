@@ -6,12 +6,101 @@ use sophia_engine::{
     resolve_content_pointer_stack,
 };
 
+/// The bar and its popout as one frame.
+fn popout_candidate(
+    key: ComponentConnectionKey,
+    child: &ContentAllocationResult,
+    facts_generation: u64,
+    generation: u64,
+) -> [ShellContentRecord; 3] {
+    [
+        ShellContentRecord::CandidateBegin(ContentCandidateBegin {
+            grant: key.grant,
+            output: OUTPUT,
+            candidate_generation: generation,
+            facts_generation,
+            pacing_permit: generation,
+            interaction_generation: 1,
+            surface_count: 2,
+            placement_count: 2,
+            target_count: 1,
+        }),
+        ShellContentRecord::CandidateChunk(ContentCandidateChunk {
+            grant: key.grant,
+            candidate_generation: generation,
+            chunk_ordinal: 0,
+            surfaces: vec![
+                ContentSurface {
+                    allocation: child.parent,
+                    scale_generation: child.scale_generation,
+                    role: 1,
+                    edge: 1,
+                    margins: ContentMargins::default(),
+                    reservation_extent: 1,
+                    parent_surface_index: u16::MAX,
+                    anchor_parent_rect: ContentPixelRect::default(),
+                },
+                ContentSurface {
+                    allocation: child.allocation,
+                    scale_generation: child.scale_generation,
+                    role: 2,
+                    edge: 1,
+                    margins: ContentMargins::default(),
+                    reservation_extent: 0,
+                    parent_surface_index: 0,
+                    anchor_parent_rect: child.acknowledged_anchor,
+                },
+            ],
+            placements: (0..2)
+                .map(|surface_index| ContentPlacement {
+                    resource: RESOURCE,
+                    surface_index,
+                    destination_x_px: 0,
+                    destination_y_px: 0,
+                })
+                .collect(),
+            targets: vec![ContentTarget {
+                surface_index: 1,
+                action_kind: 1,
+                target_id: 7,
+                target_generation: 8,
+                action_id: 9,
+                bounds_px: ContentPixelRect {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+            }],
+        }),
+        ShellContentRecord::CandidateEnd(ContentCandidateEnd {
+            grant: key.grant,
+            candidate_generation: generation,
+            surface_count: 2,
+            placement_count: 2,
+            target_count: 1,
+        }),
+    ]
+}
+
 fn open_popout(
     h: &mut Harness,
 ) -> (
     ComponentConnectionKey,
     ShellConnection,
     ContentAllocationResult,
+) {
+    let (key, peer, child, _) = open_popout_with_facts(h);
+    (key, peer, child)
+}
+
+fn open_popout_with_facts(
+    h: &mut Harness,
+) -> (
+    ComponentConnectionKey,
+    ShellConnection,
+    ContentAllocationResult,
+    u64,
 ) {
     let (key, mut peer) = wire::connect(&mut h.owner, 0);
     let heads = [output()];
@@ -49,67 +138,7 @@ fn open_popout(
             crate::shell_component_connections::content_now_msec(),
         ).unwrap();
         assert!(matches!(wire::read(t, &mut peer).1, ShellContentRecord::FramePermit(p) if p.permit_id == 2));
-        let records = [
-            ShellContentRecord::CandidateBegin(ContentCandidateBegin {
-                grant: key.grant,
-                output: OUTPUT,
-                candidate_generation: 2,
-                facts_generation: facts.facts_generation,
-                pacing_permit: 2,
-                interaction_generation: 1,
-                surface_count: 2,
-                placement_count: 2,
-                target_count: 1,
-            }),
-            ShellContentRecord::CandidateChunk(ContentCandidateChunk {
-                grant: key.grant,
-                candidate_generation: 2,
-                chunk_ordinal: 0,
-                surfaces: vec![
-                    ContentSurface {
-                        allocation: parent.allocation,
-                        scale_generation: parent.scale_generation,
-                        role: 1,
-                        edge: 1,
-                        margins: ContentMargins::default(),
-                        reservation_extent: 1,
-                        parent_surface_index: u16::MAX,
-                        anchor_parent_rect: ContentPixelRect::default(),
-                    },
-                    ContentSurface {
-                        allocation: child.allocation,
-                        scale_generation: child.scale_generation,
-                        role: 2,
-                        edge: 1,
-                        margins: ContentMargins::default(),
-                        reservation_extent: 0,
-                        parent_surface_index: 0,
-                        anchor_parent_rect: anchor,
-                    },
-                ],
-                placements: (0..2).map(|surface_index| ContentPlacement {
-                    resource: RESOURCE,
-                    surface_index,
-                    destination_x_px: 0,
-                    destination_y_px: 0,
-                }).collect(),
-                targets: vec![ContentTarget {
-                    surface_index: 1,
-                    action_kind: 1,
-                    target_id: 7,
-                    target_generation: 8,
-                    action_id: 9,
-                    bounds_px: ContentPixelRect { x: 0, ..anchor },
-                }],
-            }),
-            ShellContentRecord::CandidateEnd(ContentCandidateEnd {
-                grant: key.grant,
-                candidate_generation: 2,
-                surface_count: 2,
-                placement_count: 2,
-                target_count: 1,
-            }),
-        ];
+        let records = popout_candidate(key, &child, facts.facts_generation, 2);
         let admission = peer.enqueue_content_group_tracked(TransactionId::from_raw(11), &records).unwrap();
         wire::flush(t, &mut peer, admission);
         wire::admit_queued(t, 2, OUTPUT, facts.facts_generation);
@@ -126,7 +155,7 @@ fn open_popout(
             .is_empty()
     );
     h.complete(key, &mut peer, 2);
-    (key, peer, child)
+    (key, peer, child, facts.facts_generation)
 }
 
 fn button(
@@ -145,6 +174,7 @@ fn button(
         },
         Some(point),
         &h.backend.runtime().input_projections()[0].content,
+        None,
         false,
     )
 }
@@ -417,4 +447,166 @@ fn a_lock_cancels_a_dismissal_its_owner_has_not_answered() {
         })
         .unwrap();
     expect_lost(&mut h, key, &mut peer, &child);
+}
+
+fn bar_binding(h: &Harness, key: ComponentConnectionKey) -> sophia_engine::PresentedContentBinding {
+    h.backend.runtime().input_projections()[0]
+        .content
+        .iter()
+        .find(|binding| binding.grant == key.grant)
+        .expect("the bar stays on screen")
+        .clone()
+}
+
+#[test]
+fn an_opening_launcher_ends_an_open_popout_without_waiting_for_its_owner() {
+    let mut h = Harness::new();
+    let (key, mut peer, child) = open_popout(&mut h);
+    let (_launcher, _launcher_peer, _focus) =
+        super::coordination::present_launcher(&mut h, &[output()]);
+    assert!(bar_binding(&h, key).authority_current);
+    h.service();
+    assert!(
+        !bar_binding(&h, key).authority_current,
+        "Session did not withdraw the popout"
+    );
+    assert!(
+        h.backend
+            .withdraw_popout(key.grant, OUTPUT, child.allocation)
+    );
+    flip(&mut h);
+    h.service();
+    expect_lost(&mut h, key, &mut peer, &child);
+    // The image is retired on its owner's own request, not by the withdrawal.
+    h.owner
+        .with_service(key, |_, t| {
+            t.poll_io().unwrap();
+            assert!(peer.poll_content().unwrap().is_none());
+        })
+        .unwrap();
+    let binding = bar_binding(&h, key);
+    assert!(binding.popouts.is_empty());
+    let request = ContentAllocationRequest {
+        allocation_request_id: 3,
+        role: 2,
+        parent: child.parent,
+        parent_presentation_epoch: binding.presentation_epoch,
+        anchor_parent_rect: child.acknowledged_anchor,
+        desired_width: 1,
+        ..wire::panel_request(key.grant, OUTPUT, 1)
+    };
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(t, &mut peer, ShellContentRecord::AllocationRequest(request))
+        })
+        .unwrap();
+    h.service();
+    h.owner
+        .with_service(key, |_, t| {
+            let ShellContentRecord::AllocationResult(refused) = wire::read(t, &mut peer).1 else {
+                panic!("a refusal")
+            };
+            assert_eq!((refused.allocation_request_id, refused.status), (3, 2));
+        })
+        .unwrap();
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+}
+
+/// The renderer cannot take the popout off yet, and its owner, still running,
+/// draws another frame with it. That frame is late, not a renderer failure.
+#[test]
+fn a_frame_sent_during_a_deferred_withdrawal_is_cancelled_and_not_a_renderer_failure() {
+    let mut h = Harness::new();
+    let (key, mut peer, child, facts) = open_popout_with_facts(&mut h);
+    let (_launcher, _launcher_peer, _focus) =
+        super::coordination::present_launcher(&mut h, &[output()]);
+    h.service();
+    assert!(!bar_binding(&h, key).authority_current);
+    h.owner
+        .with_service(key, |_, t| {
+            t.grant_content_permit(
+                TransactionId::from_raw(5),
+                OUTPUT,
+                3,
+                3,
+                crate::shell_component_connections::content_now_msec(),
+            )
+            .unwrap();
+            assert!(matches!(
+                wire::read(t, &mut peer).1,
+                ShellContentRecord::FramePermit(p) if p.permit_id == 3
+            ));
+            let records = popout_candidate(key, &child, facts, 3);
+            let admission = peer
+                .enqueue_content_group_tracked(TransactionId::from_raw(12), &records)
+                .unwrap();
+            wire::flush(t, &mut peer, admission);
+        })
+        .unwrap();
+    h.service();
+    h.owner
+        .with_service(key, |_, t| {
+            let ShellContentRecord::CandidateOutcome(late) = wire::read(t, &mut peer).1 else {
+                panic!("an outcome for the late frame")
+            };
+            assert_eq!(
+                (late.candidate_generation, late.kind, late.reason),
+                (3, 3, ContentReason::Cancelled as u16)
+            );
+        })
+        .unwrap();
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+}
+
+#[test]
+fn a_reply_after_the_popout_was_withdrawn_has_no_effect_and_is_no_fault() {
+    let mut h = Harness::new();
+    let (key, mut peer, child) = open_popout(&mut h);
+    let popout = outside(&h, &mut ContentCaptureState::default());
+    let event = issue(&mut h, &popout).unwrap();
+    let (_launcher, _launcher_peer, _focus) =
+        super::coordination::present_launcher(&mut h, &[output()]);
+    h.service();
+    let dismissal = h
+        .owner
+        .with_service(key, |_, t| {
+            let [dismissal, cancelled] = [2, 3].map(|kind| {
+                let ShellContentRecord::Action(action) = wire::read(t, &mut peer).1 else {
+                    panic!("dismissal, then its cancellation")
+                };
+                assert_eq!((action.event_id, action.kind), (event, kind));
+                action
+            });
+            assert_eq!(cancelled.allocation, dismissal.allocation);
+            dismissal
+        })
+        .unwrap();
+    assert!(
+        h.backend
+            .withdraw_popout(key.grant, OUTPUT, child.allocation)
+    );
+    flip(&mut h);
+    h.service();
+    expect_lost(&mut h, key, &mut peer, &child);
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(
+                t,
+                &mut peer,
+                ShellContentRecord::ActionAck(wire::consumed(&dismissal)),
+            )
+        })
+        .unwrap();
+    h.service();
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    assert!(bar_binding(&h, key).popouts.is_empty());
 }

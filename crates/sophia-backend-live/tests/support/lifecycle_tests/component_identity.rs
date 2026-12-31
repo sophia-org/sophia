@@ -323,6 +323,7 @@ fn separate_component_layers_keep_both_real_sources_on_one_output() {
             },
             Some(sophia_protocol::Point { x: 1.0, y: 1.0 }),
             bindings,
+            None,
             false,
         );
         if pressed {

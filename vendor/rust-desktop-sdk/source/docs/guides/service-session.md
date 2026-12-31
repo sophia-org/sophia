@@ -123,9 +123,9 @@ and calls `answer` within two seconds.
 
 ## Theme and settings
 
-This needs revision 6. **Sophia does not offer revision 6 yet**, so today there is
-nothing to read. `theme` is one file for the whole session. `settings` is the
-component's own file, which no other component can read.
+This needs revision 6 and a grant for each. `theme` is one file for the whole
+session. `settings` is the component's own file, which no other component can
+read.
 
 `theme` and `settings` on the session give the newest whole version. The bytes
 are borrowed, so parse or copy them before the next `dispatch`.

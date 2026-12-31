@@ -364,6 +364,11 @@ pub(super) fn service_components(
         .as_mut()
         .and_then(LiveWmSession::shell_indicator_publication);
     let active_output = wm.as_ref().and_then(LiveWmSession::active_output);
+    let launcher_open = crate::combined_witness_check!(
+        exit,
+        "error:role_loop",
+        native_input::launcher_open(components)
+    )?;
     for (key, role) in components.connected_roles().into_iter().flatten() {
         if role == sophia_config::ShellComponentRole::Dock {
             let result = crate::combined_witness_check!(
@@ -504,6 +509,7 @@ pub(super) fn service_components(
                 ));
             };
             let is_bar = role == sophia_config::ShellComponentRole::Bar;
+            bar.close_popouts_while(launcher_open);
             let content = (|| -> Result<(), Box<dyn std::error::Error>> {
                 if is_bar {
                     bar.service_indicators(transport, publication.as_deref(), active_output, lock)?;

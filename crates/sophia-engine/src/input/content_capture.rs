@@ -298,24 +298,49 @@ pub fn content_binding_at_point(
     let position = position?;
     bindings.iter().rev().find(|binding| {
         !binding.authority_current
-            || binding.transform.local(position).is_some_and(|local| {
-                !binding.popouts.is_empty()
-                    || binding
-                        .allocations
-                        .iter()
-                        .any(|(_, rect, _)| logical_contains(*rect, local))
-                    || binding
-                        .targets
-                        .iter()
-                        .any(|target| target_contains(target, local))
-            })
+            || (!binding.popouts.is_empty() && binding.transform.local(position).is_some())
+            || covers(binding, position)
     })
+}
+
+fn covers(binding: &PresentedContentBinding, position: Point) -> bool {
+    binding.transform.local(position).is_some_and(|local| {
+        binding
+            .allocations
+            .iter()
+            .any(|(_, rect, _)| logical_contains(*rect, local))
+            || binding
+                .targets
+                .iter()
+                .any(|target| target_contains(target, local))
+    })
+}
+
+/// The presented popout that a press here falls outside. A component drawn
+/// above the popout's owner is outside it, even where the two overlap.
+fn popout_left_by(
+    bindings: &[PresentedContentBinding],
+    position: Point,
+) -> Option<(&PresentedContentBinding, &PresentedContentPopout)> {
+    let owner = bindings
+        .iter()
+        .rposition(|binding| binding.authority_current && !binding.popouts.is_empty())?;
+    let (binding, above) = (&bindings[owner], &bindings[owner + 1..]);
+    let popout = binding.popouts.last()?;
+    let inside = binding.transform.local(position).is_some_and(|local| {
+        binding.allocations.iter().any(|(allocation, rect, _)| {
+            *allocation == popout.allocation && logical_contains(*rect, local)
+        })
+    }) && !above.iter().any(|upper| covers(upper, position));
+    (!inside).then_some((binding, popout))
 }
 
 /// Resolve once, against the topmost visible component. Never run the capture
 /// reducer once per layer: doing so can consume a release before its owner is
 /// inspected. Outside all components, retain the original capture for a later
 /// return, but another occluding component invalidates it without click-through.
+/// `popout_elsewhere` is a component whose popout is open on another output. A
+/// new press closes that popout, wherever on this output it lands.
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_content_pointer_stack(
     state: &mut ContentCaptureState,
@@ -324,21 +349,30 @@ pub fn resolve_content_pointer_stack(
     kind: InputEventKind,
     position: Option<Point>,
     bindings: &[PresentedContentBinding],
+    popout_elsewhere: Option<&PresentedContentBinding>,
     application_owned: bool,
 ) -> ContentPointerDisposition {
+    let left = position.and_then(|point| {
+        let here = bindings.iter().any(|binding| !binding.popouts.is_empty());
+        popout_left_by(bindings, point).or_else(|| {
+            let binding = popout_elsewhere.filter(|b| !here && b.authority_current)?;
+            Some((binding, binding.popouts.last()?))
+        })
+    });
     let binding = content_binding_at_point(bindings, position).or_else(|| {
         let capture = state.captures.get(&seat)?;
         bindings.iter().find(|binding| {
             binding.grant == capture.target.grant && binding.output == capture.target.output
         })
     });
-    resolve_content_pointer_event(
+    resolve(
         state,
         seat,
         device,
         kind,
         position,
         binding,
+        left,
         application_owned,
     )
 }
@@ -351,6 +385,34 @@ pub fn resolve_content_pointer_event(
     kind: InputEventKind,
     position: Option<Point>,
     binding: Option<&PresentedContentBinding>,
+    application_owned: bool,
+) -> ContentPointerDisposition {
+    // One component alone: a press beyond its viewport is not its to consume.
+    let left = binding.zip(position).and_then(|(binding, point)| {
+        binding.transform.local(point)?;
+        popout_left_by(std::slice::from_ref(binding), point)
+    });
+    resolve(
+        state,
+        seat,
+        device,
+        kind,
+        position,
+        binding,
+        left,
+        application_owned,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve(
+    state: &mut ContentCaptureState,
+    seat: SeatId,
+    device: DeviceId,
+    kind: InputEventKind,
+    position: Option<Point>,
+    binding: Option<&PresentedContentBinding>,
+    left: Option<(&PresentedContentBinding, &PresentedContentPopout)>,
     application_owned: bool,
 ) -> ContentPointerDisposition {
     if let Some(disposition) = state.route_existing_sequence(seat, device, kind, application_owned)
@@ -402,6 +464,28 @@ pub fn resolve_content_pointer_event(
     if application_owned {
         return ContentPointerDisposition::Pass;
     }
+    if let Some((owner, popout)) = left
+        && let InputEventKind::PointerButton {
+            button,
+            pressed: true,
+        } = kind
+    {
+        // Retain the release debt before asking Session to notify the peer.
+        // Withdrawal, failed enqueue and reconnect cannot turn this click into
+        // an application press or an unmatched application release.
+        state.remember_suppressed(seat, device, button);
+        if owner.presentation_epoch == 0 || owner.candidate_generation == 0 {
+            return ContentPointerDisposition::Consumed;
+        }
+        return ContentPointerDisposition::OutsideDismiss(PresentedContentDismissal {
+            grant: owner.grant,
+            output: owner.output,
+            candidate_generation: owner.candidate_generation,
+            presentation_epoch: owner.presentation_epoch,
+            interaction_generation: owner.interaction_generation,
+            allocation: popout.allocation,
+        });
+    }
     let Some(binding) = binding else {
         return ContentPointerDisposition::Pass;
     };
@@ -418,31 +502,6 @@ pub fn resolve_content_pointer_event(
     let Some(position) = position.and_then(|point| binding.transform.local(point)) else {
         return ContentPointerDisposition::Pass;
     };
-    if let Some(popout) = binding.popouts.last()
-        && !binding.allocations.iter().any(|(allocation, logical, _)| {
-            *allocation == popout.allocation && logical_contains(*logical, position)
-        })
-        && let InputEventKind::PointerButton {
-            button,
-            pressed: true,
-        } = kind
-    {
-        // Retain the release debt before asking Session to notify the peer.
-        // Withdrawal, failed enqueue and reconnect cannot turn this click into
-        // an application press or an unmatched application release.
-        state.remember_suppressed(seat, device, button);
-        if binding.presentation_epoch == 0 || binding.candidate_generation == 0 {
-            return ContentPointerDisposition::Consumed;
-        }
-        return ContentPointerDisposition::OutsideDismiss(PresentedContentDismissal {
-            grant: binding.grant,
-            output: binding.output,
-            candidate_generation: binding.candidate_generation,
-            presentation_epoch: binding.presentation_epoch,
-            interaction_generation: binding.interaction_generation,
-            allocation: popout.allocation,
-        });
-    }
     let target = binding.targets.iter().find(|target| {
         target.grant == binding.grant
             && target.output == binding.output

@@ -559,6 +559,7 @@ fn pointer(
         },
         Some(point),
         &runtime.input_projections[0].content,
+        None,
         false,
     )
 }

@@ -1,14 +1,14 @@
-tree e3814f5712085cca41983cc56ab78f191df1f27a
-parent cba39655a899961ee466d0e60af3a1f3044c24eb
-author Mason Austin Green <mason@greenm01.net> 1798680485 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798680485 -0500
+tree dac45b865e2a7b503421e8a4e099bde12b212aa7
+parent adb599e83a37f9e8f51ae70b8707a562257d82a0
+author Mason Austin Green <mason@greenm01.net> 1798682404 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798683838 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJAEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazWvpRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGKLvgD3SzQVUYNw0ps46mdCA78W
- ikxGLHdc6abbAXByrBq53AD/d0NIgfhiLfbWtOEagWLPVVKANFFTgvkqD6uzXaOT
- 3Ag=
- =+wU9
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazW8vhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJxawD/bEMPEL+dsi/jvLMsXpM5
+ IQkLfeNCxDTSyWLbIejP6TQA/AvRQ+b6QnulHqQvu6RqOyk8T1rAE69z1FZST0+p
+ TtYO
+ =kChp
  -----END PGP SIGNATURE-----
 
-Take the service contract that names theme and settings as served (t539)
+Say that Sophia offers the theme and settings services (t539)

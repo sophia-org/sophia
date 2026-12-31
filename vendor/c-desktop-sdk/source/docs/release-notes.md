@@ -17,7 +17,6 @@ actions that change it. Revision 4 adds `network`: the kind and
 speed of the main connection. Revision 5 adds `session` and `power`: lock, log
 out, restart and shut down. Sophia serves `session`, but not `power` yet. Revision 6
 adds `theme` and `settings`, the bytes of two files that the operator names.
-Sophia does not offer revision 6 yet.
 `struct sophia_service_session` has grown, so rebuild every consumer. `examples/system` prints the figures from a
 program that a namespace recipe started.
 

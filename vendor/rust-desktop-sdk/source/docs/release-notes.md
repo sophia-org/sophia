@@ -16,7 +16,6 @@ actions that change it. Revision 4 adds `network`: the kind and
 speed of the main connection. Revision 5 adds `session` and `power`: lock, log
 out, restart and shut down. Sophia serves `session`, but not `power` yet. Revision 6
 adds `theme` and `settings`, the bytes of two files that the operator names.
-Sophia does not offer revision 6 yet.
 `Service` has two new variants, so exhaustive matches need them.
 
 Adds `ShellFileKind::FocusedLabels` and the focused-window labels a revision 10

@@ -87,6 +87,7 @@ fn exact_component_removal_retains_bar_and_waits_for_actual_replacement() {
             },
             Some(sophia_protocol::Point { x: 1.0, y: 1.0 }),
             &runtime.input_projections[0].content,
+            None,
             false,
         );
         assert!(!matches!(

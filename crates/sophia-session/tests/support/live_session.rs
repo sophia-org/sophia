@@ -1437,6 +1437,9 @@ pub(super) use application_lease_routing::registered_view;
 #[path = "launcher_input_routing.rs"]
 pub(super) mod launcher_input_routing;
 
+#[path = "transient_dismissal.rs"]
+mod transient_dismissal;
+
 #[path = "window_allocation.rs"]
 mod window_allocation;
 

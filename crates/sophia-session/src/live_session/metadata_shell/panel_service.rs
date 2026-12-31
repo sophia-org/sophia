@@ -180,6 +180,10 @@ impl PanelComponentService {
             })
     }
 
+    pub(in crate::live_session) fn close_popouts_while(&mut self, launcher_open: bool) {
+        self.content.close_popouts_while(launcher_open);
+    }
+
     pub fn service_actions(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,

@@ -166,6 +166,11 @@
                         && binding.interaction_generation == native.interaction_generation)
                         .map(std::slice::from_ref).unwrap_or(&[])
                 } else { content_binding };
+                // A launcher in focus keeps its own closing rules.
+                let popout_elsewhere = if native_focus.is_some() { None } else {
+                    input_projections.into_iter().flatten().filter(|p| Some(p.output) != input_output)
+                        .flat_map(|p| &p.content).find(|binding| !binding.popouts.is_empty())
+                };
                 let descriptor_occlusion = descriptor_occlusion.or_else(|| {
                     input_projections.into_iter().flatten().filter(|p|Some(p.output)==input_output).flat_map(|p|p.tab_occlusions.iter()).find(|r| {
                         event.global_position.is_some_and(|p| p.x >= f64::from(r.x) && p.y >= f64::from(r.y) && p.x < f64::from(r.x)+f64::from(r.width) && p.y < f64::from(r.y)+f64::from(r.height) && !input_layers.iter().any(|l| p.x >= f64::from(l.geometry.x) && p.y >= f64::from(l.geometry.y) && p.x < f64::from(l.geometry.x)+f64::from(l.geometry.width) && p.y < f64::from(l.geometry.y)+f64::from(l.geometry.height)))
@@ -185,6 +190,7 @@
                 if press_in_gap
                     && (super_held
                         || native_focus.is_some()
+                        || popout_elsewhere.is_some()
                         || sophia_engine::content_binding_at_point(content_binding, event.global_position).is_some()
                         || policy_presentation.as_ref().is_some_and(|policy| {
                             policy.pointer_hit(input_output, event.global_position, input_projections)
@@ -337,6 +343,7 @@
                         kind,
                         event.global_position,
                         content_binding,
+                        popout_elsewhere,
                         application_owned,
                     );
                     if let (sophia_protocol::InputEventKind::PointerButton { pressed, .. }, Some(binding)) = (kind, sophia_engine::content_binding_at_point(content_binding, event.global_position))
