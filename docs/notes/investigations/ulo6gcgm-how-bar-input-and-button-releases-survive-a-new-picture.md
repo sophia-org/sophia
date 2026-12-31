@@ -77,6 +77,22 @@ each presentation change, send and acknowledgement. The trace checker
 cannot see reserved queue space or the identity of the underlying picture.
 Session tests must check both.
 
+## Linux workspace check
+
+On 2026-12-31 the offline `cargo xtask check` on Bean passed on
+`2103dd88708a39f962599f87d1da2ad02f02284e`. The clean checkout used
+C `eb74b371e` and Rust `141d86edf`. The 1,032 groups reported 12,382
+tests passed, 419 ignored and zero failures. Bean had no graphics device
+for the buffer age, GLX or EGL pixel checks. The Mini copy of the log at
+`~/.local/state/sophia/t535-p5.8yCdWWik/gate.log` has SHA-256
+`32974bb222beca4dc0057f230b8351f3236bb49241c2d2159c06d2369f0bc557`.
+
+The later switcher fix `12fe20898` has separate focused checks. Releasing
+a switcher button during a focus handoff left the switcher holding the
+press on both `68da4a561` and `2103dd887`. The new regression and 15 other
+focused checks passed in a Linux guest after the fix. The public merge
+`facd70285` adds only documentation and task tracking to that fix.
+
 ## Validation and remaining work
 
 The guest times above measure a change in volume. Measuring the first
