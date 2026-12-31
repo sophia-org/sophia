@@ -8,7 +8,7 @@ TEST = ("test live_session::metadata_shell::component_session::reconnect_tests::
 COMPONENT = "sophia_shell_component schema=1 status="
 EXITED = COMPONENT + "process_exited slot=0 connection_epoch=1 exit="
 # A failure of any kind belongs in the transcript, so an extra one is refused.
-ENDS = ("process_exited ", "process_failed ", "service_failed ")
+END = re.compile(re.escape(COMPONENT) + r"(process_exited|start_refused|\w+_failed)\b")
 EXPECTED = [
     "launcher guest=6.18.71_1 uid=1000 lock=67108864",
     "running 1 test",
@@ -36,7 +36,7 @@ def verify(log):
     lines = log.replace(TEST + " ", TEST + "\n").splitlines()
     rows = [line.rstrip() for line in lines
             if line.startswith(("launcher ", "running ", "test ", "pull-bar "))
-            or line.startswith(tuple(COMPONENT + end for end in ENDS))]
+            or END.match(line)]
     rows = [re.sub(r"^(test result: ok\.) 1 passed; 0 failed; 0 ignored; .*", r"\1", row)
             for row in rows]
     if len(rows) == len(EXPECTED):
