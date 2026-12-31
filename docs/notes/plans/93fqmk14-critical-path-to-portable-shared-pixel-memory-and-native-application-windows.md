@@ -634,16 +634,18 @@ at both panel sizes. Keep 16 sources per component and 32 across Session
 within the 64 MiB shell budget. A source slot stays charged through the
 last reader and writer retirement. A lost receipt consumes that place.
 
-**Step 6 remains open.** The [packaged pressure tests](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#packaged-pressure-tests)
-cover the display owner, intake, a stopped helper, a held source alias
-and two windows on one connection. The [stopped writer](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#a-stopped-writer-above-its-memory-threshold)
-kept source credit occupied under producer pressure. Check the remaining
-host guarantees at a real protected login, including role policy at
-admission and publication, mapping rights and custody of every remaining
-source reference. Keep uncertain charges through replacement. A clean
-leaf and a process wait establish the end of those processes only.
+**Steps 6 and 7 completed on Crunch, 2026-12-30.** The
+[protected login](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-login-on-crunch)
+qualified one matched Linux release. The bar, launcher, Focus and
+both Colour applications ran together. Replacing a client preserved
+the other allocations. The
+[host evidence](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#scope-of-the-linux-storage-result)
+combines live mapping checks with isolated tests of pressure, faults
+and retained readers. Keep uncertain charges through replacement.
+The [pressure record](../investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#replaying-the-packaged-pressure-workload)
+preserves the failed runs and limits of the result.
 
-**Step 7 depends on step 6.** On 2026-12-30 the owner
+On 2026-12-30 the owner
 [retired the revision 10 performance comparison](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30).
 This decision supersedes earlier comparison requirements below.
 Keep t448's correctness, lifetime, idle and independent progress checks
@@ -653,8 +655,8 @@ now runs both Colour applications, Focus, Lom and Bemenu together.
 Keep the higher receiver CPU samples visible. The pressure tests
 establish continuity in a disposable guest and carry no performance score.
 
-No production cutover or revision 10 removal is authorized by these
-tests. Removal belongs to t492.
+The operator selected the release after logout and retained the
+previous release for rollback. Revision 10 removal belongs to t492.
 
 #### Installed native release
 
