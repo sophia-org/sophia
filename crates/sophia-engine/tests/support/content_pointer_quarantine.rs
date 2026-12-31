@@ -173,6 +173,8 @@ fn global_overflow_counts_the_cancelled_press_only_once() {
     }
     assert_eq!(ends, 1);
     assert!(s.quarantines_motion(A));
+    assert!(s.owes_content_release(seat(), A, 0x110));
+    assert!(!s.owes_content_release(seat(), A, 0x111));
     s.observe_pointer_motion(seat(), A);
     assert_eq!(refresh(&mut s, &b, 140.).hover.over, None);
     for id in devices {
@@ -186,6 +188,100 @@ fn global_overflow_counts_the_cancelled_press_only_once() {
     assert_eq!(last.event, None);
     assert!(!s.quarantines_motion(A));
     assert!(!s.quarantines_motion(B));
+    assert!(!s.owes_content_release(seat(), A, 0x110));
     assert_eq!(refresh(&mut s, &b, 140.).hover.over, None);
     assert!(send_from(&mut s, A, &b, 140., Motion).hover.over.is_some());
+}
+
+#[test]
+fn a_cover_settles_only_the_original_button_on_its_seat_and_device() {
+    let b = scene();
+    let mut s = ContentCaptureState::default();
+    let other_seat = SeatId::from_raw(2);
+    send_from(&mut s, A, &b, 140., primary(true));
+    for held in [true, false] {
+        if !held {
+            let end = s.cancel_content_pointer(seat());
+            assert!(matches!(end.event, Some(Event::End { .. })));
+        }
+        assert!(s.owes_content_release(seat(), A, 0x110));
+        assert!(!s.owes_content_release(seat(), B, 0x110));
+        assert!(!s.owes_content_release(other_seat, A, 0x110));
+        assert!(!s.owes_content_release(seat(), A, 0x111));
+    }
+    s.consume_covered_pointer(other_seat, A, primary(false));
+    s.consume_covered_pointer(seat(), B, primary(false));
+    s.consume_covered_pointer(seat(), A, button(0x111, false));
+    assert!(s.owes_content_release(seat(), A, 0x110));
+    s.consume_covered_pointer(seat(), A, primary(false));
+    assert!(!s.owes_content_release(seat(), A, 0x110));
+    assert_eq!(s.captured_content_target(seat()), None);
+    assert_eq!(s.content_hover(seat()), None);
+}
+
+#[test]
+fn a_press_under_cover_cannot_release_into_an_uncovered_application() {
+    let mut s = ContentCaptureState::default();
+    for kind in [Motion, wheel(60, 0), primary(true), primary(true)] {
+        s.consume_covered_pointer(seat(), A, kind);
+    }
+    assert!(s.owes_content_release(seat(), A, 0x110));
+    assert_eq!(s.captured_content_target(seat()), None);
+    assert_eq!(s.content_hover(seat()), None);
+    let release = resolve_content_pointer_input(
+        &mut s,
+        seat(),
+        A,
+        primary(false),
+        point(140.),
+        &[],
+        None,
+        true,
+    );
+    assert_eq!(release.disposition, Disposition::Consumed);
+    assert_eq!(release.event, None);
+    assert_eq!(release.hover, ContentHoverChange::default());
+    assert!(!s.owes_content_release(seat(), A, 0x110));
+    let b = scene();
+    assert_eq!(send_from(&mut s, A, &b, 140., wheel(60, 0)).event, None);
+    assert_eq!(
+        send_from(&mut s, A, &b, 140., primary(true)).disposition,
+        Disposition::Captured
+    );
+}
+
+#[test]
+fn covered_packets_repay_both_suppressed_and_quarantined_buttons() {
+    let mut s = ContentCaptureState::default();
+    for code in 0..=LIMIT {
+        s.consume_covered_pointer(seat(), B, button(code, true));
+    }
+    assert!(s.quarantines_motion(B));
+    assert!(s.owes_content_release(seat(), B, LIMIT));
+    assert!(!s.owes_content_release(seat(), A, LIMIT));
+    assert!(!s.owes_content_release(seat(), B, LIMIT + 1));
+    assert!(!s.owes_content_release(seat(), B, u32::MAX));
+    s.consume_covered_pointer(seat(), B, button(0, false));
+    assert!(!s.owes_content_release(seat(), B, 0));
+    s.consume_covered_pointer(seat(), B, button(LIMIT, false));
+    assert!(!s.quarantines_motion(B));
+    assert!(!s.owes_content_release(seat(), B, LIMIT));
+    assert!(s.owes_content_release(seat(), B, 1));
+    s.remove_device(B);
+    assert!(!s.owes_content_release(seat(), B, 1));
+}
+
+#[test]
+fn a_covered_release_cannot_end_an_untrackable_quarantine() {
+    let mut s = ContentCaptureState::default();
+    for code in 0..LIMIT {
+        s.consume_covered_pointer(seat(), B, button(code, true));
+    }
+    s.consume_covered_pointer(seat(), B, button(u32::MAX, true));
+    assert!(s.owes_content_release(seat(), B, u32::MAX));
+    s.consume_covered_pointer(seat(), B, button(u32::MAX, false));
+    assert!(s.quarantines_motion(B));
+    s.remove_device(B);
+    assert!(!s.quarantines_motion(B));
+    assert!(!s.owes_content_release(seat(), B, u32::MAX));
 }
