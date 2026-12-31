@@ -578,7 +578,8 @@ impl LiveContentSession {
                         .iter()
                         .any(|allocation| allocation.allocation == surface.allocation)
             }) {
-                transport.content_renderer_failed_at(bundle.grant, output, generation, now)?;
+                // The popout went while this frame was on its way. Nothing failed.
+                transport.content_submission_cancelled_at(bundle.grant, output, generation, now)?;
                 continue;
             }
             self.submit_bundle(

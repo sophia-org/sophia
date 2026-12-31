@@ -477,6 +477,13 @@ fn an_opening_launcher_ends_an_open_popout_without_waiting_for_its_owner() {
     flip(&mut h);
     h.service();
     expect_lost(&mut h, key, &mut peer, &child);
+    // The image is retired on its owner's own request, not by the withdrawal.
+    h.owner
+        .with_service(key, |_, t| {
+            t.poll_io().unwrap();
+            assert!(peer.poll_content().unwrap().is_none());
+        })
+        .unwrap();
     let binding = bar_binding(&h, key);
     assert!(binding.popouts.is_empty());
     let request = ContentAllocationRequest {
@@ -555,4 +562,51 @@ fn a_frame_sent_during_a_deferred_withdrawal_is_cancelled_and_not_a_renderer_fai
         h.owner.phase(key).unwrap(),
         ComponentConnectionPhase::Connected
     );
+}
+
+#[test]
+fn a_reply_after_the_popout_was_withdrawn_has_no_effect_and_is_no_fault() {
+    let mut h = Harness::new();
+    let (key, mut peer, child) = open_popout(&mut h);
+    let popout = outside(&h, &mut ContentCaptureState::default());
+    let event = issue(&mut h, &popout).unwrap();
+    let (_launcher, _launcher_peer, _focus) =
+        super::coordination::present_launcher(&mut h, &[output()]);
+    h.service();
+    let dismissal = h
+        .owner
+        .with_service(key, |_, t| {
+            let [dismissal, cancelled] = [2, 3].map(|kind| {
+                let ShellContentRecord::Action(action) = wire::read(t, &mut peer).1 else {
+                    panic!("dismissal, then its cancellation")
+                };
+                assert_eq!((action.event_id, action.kind), (event, kind));
+                action
+            });
+            assert_eq!(cancelled.allocation, dismissal.allocation);
+            dismissal
+        })
+        .unwrap();
+    assert!(
+        h.backend
+            .withdraw_popout(key.grant, OUTPUT, child.allocation)
+    );
+    flip(&mut h);
+    h.service();
+    expect_lost(&mut h, key, &mut peer, &child);
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(
+                t,
+                &mut peer,
+                ShellContentRecord::ActionAck(wire::consumed(&dismissal)),
+            )
+        })
+        .unwrap();
+    h.service();
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    assert!(bar_binding(&h, key).popouts.is_empty());
 }
