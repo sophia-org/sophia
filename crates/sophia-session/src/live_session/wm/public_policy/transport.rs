@@ -10,7 +10,7 @@ struct PrivatePolicy {
 #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
 impl PrivatePolicy {
     fn prepare(config: &PersistentXtermSessionConfig) -> Result<Option<Self>, Box<dyn std::error::Error>> {
-        if config.wm_launch == WmLaunch::Bubblewrap {
+        if config.wm_launch == WmLaunch::Namespace {
             return Ok(None);
         }
         Ok(Some(Self {

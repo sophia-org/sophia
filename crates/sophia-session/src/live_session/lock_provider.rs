@@ -74,8 +74,8 @@ pub(super) struct LockProvider {
     failure_reported: bool,
 }
 
-pub(super) enum Launcher<'a> {
-    Bubblewrap(&'a Path),
+pub(super) enum Launcher {
+    Namespace,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
     Direct,
 }
@@ -87,7 +87,7 @@ impl LockProvider {
     pub(super) fn start(
         selection: &sophia_config::LockProviderConfig,
         directory: &Path,
-        launcher: Launcher<'_>,
+        launcher: Launcher,
         gpu_device: Option<sophia_backend_live::LiveRenderDeviceIdentitySnapshot>,
         lock: LockObject,
         limits: LockFileLimits,
@@ -107,10 +107,9 @@ impl LockProvider {
         ))?;
         let mut base = ProcessLaunchSpec::new(&selection.executable).process_group();
         let domain = match launcher {
-            Launcher::Bubblewrap(bubblewrap) => {
+            Launcher::Namespace => {
                 let mut domain =
-                    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])?
-                        .bubblewrap_path(bubblewrap)
+                    ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])?
                         .path(ProtectionPath::read_only(directory))?;
                 base = base.env(
                     sophia_runtime::SOPHIA_LOCK_9P_SOCKET_ENV,
@@ -532,7 +531,7 @@ pub(super) fn start_session_lock_provider(
     let selection = config.lock_provider.as_ref().filter(|_| lockable)?;
     let lock = crate::session_lock_object::session_lock_object(phase, Some(snapshot));
     let limits = crate::session_lock_object::session_lock_file_limits(Some(snapshot));
-    let launcher = Launcher::Bubblewrap(&config.bubblewrap);
+    let launcher = Launcher::Namespace;
     #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
     let launcher = if config.wm_launch == super::WmLaunch::Native {
         Launcher::Direct

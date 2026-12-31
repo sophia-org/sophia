@@ -34,7 +34,6 @@ mod private_role;
 use owned_filesystem::OwnedProtectionFilesystem;
 pub use owned_filesystem::{ProtectionFilesystemEntry, ProtectionFilesystemManifest};
 
-pub const DEFAULT_BUBBLEWRAP_PATH: &str = "/usr/bin/bwrap";
 /// Stable local hostname used by protected applications and their Xauthority records.
 pub const PROTECTION_DOMAIN_HOSTNAME: &str = "sophia-domain";
 const NAMESPACE_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -148,7 +147,6 @@ pub struct ProtectionDomainSpec {
     devices: Vec<ProtectionDevice>,
     inherited_fds: BTreeSet<i32>,
     network: ProtectionNetworkAccess,
-    bubblewrap: PathBuf,
     #[cfg(all(
         target_os = "linux",
         target_arch = "x86_64",
@@ -164,13 +162,6 @@ impl ProtectionDomainSpec {
         let roles = roles.into_iter().collect::<BTreeSet<_>>();
         validate_role_composition(&roles)?;
         Ok(Self::new(ProtectionBackendKind::LinuxNamespace, roles))
-    }
-
-    // Removed along with the remaining constructor callers during the migration.
-    pub fn bubblewrap(
-        roles: impl IntoIterator<Item = ProtectionDomainRole>,
-    ) -> Result<Self, ProtectionDomainSpecError> {
-        Self::linux_namespace(roles)
     }
 
     /// Experimental single-process WM. Grant the candidate and checkpoint
@@ -224,7 +215,6 @@ impl ProtectionDomainSpec {
             devices: Vec::new(),
             inherited_fds: [0, 1, 2].into_iter().collect(),
             network: ProtectionNetworkAccess::Denied,
-            bubblewrap: PathBuf::from(DEFAULT_BUBBLEWRAP_PATH),
             #[cfg(all(
                 target_os = "linux",
                 target_arch = "x86_64",
@@ -332,11 +322,6 @@ impl ProtectionDomainSpec {
         Ok(self)
     }
 
-    pub fn bubblewrap_path(mut self, path: impl Into<PathBuf>) -> Self {
-        self.bubblewrap = path.into();
-        self
-    }
-
     pub fn roles(&self) -> &BTreeSet<ProtectionDomainRole> {
         &self.roles
     }
@@ -352,10 +337,6 @@ impl ProtectionDomainSpec {
     pub const fn network(&self) -> ProtectionNetworkAccess {
         self.network
     }
-
-    pub fn bubblewrap_executable(&self) -> &Path {
-        &self.bubblewrap
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -367,7 +348,6 @@ pub enum ProtectionDomainLaunchError {
     },
     InvalidExecutable(PathBuf),
     InvalidWorkingDirectory(PathBuf),
-    InvalidBubblewrap(PathBuf),
     InvalidBinding(PathBuf),
     Spawn(String),
     StartupTimedOut,
@@ -416,7 +396,6 @@ pub(crate) fn spawn_protected_with_io(
         if stderr.is_some()
             || pipes.is_some()
             || exec_gate.is_some()
-            || domain.bubblewrap != Path::new(DEFAULT_BUBBLEWRAP_PATH)
             || domain.inherited_fds != BTreeSet::from([0, 1, 2])
             || !domain.devices.is_empty()
         {
@@ -643,15 +622,8 @@ pub(crate) fn namespace_command(
     domain: &ProtectionDomainSpec,
     prepare_host: impl FnOnce(&mut Command),
 ) -> Result<Command, ProtectionDomainLaunchError> {
-    if domain.bubblewrap != Path::new(DEFAULT_BUBBLEWRAP_PATH) {
-        return Err(ProtectionDomainLaunchError::InvalidBubblewrap(
-            domain.bubblewrap.clone(),
-        ));
-    }
     namespace::command(launch, domain, prepare_host)
 }
-
-pub(crate) use namespace_command as bubblewrap_command;
 
 fn required_role(process: SupervisedProcessKind) -> ProtectionDomainRole {
     match process {

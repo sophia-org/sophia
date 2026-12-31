@@ -7,16 +7,12 @@ pub(super) fn validate_private_wm(
     domain: &ProtectionDomainSpec,
     extra: bool,
 ) -> Result<(), ProtectionDomainLaunchError> {
-    let mut expected = ProtectionDomainSpec::new(
+    let expected = ProtectionDomainSpec::new(
         domain.backend,
         BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
     )
     .path(ProtectionPath::read_only(&launch.program))
     .map_err(|_| ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into()))?;
-    // Only Session's Linux namespace monitor control may select a wrapper.
-    if domain.backend == ProtectionBackendKind::LinuxNamespace {
-        expected.bubblewrap = domain.bubblewrap.clone();
-    }
     if process != SupervisedProcessKind::WindowManager
         || domain != &expected
         || extra

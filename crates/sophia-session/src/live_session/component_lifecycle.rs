@@ -122,7 +122,6 @@ pub(super) fn prepare(
                 } else {
                     sophia_runtime::ShellContentAdmissionPolicy::Denied
                 },
-                &config.bubblewrap,
             )
             .and_then(|mut owner| {
                 // The profile was validated before GPU admission. A refused

@@ -15,7 +15,7 @@ fn run_session(
     args: &[String],
     stage: &mut crate::diagnostics::SessionRunStage,
     entry: SessionEntry,
-    start_broker: impl FnOnce(&std::path::Path) -> Result<LiveMetadataBroker, Box<dyn std::error::Error>>,
+    start_broker: impl FnOnce() -> Result<LiveMetadataBroker, Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Some(startup::Prepared {
         mut config,
@@ -217,7 +217,7 @@ fn run_session(
             };
             scripting.operator = Some(host.connect(
                 &mut authenticated_launches, namespace, &namespace_registry,
-                owner_wake.notifier(), &config.bubblewrap,
+                owner_wake.notifier(),
             )?);
             scripting.operator_host = Some(host);
         }
@@ -225,7 +225,7 @@ fn run_session(
         SessionEntry::Remote(startup) => {
             scripting.remote = Some(remote_login::Owner::new(
                 *startup, &mut authenticated_launches, config.factotum.as_ref().ok_or("missing lock service")?,
-                owner_wake.notifier(), assistant_namespace.map(|id| id.raw()), &config.bubblewrap,
+                owner_wake.notifier(), assistant_namespace.map(|id| id.raw()),
             )?);
         }
     }
@@ -595,7 +595,6 @@ fn run_session(
                 config.shell_gpu_mode,
                 gpu_device,
                 config.shell_config.as_deref(),
-                &config.bubblewrap,
             )?;
             let namespace = namespace_registry.lock()
                 .map_err(|_| "Sophia namespace registry lock was poisoned")?

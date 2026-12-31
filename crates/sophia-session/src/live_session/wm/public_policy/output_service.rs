@@ -28,17 +28,16 @@ impl PreparedOutputTransport {
         #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
         let launch = config.wm_launch;
         #[cfg(not(all(target_os = "linux", feature = "experimental-linux-output")))]
-        let launch = WmLaunch::Bubblewrap;
+        let launch = WmLaunch::Namespace;
         let mut spec = match launch {
             #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
             WmLaunch::Native => spec.protection_domain(
                 sophia_runtime::ProtectionDomainSpec::linux_output(&transport)?,
             ),
             _ => {
-                let domain = sophia_runtime::ProtectionDomainSpec::bubblewrap([
+                let domain = sophia_runtime::ProtectionDomainSpec::linux_namespace([
                     sophia_runtime::ProtectionDomainRole::OutputAuthority,
                 ])?
-                .bubblewrap_path(&config.bubblewrap)
                 .path(sophia_runtime::ProtectionPath::read_only(directory))?;
                 spec.env(sophia_runtime::SOPHIA_OUTPUT_9P_SOCKET_ENV, transport.socket_path())
                     .protection_domain(domain)

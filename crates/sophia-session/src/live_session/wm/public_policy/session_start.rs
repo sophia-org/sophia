@@ -254,7 +254,7 @@ impl LiveWmSession {
             crate::diagnostics::capture_process_identity("wm", pid, 1);
         }
         #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-        if config.wm_launch != WmLaunch::Bubblewrap {
+        if config.wm_launch != WmLaunch::Namespace {
             crate::session_println!(
                 "sophia_private_wm schema=1 stream=inherited backend={:?}",
                 session.supervisor.protection_evidence().ok_or("missing WM protection evidence")?.backend,

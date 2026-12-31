@@ -61,9 +61,9 @@ enum WmTransportSelection {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum WmLaunch {
-    Bubblewrap,
+    Namespace,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-    PrivateBubblewrap,
+    PrivateNamespace,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     Native,
 }
@@ -76,13 +76,13 @@ impl WmLaunch {
             return Err("select --wm-launch only once".into());
         }
         match flag {
-            None | Some("--wm-launch=bubblewrap") => Ok(Self::Bubblewrap),
-            Some("--wm-launch=native" | "--wm-launch=private-bubblewrap") if !standalone =>
+            None | Some("--wm-launch=namespace") => Ok(Self::Namespace),
+            Some("--wm-launch=native" | "--wm-launch=private-namespace") if !standalone =>
                 Err("private WM launch requires a normal Session with Factotum and one supervised WM without arguments, extra grants or proof controls".into()),
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
             Some("--wm-launch=native") => Ok(Self::Native),
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-            Some("--wm-launch=private-bubblewrap") => Ok(Self::PrivateBubblewrap),
+            Some("--wm-launch=private-namespace") => Ok(Self::PrivateNamespace),
             Some(value) => Err(format!("unsupported WM launcher {value:?}").into()),
         }
     }
@@ -178,9 +178,6 @@ struct PersistentXtermSessionConfig {
     wm_process: Option<String>,
     wm_process_args: Vec<String>,
     wm_process_executable_grants: Vec<std::path::PathBuf>,
-    /// The Bubblewrap executable for every protection domain this session
-    /// starts: `/usr/bin/bwrap` unless the session's launcher names another.
-    bubblewrap: std::path::PathBuf,
     output_process: Option<String>,
     output_process_args: Vec<String>,
     shell_process: Option<String>,
@@ -487,7 +484,6 @@ impl PersistentXtermSessionConfig {
     ) -> crate::application_catalog::ApplicationConfinement<'a> {
         crate::application_catalog::ApplicationConfinement::new(
             &self.x_groups.applications,
-            &self.bubblewrap,
             xauthority,
             parse_display_number(&self.display).ok(),
             |display, group| {

@@ -20,21 +20,19 @@ pub(super) struct LiveMetadataBroker {
 }
 
 impl LiveMetadataBroker {
-    pub(super) fn start(bubblewrap: &std::path::Path) -> Result<Self, Box<dyn std::error::Error>> {
+    pub(super) fn start() -> Result<Self, Box<dyn std::error::Error>> {
         let executable = std::env::current_exe()?;
-        Self::start_executable(&executable, bubblewrap)
+        Self::start_executable(&executable)
     }
 
     pub(super) fn start_executable(
         executable: &std::path::Path,
-        bubblewrap: &std::path::Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         Self::start_with(|listener| {
             let socket = listener.socket_path().to_path_buf();
-            let domain = sophia_runtime::ProtectionDomainSpec::bubblewrap([
+            let domain = sophia_runtime::ProtectionDomainSpec::linux_namespace([
                 sophia_runtime::ProtectionDomainRole::MetadataBroker,
             ])?
-            .bubblewrap_path(bubblewrap)
             .path(sophia_runtime::ProtectionPath::read_only(
                 socket
                     .parent()
@@ -51,15 +49,15 @@ impl LiveMetadataBroker {
     }
 
     pub(super) fn start_selected(
-        config: &PersistentXtermSessionConfig,
-        ordinary: impl FnOnce(&std::path::Path) -> Result<Self, Box<dyn std::error::Error>>,
+        _config: &PersistentXtermSessionConfig,
+        ordinary: impl FnOnce() -> Result<Self, Box<dyn std::error::Error>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
-        if config.wm_launch == WmLaunch::Native {
+        if _config.wm_launch == WmLaunch::Native {
             let sibling = std::env::current_exe()?.with_file_name("sophia-metadata-broker");
             return Self::start_native(&sibling);
         }
-        ordinary(&config.bubblewrap)
+        ordinary()
     }
 
     #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
@@ -123,7 +121,7 @@ impl LiveMetadataBroker {
             "sophia_live_metadata_broker schema=1 status=ready protected=true peer_pid={} revision=2 transport=9p",
             peer_pid,
         );
-        // Monitor the direct child. Only Bubblewrap has a separate inner peer.
+        // Monitor the direct child. Only the namespace monitor has a separate inner peer.
         let exit_fd = supervisor
             .child_id()
             .and_then(|id| rustix::process::Pid::from_raw(id as i32))
