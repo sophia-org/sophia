@@ -50,6 +50,11 @@ body "Limits" revision=22 size=328 prefix="sophia-shell-r21 Limits" prefix-size=
 // 4 Bound, output row None, reason 2; 5 Bound, another output or output
 // generation, reason 1; 6 ordinary rules. A binding stops being Bound for
 // this order when its row is published as Retiring.
+// Check connection, grant and channel first. For AllocationRequest and
+// FrameStreamOpen, FrameStreamClose and FrameCommit, zero fails submit
+// with EINVAL and no event. Above the last issued, return AllocationResult
+// status 2 reason 3 or FrameRefused reason 3 respectively. Keep the
+// connection in both cases. SP1O returns EINVAL for either value.
 body "AllocationRequest" revision=22 size=144 prefix="sophia-shell-r21 AllocationRequest" prefix-size=136 proposed=#true {
     field "binding_generation" type="u64" offset=136 nonzero=#true
 }
@@ -66,6 +71,9 @@ body "AllocationResult" revision=22 size=176 prefix="sophia-shell-files-v1 Alloc
 // At revision 22 these fields carry the binding generation of the record's
 // output in place of the Outputs generation. Offsets and sizes are those
 // of the existing layouts. Outputs.facts_generation keeps its meaning.
+// Candidate is standalone. In FrameCommit the scene starts at body byte
+// 16. Binding generation is at scene byte 40, output_generation at 32.
+rebind "FrameCommit.scene" field="facts_generation" offset=40 body-offset=56 carries="binding_generation"
 rebind "Candidate" field="facts_generation" offset=48 carries="binding_generation"
 rebind "StreamKey" field="facts_generation" offset=48 carries="binding_generation"
 rebind "FrameOutcome" field="facts_generation" offset=100 carries="binding_generation"
@@ -86,7 +94,10 @@ rebind "SP1O" field="topology" carries="binding_generation"
 //   in at most one row.
 // At earlier revisions ObjectPublished retains its original value set.
 extend "ObjectPublished" field="object_kind" value=9 requires="MULTI_OUTPUT_BAR"
-object "OutputBindings" kind=9 max-bytes=1024 proposed=#true
+// Same open pin and EBUSY rules as outputs. Read on each new qid even
+// when ObjectPublished.generation repeats. Two snapshots add 2048 bytes.
+// AllocationResult is 208 bytes framed. Terminal reserve is 13312 bytes.
+object "OutputBindings" kind=9 path="output-bindings" requires="MULTI_OUTPUT_BAR" max-bytes=1024 proposed=#true
 // bindings_revision never wraps: exhaustion ends the connection. Outputs and
 // OutputBindings are announced together or not at all: room for both
 // ObjectPublished records is checked before either qid is spent.

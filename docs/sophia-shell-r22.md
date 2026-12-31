@@ -58,6 +58,10 @@ are two shapes.
   [sources](#sources-and-bytes) and accepts exactly revision 22 with the
   masks above.
 
+The first Linux host accepts at most one of `output "NAME"` and
+`outputs "each"` on a bar. Both together are a profile error. It has no
+setting for a source count or for skipping individual connectors.
+
 Nothing else decides the shape: not the name or path of the executable, not
 configuration the component owns, not the number of outputs attached, and
 not the first offer. One output attached under the second shape is still
@@ -198,8 +202,9 @@ told neither a connector name nor a position.
 
 A **binding** joins one source to one output. Session makes bindings; the
 component does not ask for one. By default Session binds every eligible
-logical output, in an order of its own choosing, until no source is free. The profile may leave an output out
-(*proposed* syntax: `skip-output "NAME"` in the entry).
+logical output, in an order of its own choosing, until no source is free.
+A host with additional policy may exclude an output with reason 3. The
+first Linux host has no such policy.
 
 Each binding has a **binding generation**. On a connection the first is 1
 and each later one is the last plus one, with no gap, so that one
@@ -219,6 +224,11 @@ been bound is None with reason 5 (*proposed*). It replaces
 | `SP1O` | `topology` | the same |
 | `AllocationRequest` | `binding_generation`, offset 136, *proposed* | the same |
 | `AllocationResult` | `binding_generation`, offset 168, *proposed* | the same |
+
+The `Candidate` offset is for a standalone body. In a bar's
+`FrameCommit` the scene begins at body offset 16. The binding generation
+is at offset 40 in the scene and 56 in the body. Body offset 48 holds
+`output_generation`.
 
 The field keeps its offset and width in the first four, so their layouts
 do not change. `Outputs.facts_generation` remains the generation of the
@@ -245,6 +255,19 @@ revision 21 are scoped, with their layouts unchanged.
 `object_kind` field of `ObjectPublished` can name 9 for a bar with
 `MULTI_OUTPUT_BAR`. This extends the value set at offset 0 only.
 Other roles and earlier revisions refuse that value.
+
+After negotiation the bar sees a read-only root file
+`output-bindings` exactly when it selected revision 22 with
+`MULTI_OUTPUT_BAR`. Other connections cannot list or walk it. It follows
+the [snapshot rules](sophia-shell-files.md) for `outputs`. Opening pins
+the current bytes. A second open on that attach returns `EBUSY` until
+the first pin is released. Each publication gets a fresh qid. A pinned
+fid continues to read its own version.
+
+The 1,024-byte cap adds 2,048 bytes to the bar's snapshot bound for the
+current object and one older pin. The largest terminal record is now
+an `AllocationResult` of 208 bytes including its 32-byte header. The
+journal still has 65,536 bytes and reserves 13,312 for 64 terminal records.
 
 Session publishes `OutputBindings` (*proposed* object) after every
 `Outputs` and whenever a binding changes. No two rows have the same
@@ -282,6 +305,10 @@ unchanged facts, needs room for its one announcement and waits in the same
 way. The largest `OutputBindings` is 808 bytes, 48 and 19 rows of 40, within
 the 1024 bytes of the object. That is the size of the object and takes no
 journal bytes.
+
+A kind 9 announcement can repeat the previous `ObjectPublished.generation`.
+The client must still refresh the file. It uses the new qid and
+`bindings_revision` to distinguish publications under the same facts.
 
 A client uses the `OutputBindings` with the highest revision and the
 `Outputs` of the same `facts_generation`. An `OutputBindings` that names
@@ -336,12 +363,28 @@ contract judges a record against a binding.
 
 | Order | The request names | Result |
 | --- | --- | --- |
-| 1 | generation 0, or one above the last that Session issued on this connection | malformed |
+| 1 | zero or a generation above the last issued on this connection | malformed, with the response below |
 | 2 | a generation that is not Bound now: Retiring or retired | status 2, reason 1 (Stale) |
 | 3 | a Bound generation, with an output that is not in `Outputs` | status 2, reason 7 (OutputLost) |
 | 4 | a Bound generation, with an output whose row is None | status 2, reason 2 (Budget) |
 | 5 | a Bound generation, with an output or output generation other than that binding's | status 2, reason 1 (Stale) |
 | 6 | a Bound generation and its own output | judged by the ordinary rules |
+
+Check the connection, grant and channel before consulting the generation
+counter. An offer from an old connection remains stale. For an otherwise
+valid record, line 1 has two distinct outcomes.
+
+- A zero binding generation fails decoding. The submit returns `EINVAL`
+  and produces no result event.
+- A nonzero generation above the last issued passes decoding. Session
+  rejects an `AllocationRequest` with `AllocationResult` status 2,
+  reason 3 (Malformed), echoing the request id and generation.
+  `FrameStreamOpen`, `FrameStreamClose` and `FrameCommit` receive
+  `FrameRefused` reason 3 for the submitted kind. No stream changes
+  state and no commit is admitted.
+
+Both refusals keep the connection open. The separate pull write
+`SP1O` returns `EINVAL` for either value before any copy.
 
 Line 2 comes before the state of the output. An old generation is Stale
 whether its output is absent, is None, is still Retiring, or has returned
@@ -498,7 +541,7 @@ Anything that still names the binding after step 3 is refused as stale:
 | Record | Refusal |
 | --- | --- |
 | `AllocationRequest` | status 2, reason 1, by line 2 of [the order](#allocation) |
-| `FrameStreamOpen`, `FrameCommit` | `FrameRefused`, reason 1 |
+| `FrameStreamOpen`, `FrameStreamClose`, `FrameCommit` | `FrameRefused`, reason 1 |
 | `SP1O` | `ESTALE` (`crates/sophia-runtime/src/private_transfer/wire.rs:150`) |
 | a record with a credit or pacing permit of that binding | refused with reason 1 for that record alone |
 | `ActionAck`, `KeyLeaseAck` | no effect |
@@ -550,17 +593,16 @@ entries, `facts_generation` with its present meaning, and the mask of the
 build. What changes for it is the projection described below, and nothing
 else.
 
-Session selects the output at launch: the one the profile names for the bar
-when it names one and that output is present (*proposed* syntax:
-`output "NAME"` in the entry), otherwise the committed primary output.
-Pointer focus and the order of rows never decide. The selection is pinned
-until that output is lost or the component is launched afresh.
+Session selects the bar output once per launch. A preferred connector
+(`output "NAME"`) selects the committed logical output containing that
+head. An absent name falls back to the committed primary. Matches in
+one mirror group count once. Matches in different logical outputs fail
+the attempt. A missing committed selection can wait up to five seconds.
+A connector arriving later can change the choice only at the next
+launch. Neither row order nor pointer focus chooses the output.
 
-Session projects that one output everywhere. The projection is new
-behaviour: today such a client is shown every row and exits when it finds
-two. Its `Outputs` holds that one row and no other, and allocation,
-discovery and input use the same projection. The other outputs have no bar
-and reserve no space.
+The bar sees one row in `Outputs`. Allocation, discovery and input use
+that same projection. Other outputs reserve no space for this bar.
 
 An output that is added, changed or lost elsewhere does not change the
 client's row, and Session publishes no new `Outputs` to it. Its
@@ -642,7 +684,7 @@ profile syntax below remain proposals pending review.
 
 | Kind | Proposal |
 | --- | --- |
-| Object | `OutputBindings`, kind 9, 48-byte prefix with `bindings_revision` (u64, offset 40) and 40-byte rows, at most 1024 bytes |
+| Object | `OutputBindings` in `output-bindings`, kind 9, 48-byte prefix with `bindings_revision` (u64, offset 40) and 40-byte rows, at most 1024 bytes |
 | Limits fields | `max_bar_sources` (u16, offset 312), `bar_source_bytes` (u32, offset 316); Limits is 328 bytes |
 | Request field | `AllocationRequest.binding_generation` (u64, offset 136); 144 bytes |
 | Result field | `AllocationResult.binding_generation` (u64, offset 168); 176 bytes |
@@ -655,8 +697,8 @@ profile syntax below remain proposals pending review.
 | Exception | a pacing permit of a Retiring or retired binding is refused without revoking the component |
 | Projection | one `Outputs` row for a client on the one-output shape, and no zero-row `Outputs` at its end |
 | Launch | `SOPHIA_PIXEL_SOURCE_FDS`, the list of inherited sources in order |
-| Profile | `outputs "each"`, `skip-output "NAME"`, `output "NAME"` in the bar's entry |
+| Profile | Either `outputs "each"` or `output "NAME"` in the bar's entry |
 
 Existing reason codes are used with their present meanings: 1 Stale, 2
-Budget, 7 OutputLost, 8 AllocationLost, 11 for a cancelled loan and 12
+Budget, 3 Malformed, 7 OutputLost, 8 AllocationLost, 11 for a cancelled loan and 12
 Revoked.

@@ -352,6 +352,7 @@ the launcher keep their existing selections.
 
 Reserve object kind 9 for `OutputBindings` under revision 22 and bit 34.
 The existing `ObjectPublished` event (19) may name kind 9 only in that
-profile. Earlier revisions keep their existing checks. This reservation
-adds no file or envelope version. The draft layout and cases are in
+profile. Earlier revisions keep their existing checks. Reserve the read-only
+root name `output-bindings` for that profile after negotiation. It follows
+the pinning rules for `outputs`. The envelope version stays unchanged. The draft layout and cases are in
 [revision 22](../docs/sophia-shell-r22.md#the-bindings-object).
