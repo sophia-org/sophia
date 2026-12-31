@@ -117,8 +117,9 @@ cancellation, close and reopen. Preserve the C client layout and the
 existing bar API. Check the allocation against discovery on every bind.
 A change of output, scale or topology needs a fresh protected launch.
 
-Build independent consumers against the installed C SDK and the published
-Rust revision. Exercise cancellation, late release, generation reuse,
+Build [independent consumers](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#public-launcher-clients)
+against the installed C SDK and the published Rust revision. Exercise
+cancellation, late release, generation reuse,
 wrong grants, mismatched discovery and reopening while a loan is in flight.
 Compare the wire results. The release build must use public interfaces.
 
@@ -136,7 +137,7 @@ and the installed checks as separate exits.
 **Pointer input on a component's own surface.** Owner: Engine input and Session
 admission.
 
-A component receives one coordinate-free action when the primary button is
+At revision 19 a bar receives one coordinate-free action when the primary button is
 released inside a declared target. It cannot highlight what the pointer is
 over, tell a press from a release, see another button or follow a drag. Lom
 documents the lack of hover styling.
@@ -181,8 +182,10 @@ unlock, as the decision accepts. A client in each SDK shows hover and a drag
 in a disposable desktop, with the measured delay from motion to picture,
 including once across an unlock that withdrew a popout.
 
-The contract is drafted as [shell revision 20](../../sophia-shell-r20.md). No
-host offers it yet.
+[Shell revision 20](../../sophia-shell-r20.md) defines the draft records.
+The [build instructions](../../building-on-sophia.md#pointer-input-for-a-bar-and-its-popout)
+cover the opt-in pointer path. The [input investigation](../investigations/ulo6gcgm-how-bar-input-and-button-releases-survive-a-new-picture.md)
+separates the guest traces from the motion-to-picture requirement.
 
 ### t548
 

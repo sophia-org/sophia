@@ -201,3 +201,56 @@ kept the executable sources of the two final guest runs. The gate had no
 physical scanout device. The Mini holds the log at
 `~/.local/state/sophia/t548-p5/gate-e1c76ea2e/gate.log`, SHA-256
 `0bc4303131fdd0b58a1f7efb14ef95fdd443287f8d2713b392bd69f0ec487229`.
+
+## Public launcher clients
+
+On 2026-12-31 the [C SDK](https://github.com/sophia-org/sophia-desktop-sdk-c/commit/eb74b371e0603c188ad29ec7504cab5147739650)
+and [Rust SDK](https://github.com/sophia-org/sophia-desktop-sdk-rs/commit/141d86edfbf70ad680772233967fb082f265b639)
+served the same [revision 19 launcher profile](../../sophia-shell-pull-v1.md#reopening-a-launcher).
+The C client uses the existing panel pointer for the mutually exclusive
+launcher role. The public client and session structures kept their sizes.
+
+### Independent clients
+
+Both clients passed 25 of 25 cases on Crunch against a scripted peer.
+The C build consumed the installed SDK. The Rust build used an empty Cargo
+home and pinned the public revision. Reopening while a loan is outstanding
+must wait for settlement. A changed output, scale or topology requires a
+fresh launch. The Mini holds the transcript in
+`~/.local/state/sophia/launcher-sdk/public-check/eb74b371e-141d86edf/last.log`,
+SHA-256 `fef78ce09266a7e4a86c468533c3528a55b9d4780b91ed6114996357eb186849`.
+
+The first Sophia import at `aa351aae3` exposed a difference between the
+installed SDK and six test builds. The latter compiled selected modules
+and omitted the launcher code in `native_session`. Two Runtime tests
+failed at link time before they could exercise their peers. Adding that
+module to each list in `e4eccdbcf` restored the builds. The Linux recheck
+passed 450 Runtime library tests with 35 ignored, the four related Runtime
+test programs and five Session cases. The Mini holds
+`~/.local/state/sophia/w3p7-focus-e4eccdbcf/harness.log`, SHA-256
+`43592a51f580764acaccd15eaebeb11d5b41e0ab34b438f77261ebfef4feb131`.
+
+### Protected launch and replacement
+
+The C peer built against the installed SDK passed
+`direct_launcher_logs_out_then_a_fault_kills_its_replacement` on all four
+Mini QEMU boots at `aa351aae3`. The leaves and parent drained. Substituting
+the wrong peer failed the control. These checks cover the process and
+grant lifecycle. They have no display. The Mini holds
+`~/.local/state/sophia/launcher-sdk/session-peer/guest-aa351aae3/proof`,
+SHA-256 `ec7394f85b5e164890c533a65bbd4e022928688dca2ce55bf854f4d209756d00`.
+
+### Desktop clients
+
+The public Konche revision `f9cb2eb28` used Quickshell `adb4e780b` with
+C SDK `eb74b371e` for both roles. The store path from the published source
+matched the guest build. Three desktop runs passed on Sophia `6b4d68c4a`.
+On `7cfaba598` the Konche launcher and the Bemenu control each passed
+39 typing checks. The guests used injected keys. Crunch holds the runs in
+`~/.local/state/sophia/development-evidence/konche-launcher-published-guests`.
+The SHA-256 of `SHA256SUMS` is
+`f04debc74b16aed193d28aec515d2be0c685dd986d902c9430153a3b9612ad64`.
+
+The [desktop exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550)
+still requires the selected Niltempus package with the matched Sophia
+and SDK revisions. The guest comparison cannot establish an installed login.
