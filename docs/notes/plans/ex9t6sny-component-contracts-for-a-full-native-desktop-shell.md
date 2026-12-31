@@ -212,13 +212,33 @@ configuration.
 
 Each component may read one `config` path. Its home is empty. Components that
 should look alike have no common file to read, and a change cannot reach them
-while they run.
+while they run. On Linux a bound file is expected to keep its old content
+after an atomic replacement, which is not tested. Lom's first need here is
+reload: a config file replaced by an editor is not seen today.
 
-Exit: the desktop profile can grant several components the same read-only
-theme source. A component learns of a new version without a relaunch. The
-contract says whether components switch together or one after another, and a
-test shows the stated behavior with two components. No write access and no
-path outside the grant is added.
+The [investigation](../investigations/eipak3w6-how-shell-components-can-share-a-theme-and-follow-its-changes.md)
+of 2026-12-30 recommends that Session read one file named by the operator and
+serve its bytes, unparsed, as a `theme` object in the
+[services role](../../sophia-service-files.md). That reuses the reader grant
+and version announcements, needs no file grant on macOS and leaves the shell
+layout alone. It needs a new service revision and a size limit of its own,
+since a service record is 1,024 bytes today. The note is on branch
+`t539/theme-source` at `a1820b09d` and is not yet on master.
+
+This starts with a decision record, like t535 to t537. niltempus decides the
+size limit, whether components may switch one after another, and whether
+programs started by a recipe may read the theme. The record must compare the
+recommendation with a read-only directory grant, and say what it does for a
+component's own settings, which the theme object does not carry. It must also
+settle the difference the investigation found between the launch code, which
+accepts a directory for `config`, and the contract, which allows a file.
+
+Exit: an accepted decision, then the desktop profile can grant several
+components the same read-only theme source. A component learns of a new
+version without a relaunch. The contract says whether components switch
+together or one after another, and a test shows the stated behavior with two
+components. A bad or missing file keeps the last good version. No write access
+and no path outside the grant is added.
 
 ### t540
 
