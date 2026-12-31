@@ -101,8 +101,15 @@ learn which key, or whether a key or a caller asked.
 The command catalog gains a third owner, `component`. Each advertised opening
 of a running component appears as one command named `ID/NAME`. A caller
 invokes it as any other command, with the existing outcomes: `completed` when
-the component acknowledged, and `unavailable`, `overloaded`, `timed-out` or
-`denied` otherwise.
+the component acknowledged, and `unavailable`, `overloaded`, `timed-out`,
+`indeterminate`, `stale` or `denied` otherwise.
+
+Clarified on 2026-12-31, while the contract was drafted: `timed-out` keeps
+its existing meaning, a deadline that passed before the request was
+dispatched. A request that was sent and not answered is `indeterminate`,
+because the component may have acted, and a caller must not repeat it. An
+acknowledgement that declines the request is `unavailable`. The
+[admin draft](../../sophia-admin-files-v2.md) has the full order.
 
 `completed` means that the component was asked and answered. It does not mean
 that anything is shown.
