@@ -4,7 +4,7 @@
 //! Supplied: login, output facts and the allocation request. No Session.
 use super::*;
 use crate::private_transfer::{Grant, PullExit, PullPanel, Receiver, Scope, Target, Writer};
-use crate::shell_transport::files::export::transfer::Feed;
+use crate::shell_transport::files::panel::listener::Pending;
 use crate::shell_transport::{ShellTransportError, negotiation_panel::LAUNCHER_PULL};
 use crate::{ContentResourceLease, ContentStoreProfile};
 use rustix::process::{Pid, Signal, kill_process};
@@ -16,9 +16,15 @@ type Fid = sophia_9p_client::records::Fid;
 type WireErrno = sophia_9p_client::records::Errno;
 
 const SCALE_GENERATION: u64 = 71;
-const CHANNEL: u64 = 17;
+/// The join names its channel after the grant.
+const CHANNEL: u64 = GRANT.content_grant_epoch;
 const OUTPUT: ContentOutputId = ContentOutputId {
     id: 21,
+    generation: 5,
+};
+/// Another connected output. The menu never opens there unless a test says so.
+const OTHER: ContentOutputId = ContentOutputId {
+    id: 22,
     generation: 5,
 };
 /// The second opening is narrower, so an old extent cannot pass as a new one.
@@ -66,6 +72,17 @@ fn allocation(n: u64) -> ContentAllocationSnapshot {
         parent: Default::default(),
         anchor_parent_rect: Default::default(),
         allowed_reservation_extent: 0,
+    }
+}
+
+fn facts(output: ContentOutputId) -> ContentOutputFactsEntry {
+    ContentOutputFactsEntry {
+        output,
+        local_width: 1280,
+        local_height: 720,
+        scale_generation: SCALE_GENERATION,
+        scale_numerator: 1,
+        scale_denominator: 1,
     }
 }
 
@@ -126,8 +143,12 @@ struct Menu {
 }
 
 impl Menu {
-    /// One authenticated launcher with its first opening and allocation bound.
     fn new() -> Self {
+        Self::on(&[OUTPUT])
+    }
+
+    /// One authenticated launcher with its first opening and allocation bound.
+    fn on(outputs: &[ContentOutputId]) -> Self {
         let (f, client, root) =
             Fixture::attach_over(4096, UnixStream::pair().unwrap(), LAUNCHER_PULL);
         // Only the transport is reused here. This role has its own store.
@@ -172,54 +193,18 @@ impl Menu {
             transaction: 100,
             _writer: writer,
         };
+        // Session arms the lane by supervised PID. Here the peer is supplied.
+        lane.local_peer();
+        let (report, faults) = std::sync::mpsc::sync_channel(1);
+        menu.bound.faults = Some(faults);
+        let pending = Pending::local_pull(GRANT, menu.accounts.clone(), report, lane);
+        menu.bound.wire().listener = Some(pending);
         let t = menu.tx();
         menu.connection()
-            .publish_content_output_facts(
-                t,
-                TOPOLOGY,
-                vec![ContentOutputFactsEntry {
-                    output: OUTPUT,
-                    local_width: 1280,
-                    local_height: 720,
-                    scale_generation: SCALE_GENERATION,
-                    scale_numerator: 1,
-                    scale_denominator: 1,
-                }],
-            )
+            .publish_content_output_facts(t, TOPOLOGY, outputs.iter().copied().map(facts).collect())
             .unwrap();
         menu.open(1);
         menu.grant(1).unwrap();
-        // Session arms the lane by supervised PID. Here it is bound directly.
-        let (report, faults) = std::sync::mpsc::sync_channel(1);
-        menu.bound.faults = Some(faults);
-        let config = PanelChannel {
-            admission: menu
-                .bound
-                .wire()
-                .server
-                .export()
-                .admission_context()
-                .unwrap(),
-            grant: GRANT,
-            topology: TOPOLOGY,
-            channel: CHANNEL,
-            outputs: vec![PanelOutput {
-                output: OUTPUT,
-                allocation: allocation(1).allocation,
-                target,
-            }],
-            engine: EngineInstance::next().unwrap(),
-            budget: menu.accounts.clone(),
-            socket: Feed::Pull(Box::new(lane)),
-            report,
-        };
-        let Bound { state, epochs, .. } = &mut menu.bound;
-        state
-            .wire
-            .as_mut()
-            .unwrap()
-            .start_panel(epochs, config, Instant::now(), None)
-            .unwrap();
         menu.file = menu.fid(root, b"pixel-pull-v1", 2);
         menu.events = menu.fid(root, b"events", 0);
         assert_eq!(menu.discovery(), menu.expected_discovery(1));
@@ -246,16 +231,29 @@ impl Menu {
     }
 
     fn open(&mut self, n: u64) {
+        self.open_on(n, OUTPUT);
+    }
+    fn open_on(&mut self, n: u64, output: ContentOutputId) {
         let t = self.tx();
+        let opening = NativeLauncherOpening {
+            output,
+            ..opening(n)
+        };
         self.connection()
-            .publish_native_launcher_opening(t, opening(n))
+            .publish_native_launcher_opening(t, opening)
             .unwrap();
     }
 
     /// The client's request is supplied. The grant that binds the source is not.
     fn grant(&mut self, n: u64) -> Result<(), ShellTransportError> {
+        self.grant_on(n, OUTPUT)
+    }
+    fn grant_on(&mut self, n: u64, output: ContentOutputId) -> Result<(), ShellTransportError> {
         let t = self.tx();
-        let a = allocation(n);
+        let a = ContentAllocationSnapshot {
+            output,
+            ..allocation(n)
+        };
         self.bound
             .epochs
             .allocations_mut(GRANT)
@@ -265,7 +263,7 @@ impl Menu {
                 NativeLauncherAllocationRequest {
                     grant: GRANT,
                     opening: n,
-                    output: OUTPUT,
+                    output,
                     request_id: n,
                     prior: Default::default(),
                     operation: 1,
@@ -274,7 +272,10 @@ impl Menu {
                     desired_height: a.logical.height,
                     margins: Default::default(),
                 },
-                opening(n),
+                NativeLauncherOpening {
+                    output,
+                    ..opening(n)
+                },
                 0,
             )
             .unwrap();
@@ -461,6 +462,43 @@ impl Menu {
         let lease = self.lease(generation).expect("picture");
         assert_eq!(lease.cpu_bytes().unwrap(), pixels);
     }
+}
+
+#[test]
+#[ignore = "requires /usr/bin/sophia-intake"]
+fn a_menu_joins_on_its_opening_output_beside_other_outputs() {
+    let _slot = resident_test_slot();
+    let third = ContentOutputId { id: 23, ..OUTPUT };
+    for outputs in [
+        &[OTHER, OUTPUT][..],
+        &[OUTPUT, OTHER],
+        &[OTHER, OUTPUT, third],
+    ] {
+        // `on` checks that discovery names the opening's output and no other.
+        Menu::on(outputs).show(1, 1, 1);
+        let mut menu = Menu::on(outputs);
+        menu.close(1);
+        menu.invalidate(1);
+        assert!(menu.settled(1));
+        menu.open(2);
+        menu.grant(2).unwrap();
+        assert_eq!(menu.discovery(), menu.expected_discovery(2));
+        menu.drain_events();
+        menu.show(2, 1, 1);
+    }
+}
+
+#[test]
+#[ignore = "requires /usr/bin/sophia-intake"]
+fn a_menu_reopened_on_another_output_is_refused_and_never_rebound() {
+    let _slot = resident_test_slot();
+    let mut menu = Menu::on(&[OTHER, OUTPUT]);
+    menu.close(1);
+    menu.invalidate(1);
+    assert!(menu.settled(1));
+    menu.open_on(2, OTHER);
+    assert!(menu.grant_on(2, OTHER).is_err());
+    assert_eq!(menu.discovery(), menu.expected_discovery(1));
 }
 
 const CANCELLED: u16 = ContentReason::Cancelled as u16;
