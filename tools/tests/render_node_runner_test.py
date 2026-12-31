@@ -82,32 +82,17 @@ class DeviceSelection(unittest.TestCase):
 
 class NamespaceCommand(unittest.TestCase):
     def test_only_one_device_and_no_ambient_state(self):
-        command = runner.command("/bwrap", Path("/runner"), Path("/receipt"),
-                                 {"node": "/dev/dri/renderD129"}, Path("/slot/test"))
-        mounts = [(command[i + 1], command[i + 2]) for i, x in enumerate(command)
-                  if x == "--dev-bind"]
-        self.assertEqual(mounts, [("/dev/dri/renderD129", "/dev/dri/renderD129")])
-        readonly = [(command[i + 1], command[i + 2]) for i, x in enumerate(command)
-                    if x == "--ro-bind"]
-        self.assertNotIn(("/", "/"), readonly)
-        self.assertIn(("/slot/test", "/work/test"), readonly)
-        writable = [(command[i + 1], command[i + 2]) for i, x in enumerate(command) if x == "--bind"]
-        self.assertEqual(writable, [("/receipt/artifacts", "/results")])
-        for item in ["--clearenv", "--unshare-all", "--unshare-user", "--die-with-parent", "--new-session",
-                     "--disable-userns", "--assert-userns-disabled"]:
-            self.assertIn(item, command)
-        env = {command[i + 1]: command[i + 2] for i, x in enumerate(command) if x == "--setenv"}
-        self.assertEqual(env["SOPHIA_TEST_RENDER_NODE"], "/dev/dri/renderD129")
-        self.assertEqual(env["RUST_TEST_THREADS"], "1")
-        self.assertFalse(set(env) & {"DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
-                                    "LD_PRELOAD", "SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE"})
-        for private in ["/", "/tmp", "/run", "/home"]:
-            self.assertTrue(any(command[i:i + 2] == ["--tmpfs", private]
-                                for i in range(len(command) - 1)))
+        node = {"node": "/dev/dri/renderD129", "major": 226, "minor": 129,
+                "inode": 134, "filesystem": 42}
+        command = runner.command("/namespace_check", Path("/receipt"), node, Path("/slot/test"))
+        self.assertEqual(command, ["/namespace_check", "--render", "/receipt", "/slot/test",
+                                   "/dev/dri/renderD129", "42", "134", str(os.makedev(226, 129))])
+        self.assertFalse(any(item.startswith("--setenv") for item in command))
 
     def test_same_namespace_cannot_enter(self):
-        with self.assertRaisesRegex(ValueError, "private"):
-            runner.audit({"host_namespaces": runner.namespace_ids()})
+        host = {key: "host" for key in runner.NAMESPACES}
+        with patch.object(runner, "namespace_ids", return_value=host), self.assertRaisesRegex(ValueError, "private"):
+            runner.audit({"host_namespaces": host})
 
     def test_each_namespace_must_change(self):
         host = {name: "old-" + name for name in runner.NAMESPACES}
@@ -152,9 +137,9 @@ class Supervision(unittest.TestCase):
         self.binary.write_bytes(b"frozen executable bytes")
         self.binary.chmod(0o700)
         self.args = argparse.Namespace(pci="0000:16:00.0", sha256=runner.digest(self.binary),
-                                       output=self.root / "receipt", timeout=0.1,
+                                       output=self.root / "receipt", timeout=0.1, namespace_check=self.binary,
                                        command=["--", str(self.binary), "--ignored"])
-        self.device = {"pci": self.args.pci, "node": "/dev/dri/renderD129", "major": 226, "minor": 129}
+        self.device = {"filesystem": 42, "inode": 134, "pci": self.args.pci, "node": "/dev/dri/renderD129", "major": 226, "minor": 129}
 
     def invoke(self, exit=0, admitted=True, timeout=False):
         receipt = self.args.output
@@ -165,7 +150,7 @@ class Supervision(unittest.TestCase):
         def wait(timeout=None):
             child.waits += 1
             if timed_out and child.waits == 1:
-                raise subprocess.TimeoutExpired("bwrap", timeout)
+                raise subprocess.TimeoutExpired("namespace_check", timeout)
             child.code = exit
             return exit
 
@@ -183,8 +168,9 @@ class Supervision(unittest.TestCase):
             return child
 
         with contextlib.ExitStack() as stack:
+            if sys.platform != "linux":
+                stack.enter_context(patch.object(runner, "namespace_ids", return_value={}))
             stack.enter_context(patch.object(runner, "select_device", return_value=self.device))
-            stack.enter_context(patch.object(runner.shutil, "which", return_value="/bwrap"))
             stack.enter_context(patch.object(runner, "acquire_lock", side_effect=lambda _: os.open(os.devnull, os.O_RDONLY)))
             stack.enter_context(patch.object(runner.subprocess, "Popen", side_effect=popen))
             kill = stack.enter_context(patch.object(runner.os, "killpg"))
@@ -235,8 +221,8 @@ class Supervision(unittest.TestCase):
         self.assertEqual(marker.read_text(), "old result")
 
     def test_missing_sandbox_has_no_fallback(self):
-        with patch.object(runner, "select_device", return_value=self.device), \
-                patch.object(runner.shutil, "which", return_value=None):
+        self.args.namespace_check = self.root / "missing-helper"
+        with patch.object(runner, "select_device", return_value=self.device):
             with self.assertRaisesRegex(ValueError, "no unconfined fallback"):
                 runner.run(self.args)
         self.assertFalse(self.args.output.exists())

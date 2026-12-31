@@ -78,6 +78,7 @@ fi
 
 (
     cd "$ROOT_DIR"
+    cargo build --locked --release --offline -p sophia-linux-peer --example namespace_check
     if [[ -z "$PINNED_MANIFEST" ]]; then
         if [[ "$CPU_PGO" != 0 ]]; then
             mkdir -p "$OUT_DIR/pgo"
@@ -110,6 +111,7 @@ fi
 # The session-lock-provider scenario's guest tools, on the vendored C SDK.
 GUEST_TOOLS="$OUT_DIR/guest-tools"
 mkdir -p "$GUEST_TOOLS"
+install -m 0755 "$TARGET_DIR/release/examples/namespace_check" "$GUEST_TOOLS/sophia-namespace-check"
 SDK_SOURCE="$ROOT_DIR/vendor/c-desktop-sdk/source/src"
 cc -std=c11 -O2 -Wall -Wextra -Werror -I"$SDK_SOURCE" \
     "$ROOT_DIR/tools/qemu_lock_provider_standin.c" \
@@ -135,15 +137,14 @@ cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/probes/dri3_layout.c" \
 # the largest maximum, held through the action once the WM has placed it.
 cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/probes/extreme_hints.c" \
     -o "$GUEST_TOOLS/sophia-qemu-extreme-hints" $(pkg-config --cflags --libs xcb)
-(cd "$GUEST_TOOLS" && sha256sum sophia-qemu-lock-provider sophia-qemu-line-stamp \
+(cd "$GUEST_TOOLS" && sha256sum sophia-namespace-check sophia-qemu-lock-provider sophia-qemu-line-stamp \
     sophia-qemu-generic-wm sophia-qemu-reroot sophia-qemu-dri3-layout \
     sophia-qemu-extreme-hints > SHA256SUMS)
 # What the guest tools were built from, recorded beside their hashes.
 {
     echo "sdk=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT_DIR/vendor/c-desktop-sdk/source/compatibility.json" | head -1)"
     echo "sdk_upstream=$(sha256sum "$ROOT_DIR/vendor/c-desktop-sdk/upstream.commit" | cut -d' ' -f1) (upstream.commit)"
-    echo "sources=$(cd "$ROOT_DIR" && sha256sum tools/qemu_lock_provider_standin.c tools/qemu_lock_provider_service.h tools/qemu_line_stamp.c tools/qemu_generic_wm.c tools/qemu_reroot.c tools/probes/dri3_layout.c tools/probes/extreme_hints.c | tr '\n' ' ')"
-    echo "bwrap=/usr/bin/bwrap $(/usr/bin/bwrap --version) sha256=$(sha256sum /usr/bin/bwrap | cut -d' ' -f1)"
+    echo "sources=$(cd "$ROOT_DIR" && sha256sum crates/sophia-linux-peer/examples/namespace_check.rs tools/qemu_lock_provider_standin.c tools/qemu_lock_provider_service.h tools/qemu_line_stamp.c tools/qemu_generic_wm.c tools/qemu_reroot.c tools/probes/dri3_layout.c tools/probes/extreme_hints.c | tr '\n' ' ')"
 } > "$GUEST_TOOLS/FIXTURE.txt"
 XTEST_SELECTION_DRIVER="$TARGET_DIR/release/examples/xtest_selection_driver"
 # The driver asks xterm for DejaVu Sans Mono; a proportional fallback would
@@ -174,6 +175,7 @@ runtime_files=(
     /usr/lib/security/pam_faildelay.so
 )
 extra_includes=(
+    --include "$GUEST_TOOLS/sophia-namespace-check" /usr/bin/sophia-namespace-check
     --include "$ROOT_DIR/tools/present_cpu/export_guest_log.sh" /usr/bin/sophia-cpu-export
     --include "$DEJAVU_MONO" /usr/share/fonts/TTF/DejaVuSansMono.ttf
     --include "$FACTOTUM_BIN" /usr/bin/sophia-factotum
@@ -198,7 +200,7 @@ if [[ "$CPU_PGO" == panel ]]; then
     )
 fi
 required_guest_paths=(
-    /usr/bin/bwrap
+    /usr/bin/sophia-namespace-check
     /etc/ld.so.cache
     /usr/bin/dbus-daemon
     /usr/bin/dbus-run-session
@@ -224,9 +226,6 @@ if [[ -z "$PINNED_MANIFEST" ]]; then
     )
     required_guest_paths+=(/usr/bin/present_cpu_workload /usr/bin/xtest_selection_driver)
 fi
-# Protection domains (the session-lock-provider scenario's provider) start
-# through Bubblewrap.
-runtime_files+=(/usr/bin/bwrap)
 install_files=()
 runtime_files+=("$(command -v xterm)")
 # Diagnostic only, off by default: gdb in the guest, so a scenario can take
@@ -271,8 +270,7 @@ dracut --force --nostrip --no-hostonly --no-hostonly-cmdline --no-early-microcod
 
 initramfs_listing="$(lsinitrd "$INITRAMFS")"
 # The guest runs exactly these bytes: Session and its authenticator (pinned or
-# built here), the scenario's guest tools, and the host's /usr/bin/bwrap for
-# its protection domains. One decompression unpacks them for comparison.
+# built here) and the scenario's guest tools, including the namespace check.
 {
     echo "$(sha256sum "$SOPHIA_BIN" | cut -d' ' -f1)  usr/bin/sophia"
     echo "$(sha256sum "$FACTOTUM_BIN" | cut -d' ' -f1)  usr/bin/sophia-factotum"
@@ -286,13 +284,10 @@ initramfs_listing="$(lsinitrd "$INITRAMFS")"
     while read -r digest name; do
         echo "$digest  usr/bin/$name"
     done < "$GUEST_TOOLS/SHA256SUMS"
-    echo "$(sha256sum /usr/bin/bwrap | cut -d' ' -f1)  usr/bin/bwrap"
 } > "$OUT_DIR/IMAGE-EXPECTED.SHA256SUMS"
 "$ROOT_DIR/tools/qemu_image_identity.sh" "$INITRAMFS" "$OUT_DIR/IMAGE-EXPECTED.SHA256SUMS" \
     "$OUT_DIR/IMAGE-IDENTITY.SHA256SUMS" \
     || { echo "initramfs does not hold the expected bytes" >&2; exit 1; }
-echo "guest_bwrap_sha256=$(sed -n 's|  usr/bin/bwrap$||p' "$OUT_DIR/IMAGE-IDENTITY.SHA256SUMS")" \
-    >> "$GUEST_TOOLS/FIXTURE.txt"
 for guest_path in "${required_guest_paths[@]}"; do
     if ! grep -Fq " ${guest_path#/}" <<<"$initramfs_listing"; then
         echo "initramfs is missing required path: $guest_path" >&2

@@ -169,13 +169,15 @@ patched arboard library without reading or setting clipboard data. Run it only
 through the isolated fixture, never directly against the operator's DISPLAY:
 
 ```sh
+cargo build --release -p sophia-linux-peer --example namespace_check
 python3 -B tools/probes/t082_pinentry/clipboard_check.py \
+  --namespace-check "$PWD/target/release/examples/namespace_check" \
   --host .artifacts/t082-clipboard-v1/fresh-after/host \
   --bundle .artifacts/t082-probe-v8 \
   --output /tmp/t082-clipboard-result
 ```
 
-The output directory must be new. Bubblewrap provides private network, /tmp,
+The output directory must be new. Sophia provides private network, /tmp,
 device and process namespaces, with DISPLAY=:99 naming only the fixture's socket.
 The host is the software-only production XServerFrontend example, not a full
 Sophia session. No graphics device, VT, user clipboard, GPG or compositor is used.

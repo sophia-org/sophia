@@ -115,6 +115,7 @@ def inside():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--namespace-check", type=Path)
     parser.add_argument("--host", type=Path)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--output", type=Path)
@@ -130,9 +131,9 @@ def main():
     identity = json.loads((bundle / "identity.json").read_text())
     if digest(client) != identity["binaries"]["clipboard-probe"]:
         raise RuntimeError("clipboard probe identity mismatch")
-    bwrap = shutil.which("bwrap")
-    if not bwrap:
-        raise RuntimeError("bubblewrap is required; never use an operator display")
+    helper = args.namespace_check
+    if not helper or not helper.is_absolute() or not helper.is_file() or not os.access(helper, os.X_OK):
+        parser.error("--namespace-check requires an absolute executable")
     output = args.output.resolve()
     output.mkdir(parents=True, mode=0o700, exist_ok=False)
     here = Path(__file__).resolve().parent
@@ -140,16 +141,8 @@ def main():
                          (here / "clipboard_check.py", "clipboard_check.py"),
                          (here / "runner.py", "runner.py")):
         shutil.copy2(source, output / name)
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("SOPHIA_", "HAGIA_", "T082_", "LD_"))
-           and k not in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY",
-                         "DBUS_SESSION_BUS_ADDRESS", "PYTHONPATH", "PYTHONHOME", "PYTHONOPTIMIZE")}
-    command = [bwrap, "--unshare-all", "--die-with-parent", "--new-session",
-               "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev",
-               "--bind", str(output), "/tmp/work", "--chdir", "/tmp/work",
-               "--setenv", "DISPLAY", ":99", "--setenv", "HOME", "/tmp",
-               "--setenv", "XAUTHORITY", "/tmp/absent",
-               sys.executable, "-B", "/tmp/work/clipboard_check.py", "--inside"]
+    command = [str(helper), "--clipboard", str(output)]
+    env = {"PATH": "/usr/bin:/bin"}
     with (output / "adapter.log").open("wb") as log:
         try:
             status = subprocess.run(command, env=env, stdout=log, stderr=log,
@@ -161,7 +154,7 @@ def main():
         "status": "FAIL", "error": "No completed fixture report; inspect adapter.log"}
     if status != 0:
         report["status"] = "FAIL"
-    report.update(adapter_exit=status, host_sha256=digest(host), client_sha256=digest(client),
+    report.update(adapter_exit=status, namespace_check_sha256=digest(helper), host_sha256=digest(host), client_sha256=digest(client),
                   fixture_sha256=digest(here / "clipboard_check.py"),
                   parser_sha256=digest(here / "runner.py"),
                   bundle_identity_sha256=digest(bundle / "identity.json"))

@@ -124,9 +124,9 @@ def main():
     unlocked = only(LOCK + "status=unlocked epoch=1", "unlock")
     started = only(r"sophia_live_lock_provider schema=1 status=started executable=/usr/bin/sophia-qemu-lock-provider", "provider start")
 
-    # PID 1 re-rooted off the initramfs rootfs and a bubblewrap smoke passed
+    # PID 1 re-rooted off the initramfs rootfs and the Linux namespace check passed
     # before Session started (tools/qemu_reroot.c, tools/qemu_guest_init.sh).
-    rerooted = only(r"sophia_qemu_guest schema=1 status=rerooted pid=1 root_mount=\d+ parent=\d+ bwrap_smoke=pass",
+    rerooted = only(r"sophia_qemu_guest schema=1 status=rerooted pid=1 root_mount=\d+ parent=\d+ namespace_smoke=pass",
                     "re-root")
     if not rerooted < started:
         fail("the provider started before the re-root")

@@ -159,12 +159,8 @@
         # Sophia's scoped GPU stack, exported for inspection and host checks.
         sophia-gbm = sophiaGbm;
         sophia-glvnd = sophiaGlvnd;
-        # Not yet a check: the gate's workspace tests assume a host with
-        # /usr/bin/bwrap, /usr/bin/true, sleep, sh, xterm, Go and a C compiler,
-        # and protection domains that see only /usr. Under Nix's build sandbox
-        # 6610 pass and 107 fail (development-evidence/n002-sophia-nix-01).
-        # The isolated host gate stays authoritative until the sandboxes can
-        # see /nix/store (phase B) and the tests run in an FHS test root.
+        # The host gate needs unprivileged user namespaces, an FHS test
+        # root with ordinary /usr/bin programs, xterm, Go and a C compiler.
         workspace-tests = craneLib.cargoTest (workspaceArgs // {
           cargoTestExtraArgs = "--workspace --all-features --no-fail-fast";
           preBuild = ''

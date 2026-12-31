@@ -50,7 +50,7 @@ def evidence(mode, teardown="estale"):
     held = {"stall": ("stalled", 1, 0), "flood": ("serving", 5, 5), "baseline": ("serving", 2, 0)}
     after = {"stall": ("stalled", 1, 0), "flood": ("serving", 9, 9), "baseline": ("serving", 2, 0)}
     lines = [
-        (False, "sophia_qemu_guest schema=1 status=rerooted pid=1 root_mount=2 parent=1 bwrap_smoke=pass"),
+        (False, "sophia_qemu_guest schema=1 status=rerooted pid=1 root_mount=2 parent=1 namespace_smoke=pass"),
         (True, STARTED),
         (True, CONNECTED),
         (True, report(mode, "negotiated", 1)),

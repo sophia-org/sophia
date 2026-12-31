@@ -1,6 +1,5 @@
-/* Guest-only re-root for the session-lock-provider QEMU scenario. The kernel
- * refuses pivot_root(2) while the caller's root is the initramfs rootfs, so
- * bubblewrap protection domains cannot start there. As PID 1 this binds the
+/* Reproduce a host root mount before exercising the Session lock provider.
+ * As PID 1 this binds the
  * rootfs onto NEWROOT, moves that mount over /, enters it and execs PROGRAM:
  *
  *   sophia-qemu-reroot NEWROOT PROGRAM [ARG...]
