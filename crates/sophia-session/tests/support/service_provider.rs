@@ -343,3 +343,7 @@ fn select_one_service_launcher_and_require_none_for_an_empty_list() {
 #[cfg(feature = "experimental-linux-services")]
 #[path = "service_provider_native.rs"]
 mod native;
+
+#[cfg(feature = "experimental-linux-services")]
+#[path = "service_provider_joined.rs"]
+mod joined;

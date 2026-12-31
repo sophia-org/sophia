@@ -123,7 +123,10 @@ fn battery_distinguishes_an_empty_directory_from_no_access() {
 }
 
 /// Negotiate an in-process reader on a fresh host. Its first export has epoch 1.
-fn volume_reader(host: &HostServices) -> sophia_runtime::service_files::ServiceFileExport {
+pub(super) fn reader(
+    host: &HostServices,
+    services: Vec<ServiceId>,
+) -> sophia_runtime::service_files::ServiceFileExport {
     use sophia_9p::{
         OpenFlags,
         connection::ConnectionId,
@@ -135,7 +138,7 @@ fn volume_reader(host: &HostServices) -> sophia_runtime::service_files::ServiceF
     use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
     use sophia_runtime::service_files::{ServiceFileExport, ServiceFileNode as Node};
     let access = ServiceAccess::Reader {
-        services: vec![ServiceId::Volume],
+        services,
         actions: vec![],
     };
     let mut reader =
@@ -154,8 +157,8 @@ fn volume_reader(host: &HostServices) -> sophia_runtime::service_files::ServiceF
         1,
         1,
         ServiceFileCandidate::Negotiate {
-            minimum_revision: 3,
-            maximum_revision: 3,
+            minimum_revision: 4,
+            maximum_revision: 4,
         },
     )
     .unwrap();
@@ -195,7 +198,7 @@ fn volume_reaches_a_disposable_sound_socket_and_reports_waiting() {
         server.set_nonblocking(true).unwrap();
 
         let host = f.provider.service.clone();
-        let _reader = volume_reader(&host);
+        let _reader = reader(&host, vec![ServiceId::Volume]);
         assert_eq!(host.state().volume().readers(), 1);
         f.until("volume report", |p| {
             p.service.state().volume().current().0 > 1

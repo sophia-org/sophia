@@ -10,7 +10,7 @@ mod volume;
 
 use sophia_9p::Errno;
 use sophia_9p_client::client::{Client, ClientError, ClientLimits};
-use sophia_launch_authentication::files::EndpointBudget;
+use sophia_launch_authentication::files::{EndpointBudget, RoleFileFactory};
 use sophia_launch_authentication::{
     LaunchCoordinator, LaunchPolicy, LaunchService, Phase, Registration,
 };
@@ -19,8 +19,8 @@ use sophia_runtime::service_files::{
     HostServices, ServiceAccess, ServiceFileTransport, ServiceTurn,
 };
 use sophia_runtime::{
-    ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
-    ProtectionPath, SOPHIA_SERVICE_9P_SOCKET_ENV, SupervisedProcessKind,
+    LaunchChannel, ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole,
+    ProtectionDomainSpec, ProtectionPath, SOPHIA_SERVICE_9P_SOCKET_ENV, SupervisedProcessKind,
 };
 use sophia_service_client as sdk;
 use std::os::unix::net::UnixStream;
@@ -162,6 +162,24 @@ impl Session {
             spec = granted.expect("a running sound server");
         }
         let mut supervisor = ProcessSupervisor::new(kind, spec);
+        let (id, login, ()) = self.activate(&mut supervisor, name, role, |channel| (channel, ()));
+        transport
+            .authorize(&supervisor, Box::new(login), Instant::now())
+            .unwrap();
+        Launch {
+            id,
+            supervisor,
+            transport,
+        }
+    }
+
+    fn activate<T>(
+        &mut self,
+        supervisor: &mut ProcessSupervisor,
+        name: &str,
+        role: ProtectionDomainRole,
+        attach: impl FnOnce(LaunchChannel) -> (LaunchChannel, T),
+    ) -> (Registration, RoleFileFactory, T) {
         let id = self
             .coordinator
             .reserve(
@@ -177,11 +195,12 @@ impl Session {
         self.agent
             .until(&mut self.coordinator, |c| c.phase(id) == Some(Phase::Ready));
         let channel = self.coordinator.take_channel(id, Instant::now()).unwrap();
+        let (channel, owner) = attach(channel);
         supervisor.start_with_launch_channel(channel).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while !self
             .coordinator
-            .activate(id, &mut supervisor, Instant::now())
+            .activate(id, supervisor, Instant::now())
             .unwrap()
         {
             assert!(Instant::now() < deadline, "{name} activation");
@@ -189,20 +208,13 @@ impl Session {
         }
         let worker = self
             .coordinator
-            .worker_authority(id, &mut supervisor, Instant::now())
+            .worker_authority(id, supervisor, Instant::now())
             .unwrap();
         let login = self
             .budget
             .bind(worker, b"service".to_vec(), name.into())
             .unwrap();
-        transport
-            .authorize(&supervisor, Box::new(login), Instant::now())
-            .unwrap();
-        Launch {
-            id,
-            supervisor,
-            transport,
-        }
+        (id, login, owner)
     }
 
     /// Reap a child that has nothing left to do, and check its own assertions.
@@ -267,18 +279,76 @@ fn the_c_and_rust_clients_understand_each_other() {
     );
 }
 
+fn simulated_sound_provider() -> PathBuf {
+    assert_eq!(std::env::var("SIMULATED_SOUND").as_deref(), Ok("1"));
+    let sandbox = PathBuf::from(std::env::var_os("SIMULATED_SOUND_DIR").unwrap());
+    assert_eq!(volume::directory().unwrap(), sandbox.join("run/pulse"));
+    PathBuf::from(std::env::var_os("SOPHIA_VOLUME_PROVIDER").expect("provider"))
+}
+
 /// Changes the sound, so it needs a private sound server. The provider's own
 /// repository starts one with simulated devices in `checks/with-simulated-sound`.
 #[test]
 #[ignore = "requires SOPHIA_VOLUME_PROVIDER and SIMULATED_SOUND"]
 fn the_volume_provider_obeys_a_reader_from_its_sandbox() {
-    assert!(std::env::var_os("SIMULATED_SOUND").is_some());
-    let program = PathBuf::from(std::env::var_os("SOPHIA_VOLUME_PROVIDER").expect("provider"));
+    let program = simulated_sound_provider();
     let mut session = Session::new("sound");
     let mut provider = session.launch(
         ServiceAccess::Provider(ServiceId::Volume),
         Program::Volume(&program),
     );
+    exercise_sound(&mut session, |now| provider.transport.poll(now));
+    provider.supervisor.terminate().unwrap();
+}
+
+/// Run with the same SDK reader on a fresh copy of the simulated server.
+/// No named socket or Bubblewrap command is prepared for the provider.
+#[cfg(feature = "experimental-linux-services")]
+#[test]
+#[ignore = "requires SOPHIA_VOLUME_PROVIDER and SIMULATED_SOUND"]
+fn the_native_volume_provider_obeys_a_reader_from_its_sandbox() {
+    use sophia_runtime::service_files::InheritedProvider;
+    let program = simulated_sound_provider();
+    let mut session = Session::new("native-sound");
+    let service = ServiceId::Volume;
+    let domain = ProtectionDomainSpec::linux_provider(service).unwrap();
+    let spec = ProcessLaunchSpec::new(program)
+        .process_group()
+        .protection_domain(domain);
+    let spec = volume::grant(spec, &volume::directory().unwrap())
+        .unwrap()
+        .unwrap();
+    let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::ServiceProvider, spec);
+    let (id, login, stream) = session.activate(
+        &mut supervisor,
+        "provider",
+        ProtectionDomainRole::ServiceProvider,
+        |channel| channel.for_provider(service).unwrap(),
+    );
+    let mut provider = InheritedProvider::authorize(
+        stream,
+        service,
+        session.service.clone(),
+        &mut supervisor,
+        Box::new(login),
+        Instant::now(),
+    )
+    .unwrap();
+    exercise_sound(&mut session, |now| provider.poll(now));
+    provider.withdraw_for_shutdown(Instant::now());
+    assert_eq!(
+        session.service.state().volume().current().1,
+        ServiceState::Waiting
+    );
+    supervisor.terminate().unwrap();
+    provider.revoke(Instant::now());
+    let _ = session.coordinator.revoke(id, Instant::now());
+}
+
+fn exercise_sound(
+    session: &mut Session,
+    mut poll_provider: impl FnMut(Instant) -> std::io::Result<ServiceTurn>,
+) {
     let access = ServiceAccess::Reader {
         services: vec![ServiceId::Volume],
         actions: vec![ServiceId::Volume],
@@ -288,11 +358,10 @@ fn the_volume_provider_obeys_a_reader_from_its_sandbox() {
     while reader.transport.poll(Instant::now()).unwrap() != ServiceTurn::Ended {
         assert!(Instant::now() < deadline, "reader did not finish");
         session.tick();
-        let turn = provider.transport.poll(Instant::now()).unwrap();
+        let turn = poll_provider(Instant::now()).unwrap();
         assert!(turn != ServiceTurn::Ended, "provider left");
     }
     session.finish(&mut reader);
-    provider.supervisor.terminate().unwrap();
 }
 
 /// Passes the service's sample from one program to the other. The reader
