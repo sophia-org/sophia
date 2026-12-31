@@ -18,6 +18,20 @@ case	owner-stops	granted, lifetime 5000	client sends nothing after the first pic
 case	first-picture-never-comes	granted, lifetime 5000	granted, no commit	AllocationResult 4 reason 8 at 5000 after the grant
 case	press-through	granted	press and release on an application under the overlay	the application receives both; no Action; the overlay stays
 case	held-press-survives	granted	press held on the bar, overlay opens and closes, release inside	Action kind 1
+case	scroll-through	granted	scroll over an application under the overlay	the application receives it; the overlay stays
+case	drag-through	granted	press on an application under the overlay, move, release	the application receives the whole drag
+case	cursor-through	granted	pointer rests on an application under the overlay	the application's cursor stays
+case	outside-press-on-overlay	granted, both shown	press outside the popout at a point under the overlay	the popout is dismissed and the press consumed; the overlay stays
+case	hover-unchanged	granted, HOVER on a bar target	overlay appears over the still pointer on that target	no PointerHover
+case	launcher-opens	granted, both shown	launcher opens	the popout is withdrawn; the overlay stays, below the launcher
+case	refused-popout-overlay-updates	granted, overlay shown	popout request over the coverage limit, then a bar commit and an overlay commit	AllocationResult 2 reason 2; both commits are presented
+case	bar-allocation-ends	granted	the bar's allocation is invalidated	AllocationResult 4 reason 8 for the overlay
+case	results-by-request-id	granted	popout request 7 and overlay request 8, both granted	each result is matched by allocation_request_id; it has no role
+case	invalidation-by-identity	granted, both shown	overlay lifetime passes	AllocationResult 4 with request id 0 names the overlay's allocation id and generation; the popout stays
+case	release	granted	operation 3, role 4, prior is the live overlay, all else zero	AllocationResult 3; the bar stays
+case	modify-does-not-restart	granted, lifetime 5000	picture at 0 ms, modify granted at 3000, no new picture	AllocationResult 4 reason 8 at 5000 for the modified allocation
+case	first-picture-restarts	granted at 0 ms, lifetime 5000	first picture presented at 4000	AllocationResult 4 reason 8 at 9000
+case	late-commit-does-not-revive	granted, lifetime 5000	picture queued at 4990, not presented by 5000	AllocationResult 4 reason 8 at 5000; the commit is rejected; the overlay is not shown
 case	popout-under-overlay	granted, both shown	press on a popout target under the overlay	Action kind 1 for the popout target
 case	lock-while-shown	granted	lock, then unlock	AllocationResult 4 reason 8; the bar returns without the overlay
 case	revoked-while-shown	granted	permission revoked	AllocationResult 4 reason 12; the bar and its popout stay
@@ -29,6 +43,12 @@ refuse	bytes-one-row-more	granted	1024 by 257 pixels	AllocationResult 2 reason 2
 refuse	does-not-fit	granted	larger than the free area	AllocationResult 2 reason 2; nothing is clipped
 refuse	while-locked	granted	request during a lock	AllocationResult 2 reason 8
 refuse	after-revocation	revoked on this connection	request, also after the profile grants it again	AllocationResult 2 reason 4
+refuse	over-coverage	granted	within its own limits, but the total would pass the coverage limit	AllocationResult 2 reason 2
+refuse	over-resident-bytes	granted	within its own limits, but the total would pass max_resident_bytes	AllocationResult 2 reason 2
+refuse	bar-not-live	granted	parent names a bar allocation that has ended	AllocationResult 2 reason 8
+refuse	release-with-parent	granted	operation 3 with a nonzero parent	malformed
+refuse	release-with-geometry	granted	operation 3 with a nonzero size, anchor or margin	malformed
+refuse	acquire-without-parent	granted	operation 1 with a zero parent	malformed
 refuse	stale-bar-epoch	granted	old parent_presentation_epoch	AllocationResult 2 reason 1
 refuse	nonzero-anchor	granted	role 4 with an anchor rectangle	malformed
 refuse	target-on-overlay	granted	commit with a target whose surface is the overlay	malformed

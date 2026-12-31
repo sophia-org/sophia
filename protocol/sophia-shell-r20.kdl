@@ -42,16 +42,28 @@ body "Limits" revision=20 size=296 prefix="sophia-shell-files-v1 Limits" prefix-
     field "overlay_lifetime_ms" type="u32" offset=292 zero-or-min=1000 max=10000
 }
 
+// The scene inside FrameCommit, for every row above. Earlier revisions keep 64.
+// Offset 68 is in the neutral Candidate value, which omits the transaction.
+extend "FrameCommit.scene" field="target_count" type="u16" offset=68 max=128
+
 // ---------------------------------------------------------------------------
 // CONTENT_OVERLAY (t537). Exists only when the bit was selected.
 // The bodies keep their revision 19 sizes and offsets. Role 4 is an overlay.
 extend "AllocationRequest" field="role" value=4 {
-    parent "bar" presentation-epoch="nonzero"
-    zero "anchor_x" "anchor_y" "anchor_width" "anchor_height"
+    operations 1 2 {
+        parent "bar" presentation-epoch="nonzero"
+        nonzero "desired_width" "desired_height"
+        zero "anchor_x" "anchor_y" "anchor_width" "anchor_height"
+    }
+    // As for every role: prior is the live overlay, everything else is zero.
+    operations 3 {
+        nonzero "prior_id" "prior_generation"
+        zero "parent_id" "parent_generation" "parent_presentation_epoch" "anchor_x" "anchor_y" "anchor_width" "anchor_height" "desired_width" "desired_height" "margin_top" "margin_right" "margin_bottom" "margin_left"
+    }
 }
-extend "AllocationResult" field="role" value=4 {
-    zero "acknowledged_anchor" "allowed_reservation_extent"
-}
+// AllocationResult has no role. Match allocation_request_id, or for status 4
+// the live allocation id and generation. For a granted overlay
+// acknowledged_anchor and allowed_reservation_extent are zero.
 extend "ContentSurface" field="role" value=4 {
     field-value "parent_surface_index" value=0
     zero "reservation_extent" "anchor_x" "anchor_y" "anchor_width" "anchor_height"

@@ -107,8 +107,16 @@ ceilings:
 A revision 20 client accepts values up to the new ceilings whatever E is.
 Session chooses the values, and it may keep the old ones. Limits on bytes,
 residency and coverage do not change and still apply. A target row stays at 48
-bytes. The largest scene is
-`40 + 8 * 64 + 32 * 32 + 128 * 48 = 7720` bytes, within the 8192-byte record.
+bytes.
+
+The scene in `FrameCommit` has the same new ceiling: its `target_count` is at
+most 128 at revision 20, for every E. Earlier revisions keep 64 in the record
+itself, so raising Limits alone would not be enough. A count above 128 is
+malformed at decoding. A count up to 128 but above this connection's
+`max_candidate_targets` is refused as a count over Limits is today. With the
+existing bounds on rows, the largest scene is
+`72 + 8 * 64 + 32 * 32 + 128 * 48 = 7752` bytes, under the 8144 that a commit
+can carry. The decision's figure of 7720 uses an older 40-byte prefix.
 
 The last 32 bytes state the permissions and limits of the extensions. Every
 pointer field is zero unless `TARGET_POINTER` was selected. Every overlay field
@@ -139,14 +147,26 @@ Without the bit, role 4 and a third discovery entry are malformed.
 An overlay is allocation and surface role 4. Its parent is the bar's current
 allocation on the same output.
 
-| Field | Overlay value |
-| --- | --- |
-| `AllocationRequest.role`, `ContentSurface.role` | 4 |
-| `edge` and margins | The edge and distances that the component asks for |
-| `parent_id`, `parent_generation`, `parent_presentation_epoch` | The presented bar, as for a popout |
-| anchor rectangle, and `acknowledged_anchor` in the result | zero |
-| `reservation_extent`, and `allowed_reservation_extent` in the result | zero |
-| `parent_surface_index` | The bar's index, 0 |
+| `AllocationRequest` field | Acquire (1) and modify (2) | Release (3) |
+| --- | --- | --- |
+| `role` | 4 | 4 |
+| `edge` | The edge asked for | 1 to 4, as today |
+| `prior_id`, `prior_generation` | zero to acquire, the live overlay to modify | the live overlay |
+| `parent_id`, `parent_generation`, `parent_presentation_epoch` | The presented bar, as for a popout | zero |
+| anchor rectangle | zero | zero |
+| desired size | nonzero | zero |
+| margins | The distances asked for | zero |
+
+A release follows the same rules as for every other role. A request that breaks
+a row is malformed.
+
+`AllocationResult` has no role field. The client knows that a result is about
+the overlay by `allocation_request_id`, or for status 4, where that id is zero,
+by the id and generation of its live allocation. In a granted overlay's result
+`acknowledged_anchor` and `allowed_reservation_extent` are zero.
+
+In a commit, the overlay's `ContentSurface` has role 4, `parent_surface_index`
+0 for the bar, and a zero anchor and `reservation_extent`.
 
 Session centers the overlay along the edge, inside the area that reservations
 leave free on the bar's output. It never clips or shrinks one.
@@ -156,13 +176,12 @@ and the frame stream continue.
 
 | Reason | Cause |
 | --- | --- |
-| 1 (Stale) | The bar or its presentation epoch is no longer current |
+| 1 (Stale) | The named presentation epoch of the bar is no longer current |
 | 2 (Budget) | The connection already has an overlay, the size is over `max_overlay_extent_px` on an axis or over `max_overlay_bytes`, the overlay does not fit the free area, or it would pass the coverage or resident limit |
 | 4 (Unauthorized) | The overlay is not granted, or no longer granted |
-| 8 (AllocationLost) | The session is locked, as for a popout |
+| 8 (AllocationLost) | The session is locked, as for a popout, or the named bar or prior overlay is not live |
 
-The byte size is `width * height * 4` in pixels. A role 4 request with a nonzero
-anchor or without a parent is malformed.
+The byte size is `width * height * 4` in pixels.
 
 ### What it is
 
@@ -188,11 +207,16 @@ once, without an `Action` and without waiting for its owner:
 | the output is lost | 7 (OutputLost) |
 | the permission is revoked | 12 (Revoked) |
 
-The time starts when the first picture is presented. It restarts only when a
-presented commit replaces the overlay's picture, that is, when its placement
+One monotonic clock measures the time. It starts at the grant. The first
+presented picture restarts it, and after that it restarts only when a presented
+commit replaces the overlay's picture, that is, when its placement
 names another resource id or generation. A commit that leaves the picture in
 place does not restart it. Session never compares pixels, so a new picture with
 identical bytes counts as a change.
+
+Nothing else restarts it: not a modify, a queued commit or a loan. A commit
+that is queued or completes after the withdrawal cannot bring the allocation
+back.
 
 **Added by this contract.** The decision counts only from the last presented
 change. Here a granted overlay whose first picture is never presented also ends,
