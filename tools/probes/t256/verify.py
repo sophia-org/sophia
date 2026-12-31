@@ -15,8 +15,8 @@ import sys
 
 
 PROGRAMS = {
-    "roles": {"hagia-private", "session", "sophia-metadata-broker", "lock-peer", "output-peer", "false"},
-    "shell": {"bar-test", "bemenu-sophia", "sophia-intake"},
+    "roles": {"sophia-metadata-broker", "lock-peer", "output-peer", "false"},
+    "shell": {"sophia-intake"},
 }
 SESSION = {"shell": "owner", "roles": "usr/bin/session"}
 CASES = {
@@ -67,14 +67,17 @@ def records(data):
         yield name, mode, start, size
 
 
-def inspect_image(data, guest, session):
+def inspect_image(data, guest, session, clients):
     programs = {"init", SESSION[guest]} | {"usr/bin/" + name for name in PROGRAMS[guest]}
+    require(not programs.intersection(clients) and "usr/bin/shell-test" not in clients,
+            "client overlaps a fixture program")
+    programs.update(clients)
     seen = set()
     directories = set()
     regular = {}
     links = {}
     lists = {}
-    copies = {}
+    copies = set()
     for name, mode, start, size in records(data):
         require(name not in seen, f"duplicate entry {name}")
         seen.add(name)
@@ -105,10 +108,9 @@ def inspect_image(data, guest, session):
         elif name.endswith((".sophia-elf", ".sophia-runtime")):
             require(size <= 65536, f"oversized package list {name}")
             lists[name] = data[start:start + size].decode("ascii").splitlines()
-        elif guest == "shell" and name == "usr/bin/shell-test":
-            copies[name] = "usr/bin/bemenu-sophia"
-        elif guest == "shell" and re.fullmatch(r"nix/store/[^/]+/target/release/(lom|bemenu-sophia)", name):
-            copies[name] = "usr/bin/bar-test" if name.endswith("/lom") else "usr/bin/bemenu-sophia"
+        elif guest == "shell" and (name == "usr/bin/shell-test" or
+                                   re.fullmatch(r"nix/store/[^/]+/target/release/[^/]+", name)):
+            copies.add(name)
         elif mode & 0o111:
             require(re.fullmatch(r"(?:usr/lib|nix/store/[^/]+/lib)/(?:lib|ld-)[^/]*\.so(?:\.[^/]+)?", name),
                     f"unexpected executable {name}")
@@ -117,16 +119,19 @@ def inspect_image(data, guest, session):
     require(all(str(Path(path).parent) in directories for path in seen), "missing or linked parent")
     require(programs <= regular.keys(), f"missing programs {sorted(programs - regular.keys())}")
     require(regular[SESSION[guest]] == session, f"{guest} Session differs from supplied build")
-    for name, target in copies.items():
-        require(regular[name] == regular[target], f"package copy differs at {name}")
+    for name, pin in clients.items():
+        require(regular[name] == pin, f"client differs at {name}")
+    for name in copies:
+        require(regular[name] in clients.values(), f"package copy differs at {name}")
     for name, target in links.items():
         require(target in regular or target in directories, f"unresolved or indirect link {name}")
-    subjects = ("lock-peer", "output-peer", "sophia-metadata-broker") if guest == "roles" else (
-        "bar-test", "bemenu-sophia")
+    subjects = set(clients)
+    if guest == "roles":
+        subjects = {"usr/bin/lock-peer", "usr/bin/output-peer", "usr/bin/sophia-metadata-broker"}
     if "usr/bin/shell-test" in copies:
-        subjects += ("shell-test",)
+        subjects.add("usr/bin/shell-test")
     suffix = ".sophia-elf" if guest == "roles" else ".sophia-runtime"
-    expected = {"usr/bin/" + name + suffix for name in subjects}
+    expected = {name + suffix for name in subjects}
     require(lists.keys() == expected, f"{guest} package lists differ")
     for name, lines in lists.items():
         program = name.removesuffix(suffix)
@@ -205,14 +210,26 @@ def check_log(text, guest):
                            "WM frame 2 2 done", "WM retiring 2"], "incomplete WM recovery")
 
 
-def verify(directory):
-    expected = {"portable/session"} | {f"{name}/{item}" for name in CASES for item in ("initrd", "compared.log")}
+def read_pins(path):
     pins = {}
-    for line in (directory / "receipt").read_text(encoding="ascii").splitlines():
+    for line in path.read_text(encoding="ascii").splitlines():
         checksum, name = line.split("  ", 1)
-        require(name in expected and name not in pins and re.fullmatch("[a-f0-9]{64}", checksum),
+        require(name not in pins and re.fullmatch("[a-f0-9]{64}", checksum),
                 f"invalid receipt entry {name}")
         pins[name] = checksum
+    return pins
+
+
+def verify(directory, client_file):
+    clients = {guest: {} for guest in CASES}
+    for name, pin in read_pins(client_file).items():
+        guest, path = name.split("/", 1)
+        require(guest in clients and re.fullmatch(r"usr/bin/[a-zA-Z0-9_+-][a-zA-Z0-9_.+-]*", path),
+                f"invalid client path {name}")
+        clients[guest][path] = pin
+    require(len(clients["roles"]) == 1 and len(clients["shell"]) == 2, "expected a WM and two shell clients")
+    expected = {"portable/session"} | {f"{name}/{item}" for name in CASES for item in ("initrd", "compared.log")}
+    pins = read_pins(directory / "receipt")
     require(pins.keys() == expected, "incomplete comparison receipt")
     session = pins["portable/session"]
     with (directory / "portable/session").open("rb") as stream:
@@ -223,7 +240,7 @@ def verify(directory):
         log = f"{guest}/compared.log"
         with (directory / image).open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
             require(digest(data) == pins[image], f"digest mismatch {image}")
-            inspect_image(data, guest, session)
+            inspect_image(data, guest, session, clients[guest])
         transcript = (directory / log).read_bytes()
         require(digest(transcript) == pins[log], f"digest mismatch {log}")
         check_log(transcript.decode("utf-8"), guest)
@@ -233,9 +250,10 @@ def verify(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--clients", required=True, type=Path, help="reviewed SHA-256 list for the three clients")
     args = parser.parse_args()
     try:
-        result = verify(args.directory)
+        result = verify(args.directory, args.clients)
     except (OSError, ValueError) as error:
         sys.exit(f"Native role evidence refused: {error}")
     print(f"Verified shell and role guest images and transcripts for Session {result}")

@@ -7,7 +7,7 @@ for both. Keep the ordinary Bubblewrap guest and its checks separate.
 * In `roles/`, use the four tests for direct WM recovery, metadata,
   CPU lock replacement and output rollback. Session is `/usr/bin/session`.
 * In `shell/`, use the [paired menu test](../../../docs/notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-packaged-linux-shell).
-  Session is `/owner`. Lom has the service reader. Bemenu receives input
+  Session is `/owner`. The panel has the service reader. The menu receives input
   while the panel is still presenting.
 
 Keep the original executable in `portable/session`. Each boot supplies
@@ -17,8 +17,15 @@ booting them. Append the log hashes after the guests finish. Keep this
 five-line `sha256sum` file as `receipt` in the comparison directory.
 Preserve the original receipt independently when archiving the evidence.
 
+Supply a separate three-line `sha256sum` file for the reviewed client
+binaries. Use their guest paths with the boot directory as a prefix,
+such as `roles/usr/bin/wm`, `shell/usr/bin/panel` and `shell/usr/bin/menu`.
+Use hashes from the approved build inputs. The checker compares each
+path and digest with the archive and checks any extra package copies
+against the two shell clients.
+
 ```sh
-python3 tools/probes/t256/verify.py /path/to/comparison
+python3 tools/probes/t256/verify.py /path/to/comparison --clients /path/to/clients.sha256
 python3 tools/tests/qemu_native_roles_test.py
 ```
 
