@@ -667,6 +667,33 @@ allocation ends, submit the unchanged bar and retire the last presented
 popout picture if there was one. Wait for `ResourceReleased`
 before reusing that picture's ID with the next generation.
 
+### Pointer input for a bar and its popout
+
+Revision 19 remains the default for the paired bar. To test
+[revision 20](sophia-shell-r20.md) on Linux x86-64, build Sophia with
+`native-session` and `experimental-target-pointer`. Start an independent
+bar under `--native-scanout --experimental-shell-r20`. Only the bar changes
+revision. A launcher in the same session still uses revision 19.
+
+For target input, offer revision 20 with `0x70040781` and require
+`0x70040783` in the welcome. If either side lacks the selected profile,
+the connection ends. The host also accepts the revision 20 base profile
+without pointer records. It refuses the overlay extension.
+
+Enable shell content input and grant the bar only the
+[pointer settings](configuration.md) it needs. Read the permissions in
+`Limits` before choosing target flags. For example, a horizontal slider
+with a vertical wheel needs press and drag permission. Use one target with
+`PRESS`, `DRAG_X` and `STEPS_VERTICAL`. Keep its bounds on the track as
+the thumb moves. Apply the final drag value before ending the press. Wheel
+steps during the drag are discarded. Acknowledge an earlier step even if
+the press has already begun.
+
+The C SDK builds the slider with `make TARGET_POINTER=1 build/target-pointer/sophia-slider-c`.
+In the Rust SDK use `cargo build -p sophia-panel-rs --features experimental-target-pointer`.
+Run these commands in the respective SDK checkouts. The ordinary examples
+still offer revision 19.
+
 ### Pixels on the revision 10 ring
 
 For this profile follow the [revision 10 amendment](sophia-shell-files.md#revision-10-owned-ring-cpu-images).
@@ -799,7 +826,36 @@ and client crates, and [Lom](https://github.com/sophia-org/lom) is a shell
 built on this interface. Public interface changes land in both SDKs. See
 [SDK choice and API parity](#sdk-choice-and-api-parity).
 
+### A launcher with shared pixels
+
+On Linux x86-64, a protected launcher can draw each menu into the inherited
+4 MiB source. The launcher requests and receives exactly `0x100009a0` at
+[revision 19](sophia-shell-pull-v1.md#reopening-a-launcher). It gets
+its own connection and grant, even if the same executable supplies the bar.
+
+| Operation | [C](../vendor/c-desktop-sdk/source/src/sophia_shell_launcher.h) | [Rust](../vendor/rust-desktop-sdk/source/crates/sophia-shell-client/src/native_lifecycle/pull.rs) |
+| --- | --- | --- |
+| Select the launcher | `sophia_launcher_hello` with `SOPHIA_SF_LAUNCHER` | `ShellClientOptions::launcher_pull` |
+| Bind the first allocation | `sophia_ns_pull_bind` | `NativeLauncherSession::pull_bind` |
+| Bind a later allocation | `sophia_ns_pull_rebind` | `pull_rebind` |
+| Check, draw and offer | `sophia_ns_pull_ready`, `sophia_ns_pull_fill`, `sophia_ns_pull_offer` | `pull_ready`, `pull_fill`, `pull_offer` |
+| Abandon a fill before offering it | `sophia_ns_pull_abort` | `pull_abort` |
+
+Keep dispatching events while a loan is open. If rebind reports
+`SOPHIA_9P_BUSY` or `PullRebind::LoanOpen`, retry after dispatch. A later
+opening may change size. A different output, scale or topology requires
+a fresh protected launch. The SDK reports `SOPHIA_LAUNCHER_PLACE_CHANGED`
+or `PullRebind::PlaceChanged` before sending a new offer.
+
+Wait for the status, source return and complete write reply before drawing
+again. Redraw a cancelled picture. A reusable picture ID advances by one
+generation even across cancellation or reopening. Present only a settled
+picture for the current allocation. Input also requires the current focus
+lease.
+
 ### A worked launcher
+
+The following example uses the older revision 10 ring profile.
 
 A launcher that draws its own menu, takes typed input and starts applications.
 The working code is the Sophia renderer in the

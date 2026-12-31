@@ -133,6 +133,7 @@ them.
 | A native window that stalls or repairs a partial image in Session | `images::tests::transfer::` on Linux | [Window transfer controls](notes/investigations/btvms1il-when-a-native-window-stops-sending-pixels.md) |
 | What an X client makes of the served keyboard, read with libX11 | `tools/probes/x11_keymap.c`, driven by `cargo test -p sophia-x-authority --test keymap_reader` | the header of each |
 | The X Test Suite (XTS5) against the X authority | `tools/probes/x11_conformance/xts.py` with a built `~/src/xts` | the same section |
+| Revision 20 target input, record bytes and event order | `python3 -IB tools/check_shell_r20_pointer.py` or add `trace FILE` for JSON lines | [Pointer checks](notes/investigations/ulo6gcgm-how-bar-input-and-button-releases-survive-a-new-picture.md#checking-a-trace) |
 | Shell pixel ring frames: exact pixels and settlement, in one process with no display | `cargo test -p sophia-runtime --test shell_ring_workload` | the header of `crates/sophia-runtime/tests/support/ring_workload.rs` |
 | Shared 9P pixels for windows and shell components in a stock Linux guest | `bash tools/probes/t461/linux/pull/run.sh --boot "$pull_c" "$pull_rs"` | [Userspace intake](../tools/probes/t461/README.md#stock-userspace-intake) |
 | Protected shell producers, retained frames and producer death | `bash tools/probes/t461/linux/pull/shell.sh "$pull_c" "$pull_rs"` | [Protected launches](notes/investigations/nifmad90-which-pixel-storage-checks-pass-on-each-host.md#protected-launches-and-mixed-settlement-on-crunch) |

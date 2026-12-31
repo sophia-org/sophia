@@ -1,0 +1,93 @@
+---
+id: ulo6gcgm
+date: 2026-12-31
+kind: investigation
+status: investigating
+tags: [investigation, shell, input, sdk]
+---
+# How bar input and button releases survive a new picture
+
+## Question
+
+Can a slider use both the wheel and a drag while the bar repaints? If a
+launcher, a switcher or a display change interrupts the press, who takes
+the release? The next click must work and the covered target must stay idle.
+
+## Evidence
+
+On 2026-12-31 a disposable Linux guest ran Sophia `7bfe3576b` with native
+scanout and the revision 20 bar option on one virtual output. The bar had
+press and drag permission. It used Quickshell `adb4e780`, C SDK `eb74b371e`
+and Konche `f9cb2eb` with the private slider change. The launcher stayed at
+revision 19.
+
+| Run | Observation |
+| --- | --- |
+| 155805 | All 14 slider checks passed. Five volume changes arrived 70 to 190 ms after the press. The driver sent the release at 730 ms. |
+| 155856 | Holding a launcher row for 0.1, 0.5 or 2 seconds started exactly one application each time, on release. |
+| 160219 and 160247 | C and Rust matched the expected trace with the release inside the track, outcome 1. |
+| 155949 and 160021 | The driver overshot the left edge. The two clients agreed on outcome 2, outside. |
+| 160315 and 160340 | The slider refused a grant without drag. Without the Session option, negotiation failed with `UnsupportedRevision`. |
+
+Crunch holds all 16 attempts, including the earlier failures, under
+`~/.local/state/sophia/development-evidence/t535-slider-guests-20261231`.
+The 164 entries verified. The SHA-256 of `SHA256SUMS` is
+`b9c80b5aa096e0d2cdd1c458e16b8afce5819c5df25d5af28bef1c65e6f6a6e8`.
+
+## Finding and resolution
+
+On the first build the Rust client negotiated successfully and then
+rejected the limits. Its example and lifecycle constructor applied the
+revision 19 ceilings to a revision 20 grant of 128 targets and a 2048-pixel
+popout limit. Rust SDK `141d86edf` validates those values against the
+selected revision. The earlier C driver waited for the wrong log text.
+The first slider run sampled too slowly to show the level during the
+drag. The repeat timestamped each level change before release.
+
+A repaint can advance the picture epoch while the same target still owns
+a press. Engine checks target continuity. Session uses the current picture
+when it sends waiting wheel steps. A whole step from another device replaces
+the previous device's unsent count. A fraction alone does not.
+
+A switcher can cover a button before the release arrives. At `854c2f0d9`
+the indicator consumed the release by geometry, leaving the original
+button down in content. The regression in
+[two_output_pointer.rs](../../../crates/sophia-session/tests/support/two_output_pointer.rs)
+failed on that path. At `2103dd887` the old press ends and its release
+settles before the cover can consume it. The test checks the next press
+with and without an intervening cancellation, including when input is
+restricted during a topology change.
+
+## Checking a trace
+
+Run from the Sophia root.
+
+```sh
+python3 -IB tools/check_shell_r20_pointer.py
+python3 -IB tools/check_shell_r20_pointer.py scenarios
+python3 -IB tools/check_shell_r20_pointer.py trace trace.jsonl
+```
+
+The independent model checked six layouts, 142 byte vectors, 58 original
+and 22 additional ordered cases, 21 refusals and 15 further cases. It ran
+4,000 random sequences and caught 36 deliberately broken rules. The
+`scenarios` command prints model inputs and expected events. Give `trace`
+a JSON object per line, in order, starting with limits and targets. Include
+each presentation change, send and acknowledgement. The trace checker
+cannot see reserved queue space or the identity of the underlying picture.
+Session tests must check both.
+
+## Validation and remaining work
+
+The guest times above measure a change in volume. Measuring the first
+displayed picture requires matching the input to the display timestamp.
+The [t535 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+includes hover, drag, interference from another component and recovery
+after unlock. Injected input on one output leaves physical acceptance open.
+
+## Connections
+
+The [target input decision](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md)
+sets the disclosure boundary. [Revision 20](../../sophia-shell-r20.md)
+specifies the records. The [build guide](../../building-on-sophia.md#pointer-input-for-a-bar-and-its-popout)
+describes the opt-in host and the default revision 19 profile.
