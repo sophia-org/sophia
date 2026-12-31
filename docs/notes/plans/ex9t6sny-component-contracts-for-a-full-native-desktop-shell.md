@@ -69,6 +69,9 @@ client refuses to start with two. A panel on every output needs a contract
 change and is not part of this task. The same read found no independent C or
 Rust client that presents a bar and a popout against a live Session: the
 existing ones present a bar alone, or use a socket pair.
+The [investigation](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md)
+holds the references and names who must settle the second output for t101,
+t081, t492 and stage 2 of t537.
 
 Exit: the component pull profile is stated as supported or as replaced, with
 its revision and masks, the hosts it runs on and whether Session ships it by
