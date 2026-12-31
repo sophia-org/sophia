@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import re
+from intake_shape import intake_samples
 
 
 def require(test, reason):
@@ -215,6 +216,31 @@ def refocus(active, prefix, final):
     print("p1 changed to colour=2 and released before publisher stop", receipt[1])
 
 
+STOP = "sophia_live_session_lifecycle schema=1 status=stopping_frontend"
+EXIT = "sophia_shell_component schema=1 status=process_exited"
+QUIET = "sophia_shell_components_shutdown schema=1 status=quiescent"
+
+
+def shutdown(log):
+    active, stop = log.split(STOP)
+    rows = stop.splitlines()
+    for line in rows:
+        if re.search("failure|failed|disconnected|Error:|teardown orphan=", line):
+            print("shutdown observation", line)
+    require(log.splitlines().count(STOP) == 1, "stop boundary")
+    require("process_exited" not in active, "premature shell exit")
+    exits = [line for line in rows if "status=process_exited" in line and "sophia_shell_component " in line]
+    expected = [f"{EXIT} slot={slot} connection_epoch={slot+1} exit=success" for slot in (0, 1)]
+    require(sorted(exits) == expected, f"shell exits {exits!r}")
+    require(rows.count(QUIET) == 1 and rows.index(exits[-1]) < rows.index(QUIET)
+            and "desktop exit=0" in rows and rows.index(QUIET) < rows.index("desktop exit=0"),
+            "shell exit order")
+    require("teardown orphan=" not in log and rows.count("desktop subreaper children=none") == 1
+            and "desktop drained" in rows and rows.index("desktop drained") < rows.index("desktop subreaper children=none"),
+            "Session orphan or missing subreaper proof")
+    return active, stop
+
+
 def verify(folder, mode):
     verify_log(folder, mode, (folder/"console").read_text(errors="replace"))
 
@@ -222,20 +248,20 @@ def verify(folder, mode):
 def verify_log(folder, mode, log):
     require(not re.search("Kernel panic|init failed|panicked|BUG:|Oops:|out of memory", log, re.I),
             "guest fault")
+    active, stop = shutdown(log)
     rows = samples(log)
     target = "session" if mode == "focus" else mode.removeprefix("boot-")
-    active, stop = log.split("sophia_live_session_lifecycle schema=1 status=stopping_frontend")
     before, running = pressure(active, "warm", target, rows)
     startup, _ = pressure(before, "cold", target, rows)
     if mode.startswith("boot-"):
         pressure(startup, "boot", target, rows)
     require(active.count("native launch refused:") == 4, "additional refusal")
     require("status=desktop_ready" in startup and "sophia_live_wm_startup" in startup, "startup")
-    require("process_exited" not in active, "premature shell exit")
     helpers = [p for p in (folder/"closure").read_text().splitlines() if p.endswith("-sophia-intake")]
     require(len(helpers) == 1, "ambiguous intake")
     paths = set(re.findall(r"desktop member=\S+ pid=\d+ exe=(\S+/bin/sophia-intake)", active))
     require(paths == {helpers[0] + "/bin/sophia-intake"}, "wrong helper")
+    intake_samples(active, helpers[0] + "/bin/sophia-intake", mode == "focus")
     ident = re.search(r"^release_id=(niltempus-[0-9a-f]{20})$", (folder/"manifest").read_text(), re.M)
     prefix = f"/opt/sophia-niltempus-desktop/releases/{ident[1]}/target/release/"
     first = members(active, "warm-before", prefix)
@@ -261,9 +287,6 @@ def verify_log(folder, mode, log):
     require("desktop exit=0\ndesktop drained" in stop and "status=clean app_groups=0" in stop,
             "session teardown")
     print("Combined frames and Session drain verified", mode)
-    for line in stop.splitlines():
-        if re.search("failure|failed|disconnected|Error:", line):
-            print("shutdown observation", line)
 
 
 if __name__ == "__main__":

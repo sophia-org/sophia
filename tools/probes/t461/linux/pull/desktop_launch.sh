@@ -7,5 +7,5 @@ ms=37000
 case $(cat /target) in boot-*) ms=65000;; focus) ms=49000;; esac
 exec "$bin/sophia" session run --session-mode=normal --display=:94 --native-scanout \
     --input-seat=seat0 --max-runtime-ms="$ms" --config=/core.kdl \
-    --desktop-profile=/desktop.kdl --wm-launch=native \
+    --desktop-profile=/desktop.kdl \
     "--factotum-agent=$bin/sophia-factotum" "--factotum-pam-helper=$bin/sophia-factotum-pam"

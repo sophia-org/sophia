@@ -83,6 +83,19 @@ int main(int argc, char **argv)
     CHECK(f && fgets(target, sizeof target, f) && !fclose(f));
     if (!strcmp(target, "boot-intake\n")) ballast();
     CHECK(!chdir("/") && !system("/bin/sh /prep"));
+    // Keep fixture children with PID 1. Only Session descendants can reach this subreaper.
+    pid_t monitor = fork();
+    CHECK(monitor >= 0);
+    int status;
+    if (monitor) {
+        pid_t gone;
+        while ((gone = wait(&status)) != monitor) CHECK(gone > 0);
+        CHECK(WIFEXITED(status) && !WEXITSTATUS(status));
+        CHECK(!tcdrain(1));
+        reboot(RB_POWER_OFF);
+        return 1;
+    }
+    CHECK(!prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0));
     pid_t child = fork();
     CHECK(child >= 0);
     if (!child) {
@@ -98,14 +111,14 @@ int main(int argc, char **argv)
         execl("/bin/sh","sh","/launch",NULL);
         CHECK(0);
     }
-    int status;
-    pid_t gone;
-    while ((gone = wait(&status)) != child) CHECK(gone > 0);
+    CHECK(waitpid(child, &status, 0) == child);
     dprintf(1,"desktop exit=%d\n",status);
     empty(LOGIN);
     dprintf(1,"desktop drained\n");
     CHECK(WIFEXITED(status) && !WEXITSTATUS(status));
-    CHECK(!tcdrain(1));
-    reboot(RB_POWER_OFF);
-    return 1;
+    pid_t extra = waitpid(-1, &status, WNOHANG);
+    if (extra >= 0) dprintf(1,"teardown orphan=%d\n",extra);
+    CHECK(extra == -1 && errno == ECHILD);
+    dprintf(1,"desktop subreaper children=none\n");
+    _exit(0);
 }
