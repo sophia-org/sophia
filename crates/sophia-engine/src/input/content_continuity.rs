@@ -9,7 +9,10 @@ use super::{PresentedContentBinding, PresentedContentTarget};
 /// Server-local lifetime of one continuously presented, equivalent target.
 /// Never sent to a client and never owns pixels or renderer resources.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ContentTargetContinuity(NonZeroU64);
+pub struct ContentTargetContinuity {
+    press: NonZeroU64,
+    hover: NonZeroU64,
+}
 
 impl ContentTargetContinuity {
     /// Mint only at an authoritative presentation boundary. Exhaustion disables
@@ -19,7 +22,10 @@ impl ContentTargetContinuity {
         NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .ok()
             .and_then(NonZeroU64::new)
-            .map(Self)
+            .map(|id| Self {
+                press: id,
+                hover: id,
+            })
     }
 }
 
@@ -28,6 +34,10 @@ pub fn same_content_target_authority(
     a: &PresentedContentTarget,
     b: &PresentedContentTarget,
 ) -> bool {
+    a.pointer == b.pointer && same_target(a, b)
+}
+
+fn same_target(a: &PresentedContentTarget, b: &PresentedContentTarget) -> bool {
     a.grant == b.grant
         && a.output == b.output
         && a.interaction_generation == b.interaction_generation
@@ -43,6 +53,32 @@ pub fn same_content_target_authority(
 
 pub fn content_target_continues(a: &PresentedContentTarget, b: &PresentedContentTarget) -> bool {
     a.continuity.is_some() && a.continuity == b.continuity && same_content_target_authority(a, b)
+}
+
+/// A change to a step, press or drag flag does not disturb a highlight.
+/// An intervening frame without hover still ends it, even on a still pointer.
+pub fn content_hover_continues(a: &PresentedContentTarget, b: &PresentedContentTarget) -> bool {
+    a.pointer.hover
+        && b.pointer.hover
+        && a.continuity
+            .zip(b.continuity)
+            .is_some_and(|(a, b)| a.hover == b.hover)
+        && same_target(a, b)
+}
+
+fn successor(
+    old: &PresentedContentTarget,
+    new: &PresentedContentTarget,
+) -> Option<ContentTargetContinuity> {
+    let previous = old.continuity?;
+    if old.pointer == new.pointer {
+        return Some(previous);
+    }
+    let mut next = ContentTargetContinuity::mint()?;
+    if old.pointer.hover && new.pointer.hover {
+        next.hover = previous.hover;
+    }
+    Some(next)
 }
 
 /// Reconcile each binding against the immediately preceding projection.
@@ -64,16 +100,12 @@ pub fn reconcile_content_continuity(
         target.continuity = if next.authority_current {
             previous
                 .and_then(|p| {
-                    let mut matches = p
-                        .targets
-                        .iter()
-                        .filter(|old| same_content_target_authority(old, target));
+                    let mut matches = p.targets.iter().filter(|old| same_target(old, target));
                     let first = matches.next()?;
-                    matches
-                        .next()
-                        .is_none()
-                        .then_some(first.continuity)
-                        .flatten()
+                    if matches.next().is_some() {
+                        return None;
+                    }
+                    successor(first, target)
                 })
                 .or_else(ContentTargetContinuity::mint)
         } else {

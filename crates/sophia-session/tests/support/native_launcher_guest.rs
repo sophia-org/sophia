@@ -151,6 +151,7 @@ impl Desktop {
             transport: sophia_config::ShellTransportSelection::NineP2000L,
             services: Vec::new(),
             service_actions: Vec::new(),
+            pointer: Default::default(),
         };
         let (catalog, launches) = catalog(&root, &menu, launch);
         let auth = factotum::Fixture::new();

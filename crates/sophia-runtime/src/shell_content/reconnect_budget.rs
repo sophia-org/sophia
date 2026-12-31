@@ -30,9 +30,9 @@ pub fn content_reconnect_allowance(
     nominal: &ContentLimits,
     budget: ContentReconnectBudget,
 ) -> Result<ContentReconnectAllowance, ContentStoreError> {
-    nominal
-        .validate()
-        .map_err(|_| ContentStoreError::Malformed)?;
+    if !crate::panel_r20::limits_valid(nominal) {
+        return Err(ContentStoreError::Malformed);
+    }
     if nominal.max_session_retiring_bytes != budget.capacity_bytes {
         return Err(ContentStoreError::Budget);
     }
@@ -101,8 +101,8 @@ pub fn select_reconnect_limits(
     limits.max_staging_bytes = staging;
     limits.max_resident_bytes = resident;
     limits.max_retiring_bytes = retiring;
-    limits
-        .validate()
-        .map_err(|_| ContentStoreError::Malformed)?;
+    if !crate::panel_r20::limits_valid(&limits) {
+        return Err(ContentStoreError::Malformed);
+    }
     Ok(limits)
 }

@@ -63,6 +63,10 @@ pub use shell::*;
 // The shell record model and its file contract are the Rust desktop SDK's
 // `sophia-shell-protocol`, which clients build against without Sophia.
 pub use sophia_shell_protocol::{pixel_ring, shell, shell_files};
+
+#[cfg(feature = "experimental-target-pointer")]
+pub use sophia_shell_protocol::shell_r20;
+
 pub use table::*;
 pub use wm_records::*;
 pub use wm_rows::*;

@@ -1,22 +1,35 @@
 use super::*;
 
+#[cfg(feature = "experimental-native-frame-transaction")]
+impl Inbound {
+    pub(super) fn holds_sft(&self) -> bool {
+        match self {
+            Self::Frame(_) => true,
+            #[cfg(feature = "experimental-target-pointer")]
+            Self::FlaggedCommit(..) => true,
+            _ => false,
+        }
+    }
+}
+
 impl ShellFiles {
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub(in crate::shell_transport) fn peek_frame_request(&self) -> Option<&ShellFrameRecord> {
         self.inbound.iter().find_map(|item| match item {
             Inbound::Frame(record) => Some(record.as_ref()),
+            #[cfg(feature = "experimental-target-pointer")]
+            Inbound::FlaggedCommit(record, _) => Some(record.as_ref()),
             _ => None,
         })
     }
 
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub(in crate::shell_transport) fn take_frame_request(&mut self) -> Option<ShellFrameRecord> {
-        let at = self
-            .inbound
-            .iter()
-            .position(|item| matches!(item, Inbound::Frame(_)))?;
+        let at = self.inbound.iter().position(Inbound::holds_sft)?;
         match self.inbound.remove(at) {
             Some(Inbound::Frame(record)) => Some(*record),
+            #[cfg(feature = "experimental-target-pointer")]
+            Some(Inbound::FlaggedCommit(record, _)) => Some(*record),
             _ => unreachable!("selected the first SFT request"),
         }
     }
@@ -39,8 +52,14 @@ impl ShellFiles {
                 || self.catalog_allowed
                     != (capabilities == crate::shell_transport::negotiation_panel::LAUNCHER_PULL)
                 || !matches!(self.trial, transfer::Pilot::Eligible)
-                || limits
-                    .is_none_or(|l| l.grant.connection_epoch != self.epoch || l.validate().is_err())
+                || limits.is_none_or(|l| {
+                    l.grant.connection_epoch != self.epoch
+                        || if revision == crate::shell_transport::negotiation_panel::R20_REVISION {
+                            !crate::panel_r20::limits_valid(l)
+                        } else {
+                            l.validate().is_err()
+                        }
+                })
             {
                 return Err(Errno::EACCES);
             }
@@ -143,7 +162,7 @@ impl ShellFiles {
             .max_candidate_bytes;
         let decode = decode_shell_frame_record;
         #[cfg(feature = "native-pixel-pull")]
-        let decode = if self.capabilities == crate::shell_transport::negotiation_panel::PAIRED_BAR {
+        let decode = if crate::shell_transport::negotiation_panel::paired_bar(self.capabilities) {
             sophia_protocol::shell_files::decode_panel_frame_record
         } else {
             decode
@@ -161,5 +180,24 @@ impl ShellFiles {
             return Err(Errno::EACCES);
         }
         Ok(Inbound::Frame(Box::new(record)))
+    }
+
+    /// The bar's commit at revision 20, which has its own ceiling of targets.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(super) fn decode_r20_commit(&self, bytes: &[u8]) -> Result<Inbound, Errno> {
+        if self.submission_revision() != SHELL_FRAME_REVISION {
+            return Err(Errno::EACCES);
+        }
+        let limits = self.content_limits.as_ref().ok_or(Errno::EACCES)?;
+        let (commit, flags) =
+            crate::panel_r20::decode_commit(limits, self.pointer_permissions, bytes)
+                .ok_or(Errno::EINVAL)?;
+        if commit.image.is_some() {
+            return Err(Errno::EACCES);
+        }
+        Ok(Inbound::FlaggedCommit(
+            Box::new(ShellFrameRecord::Commit(commit)),
+            flags,
+        ))
     }
 }

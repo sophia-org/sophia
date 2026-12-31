@@ -9,21 +9,29 @@ impl ShellFiles {
             &mut Option<ContentFrameCommit>,
         ) -> Result<ContentFrameAdmission, ContentCandidateError>,
     ) -> Result<Option<ContentFrameAdmission>, ContentCandidateError> {
-        let Some(at) = self
-            .inbound
-            .iter()
-            .position(|item| matches!(item, Inbound::Frame(_)))
-        else {
+        let Some(at) = self.inbound.iter().position(Inbound::holds_sft) else {
             return Ok(None);
         };
-        let Inbound::Frame(record) = &mut self.inbound[at] else {
-            unreachable!("selected SFT input");
+        #[cfg(feature = "experimental-target-pointer")]
+        let mut flags = None;
+        let record = match &mut self.inbound[at] {
+            Inbound::Frame(record) => record,
+            #[cfg(feature = "experimental-target-pointer")]
+            Inbound::FlaggedCommit(record, words) => {
+                flags = Some(words);
+                record
+            }
+            _ => unreachable!("selected SFT input"),
         };
         let ShellFrameRecord::Commit(commit) = record.as_mut() else {
             return Ok(None);
         };
         let candidate = &mut commit.candidate;
+        let target_flags = vec![0; candidate.targets.len()];
+        #[cfg(feature = "experimental-target-pointer")]
+        let target_flags = flags.as_deref_mut().map_or(target_flags, std::mem::take);
         let mut input = Some(ContentFrameCommit {
+            target_flags,
             transaction: commit.transaction,
             scene: sophia_protocol::ContentCandidate {
                 grant: candidate.grant,
@@ -48,6 +56,10 @@ impl ShellFiles {
         match input {
             Some(input) => {
                 commit.candidate = input.scene;
+                #[cfg(feature = "experimental-target-pointer")]
+                if let Some(words) = flags {
+                    *words = input.target_flags;
+                }
                 assert!(
                     matches!(decision, Ok(ContentFrameAdmission::Deferred) | Err(_)),
                     "only deferred or failed admission retains input"

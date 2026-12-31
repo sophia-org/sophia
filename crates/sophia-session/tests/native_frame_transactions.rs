@@ -41,6 +41,7 @@ fn sft_requires_an_independent_bar_and_explicit_gpu_readback_support() {
         transport: Default::default(),
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
     };
     assert!(frame_transactions::validate_selection(&[]).is_err());
     assert!(frame_transactions::validate_selection(std::slice::from_ref(&bar)).is_ok());
@@ -133,4 +134,25 @@ fn lean_requires_terminal_only_and_a_single_valueless_flag() {
     );
     assert!(frame_transactions::options(&both[1..], true).is_err());
     assert!(frame_transactions::options(&both, false).is_err());
+}
+
+#[test]
+fn shell_r20_is_off_without_one_explicit_flag_and_a_bar() {
+    const FLAG: &str = "--experimental-shell-r20";
+    let parse = |args: &[&str], native| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).into()).collect();
+        frame_transactions::parse_shell_r20(&args, native)
+    };
+    assert!(!parse(&[], true).unwrap());
+    assert!(parse(&[FLAG], false).is_err());
+    assert!(parse(&[FLAG, FLAG], true).is_err());
+    assert!(parse(&["--experimental-shell-r20=true"], true).is_err());
+    let built = cfg!(all(
+        feature = "native-session",
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ));
+    assert_eq!(parse(&[FLAG], true).is_ok_and(|on| on), built);
+    assert!(frame_transactions::validate_shell_r20(&[]).is_err());
 }

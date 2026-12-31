@@ -36,6 +36,12 @@ impl ShellFiles {
             catalog_allowed,
             descriptor: role == "descriptor",
             capabilities: 0,
+            #[cfg(feature = "experimental-target-pointer")]
+            shell_r20: false,
+            #[cfg(feature = "experimental-target-pointer")]
+            pointer_permissions: Default::default(),
+            #[cfg(feature = "experimental-target-pointer")]
+            pointer_appended: Default::default(),
             qid_base,
             next_qid: qid_base + NODE_QIDS,
             limits: None,
@@ -112,6 +118,8 @@ impl ShellFiles {
         let transfer = crate::shell_transport::negotiation_panel::transfer_revision(image_revision);
         #[cfg(not(feature = "experimental-panel-transfer"))]
         let transfer = false;
+        #[cfg(feature = "experimental-target-pointer")]
+        let r20 = image_revision == crate::shell_transport::negotiation_panel::R20_REVISION;
         let image_revision = if transfer {
             0
         } else if frame {
@@ -135,6 +143,10 @@ impl ShellFiles {
             self.content_limits = Some(limits);
         }
         self.capabilities = capabilities;
+        #[cfg(feature = "experimental-target-pointer")]
+        {
+            self.shell_r20 = r20;
+        }
         self.image_revision = image_revision;
         if frame {
             self.journal.enable_frame_revision();

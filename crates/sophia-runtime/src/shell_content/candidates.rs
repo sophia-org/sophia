@@ -138,6 +138,7 @@ struct Assembly {
     surfaces: Vec<ContentSurface>,
     placements: Vec<ContentPlacement>,
     targets: Vec<ContentTarget>,
+    target_flags: Vec<u32>,
 }
 
 struct CandidateValidation {
@@ -153,6 +154,7 @@ struct Candidate {
     surfaces: Vec<ContentSurface>,
     placements: Vec<ContentPlacement>,
     targets: Vec<ContentTarget>,
+    target_flags: Vec<u32>,
     resources: Vec<(ContentResourceId, ContentResourceLease)>,
     deadline: u64,
     prepared: bool,
@@ -174,6 +176,11 @@ pub struct ContentRenderBundle {
     pub surfaces: Vec<ContentSurface>,
     pub placements: Vec<ContentPlacement>,
     pub targets: Vec<ContentTarget>,
+    /// The pointer flags of the target at the same index. One for every target,
+    /// all zero below shell revision 20.
+    pub target_flags: Vec<u32>,
+    /// The steps of a drag axis that this connection's Limits grant, or 0.
+    pub drag_axis_steps: u16,
     resources: Vec<(ContentResourceId, ContentResourceLease)>,
 }
 
@@ -216,6 +223,8 @@ pub struct ContentCandidateStore {
     ))]
     pub(super) panel_pair: Option<std::sync::Arc<()>>,
     last_now: u64,
+    /// Of the connection's Limits; 0 without a permission to drag.
+    drag_axis_steps: u16,
     revoked: bool,
 }
 
@@ -257,9 +266,9 @@ impl ContentCandidateStore {
         limits: ContentLimits,
         profile: ContentStoreProfile,
     ) -> Result<Self, ContentCandidateError> {
-        limits
-            .validate()
-            .map_err(|_| ContentCandidateError::Malformed)?;
+        if !crate::panel_r20::limits_valid(&limits) {
+            return Err(ContentCandidateError::Malformed);
+        }
         Ok(Self {
             profile,
             limits,
@@ -283,6 +292,7 @@ impl ContentCandidateStore {
             ))]
             panel_pair: None,
             last_now: 0,
+            drag_axis_steps: 0,
             revoked: false,
         })
     }
@@ -623,6 +633,7 @@ impl ContentCandidateStore {
         assembly.surfaces.extend(chunk.surfaces);
         assembly.placements.extend(chunk.placements);
         assembly.targets.extend(chunk.targets);
+        assembly.target_flags.resize(assembly.targets.len(), 0);
         Ok(())
     }
 
@@ -786,6 +797,7 @@ impl ContentCandidateStore {
             surfaces: assembly.surfaces,
             placements: assembly.placements,
             targets: assembly.targets,
+            target_flags: assembly.target_flags,
             resources: validation.resources,
             deadline: validation.deadline,
             prepared: false,
@@ -864,6 +876,8 @@ impl ContentCandidateStore {
             surfaces: candidate.surfaces.clone(),
             placements: candidate.placements.clone(),
             targets: candidate.targets.clone(),
+            target_flags: candidate.target_flags.clone(),
+            drag_axis_steps: self.drag_axis_steps,
             resources: candidate.resources.clone(),
         };
         self.submitted.insert(output, candidate);

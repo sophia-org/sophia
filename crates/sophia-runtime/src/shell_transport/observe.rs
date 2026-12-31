@@ -36,6 +36,8 @@ impl From<&OutboundRecord> for OutboxRecordFacts {
             OutboundRecord::NativeLauncher(..) => Self::Other("NativeLauncher"),
             OutboundRecord::CatalogAction(..) => Self::Other("CatalogAction"),
             OutboundRecord::IndicatorOutcome(..) => Self::Other("IndicatorOutcome"),
+            #[cfg(feature = "experimental-target-pointer")]
+            OutboundRecord::Pointer(_) => Self::Other("Pointer"),
         }
     }
 }

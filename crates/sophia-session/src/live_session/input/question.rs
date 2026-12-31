@@ -62,6 +62,9 @@ pub(super) fn route_question_input(
             InputEventKind::PointerButton { button, pressed } => {
                 report.pointer_events = report.pointer_events.saturating_add(1);
                 report.pointer_buttons_observed = report.pointer_buttons_observed.saturating_add(1);
+                if !pressed {
+                    content_captures.observe_covered_release(event.seat, event.device, button);
+                }
                 open.question.button(
                     event.device,
                     button,

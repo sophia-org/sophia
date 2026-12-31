@@ -107,6 +107,7 @@ fn component_scheduler_spaces_a_service_failure_like_a_refused_start() {
         transport: sophia_config::ShellTransportSelection::NineP2000L,
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],
@@ -219,6 +220,7 @@ fn selected_component_launches_bind_only_their_socket_and_config() {
                 transport: sophia_config::ShellTransportSelection::NineP2000L,
                 services: Vec::new(),
                 service_actions: Vec::new(),
+                pointer: Default::default(),
             },
             Some(28),
             None,
@@ -320,6 +322,7 @@ fn a_file_selected_component_is_told_only_its_9p_endpoint() {
             transport: sophia_config::ShellTransportSelection::NineP2000L,
             services: Vec::new(),
             service_actions: Vec::new(),
+            pointer: Default::default(),
         },
         Some(28),
         None,
@@ -372,6 +375,7 @@ fn component_launch_accepts_only_a_regular_file_as_config() {
                 transport: sophia_config::ShellTransportSelection::NineP2000L,
                 services: Vec::new(),
                 service_actions: Vec::new(),
+                pointer: Default::default(),
             },
             None,
             None,
@@ -397,6 +401,7 @@ fn component_launch_refuses_unadmitted_gpu_and_unbounded_panel() {
         transport: sophia_config::ShellTransportSelection::NineP2000L,
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
     };
     for thickness in [None, Some(0)] {
         assert!(ShellComponentLaunch::new(selection.clone(), thickness, None,).is_err());
@@ -437,6 +442,7 @@ fn joined_session_retains_failed_attempt_until_reap_and_exact_cleanup() {
         transport: sophia_config::ShellTransportSelection::NineP2000L,
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],
@@ -534,6 +540,7 @@ fn component_scheduler_skips_unready_role_and_bounds_retries() {
         transport: sophia_config::ShellTransportSelection::NineP2000L,
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
     });
     let mut owner = ShellComponentSession::prepare(
         &selections,

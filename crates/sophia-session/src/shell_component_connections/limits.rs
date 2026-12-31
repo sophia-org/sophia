@@ -44,6 +44,18 @@ pub(super) fn role_limits(
     limits
 }
 
+/// The two ceilings that draft revision 20 raises. The other limits stay: 128
+/// targets with the most surfaces and placements still fit the candidate bytes.
+#[cfg(all(
+    feature = "experimental-target-pointer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(super) fn raise_to_r20(limits: &mut ContentLimits) {
+    limits.max_candidate_targets = 128;
+    limits.max_popout_extent_px = 2048;
+}
+
 pub(super) fn record_reconnect_budget(
     slot: usize,
     role: ShellComponentRole,

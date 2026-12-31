@@ -7,11 +7,19 @@ use super::{ShellSessionTransport, ShellTransportError};
 impl ShellComponentTransport {
     /// Admission requires two real aggregate credits: Action and cancellation.
     pub fn content_action_capacity_available(&self, epochs: &crate::ContentEpochRegistry) -> bool {
+        self.action_place_available() && self.control_capacity_available(epochs, 2)
+    }
+
+    /// One more place among `max_pending_actions`. Held presses have theirs.
+    pub(super) fn action_place_available(&self) -> bool {
+        #[cfg(feature = "experimental-target-pointer")]
+        let held = self.pointer.action_places;
+        #[cfg(not(feature = "experimental-target-pointer"))]
+        let held = 0;
+        let taken = self.action_cancellations.len() + held;
         self.content_limits.as_ref().is_some_and(|limits| {
-            self.action_cancellations.len() + self.native_control.input_occupancy()
-                < limits.max_pending_actions as usize
-                && self.action_cancellations.len() < self.action_cancellations.capacity()
-                && self.control_capacity_available(epochs, 2)
+            taken + self.native_control.input_occupancy() < limits.max_pending_actions as usize
+                && taken < self.action_cancellations.capacity()
         })
     }
 
@@ -43,6 +51,12 @@ impl ShellComponentTransport {
             )?;
             self.action_cancellations.remove(index);
         } else {
+            #[cfg(feature = "experimental-target-pointer")]
+            if action.kind == sophia_protocol::shell_r20::pointer::ACTION_SECONDARY
+                && !self.pointer.permissions.press
+            {
+                return Err(ShellTransportError::WrongContentRecord);
+            }
             if self
                 .action_cancellations
                 .iter()

@@ -183,12 +183,10 @@ impl Peer {
 
     pub fn open(&mut self, fid: u32, name: &[u8], mode: u32) {
         self.walk(fid, name);
-        assert_eq!(
-            self.rpc(12, &[fid.to_le_bytes(), mode.to_le_bytes()].concat())
-                .unwrap()
-                .0,
-            13
-        );
+        let reply = self.rpc(12, &[fid.to_le_bytes(), mode.to_le_bytes()].concat());
+        let (kind, body) = reply.unwrap();
+        let name = String::from_utf8_lossy(name);
+        assert_eq!(kind, 13, "opening {name}: {body:?}");
     }
 
     pub fn write(&mut self, fid: u32, bytes: &[u8]) -> (u8, Vec<u8>) {
@@ -325,17 +323,32 @@ impl Peer {
         Ok(body[4..].to_vec())
     }
 
+    /// Epoch, submission and sequence. Revision 20 has records that the older
+    /// decoder does not know.
+    fn identity(&self, bytes: &[u8], class: ShellFileClass) -> (u64, u64, u64) {
+        if self.revision == 20 {
+            let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+            return (word(8), word(16), word(24));
+        }
+        let header = decode_shell_file_record_at_revision(bytes, class, self.revision)
+            .unwrap()
+            .header;
+        (
+            header.connection_epoch,
+            header.submission_id,
+            header.sequence,
+        )
+    }
+
     /// Stages `bytes` in a fresh transaction fid and submits them. Returns
     /// the submit reply; the transaction stays open until `clear`.
     pub fn submit(&mut self, bytes: &[u8]) -> (u8, Vec<u8>) {
-        let record =
-            decode_shell_file_record_at_revision(bytes, ShellFileClass::Candidate, self.revision)
-                .unwrap();
+        let (connection_epoch, submission_id, _) = self.identity(bytes, ShellFileClass::Candidate);
         self.open(5, b"transaction", 2);
         assert_eq!(self.write(5, bytes).0, 119);
         let submit = encode_shell_file_submit(ShellFileSubmit {
-            connection_epoch: record.header.connection_epoch,
-            submission_id: record.header.submission_id,
+            connection_epoch,
+            submission_id,
             candidate_bytes: bytes.len() as u32,
         })
         .unwrap();
@@ -383,12 +396,10 @@ impl Peer {
     }
 
     pub fn try_ack(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let record =
-            decode_shell_file_record_at_revision(bytes, ShellFileClass::Event, self.revision)
-                .unwrap();
+        let (connection_epoch, _, sequence) = self.identity(bytes, ShellFileClass::Event);
         let ack = encode_shell_file_ack(ShellFileAck {
-            connection_epoch: record.header.connection_epoch,
-            sequence: record.header.sequence,
+            connection_epoch,
+            sequence,
         })
         .unwrap();
         let reply = self.rpc(

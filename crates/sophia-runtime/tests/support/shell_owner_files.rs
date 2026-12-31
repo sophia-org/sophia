@@ -27,6 +27,12 @@ impl Peer {
         Self::attach_revision(t, Some(ContentStoreProfile::Legacy), 13)
     }
 
+    /// A connection as if already negotiated at revision 20.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub fn attach_r20(t: &mut ShellComponentTransport) -> Self {
+        Self::attach_revision(t, Some(ContentStoreProfile::Legacy), 20)
+    }
+
     fn attach_revision(
         t: &mut ShellComponentTransport,
         profile: Option<ContentStoreProfile>,
@@ -74,7 +80,23 @@ impl Peer {
                 ))
                 .unwrap();
         }
-        if revision == 13 {
+        #[cfg(feature = "experimental-target-pointer")]
+        let limits = if revision == 20 {
+            export.pointer_permissions = t.pointer_permissions();
+            t.content_limits.clone().map(|limits| {
+                let bytes = crate::panel_r20::encode_limits(
+                    t.connection_epoch,
+                    &limits,
+                    t.capabilities,
+                    t.pointer_permissions(),
+                )
+                .unwrap();
+                (bytes, limits)
+            })
+        } else {
+            limits
+        };
+        if matches!(revision, 13 | 20) {
             export
                 .complete_negotiation_with_image_revision(limits, t.capabilities, revision)
                 .unwrap();
@@ -163,6 +185,31 @@ impl Peer {
             self.submission = id;
         }
         accepted
+    }
+
+    /// Submits exact bytes. A refusal gives its error number; otherwise the
+    /// receipt is checked, acknowledged and the candidate cleared.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub fn submit_raw(
+        &mut self,
+        t: &mut ShellComponentTransport,
+        bytes: Vec<u8>,
+        check: impl FnOnce(&[u8]) + Send,
+    ) -> Result<(), u32> {
+        self.drive(t, |raw| {
+            let reply = raw.submit(&bytes);
+            let result = if reply.0 == 7 {
+                Err(u32::from_le_bytes(reply.1.try_into().unwrap()))
+            } else {
+                assert_eq!(reply.0, 119);
+                let receipt = raw.next_event();
+                check(&receipt);
+                raw.ack(&receipt);
+                Ok(())
+            };
+            raw.clear();
+            result
+        })
     }
 
     /// Every queued record stays charged until the production drain succeeds.

@@ -169,6 +169,7 @@ impl Harness {
                 transport: sophia_config::ShellTransportSelection::NineP2000L,
                 services: Vec::new(),
                 service_actions: Vec::new(),
+                pointer: Default::default(),
             })
             .collect();
         let mut owner = ShellComponentSession::prepare(

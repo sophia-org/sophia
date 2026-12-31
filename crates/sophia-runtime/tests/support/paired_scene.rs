@@ -36,6 +36,7 @@ fn scene(pictures: &[u64], retire: Option<u64>) -> ContentFrameCommit {
     }
     ContentFrameCommit {
         transaction: TransactionId::from_raw(20),
+        target_flags: Vec::new(),
         scene: ContentCandidate {
             grant: GRANT,
             candidate_generation: 14,
@@ -73,6 +74,9 @@ fn one_picture_changes_only_on_the_negotiated_stream() {
     owner.validate_frame_scene(&scene(&[1], None)).unwrap();
     owner.streams.shown = Some([Some(rid(1)), None]);
     owner.validate_frame_scene(&open).unwrap();
+    let mut extra_flag = scene(&[1, 2], None);
+    extra_flag.target_flags.push(0);
+    assert_eq!(owner.validate_frame_scene(&extra_flag), Err(Malformed));
     owner.streams.shown = Some([Some(rid(1)), Some(rid(2))]);
     for (ids, retire) in [([1, 3], 2), ([3, 2], 1)] {
         owner

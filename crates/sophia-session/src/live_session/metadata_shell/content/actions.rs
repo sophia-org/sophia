@@ -4,6 +4,9 @@ mod catalog;
 mod dismissal;
 #[path = "actions/native_launcher.rs"]
 mod native_launcher;
+#[cfg(feature = "experimental-target-pointer")]
+#[path = "actions/pointer.rs"]
+pub(in crate::live_session::metadata_shell) mod pointer;
 pub use native_launcher::NativeLauncherActionService;
 use sophia_engine::PresentedContentTarget;
 use sophia_portal::notices;
@@ -148,24 +151,50 @@ impl ContentActionLedger {
         {
             return Ok(None);
         }
+        self.queue_action(
+            target,
+            ACTION_ACTIVATE,
+            authority,
+            now_msec,
+            u64::from(limits.action_ack_timeout_ms),
+            |action| transport.send_content_action(transaction, action),
+        )
+        .map(Some)
+    }
+
+    // An action issued from a held place has the same identity, timeout,
+    // acknowledgement and cancellation path as one admitted on release.
+    fn queue_action(
+        &mut self,
+        target: PresentedContentTarget,
+        kind: u16,
+        authority: ActionAuthority,
+        now_msec: u64,
+        timeout: u64,
+        send: impl FnOnce(&ContentAction) -> Result<(), ShellTransportError>,
+    ) -> Result<u64, ShellTransportError> {
         let event_id = self.next_event_id.max(1);
         let next = event_id
             .checked_add(1)
             .ok_or(ShellTransportError::InvalidConnectionEpoch)?;
-        let action = action_from_target(&target, event_id, ACTION_ACTIVATE);
+        let action = action_from_target(&target, event_id, kind);
         let deadline_msec = now_msec
-            .checked_add(u64::from(limits.action_ack_timeout_ms))
+            .checked_add(timeout)
             .ok_or(ShellTransportError::InvalidConnectionEpoch)?;
         let issued_usec = action_monotonic_usec();
         let notification = self
             .notices
             .as_ref()
-            .filter(|(edge, _)| authority == ActionAuthority::Discrete && edge.strong_count() != 0)
+            .filter(|(edge, _)| {
+                kind == ACTION_ACTIVATE
+                    && authority == ActionAuthority::Discrete
+                    && edge.strong_count() != 0
+            })
             .and_then(|(_, desk)| desk.upgrade())
             .and_then(|desk| {
                 desk.action(target.target_id, target.target_generation, target.action_id)
             });
-        transport.send_content_action(transaction, &action)?;
+        send(&action)?;
         self.next_event_id = next;
         self.issued_high_water = event_id;
         self.live.push(PendingAction {
@@ -184,7 +213,7 @@ impl ContentActionLedger {
             issued_usec,
             0,
         );
-        Ok(Some(event_id))
+        Ok(event_id)
     }
 
     pub(super) fn service_acks(

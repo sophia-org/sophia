@@ -28,6 +28,7 @@ fn frame(pair: &Pair, id: u64) -> (ContentFrameCommit, PanelUpload) {
     (
         ContentFrameCommit {
             transaction: tx(11),
+            target_flags: vec![0; rows.targets.len()],
             scene: ContentCandidate {
                 grant: grant(),
                 candidate_generation: 1,

@@ -40,6 +40,8 @@ pub(in crate::shell_transport) use image::{
 mod inbound;
 mod negotiation;
 mod objects;
+#[cfg(feature = "experimental-target-pointer")]
+mod pointer;
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_os = "linux",
@@ -189,6 +191,12 @@ pub(in crate::shell_transport) use super::super::wire::{
 pub(in crate::shell_transport) enum Inbound {
     #[cfg(feature = "experimental-native-frame-transaction")]
     Frame(Box<ShellFrameRecord>),
+    /// A revision 20 commit, with one flags word for each of its targets.
+    #[cfg(feature = "experimental-target-pointer")]
+    FlaggedCommit(Box<ShellFrameRecord>, Vec<u32>),
+    #[cfg(feature = "experimental-target-pointer")]
+    /// With the highest sequence of its kind that the journal held on receipt.
+    PointerAck(sophia_protocol::shell_r20::pointer::PointerAck, u64),
     Negotiate(ShellV1ClientHello),
     ImageBegin(ShellImageMetadata),
     Content(TransactionId, Box<ShellContentRecord>),
@@ -265,6 +273,12 @@ pub(in crate::shell_transport) struct ShellFiles {
     descriptor: bool,
     /// The negotiated welcome's capability set, once negotiation completed.
     capabilities: u64,
+    #[cfg(feature = "experimental-target-pointer")]
+    shell_r20: bool,
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(in crate::shell_transport) pointer_permissions: crate::ContentPointerPermissions,
+    #[cfg(feature = "experimental-target-pointer")]
+    pointer_appended: pointer::Appended,
     qid_base: u64,
     next_qid: u64,
     limits: Option<Vec<u8>>,

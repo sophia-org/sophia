@@ -20,6 +20,8 @@ impl ShellFiles {
             Ok(Inbound::Content(value.transaction, Box::new(value.record)))
         };
         let inbound = match kind {
+            #[cfg(feature = "experimental-target-pointer")]
+            ShellFileKind::FrameCommit if self.shell_r20 => self.decode_r20_commit(bytes)?,
             #[cfg(feature = "experimental-native-frame-transaction")]
             ShellFileKind::FrameStreamOpen
             | ShellFileKind::FrameStreamClose
@@ -230,6 +232,18 @@ impl ShellFiles {
         }
     }
 
+    /// The staged candidate becomes the accepted one. `sequence` is its receipt.
+    pub(super) fn take_custody(&mut self, submit: ShellFileSubmit, sequence: u64) {
+        let staging = self.staging.take().expect("candidate checked");
+        self.accepted = Some(Accepted {
+            submit,
+            bytes: staging.bytes,
+            handle: staging.handle,
+            sequence,
+        });
+        self.submission_watermark = submit.submission_id;
+    }
+
     pub(super) fn submit(&mut self, bytes: &[u8]) -> Result<(), Errno> {
         self.submit_transaction(bytes, false)
     }
@@ -270,6 +284,10 @@ impl ShellFiles {
         let staging = self.staging.as_ref().ok_or(Errno::ESTALE)?;
         if staging.bytes.len() != submit.candidate_bytes as usize {
             return Err(Errno::EINVAL);
+        }
+        #[cfg(feature = "experimental-target-pointer")]
+        if self.shell_r20 && pointer::is_ack(&staging.bytes) {
+            return self.submit_pointer_ack(submit);
         }
         let revision = self.submission_revision();
         let record = decode_shell_file_record_at_revision(
@@ -314,14 +332,7 @@ impl ShellFiles {
             self.journal
                 .append(ShellFileKind::Submitted, &body, false)?
         };
-        let staging = self.staging.take().expect("candidate checked");
-        self.accepted = Some(Accepted {
-            submit,
-            bytes: staging.bytes,
-            handle: staging.handle,
-            sequence,
-        });
-        self.submission_watermark = submit.submission_id;
+        self.take_custody(submit, sequence);
         if !lean
             && revision == 9
             && self.image_revision == crate::owned_ring_protocol::REVISION
@@ -363,3 +374,7 @@ enum SubmissionEffect {
     None,
     PublishImageRefusal { refusal: PendingImageRefusal },
 }
+
+#[cfg(all(test, feature = "experimental-target-pointer"))]
+#[path = "../../../../tests/support/r20_commit.rs"]
+mod r20_commit;

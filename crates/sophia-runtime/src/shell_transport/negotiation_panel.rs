@@ -27,6 +27,27 @@ const LAUNCHER: u64 = sophia_protocol::SOPHIA_SHELL_CAPABILITY_APPLICATION_CATAL
 pub(super) const LAUNCHER_PULL: u64 = LAUNCHER | (1 << 28);
 const PULL_RETAINED: u64 = PULL | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
 pub(super) const PAIRED_BAR: u64 = PULL_RETAINED | (1 << 29);
+/// `TARGET_POINTER` of draft revision 20.
+pub(super) const POINTER: u64 = 1 << 30;
+
+/// Draft revision 20 of the paired bar. Without an extension its mask is the
+/// one of revision 19.
+pub(super) const R20_REVISION: u16 = 20;
+/// The extensions that a client can select. Only a bar that the operator put on
+/// revision 20 gets here. The transport serves every pointer record, and Session
+/// decides when to send one.
+#[cfg(all(
+    feature = "experimental-target-pointer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+const IMPLEMENTED: u64 = POINTER;
+
+/// The paired bar at revision 19 or 20, with or without pointer events.
+pub(super) fn paired_bar(caps: u64) -> bool {
+    caps == PAIRED_BAR
+        || (cfg!(feature = "experimental-target-pointer") && caps == PAIRED_BAR | POINTER)
+}
 
 pub(super) fn pull_profile(caps: u64) -> bool {
     cfg!(all(
@@ -34,22 +55,24 @@ pub(super) fn pull_profile(caps: u64) -> bool {
         target_arch = "x86_64",
         target_os = "linux"
     )) && (caps == PULL
-        || (cfg!(feature = "native-pixel-pull") && matches!(caps, LAUNCHER_PULL | PAIRED_BAR))
+        || (cfg!(feature = "native-pixel-pull") && (caps == LAUNCHER_PULL || paired_bar(caps)))
         || (cfg!(feature = "experimental-native-frame-transaction") && caps == PULL_RETAINED))
 }
 pub(super) fn transfer_revision(revision: u16) -> bool {
-    revision == REVISION || revision == PULL_REVISION
+    revision == REVISION || revision == PULL_REVISION || revision == R20_REVISION
 }
 pub(super) fn matches_revision(revision: u16, caps: u64) -> bool {
     transfer_profile(caps)
         && if revision == PULL_REVISION {
-            pull_profile(caps)
+            pull_profile(caps) && caps & POINTER == 0
+        } else if revision == R20_REVISION {
+            cfg!(feature = "experimental-target-pointer") && paired_bar(caps)
         } else {
             revision == REVISION && !pull_profile(caps)
         }
 }
 pub(super) fn retained_profile(caps: u64) -> bool {
-    transfer_profile(caps) && matches!(caps, RETAINED | PULL_RETAINED | PAIRED_BAR)
+    transfer_profile(caps) && (matches!(caps, RETAINED | PULL_RETAINED) || paired_bar(caps))
 }
 pub(super) fn transfer_profile(capabilities: u64) -> bool {
     pull_profile(capabilities)
@@ -81,6 +104,12 @@ pub(super) enum Profile {
         target_arch = "x86_64"
     ))]
     Popout,
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    R20(crate::ContentPointerPermissions),
     #[cfg(feature = "experimental-native-frame-transaction")]
     Retained,
     #[cfg(all(
@@ -93,6 +122,20 @@ pub(super) enum Profile {
 }
 
 impl Profile {
+    /// What a connection with these capabilities is permitted. A capability
+    /// grants nothing, and without it nothing is granted.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(super) fn pointer_permissions(self, capabilities: u64) -> crate::ContentPointerPermissions {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if let Self::R20(pointer) = self
+            && capabilities & POINTER != 0
+        {
+            return pointer;
+        }
+        let _ = capabilities;
+        Default::default()
+    }
+
     fn native(self) -> bool {
         #[cfg(all(
             feature = "native-pixel-pull",
@@ -100,6 +143,10 @@ impl Profile {
             target_arch = "x86_64"
         ))]
         {
+            #[cfg(feature = "experimental-target-pointer")]
+            if matches!(self, Self::R20(_)) {
+                return true;
+            }
             matches!(self, Self::Pull(_) | Self::Popout)
         }
         #[cfg(not(all(
@@ -207,6 +254,26 @@ impl ShellComponentTransport {
         self.begin_private_panel(epochs, epoch, timeout, policy, Profile::Popout)
     }
 
+    /// Revision 20 alone, for the same bar as [`Self::begin_popout_negotiation`].
+    /// The peer cannot reach it from revision 19, or fall back to 19 here.
+    /// `pointer` is what the operator allows. It takes effect only if the peer
+    /// also selects the capability.
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn begin_r20_negotiation(
+        &mut self,
+        epochs: &crate::ContentEpochRegistry,
+        epoch: u64,
+        timeout: Duration,
+        policy: ShellContentAdmissionPolicy,
+        pointer: crate::ContentPointerPermissions,
+    ) -> Result<(), ShellTransportError> {
+        self.begin_private_panel(epochs, epoch, timeout, policy, Profile::R20(pointer))
+    }
+
     fn begin_private_panel(
         &mut self,
         epochs: &crate::ContentEpochRegistry,
@@ -283,6 +350,22 @@ impl ShellComponentTransport {
                 target_arch = "x86_64"
             ))]
             Profile::Popout => (PULL_REVISION, PAIRED_BAR),
+            #[cfg(all(
+                feature = "experimental-target-pointer",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::R20(_) if launcher => return Err(ShellTransportError::MissingCapability),
+            #[cfg(all(
+                feature = "experimental-target-pointer",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::R20(_) => (
+                R20_REVISION,
+                sophia_protocol::shell_r20::select(hello, IMPLEMENTED)
+                    .ok_or(ShellTransportError::MissingCapability)?,
+            ),
             Profile::Bytes => (REVISION, WELCOME),
             #[cfg(all(
                 target_os = "linux",
@@ -366,11 +449,13 @@ impl ShellComponentTransport {
             return Err(ShellTransportError::MissingCapability);
         }
         #[cfg(feature = "native-pixel-pull")]
-        if welcome == PAIRED_BAR {
-            epochs
+        if paired_bar(welcome) {
+            let candidates = epochs
                 .active_candidates_mut(self.store_grant)
-                .ok_or(ShellTransportError::WrongContentGrant)?
-                .enable_retained_popout();
+                .ok_or(ShellTransportError::WrongContentGrant)?;
+            candidates.enable_retained_popout();
+            #[cfg(feature = "experimental-target-pointer")]
+            candidates.set_drag_axis_steps(profile.pointer_permissions(welcome).drag_axis_steps());
         }
         selected.selected_revision = revision;
         selected.capabilities = welcome;

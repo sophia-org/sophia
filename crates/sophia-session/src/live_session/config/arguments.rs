@@ -250,6 +250,7 @@ impl PersistentXtermSessionConfig {
         let native_scanout = args.iter().any(|arg| arg == "--native-scanout");
         let frame_transactions = frame_transactions::parse(args, native_scanout)?;
         let (frame_terminal_only, frame_lean) = frame_transactions::options(args, frame_transactions)?;
+        let shell_r20 = frame_transactions::parse_shell_r20(args, native_scanout)?;
         let shell_capture_destination_reuse =
             output_proof::parse_capture_destination_reuse(args, native_scanout)?;
         let namespace_profile_name = arg_value(args, "--namespace-profile")
@@ -532,6 +533,9 @@ impl PersistentXtermSessionConfig {
         if frame_transactions {
             frame_transactions::validate_selection(&components.shell_components)?;
         }
+        if shell_r20 {
+            frame_transactions::validate_shell_r20(&components.shell_components)?;
+        }
         if descriptor_component.is_some() && wm_process.is_none() {
             return Err("descriptor components require a Sophia WM".into());
         }
@@ -618,6 +622,11 @@ impl PersistentXtermSessionConfig {
             }
             if component_catalog && (!shell_content_input_enabled || application_catalog.is_none()) {
                 return Err("catalog shell components require content-input and an application catalog".into());
+            }
+            if !shell_content_input_enabled
+                && components.shell_components.iter().any(|entry| entry.pointer != Default::default())
+            {
+                return Err("shell component pointer settings require content-input".into());
             }
             if !shell_content_input_enabled && selected(Role::Edge) {
                 return Err("edge providers require content-input".into());
@@ -924,6 +933,7 @@ impl PersistentXtermSessionConfig {
             frame_transactions,
             frame_terminal_only,
             frame_lean,
+            shell_r20,
             shell_gpu_mode,
             shell_proof_restart_after_visible,
             wm_interface,

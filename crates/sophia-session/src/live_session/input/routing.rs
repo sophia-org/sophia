@@ -1,5 +1,21 @@
+struct ContentRouting<'a> {
+    captures: Option<&'a mut sophia_engine::ContentCaptureState>,
+    #[cfg(feature = "experimental-target-pointer")]
+    bar_input: Option<component_service::pointer::BarInput<'a>>,
+}
+
+impl<'a> From<Option<&'a mut sophia_engine::ContentCaptureState>> for ContentRouting<'a> {
+    fn from(captures: Option<&'a mut sophia_engine::ContentCaptureState>) -> Self {
+        Self {
+            captures,
+            #[cfg(feature = "experimental-target-pointer")]
+            bar_input: None,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-fn route_input_events_with_launcher(
+fn route_input_events_with_launcher<'content>(
     events: Vec<sophia_protocol::InputEventPacket>,
     focus: &InputFocusState,
     committed_surfaces: &[CommittedSurfaceState],
@@ -30,7 +46,7 @@ fn route_input_events_with_launcher(
     mut application_route_leases: Option<&mut ApplicationRouteLeaseState>,
     mut chrome_captures: Option<&mut sophia_engine::ChromeCaptureState>,
     mut descriptor_captures: Option<&mut sophia_engine::PresentedChromeCaptureState>,
-    mut content_captures: Option<&mut sophia_engine::ContentCaptureState>,
+    content: impl Into<ContentRouting<'content>>,
     route_lease_release_sender: Option<&dyn SessionSender<AuthorityRouteLeaseRelease>>,
     input_output: Option<sophia_protocol::OutputId>,
     input_presentation_epoch: u64,
@@ -45,6 +61,11 @@ fn route_input_events_with_launcher(
     frame_interval: std::time::Duration,
     mut policy_presentation: Option<PolicyPresentedInputRouting<'_>>,
 ) -> Result<PhysicalInputRouteReport, Box<dyn std::error::Error>> {
+    let ContentRouting {
+        captures: mut content_captures,
+        #[cfg(feature = "experimental-target-pointer")]
+        mut bar_input,
+    } = content.into();
     let mut report = PhysicalInputRouteReport {
         ingress_saturation: RoutedInputIngressSaturation::default(),
         events: events.len(),
@@ -227,6 +248,12 @@ fn route_input_events_with_launcher(
                 // Its release may never come, and a held click takes every
                 // pointer event on the seat until it does.
                 if let Some(state) = content_captures.as_deref_mut() {
+                    #[cfg(feature = "experimental-target-pointer")]
+                    if let Some(bar) = &mut bar_input
+                        && let Some(cancel) = state.departing_pointer_input(event.seat,event.device)
+                    {
+                        bar.deliver(state, event.seat, &cancel, 7)?;
+                    }
                     state.remove_device(event.device);
                 }
                 if let Some(policy) = policy_presentation.as_mut() { policy.capture.remove_device(event.device); }
