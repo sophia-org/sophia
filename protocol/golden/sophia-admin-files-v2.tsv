@@ -1,0 +1,29 @@
+# Draft. Admin version 2 lines. kind (accept or refuse), name, line without its LF, note
+accept	api	v2 api admin read=api,info,commands,status write=ctl	exact
+accept	command-policy	v2 command policy 8:next tab	as version 1 with the v2 prefix
+accept	command-component	v2 command component bar 8:calendar	-
+accept	command-component-longest	v2 command component aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 32:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	122 bytes with LF
+accept	invoke-component	v2 invoke 7 11 31 component bar 8:calendar	-
+accept	outcome-completed	v2 outcome 7 11 31 completed 0:	-
+refuse	v1-prefix-in-v2	v1 command component bar 8:calendar	version 1 has no such owner
+refuse	slash-name	v2 command component 12:bar/calendar	two tokens are required
+refuse	counted-id	v2 command component 3:bar 8:calendar	the id is bare
+refuse	id-65-bytes	v2 command component aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1:x	-
+refuse	opening-33-bytes	v2 command component bar 33:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	-
+refuse	opening-with-space	v2 command component bar 6:my cal	alphabet
+refuse	wrong-count	v2 command component bar 7:calendar	count must equal the bytes before LF
+refuse	catalog-292	v2 catalog 31 292	over 291 rows
+refuse	component-before-session	rows: component bar calendar, then session logout	owner order
+refuse	unsorted-openings	rows: bar volume, then bar calendar	ASCII order within a component
+refuse	duplicate	rows: bar calendar twice	-
+refuse	ninth-opening	rows: nine openings for one id	-
+case	v1-unchanged	a host that serves v2, read through the version 1 files	bytes equal the version 1 fixtures; no component row; generation does not move when a list is replaced
+case	downgrade	a version 2 client on a host without the v2 directory	uses version 1; no component commands
+case	stale-after-replace	snapshot at generation 31, the bar replaces its list, invoke with 31	stale
+case	locked	invoke of a listed component command while locked	unavailable; nothing happens at unlock
+case	launcher-open	invoke while the launcher is open	unavailable
+case	not-running	component lost after the snapshot, generation not yet read	unavailable or stale, never completed
+case	pending	second invoke for the same component while one is pending	overloaded
+case	no-ack	component never acknowledges	timed-out
+case	operator-grant	invoke through the operator files	denied
+case	mixed-version	a connection writes v2/ctl and then ctl	the second is refused
