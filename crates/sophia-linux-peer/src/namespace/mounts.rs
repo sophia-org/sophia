@@ -59,6 +59,7 @@ impl Root {
     pub(super) fn system(&mut self) -> io::Result<()> {
         self.desktop = true;
         self.dirs.insert(c"dev/shm".to_owned());
+        self.dirs.insert(c"dev/pts".to_owned());
         for name in ["null", "zero", "full", "random", "urandom", "tty"] {
             let path = Path::new("/dev").join(name);
             let pin = open(&path)?;
@@ -210,7 +211,17 @@ impl Root {
                 check(symlink(target.as_ptr(), name.as_ptr()))?;
             }
             if self.desktop {
+                // Terminals allocate from this instance only. A host PTY is
+                // never granted by the generic device policy.
+                check(mount(
+                    c"devpts".as_ptr(),
+                    c"dev/pts".as_ptr(),
+                    c"devpts".as_ptr(),
+                    MS_NOSUID | MS_NOEXEC,
+                    c"newinstance,ptmxmode=0666,mode=0620".as_ptr().cast(),
+                ))?;
                 for (target, name) in [
+                    (c"pts/ptmx", c"dev/ptmx"),
                     (c"/proc/self/fd", c"dev/fd"),
                     (c"/proc/self/fd/0", c"dev/stdin"),
                     (c"/proc/self/fd/1", c"dev/stdout"),

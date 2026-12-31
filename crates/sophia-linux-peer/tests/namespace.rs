@@ -41,6 +41,14 @@ fn child() {
             Some(libc::EROFS)
         );
         assert!(!Path::new("/etc/passwd").exists());
+        assert_eq!(fs::read_link("/dev/ptmx").unwrap(), Path::new("pts/ptmx"));
+        assert_eq!(fs::read_dir("/dev/pts").unwrap().count(), 1);
+        let _private_master = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/ptmx")
+            .unwrap();
+        assert_eq!(fs::read_dir("/dev/pts").unwrap().count(), 2);
         fs::write("/tmp/local", "private").unwrap();
         fs::write("/out/report", "ready").unwrap();
         // SAFETY: scalar request, run only inside the disposable role.
