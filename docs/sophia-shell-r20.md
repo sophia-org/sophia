@@ -116,7 +116,6 @@ is zero unless `CONTENT_OVERLAY` was selected. A client refuses an object that
 breaks either rule or one of these:
 
 - each permission is 0 or 1;
-- `drag_granted` is 1 only when `press_granted` is 1;
 - `drag_axis_steps` and `drag_max_rate_millihz` are both zero when
   `drag_granted` is 0. Otherwise the first is from 16 to 4096, and the second
   is from 1000 to 240000 and a multiple of 1000, so that 60000 means 60
@@ -174,41 +173,67 @@ receives today.
 ### Order
 
 All of these records and `Action` take their `event_id` from one counter, so a
-client can order them. A `PointerPress`, a `PointerSteps` and an `Action` each
-name their target, and each also says that the pointer is on it. A client that
-receives one takes that target as hovered, if the target has `HOVER`, and
-ignores any `PointerHover` with a lower `event_id`. Session drops a hover
-value for the same target that was still waiting. No hover record has to be
-sent first, so a press never waits for an acknowledgement.
+client can order them.
+
+Before any ordered record Session makes the client's hover state current, as
+[s41omo34](notes/decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md)
+point 4 requires. The ordered records are `PointerPress`, `PointerSteps` and
+`Action` of every kind. The state is the target under the pointer if that
+target has `HOVER`, and none otherwise. If the last `PointerHover` sent does
+not say so, Session sends one first. No ordered record implies hover: a press
+on a target without `HOVER` is preceded by none, and a dismissal or a cancel
+is preceded by the end that caused it.
+
+If the required `PointerHover` cannot be sent under the accounting below, the
+ordered input is not admitted. A press is consumed whole, steps are discarded
+and an activation is not sent. This can happen only to a component that was
+granted hover and has stopped acknowledging it. A component without
+`hover_granted` has no hover state and receives its actions as at revision 19.
 
 ### Acknowledgement
 
-`PointerHover`, `PointerDrag` and `PointerSteps` are acknowledged with
-`PointerAck`. Each kind is counted apart.
+`PointerHover`, `PointerDrag` and `PointerSteps` each carry a `sequence` that
+counts records of that kind from 1 in the order sent. `PointerAck` names a
+kind and a sequence and acknowledges every record of that kind up to and
+including it. A record is outstanding from the time it is sent until it is
+acknowledged.
 
-- **Ordinary records.** At most one of a kind is unacknowledged. A newer value
-  replaces the one waiting in Session.
-- **Ends, from standing room.** One hover end, which is state none with a
-  reason from 2 to 8, and one final drag value may be sent while an ordinary
-  record of that kind is still unacknowledged. Session keeps that room free
-  at all times, outside `max_pending_actions`.
-- **After an end.** While a hover end is unacknowledged Session sends no
-  `PointerHover` at all. A later end changes nothing for the client, which
-  already holds none, so it is not sent. Never more than two hover records
-  are outstanding, and the last one sent is none. A client that stops
-  acknowledging is therefore left holding no target, and never a stale one.
-- **What an ack covers.** A `PointerAck` names one `event_id` and
-  acknowledges that record and every earlier one of the same kind. An id at
-  or below one already acknowledged is accepted and changes nothing, so a
-  late or a repeated ack does no harm. An id that Session never sent as one
-  of these kinds is fatal.
-- **Nothing waits for an ack.** A lock, a withdrawal and a revocation
-  proceed whether or not the client has acknowledged anything.
+Session keeps two numbers for each kind: the highest sequence sent and the
+highest acknowledged. An ack at or below the highest acknowledged is late or
+repeated and is ignored. An ack above the highest sent is ignored as well, as
+an unknown `ActionAck` is. Only a wrong grant is fatal.
+
+Places are reserved when an obligation starts, as `Action` reserves its
+`Cancel` today. A reservation is a place in Session's queue of records
+waiting for the journal, counted with the other control credits. It is not
+journal room. A client that stops reading the journal is closed by the
+journal progress timeout, as at revision 19.
+
+The three permissions are independent in Limits. Drag alone is a valid
+grant that no row can use, because a drag row needs `PRESS`.
+
+| Record | Sent when | Reserves |
+| --- | --- | --- |
+| `PointerHover`, ordinary change | none is outstanding. A newer value replaces the one waiting in Session | its end, if it names a target |
+| `PointerHover`, required before an ordered record | at most one is outstanding | its end, if it names a target |
+| `PointerHover` end: none, with reason 2 to 8 | always, from its reservation. Not sent if the last one sent was already none | nothing |
+| `PointerPress` | the press is admitted | its `PointerPressEnd`, and the final `PointerDrag` on a drag target, or the `Action` and its `Cancel` otherwise |
+| `PointerDrag`, ordinary value | none is outstanding. A newer value replaces the one waiting | nothing |
+| `PointerDrag`, final | always, from its reservation | nothing |
+| `PointerSteps` | none is outstanding | nothing |
+
+At most three `PointerHover` records and two `PointerDrag` records are ever
+outstanding. Whenever the client has been told of a target, the end for it
+can be sent. A client that stops acknowledging is left holding none, never a
+target that is no longer under the pointer.
+
+A lock, a withdrawal and a revocation wait for no ack.
 
 ### Hover
 
-`PointerHover` gives the current state: over one target, or over none. It is
-not a stream. A sweep across many targets may deliver only the last.
+`PointerHover` gives the current state: over one target that has `HOVER`, or
+over none. It is not a stream. A sweep across many targets may deliver only
+the last.
 
 - A repaint that keeps a target's id, generation and bounds sends nothing. A
   client matches by target id and generation, not by candidate generation.
@@ -233,8 +258,9 @@ kind 1 follows the end, and its deadline starts then.
 
 Session admits a press only when it has room for the press, its end, the
 `Action` and that action's possible `Cancel`. A press on a drag target also
-needs every earlier `PointerDrag` to be acknowledged. Otherwise Session
-consumes the press and sends none of them.
+needs every earlier `PointerDrag` to be acknowledged, and any press needs the
+hover state to be current. Otherwise Session consumes the press and sends
+none of them.
 
 A release of the secondary button inside a target with `PRESS` that is not a
 drag target sends one `Action` of kind 4, with no press record. It is acknowledged with `ActionAck`
@@ -248,8 +274,8 @@ each declared axis. A value runs from 0 to `drag_axis_steps`, clamped at both
 ends, and an undeclared axis is 0. Session sends no more than
 `drag_max_rate_millihz / 1000` values in a second.
 
-The last value of a press has `final` set. It comes from standing room and is
-outside the rate, so it is sent at once, before the `PointerPressEnd`, even
+The last value of a press has `final` set. It comes from its reservation and
+is outside the rate, so it is sent at once, before the `PointerPressEnd`, even
 when a value was sent a moment earlier or is still unacknowledged.
 
 The target is the track. A press continues across a repaint while the grant,
@@ -263,8 +289,11 @@ ends the press as cancelled.
 
 `PointerSteps` gives whole wheel steps over a target with a step flag: a
 vertical and a horizontal count, each from -16 to 16, not both zero. It
-carries no raw delta. Movement while one is unacknowledged stays in a count
-bounded at 16 for each axis. While a popout is open, steps
+carries no raw delta. Movement while one is outstanding stays in a count
+bounded at 16 for each axis. The count belongs to one target and its
+presentation. Session discards it when the pointer leaves the target, when
+the target changes and on every end below. It is never sent for another
+target, and never after an unlock. While a popout is open, steps
 outside it go nowhere.
 
 The existing `WheelSteps` record keeps its meaning for bar indicators at
@@ -284,11 +313,7 @@ Hover goes to none, and a held press ends as cancelled, when:
 | 5 | an application or a WM gesture took the pointer |
 | 6 | the output policy or topology changed, the WM policy restarted, the seat was released, the VT switched or input saturated |
 | 7 | the output or the device went away |
-| 8 | the session locked |
-
-Session keeps standing room for one hover end, one `PointerPressEnd` and one
-final `PointerDrag`, outside `max_pending_actions`, so that these ends can
-always be sent.
+| 8 | the session locked, or asked the question that precedes its end |
 
 A transient is judged when it is presented, not at the next pointer event.
 A presented popout ends hover on everything outside it, in every component,
@@ -304,7 +329,7 @@ closed surface has left the presented picture, Session works hover out again,
 and it may then name that target.
 
 Under a lock the grant stays live. Session sends the ends before the cover,
-from the standing room. It sends no pointer record while locked. After unlock
+from their reservations. It sends no pointer record while locked. After unlock
 it sends the current hover as a new state. Unlock restores the last presented
 picture, so a hovered or pressed look drawn before the lock shows until the
 client's first commit after unlock.

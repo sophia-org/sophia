@@ -29,7 +29,7 @@ body "Limits" revision=20 size=296 prefix="sophia-shell-files-v1 Limits" prefix-
     // values Session sends in a second, in thousandths of a hertz, and is a
     // multiple of 1000: 60000 is 60 values a second. The final value of a
     // press is outside the rate. Each is 0 when drag_granted is 0 and within
-    // its range otherwise. drag_granted=1 requires press_granted=1.
+    // its range otherwise. The three permissions are independent in Limits.
     field "drag_axis_steps" type="u32" offset=272 zero-or-min=16 max=4096
     field "drag_max_rate_millihz" type="u32" offset=276 zero-or-min=1000 max=240000 multiple-of=1000
 
@@ -82,18 +82,23 @@ candidate "PointerAck" kind=283
 // replaced, moved or withdrawn, 3 transient opened or its dismissal issued,
 // 4 launcher took focus, 5 application or WM gesture took the pointer,
 // 6 output policy, topology, WM policy, seat, VT or input saturation,
-// 7 output or device lost, 8 lock.
+// 7 output or device lost, 8 lock, or the question Session asks before it
+// ends.
 
 // state 1 Over: every identity field nonzero, reason=0. state 2 None: the
 // fields from output_id to action_id are all zero and reason says why.
-// Accounting: at most one ordinary PointerHover is unacknowledged, and a
-// newer value replaces the one waiting in Session. One more, an end (state 2
-// with reason 2 to 8), may be sent from standing room while that one is
-// unacknowledged. While an end is unacknowledged Session sends no
-// PointerHover at all, so never more than two are outstanding and the last
-// one sent is always "none". A repaint that keeps the target's id,
-// generation and bounds sends none.
-body "PointerHover" size=120 {
+// sequence counts PointerHover records from 1, in the order sent.
+// Accounting, with "outstanding" meaning sent and not yet acknowledged:
+//   an ordinary change is sent only when none is outstanding; a newer value
+//     replaces the one waiting in Session;
+//   a required one, which makes the client's state current before an ordered
+//     record, is sent when at most one is outstanding;
+//   an end (state 2, reason 2 to 8) is reserved when a state 1 record is sent
+//     and is always sent.
+// So at most three are outstanding, and whenever a target was named its end
+// can follow. A repaint that keeps the target's id, generation and bounds
+// sends none.
+body "PointerHover" size=128 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
     field "grant_content_epoch" type="u64" offset=16 nonzero=#true
@@ -111,6 +116,7 @@ body "PointerHover" size=120 {
     field "state" type="u16" offset=112 min=1 max=2
     field "reason" type="u16" offset=114 max=8
     field "reserved" type="u32" offset=116 value=0
+    field "sequence" type="u64" offset=120 nonzero=#true
 }
 
 // The primary button went down on a target with PRESS. press_id is nonzero
@@ -153,12 +159,12 @@ body "PointerPressEnd" size=48 {
 // A value for the press named by press_id, on a drag target. x and y run from
 // 0 to Limits.drag_axis_steps, clamped at the ends; an axis the target did
 // not declare is 0. final is 1 on the last value of a press, which Session
-// sends before the PointerPressEnd from standing room, outside the rate. At
-// most one ordinary PointerDrag is unacknowledged, a newer value replaces the
-// one waiting, and the final value may be sent while that one is
-// unacknowledged. A press on a drag target is admitted only when no
-// PointerDrag is unacknowledged.
-body "PointerDrag" size=56 {
+// sends before the PointerPressEnd, outside the rate, from a place reserved
+// when the press was admitted. sequence counts PointerDrag records from 1.
+// At most one ordinary PointerDrag is outstanding and a newer value replaces
+// the one waiting. A press on a drag target is admitted only when no
+// PointerDrag is outstanding, so at most two ever are.
+body "PointerDrag" size=64 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
     field "grant_content_epoch" type="u64" offset=16 nonzero=#true
@@ -169,15 +175,20 @@ body "PointerDrag" size=56 {
     field "final" type="u16" offset=48 max=1
     field "reserved" type="u16" offset=50 value=0
     field "reserved_tail" type="u32" offset=52 value=0
+    field "sequence" type="u64" offset=56 nonzero=#true
 }
 
 // Whole wheel steps over a target with a STEPS flag. Each count is from -16
 // to 16 and they are not both zero. A count is zero for an axis the target
-// did not declare. Positive is down or right. At most one PointerSteps is
-// unacknowledged; movement meanwhile stays in a count bounded at 16.
+// did not declare. Positive is down or right. sequence counts PointerSteps
+// records from 1. At most one is outstanding; movement meanwhile stays in a
+// count bounded at 16 that belongs to that target and presentation. The
+// count is discarded when the pointer leaves the target, when the target
+// changes and on every end reason; it is never sent for another target or
+// after an unlock.
 // WheelSteps, kind 59, and IndicatorStep, kind 282, keep their meaning for
 // indicators at revisions 10 and 14.
-body "PointerSteps" size=120 {
+body "PointerSteps" size=128 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
     field "grant_content_epoch" type="u64" offset=16 nonzero=#true
@@ -195,18 +206,22 @@ body "PointerSteps" size=120 {
     field "steps_vertical" type="i16" offset=112 min=-16 max=16
     field "steps_horizontal" type="i16" offset=114 min=-16 max=16
     field "reserved" type="u32" offset=116 value=0
+    field "sequence" type="u64" offset=120 nonzero=#true
 }
 
-// Names one PointerHover, PointerDrag or PointerSteps by event_id and
-// acknowledges it and every earlier record of the same kind. An id at or
-// below one already acknowledged for that kind is accepted and changes
-// nothing, so a late or repeated ack is harmless. An id that Session never
-// sent as one of these three kinds is fatal, as a wrong grant is for
-// ActionAck. No ack is needed to lock, withdraw or revoke.
+// kind 1 PointerHover, 2 PointerDrag, 3 PointerSteps. Acknowledges every
+// record of that kind with a sequence up to and including the one named.
+// Session keeps two numbers for each kind, the highest sent and the highest
+// acknowledged, and nothing else. A sequence at or below the highest
+// acknowledged is a late or repeated ack and is ignored. One above the
+// highest sent is ignored too, as an unknown ActionAck is. A wrong grant is
+// fatal, as for ActionAck. No ack is needed to lock, withdraw or revoke.
 body "PointerAck" size=40 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
     field "grant_content_epoch" type="u64" offset=16 nonzero=#true
-    field "event_id" type="u64" offset=24 nonzero=#true
-    field "reserved" type="u64" offset=32 value=0
+    field "sequence" type="u64" offset=24 nonzero=#true
+    field "kind" type="u16" offset=32 min=1 max=3
+    field "reserved" type="u16" offset=34 value=0
+    field "reserved_tail" type="u32" offset=36 value=0
 }
