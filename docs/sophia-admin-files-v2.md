@@ -173,11 +173,18 @@ toggle. `rejected`, `committed` and `unchanged` are never produced for this
 owner.
 
 **Between the claim and the send.** Withdrawing another component's popout
-can take time. If a lock is taken or the component's connection is lost in
-that time, the request is not sent. Session never delivers it into a lock,
-never holds it for the unlock and never sends it to a later connection of the
-component. The outcome is `indeterminate`, and it is written only when the
-withdrawal has settled.
+can take time. Just before it sends, Session checks again that the session
+is not locked, that the component has the same connection and the same list,
+that its grant stands and that its bar is still presented. If any of these
+changed, the request is not sent. Session never delivers it into a lock,
+never holds it for the unlock and never sends it to a later connection, a
+later list or a later presentation of the component.
+
+The outcome is then `indeterminate`. It is written when the withdrawal
+settles or at the command deadline, whichever comes first, and is never
+overwritten. If the deadline comes first, Session keeps the ticket and its
+custody until the withdrawal settles, although the caller already has its
+outcome.
 
 `timed-out` keeps its version 1 meaning, a deadline that passed before
 dispatch. The [decision](notes/decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md)
