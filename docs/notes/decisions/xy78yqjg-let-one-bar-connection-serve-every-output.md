@@ -2,7 +2,7 @@
 id: xy78yqjg
 date: 2026-12-31
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, outputs, pull]
 ---
 # Let one bar connection serve every output
@@ -260,10 +260,11 @@ more surfaces on one output is that task's question.
 - **Leave it to the transfer path.** Rejected. That path is the one t492
   retires.
 
-## Choices for niltempus
+## Acceptance
 
-The integration lead reviewed these on 2026-12-31 and agrees with each
-recommendation as worded here.
+The integration lead reviewed these choices on 2026-12-31 and agreed with
+each recommendation as worded here. niltempus approved all five as
+recommended on the same day.
 
 - **A.** One connection serves every output (section 1), or one component
   for each output. Recommended: one connection.
@@ -281,6 +282,10 @@ recommendation as worded here.
   and keep the funded ones, or refuse the component. A launch that cannot
   fund its first bar is refused either way. Recommended: keep the
   funded bars and report the output that was left out.
+
+This accepts the design. [t543](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
+tracks the contract, implementation and evidence. No wire number is
+assigned.
 
 ## Test matrix
 
