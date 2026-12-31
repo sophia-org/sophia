@@ -24,13 +24,22 @@ fn child() {
     let status = fs::read_to_string("/proc/self/status").unwrap();
     assert!(status.contains("NoNewPrivs:\t1"));
     assert_eq!(std::process::id(), 1);
+    // The trusted test init mounts the root. Only an init already running
+    // as uid 0 needs SETFCAP to map that uid a second time. Roles get neither.
+    // SAFETY: getuid reads one scalar and takes no arguments.
+    let uid = unsafe { libc::getuid() };
+    let expected = match (mode.as_str(), uid) {
+        ("driver", 0) => "0000000080200000",
+        ("driver", _) => "0000000000200000",
+        ("desktop", _) => "0000000000000000",
+        _ => panic!("unexpected fixture {mode}"),
+    };
+    for field in ["CapEff", "CapPrm", "CapAmb", "CapInh"] {
+        assert!(status.contains(&format!("{field}:\t{expected}")), "{field}");
+    }
     if mode == "driver" {
-        assert!(status.contains("CapEff:\t0000000000200000"));
-        assert!(status.contains("CapAmb:\t0000000000200000"));
         assert!(std::net::TcpListener::bind("127.0.0.1:0").is_ok());
     } else {
-        assert!(status.contains("CapEff:\t0000000000000000"));
-        assert!(status.contains("CapAmb:\t0000000000000000"));
         assert_eq!(
             fs::read_to_string("/proc/sys/kernel/hostname").unwrap(),
             "sophia-domain\n"
