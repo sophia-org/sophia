@@ -33,7 +33,12 @@ refuse	request-second-bar	a bar on A	AllocationRequest for a second bar on A	sta
 case	discovery-two-bars	bars granted on A and B	read pixel-pull-v1 at offset 0	SP2D of 168 bytes with two rows, role 1, sources 1 and 2
 case	discovery-with-popout	bars on A and B, popout on B	read	SP2D of 232 bytes; the popout row has the source and binding of the bar on B and role 2
 case	discovery-none	no bar granted	read	SP2D of 40 bytes with count 0
-refuse	offer-wrong-source	bar on A bound to source 1	SP1O for that bar painted in source 2	refused; no copy is requested
+refuse	offer-wrong-source	A bound to source 1 and B bound to source 2	SP1O names A and its allocation but carries the binding generation of B	ESTALE; no copy is requested
+case	offer-source-by-binding	A bound to source 1 and B bound to source 2, each containing a distinct pattern	valid SP1O for A	Session reads source 1 only, regardless of which source the client last painted
+case	linux-two-then-third	two sources bound to A and B	add eligible output C	both bindings continue; C None reason 2 and no reservation
+case	output-bindings-announced	bar at revision 22 with MULTI_OUTPUT_BAR	ObjectPublished object_kind 9	accepted; use bindings_revision and matching Outputs facts
+refuse	output-bindings-older-bar	bar at revision 20	ObjectPublished object_kind 9	refused
+refuse	output-bindings-launcher	launcher at revision 19	ObjectPublished object_kind 9	refused
 refuse	offer-stale-binding	A retired with generation 5	SP1O with topology 5	ESTALE
 refuse	offer-second-loan-same-source	a loan outstanding on source 1	a second SP1O for source 1	refused as a second offer is today
 case	offer-loans-on-two-sources	a loan outstanding on source 1	SP1O on source 2	accepted; both proceed

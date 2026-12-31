@@ -10,7 +10,7 @@ refuse	select-bit-35	launch selects several outputs	required 0xc30040781	attach 
 refuse	select-bar-only-base	launch selects several outputs	required 0x410040781	attach ends; bit 29 is in the base
 refuse	welcome-drops-bit	client required 0x470040781	welcome 0x430040783	client refuses the selection and closes
 case	limits-three	selected	Limits max_bar_sources 3, bar_source_bytes 4194304	accepted
-case	limits-one	profile names 1 source	Limits max_bar_sources 1	accepted; one bar at most
+case	limits-one	host funds one source	Limits max_bar_sources 1	accepted; one bar at most
 refuse	limits-zero-sources	selected	Limits max_bar_sources 0	client refuses the object and closes
 refuse	limits-four-sources	selected	Limits max_bar_sources 4	client refuses the object and closes
 refuse	limits-source-bytes	selected	Limits bar_source_bytes 8388608	client refuses the object and closes
@@ -31,3 +31,7 @@ case	selection-changed-while-running	a legacy bar running	the profile gains the 
 refuse	source-after-exec	attached at 22	the component asks for another source by any record	no record exists for it; an unknown record ends the connection
 case	select-overlay-budget	launch selects several outputs, profile grants the overlay, three sources, launcher present	required 0x7f0040781	welcome 0x7f0040783; 60882944 bytes of 67108864 charged; 6225920 left
 refuse	fourth-bar-never-fits	the same reservation	a fourth source of three extents, 12595200 bytes	not reserved; max_bar_sources stays 3
+case	linux-two-sources	first Linux host, launcher present, one display at launch	offer 22 22, required 0x430040781	welcome 0x430040783; Limits max_bar_sources 2; 54579200 bytes charged, 12529664 left
+case	linux-with-pointer	first Linux host	offer 22 22, required 0x470040781	welcome 0x470040783; grants checked separately
+refuse	linux-unsupported-extension	first Linux host	offer 22 22, required 0x4b0040781	attach ends; no partial selection
+refuse	linux-unsupported-combination	first Linux host	offer 22 22, required 0x7f0040781	attach ends; no downgrade to pointer only

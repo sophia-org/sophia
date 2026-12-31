@@ -2,10 +2,8 @@
 
 **Draft. No host offers this revision and no SDK implements it.**
 The [allocation ledger](../protocol/sophia-shell-allocations.md) owns its
-numbers. It has reserved revision 22 and bit 34. Every other number, name
-and size that this draft introduces is a proposal, marked *proposed*, and
-is collected under [proposed identifiers](#proposed-identifiers). None is
-allocated.
+numbers. It reserves revision 22, bit 34 and object kind 9 for this draft.
+The other [identifiers and layouts](#proposed-identifiers) remain proposed.
 
 Revision 22 is [revision 21](sophia-shell-r21.md) with one required
 extension, `MULTI_OUTPUT_BAR`. It lets one bar connection hold a bar on
@@ -39,6 +37,12 @@ is valid at no other revision. A requested extension is mandatory, an offer
 that the host cannot serve in full ends the attach, neither side falls back
 on the same connection, and a selected bit permits nothing. Bit 34 promises
 no particular number of bars.
+
+The proposed first Linux host serves two selections. It accepts the
+required multi-output mask alone or with `TARGET_POINTER`. It refuses
+every selection containing an unsupported bit. Inherited fields for
+absent extensions keep their prescribed zero values. A client tests the
+actual welcome and limits before it commits a picture.
 
 ## The launch selection
 
@@ -91,38 +95,35 @@ released at once, since no process received it.
 
 ## Sources and bytes
 
-Every number in this section is *proposed*.
+The wire allows one to three sources, each 4 MiB. Session chooses the
+funded count before launch. A client reads the count from `Limits`. It
+cannot change the count, even if the display configuration changes.
 
-Before the component runs, the trusted launcher reserves for it:
+The proposed first Linux host reserves two sources. Each has a separate copy
+helper and two pairs of destinations, one pair for the bar and one pair
+for its popout. At most one popout exists across the connection. Reserving
+two pairs lets the helpers work independently without passing destination
+descriptors between helpers. If this host cannot fund the selected launch,
+it releases its reservations and refuses the attempt. Once both sources
+are bound, an additional eligible output has no bar and reports reason 2.
 
-- `max_bar_sources` producer sources of `bar_source_bytes` each. Proposed:
-  `bar_source_bytes` is 4194304, as the single source is today, and
-  `max_bar_sources` is 3 unless the profile names a lower number from 1
-  to 3;
-- two Session destinations of the same size for each source, for that
-  source's bar;
-- one further pair of destinations for the connection's one popout;
-- one helper and the bounded outstanding work, as today.
+The account rounds each extent up to 4096 bytes and adds 4096 bytes. An
+extent of 4 MiB costs 4,198,400 bytes. The account has 67,108,864 bytes.
 
-The account charges every extent its capacity rounded up to 4096 bytes,
-plus 4096 (`crates/sophia-runtime/src/private_transfer.rs:635-638`). That
-is 4,198,400 bytes for an extent of 4 MiB and 1,052,672 for one of 1 MiB.
-
-| Reservation | Extents | Bytes |
+| First Linux host | Extents | Bytes |
 | --- | --- | --- |
-| A bar with a popout, as today | 5 | 20,992,000 |
-| The launcher, as today | 3 | 12,595,200 |
-| Three sources, their six destinations and the popout's pair | 11 | 46,182,400 |
-| The same with the launcher | 14 | 58,777,600 |
-| The same with the overlay's two destinations of 1 MiB | 16 | 60,882,944 |
+| One source, two bar destinations, two popout destinations | 5 | 20,992,000 |
+| Both sources with their destinations | 10 | 41,984,000 |
+| Both plus the launcher's three extents | 13 | 54,579,200 |
+| Remaining after the launcher | | 12,529,664 |
 
-The account holds 67,108,864 bytes. With every reservation above made,
-6,225,920 are left: room for one more extent of 4 MiB and never for a
-fourth bar, which would take three. That is why the bound is 3. Of the four
-optional bits only `CONTENT_OVERLAY` reserves anything, so the last row is
-the cost under every selection that includes it and the row above it under
-every other. The source count is charged against the component's existing
-allowance of 16 sources.
+A third independent set of five extents would exceed this account. The
+wire ceiling allows a host with other resources to fund three. A host
+that can safely rebind a shared pair of popout destinations after every
+reader finishes can fund three sources with eleven extents. With the
+launcher that costs 58,777,600 bytes. Two more 1 MiB overlay destinations
+would bring that total to 60,882,944 bytes. This is a sizing example.
+The first host refuses the overlay extension.
 
 The whole set is charged to the launch from before exec until the release
 described above. An output that is absent costs the same as one that is
@@ -135,7 +136,9 @@ variable `SOPHIA_PIXEL_SOURCE_FDS`, a comma-separated list in that order,
 in place of `SOPHIA_PIXEL_SOURCE_FD`). Each source has the checks the single
 source has today: exact extent, and the grow, shrink and seal seals.
 
-**The popout.** One popout may be open on the connection. Its picture is
+**The popout.** One popout may be open on the connection. The next
+popout must wait for the last release of its predecessor, even when
+its new parent has a separate pair of destinations. Its picture is
 painted into the source of its parent bar, as the paired profile does
 today, so a popout needs no source of its own. Its pair of destinations is
 bound to the binding of its parent for as long as the popout lives. The
@@ -158,9 +161,9 @@ and an overlay on the same binding share its source and so take turns, as
 they do today. Offer numbers stay one increasing series for the connection, and
 resource identities stay bound to one target for good.
 
-What stays shared is the connection. One journal, one helper and one peer
-serve every bar. A stalled journal, a lost peer or a failure of custody
-ends every bar on the connection.
+The journal and peer are shared. A stalled journal, a lost peer or
+uncertain custody ends every bar on that connection. A refused picture
+on one source leaves the others running.
 
 ## Limits
 
@@ -229,6 +232,11 @@ allocation therefore names its output and its binding. That is how
 revision 21 are scoped, with their layouts unchanged.
 
 ### The bindings object
+
+`OutputBindings` is shell object kind 9. At revision 22 the
+`object_kind` field of `ObjectPublished` can name 9 for a bar with
+`MULTI_OUTPUT_BAR`. This extends the value set at offset 0 only.
+Other roles and earlier revisions refuse that value.
 
 Session publishes `OutputBindings` (*proposed* object) after every
 `Outputs` and whenever a binding changes. No two rows have the same
@@ -357,12 +365,19 @@ most 4. A connection with no bar granted reads a record with count 0.
 
 The component reads it on the existing fid after each grant and after each
 change of `OutputBindings`. It matches every row to a grant it holds and
-never infers a grant from a read. An offer names its target as today; its
-`topology` is that target's binding generation, and it must be painted in
-the source that the target's row names. An offer on any other source is
-refused. Its `topology` is judged by [the order](#allocation): 0 or a generation
-never issued is malformed, and one that is Retiring or retired is refused
-with `ESTALE`, as a stale offer is today.
+never infers a grant from a read.
+
+An `SP1O` names an allocation, its output and their generations.
+Its `topology` is the binding generation. Session resolves those identities
+to one current row and copies only from the source it bound to that row.
+A different binding's generation cannot select another source for the
+same allocation. Refuse that mismatch with `ESTALE` before requesting a
+copy. As in [allocation](#allocation), zero or a generation above the
+last issued is malformed. A Retiring or retired generation is stale.
+
+There is no source field in `SP1O`. A client must paint in the source
+identified by discovery. Session can check the offer's identities and
+which source it reads. It cannot tell which source the client painted.
 
 ### Streams and credit
 
@@ -449,7 +464,7 @@ order:
    reason 11 and then `SP1R` with reason 11, once. A copy whose completion
    is uncertain is never released: it ends the connection, as it does
    today, and nothing of the launch is used again until the process and
-   the helper are gone. A deadline, a timeout, a disconnect and a
+   all its helpers are gone. A deadline, a timeout, a disconnect and a
    presentation never stand for a release.
 6. Session retires each accepted picture of the binding itself, without
    waiting for the component, and sends `ResourceReleased` once for each
@@ -614,12 +629,12 @@ name for the client, and any role but the bar.
 
 ## Proposed identifiers
 
-Nothing below is allocated. The allocation ledger's owner assigns or
-replaces each one.
+The ledger reserves object kind 9. The field offsets, record layouts and
+profile syntax below remain proposals pending review.
 
 | Kind | Proposal |
 | --- | --- |
-| Object | `OutputBindings`, a new object kind, 48-byte prefix with `bindings_revision` (u64, offset 40) and 40-byte rows, at most 1024 bytes |
+| Object | `OutputBindings`, kind 9, 48-byte prefix with `bindings_revision` (u64, offset 40) and 40-byte rows, at most 1024 bytes |
 | Limits fields | `max_bar_sources` (u16, offset 312), `bar_source_bytes` (u32, offset 316); Limits is 328 bytes |
 | Request field | `AllocationRequest.binding_generation` (u64, offset 136); 144 bytes |
 | Result field | `AllocationResult.binding_generation` (u64, offset 168); 176 bytes |
@@ -627,12 +642,12 @@ replaces each one.
 | Row states | 1 Bound, 2 Retiring, 3 None |
 | Row reasons | 1 scale, 2 no source, 3 left out by the profile, 4 source settling, 5 no generation left |
 | Generations | binding generations start at 1, rise by one with no gap, and never wrap |
-| Numbers | 3 sources at most, 4194304 bytes each, one shared pair of popout destinations; 60,882,944 bytes of the account with the launcher and the overlay |
+| Numbers | 1 to 3 sources of 4194304 bytes on the wire. The first host reserves two paired sources and the launcher for 54,579,200 bytes. |
 | Order | the six-line order that judges a record against a binding |
 | Exception | a pacing permit of a Retiring or retired binding is refused without revoking the component |
 | Projection | one `Outputs` row for a client on the one-output shape, and no zero-row `Outputs` at its end |
 | Launch | `SOPHIA_PIXEL_SOURCE_FDS`, the list of inherited sources in order |
-| Profile | `outputs "each"`, `sources N`, `skip-output "NAME"`, `output "NAME"` in the bar's entry |
+| Profile | `outputs "each"`, `skip-output "NAME"`, `output "NAME"` in the bar's entry |
 
 Existing reason codes are used with their present meanings: 1 Stale, 2
 Budget, 7 OutputLost, 8 AllocationLost, 11 for a cancelled loan and 12

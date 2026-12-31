@@ -350,5 +350,8 @@ bit or retry with the other launch selection. The bit gives no grant and
 promises no particular number of funded outputs. Earlier revisions and
 the launcher keep their existing selections.
 
-This reservation assigns no record kind, file or envelope version. No
-host or SDK offers revision 22 yet.
+Reserve object kind 9 for `OutputBindings` under revision 22 and bit 34.
+The existing `ObjectPublished` event (19) may name kind 9 only in that
+profile. Earlier revisions keep their existing checks. This reservation
+adds no file or envelope version. The draft layout and cases are in
+[revision 22](../docs/sophia-shell-r22.md#the-bindings-object).

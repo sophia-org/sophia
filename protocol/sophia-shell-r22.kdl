@@ -1,8 +1,7 @@
 // Draft. No host offers revision 22. Not a qualified contract.
-// sophia-shell-allocations.md owns the revision and bit 34. Every other
-// name, size, state and reason below is PROPOSED and not allocated; no
-// kind number is written here. Text: docs/sophia-shell-r22.md. Untagged
-// integers are little-endian.
+// sophia-shell-allocations.md reserves revision 22, bit 34 and object kind 9.
+// The layouts are proposed. All integers are little-endian unless tagged.
+// Text in docs/sophia-shell-r22.md.
 // Everything in sophia-shell-r21.kdl holds at revision 22 unless changed here.
 
 // Every row is an exact pair. minimum_revision = maximum_revision = 22.
@@ -19,19 +18,17 @@ profile "sophia-shell-r22" revision=22 base="sophia-shell-r21" {
     select-any base-required=0x430040781 base-welcome=0x430040783 extensions-mask=0x3c0000000 rows=16
 }
 
-// Proposed. Reserved before exec and charged to the launch until custody
-// shows the process gone and every loan settled. Each source has two
-// Session destinations of bar_source_bytes; the connection has one more
-// pair for its one popout and, with CONTENT_OVERLAY, one pair of
-// max_overlay_bytes for its one overlay. Each extent is charged its
-// capacity rounded up to 4096, plus 4096: 4198400 for 4 MiB and 1052672
-// for 1 MiB. After with-overlay 6225920 bytes are left: one more 4 MiB
-// extent, never a fourth bar.
+// The first Linux host supports the base and TARGET_POINTER only.
+// The wire ceiling stays three. Reserve two complete paired sets before
+// exec. Each set has one helper, one source and four destinations.
+// Only one popout can be open on the connection.
 launch "sophia-shell-r22" proposed=#true {
-    sources min=1 max=3 default=3 bytes=4194304
-    destinations per-source=2 popout-pairs=1 overlay-pairs=1 overlay-bytes=1048576
+    sources min=1 max=3 bytes=4194304
     outstanding per-source=1
-    account bytes=67108864 extent-charge=4198400 full-reservation=46182400 with-launcher=58777600 with-overlay=60882944
+    first-host "linux" sources=2 helpers=2 supported-extensions=0x40000000 {
+        destinations per-source=4 popout-pairs=2
+        account bytes=67108864 extent-charge=4198400 full-reservation=41984000 with-launcher=54579200 remaining=12529664
+    }
 }
 
 // The first 312 bytes are the revision 21 Limits with its rules.
@@ -84,7 +81,9 @@ rebind "SP1O" field="topology" carries="binding_generation"
 //   settling, 5 binding generations exhausted. A binding generation rises
 //   within the connection and is never used twice. A source number appears
 //   in at most one row.
-object "OutputBindings" max-bytes=1024 proposed=#true
+// At earlier revisions ObjectPublished retains its original value set.
+extend "ObjectPublished" field="object_kind" value=9 requires="MULTI_OUTPUT_BAR"
+object "OutputBindings" kind=9 max-bytes=1024 proposed=#true
 // bindings_revision never wraps: exhaustion ends the connection. Outputs and
 // OutputBindings are announced together or not at all: room for both
 // ObjectPublished records is checked before either qid is spent.
@@ -134,7 +133,7 @@ control "pixel-pull-v1" revision=22 proposed=#true {
     }
     // SP1O, SP1Q and SP1R keep their layouts. One loan is outstanding for
     // each source. Offer numbers are one series for the connection.
-    offer "SP1O" outstanding="per-source" sequence="connection" stale-binding="ESTALE"
+    offer "SP1O" source="resolved-from-binding" outstanding="per-source" sequence="connection" stale-binding="ESTALE"
 }
 
 // One frame stream for each bound output. A commit carries, in order, that
