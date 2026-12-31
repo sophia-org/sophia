@@ -21,7 +21,7 @@ fn failed(error: impl std::fmt::Display) -> Error {
 // device, script or privileged executable is never a valid client. The
 // program may be installed by root or built by the launching user. Only root
 // may own the interpreter and libraries (pass 0 for those images).
-fn image(path: &Path, allowed_owner: u32) -> Result<File, Error> {
+fn regular(path: &Path, allowed_owner: u32) -> Result<File, Error> {
     let invalid = || Error::InvalidExecutable(path.into());
     let descriptor = rustix::fs::open(
         path,
@@ -38,10 +38,18 @@ fn image(path: &Path, allowed_owner: u32) -> Result<File, Error> {
         return Err(invalid());
     }
     let file = File::open(format!("/proc/self/fd/{}", descriptor.as_raw_fd())).map_err(failed)?;
+    if file.as_raw_fd() < 3 {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
+fn image(path: &Path, allowed_owner: u32) -> Result<File, Error> {
+    let invalid = || Error::InvalidExecutable(path.into());
+    let file = regular(path, allowed_owner)?;
     let mut header = [0; 20];
     file.read_exact_at(&mut header, 0).map_err(failed)?;
-    if file.as_raw_fd() < 3
-        || &header[..7] != b"\x7fELF\x02\x01\x01"
+    if &header[..7] != b"\x7fELF\x02\x01\x01"
         || header[18..] != 62_u16.to_le_bytes()
         || !matches!(
             rustix::fs::fgetxattr(&file, c"security.capability", &mut [0_u8; 64][..]),
@@ -121,26 +129,7 @@ fn start(
         return Err(failed("requires an ordinary user"));
     }
     let executable = image(program, uid)?;
-    // Resolve the ABI interpreter symlink on the host. Accept only its
-    // root-owned glibc siblings, irrespective of the distribution layout.
-    let interpreter = Path::new("/lib64/ld-linux-x86-64.so.2")
-        .canonicalize()
-        .map_err(failed)?;
-    let loader = image(&interpreter, 0)?;
-    let libraries = profile
-        .libraries()
-        .iter()
-        .map(|name| image(&interpreter.with_file_name(name), 0))
-        .collect::<Result<Vec<_>, _>>()?;
-    // These names resolve only after the private root has been installed.
-    sophia_linux_peer::restrict_single_process_on_exec(
-        &mut command,
-        &executable,
-        &loader,
-        &libraries,
-        profile,
-    )
-    .map_err(failed)?;
+    restrict(&mut command, &executable, profile)?;
     let mut child = command.spawn().map_err(failed)?;
     drop(command);
     let pid = child.id();
@@ -160,6 +149,50 @@ fn start(
             roles: domain.roles.clone(),
         },
     })
+}
+
+#[cfg(all(
+    feature = "experimental-linux-shell",
+    target_arch = "x86_64",
+    target_pointer_width = "64"
+))]
+mod package;
+
+fn restrict(
+    command: &mut Command,
+    executable: &File,
+    profile: sophia_linux_peer::SingleProcess,
+) -> Result<(), Error> {
+    #[cfg(all(
+        feature = "experimental-linux-shell",
+        target_arch = "x86_64",
+        target_pointer_width = "64"
+    ))]
+    if matches!(profile, sophia_linux_peer::SingleProcess::Shell { .. })
+        && let Some(package) = package::load(executable)?
+    {
+        // Keep the interpreter's own search paths. No host library fallback.
+        command.env_remove("LD_LIBRARY_PATH");
+        return package
+            .restrict_on_exec(command, executable, profile)
+            .map_err(failed);
+    }
+    // Resolve the ABI interpreter symlink on the host. Accept only its
+    // root-owned glibc siblings, irrespective of the distribution layout.
+    let interpreter = Path::new("/lib64/ld-linux-x86-64.so.2")
+        .canonicalize()
+        .map_err(failed)?;
+    let loader = image(&interpreter, 0)?;
+    let libraries = profile
+        .libraries()
+        .iter()
+        .map(|name| image(&interpreter.with_file_name(name), 0))
+        .collect::<Result<Vec<_>, _>>()?;
+    // These names resolve only after the private root has been installed.
+    sophia_linux_peer::restrict_single_process_on_exec(
+        command, executable, &loader, &libraries, profile,
+    )
+    .map_err(failed)
 }
 
 #[cfg(feature = "experimental-linux-services")]

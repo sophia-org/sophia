@@ -107,6 +107,16 @@ pub(super) fn descriptor_info(rules: i32) -> io::Result<()> {
     grant_directory(rules, c"/proc/self/fdinfo", LANDLOCK_ACCESS_FS_READ_FILE)
 }
 
+// The font scanner creates and removes a directory. It cannot create
+// files, links or sockets, or write anything outside the private tmpfs.
+pub(super) fn cache_directory(rules: i32) -> io::Result<()> {
+    grant_directory(
+        rules,
+        c"/tmp",
+        LANDLOCK_ACCESS_FS_READ_DIR | LANDLOCK_ACCESS_FS_MAKE_DIR | LANDLOCK_ACCESS_FS_REMOVE_DIR,
+    )
+}
+
 fn grant_directory(rules: i32, path: &std::ffi::CStr, rights: u32) -> io::Result<()> {
     // SAFETY: fixed path in the private root. The fd is live for the rule
     // addition and closed before returning from the child hook.
@@ -148,7 +158,7 @@ fn instruction(code: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
     }
 }
 
-pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
+pub(super) fn syscalls(profile: &SingleProcess, fonts: bool) -> Vec<libc::sock_filter> {
     use libc::*;
     const LOAD: u32 = BPF_LD | BPF_W | BPF_ABS;
     const EQUAL: u32 = BPF_JMP | BPF_JEQ | BPF_K;
@@ -253,6 +263,10 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
             // The SDK reopens its inherited memfd. Landlock grants no
             // write permission to any file on the private filesystem.
             open_flags |= O_PATH | O_DIRECTORY | O_NOFOLLOW | O_RDWR;
+            if fonts {
+                extra.extend([SYS_getdents64, SYS_mkdir, SYS_rmdir, SYS_access]);
+                open_flags |= O_NONBLOCK;
+            }
         }
         SingleProcess::Network => {
             extra.push(SYS_getsockopt);
@@ -413,6 +427,9 @@ fn shell_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
         instruction(EQUAL, THREAD as u32, 1, 0),
         instruction(BPF_RET | BPF_K, DENY, 0, 0),
         instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+        // A producer may use a local pair to wake its rendering and
+        // shutdown threads. Apply the same stream-only argument checks.
+        instruction(EQUAL, SYS_socketpair as u32, 1, 0),
         instruction(EQUAL, SYS_socket as u32, 0, 9),
         instruction(LOAD, args, 0, 0),
         instruction(EQUAL, AF_UNIX as u32, 0, 5),

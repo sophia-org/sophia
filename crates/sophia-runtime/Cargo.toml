@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [features]
 experimental-linux-services = ["sophia-linux-peer/experimental-linux-direct"]
-experimental-linux-shell = ["experimental-linux-lock", "native-pixel-pull"]
+experimental-linux-shell = ["experimental-linux-lock", "native-pixel-pull", "dep:sha2"]
 experimental-linux-lock = ["experimental-linux-output"]
 experimental-linux-output = ["experimental-linux-broker"]
 experimental-linux-broker = ["experimental-linux-wm"]
@@ -40,6 +40,7 @@ test-support = []
 diagnostic-combined-witness = []
 
 [dependencies]
+sha2 = { workspace = true, optional = true }
 sophia-containment = { path = "../sophia-containment" }
 sophia-draw = { path = "../sophia-draw", optional = true }
 sophia-renderer-image = { path = "../sophia-renderer-image", optional = true }

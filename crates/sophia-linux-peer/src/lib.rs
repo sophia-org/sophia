@@ -29,7 +29,7 @@ mod single_process;
     target_pointer_width = "64",
     feature = "experimental-linux-direct"
 ))]
-pub use single_process::ApplicationRoot;
+pub use single_process::{ApplicationRoot, ShellPackage};
 #[cfg(all(target_os = "linux", feature = "experimental-linux-direct"))]
 pub use single_process::{SingleProcess, restrict_single_process_on_exec};
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))]

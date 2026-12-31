@@ -12,7 +12,9 @@ use std::process::Command;
 use std::ptr::null;
 
 mod application;
+mod package;
 pub use application::ApplicationRoot;
+pub use package::ShellPackage;
 
 struct Mount {
     path: CString,
@@ -104,6 +106,11 @@ impl Root {
             root.mounts
                 .push(Mount::new(file, &Path::new("lib").join(name))?);
         }
+        root.inputs(profile)
+    }
+
+    fn inputs(self, profile: &SingleProcess) -> io::Result<Self> {
+        let mut root = self;
         match profile {
             SingleProcess::WindowManager | SingleProcess::Network => {}
             SingleProcess::MetadataBroker(socket) | SingleProcess::OutputAuthority(socket) => {
@@ -257,7 +264,7 @@ impl Root {
         Ok(())
     }
 
-    pub(super) fn prepare(self, command: &mut Command) -> io::Result<()> {
+    pub(super) fn prepare(self, command: &mut Command, temporary: bool) -> io::Result<()> {
         // SAFETY: scalar credential queries in the parent.
         let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
         if uid == 0 || gid == 0 {
@@ -284,6 +291,18 @@ impl Root {
                     null(),
                 ))?;
                 self.install(&mut trees)?;
+                if temporary {
+                    // This is the fresh root. Refuse to hide any selected
+                    // input that was placed under /tmp.
+                    check(libc::mkdir(c"/tmp".as_ptr(), 0o700))?;
+                    check(libc::mount(
+                        c"tmpfs".as_ptr(),
+                        c"/tmp".as_ptr(),
+                        c"tmpfs".as_ptr(),
+                        libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                        c"mode=0700,size=1M,nr_inodes=128".as_ptr().cast(),
+                    ))?;
+                }
                 // Drop namespace capabilities before installing the remaining
                 // restrictions. The same unprivileged UID survives exec.
                 let header = [0x2008_0522_u32, 0]; // _LINUX_CAPABILITY_VERSION_3, self

@@ -185,6 +185,16 @@ fn producer() {
     assert!(!config.with_file_name("sibling").exists());
     assert!(!Path::new("/proc/self/status").exists());
     assert!(!Path::new("/etc/passwd").exists());
+    let (wake, mut signal) = UnixStream::pair().unwrap();
+    wake.set_nonblocking(true).unwrap();
+    signal.write_all(&[1]).unwrap();
+    let mut byte = [0];
+    (&wake).read_exact(&mut byte).unwrap();
+    assert_eq!(byte, [1]);
+    assert_eq!(
+        std::os::unix::net::UnixDatagram::pair().unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
     std::thread::spawn(|| {
         assert_eq!(
             std::net::TcpListener::bind("127.0.0.1:0")
