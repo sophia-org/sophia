@@ -4,7 +4,15 @@ use super::*;
 impl ProcessSupervisor {
     /// Signal once without sleeping or transferring the child out of custody.
     pub fn request_termination(&mut self) -> Result<(), ProcessSupervisorError> {
-        self.request_end(false)
+        // These programs run in their own sessions. Terminating the launcher
+        // first makes its child an orphan even if the pidfd then reports exit.
+        // Keep Bubblewrap alive to collect its child. Without an inner pidfd
+        // request_end uses the existing direct child or process group path.
+        let inner_first = matches!(
+            self.process,
+            SupervisedProcessKind::NamespaceClient | SupervisedProcessKind::MetadataBroker
+        );
+        self.request_end(inner_first)
     }
 
     /// After revoking a confined role, stop its pinned inner process and
