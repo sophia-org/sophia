@@ -337,6 +337,9 @@ fn loss_and_return_refuse_an_old_epoch_even_with_identical_geometry() {
         .unwrap()
         .background_target(b.id)
         .unwrap();
+    assert!(runtime.background_target_current(&left));
+    assert!(runtime.background_target_current(&right));
+    assert!(!runtime.background_target_current(&foreign));
     assert!(runtime.replace_background(&foreign, 1, None).is_err());
     runtime
         .replace_background(&left, 1, Some(image(&budget)))
@@ -348,6 +351,7 @@ fn loss_and_return_refuse_an_old_epoch_even_with_identical_geometry() {
             Some(LiveBackgroundImage::solid(&budget, RGB).unwrap()),
         )
         .unwrap();
+    assert!(runtime.background_target_current(&right));
     let original = list(&runtime, a.id);
     let rebind = |runtime: &mut LiveProductionVisualRuntime, outputs: &[HeadlessOutput]| {
         let mut target = MirroredTarget::new(outputs);
@@ -372,6 +376,8 @@ fn loss_and_return_refuse_an_old_epoch_even_with_identical_geometry() {
     };
     rebind(&mut runtime, &outputs[..1]);
     assert!(runtime.background_target(b.id).is_none());
+    assert!(!runtime.background_target_current(&right));
+    assert!(!runtime.background_target_current(&left));
     assert_eq!(budget.used(), BYTES);
     assert_eq!(list(&runtime, a.id), original);
     assert!(runtime.replace_background(&left, 2, None).is_err());
@@ -387,6 +393,9 @@ fn loss_and_return_refuse_an_old_epoch_even_with_identical_geometry() {
             .is_err()
     );
     let fresh = runtime.background_target(b.id).unwrap();
+    assert_eq!(fresh.output(), right.output());
+    assert!(!runtime.background_target_current(&right));
+    assert!(runtime.background_target_current(&fresh));
     runtime
         .replace_background(
             &fresh,
@@ -397,6 +406,7 @@ fn loss_and_return_refuse_an_old_epoch_even_with_identical_geometry() {
     let mut changed = outputs;
     changed[1].size.width /= 2;
     rebind(&mut runtime, &changed);
+    assert!(!runtime.background_target_current(&fresh));
     assert_eq!(list(&runtime, a.id), original);
     assert_eq!(list(&runtime, b.id).content_images().count(), 0);
     assert_eq!(budget.used(), BYTES);
