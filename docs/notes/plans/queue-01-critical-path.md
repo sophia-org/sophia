@@ -25,6 +25,10 @@ The `order:` keys set priority. Work that has its prerequisites can proceed
 while a physical check waits for the operator. Record a pass only against
 the build that was tested.
 
+Keep the release focused on the Linux acceptance checks below. Take on a
+new experiment only when it answers a specific open release question.
+Other work can wait without holding up the release.
+
 ### Linux acceptance
 
 The [packaged login](x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)

@@ -72,6 +72,13 @@ Record the concise result with `zk milestone`, link it from the milestone
 map in `docs/notes/indexes/milestones.md`, and update current
 product statements only after the development-session target is demonstrated.
 
+For [Sophia 0.1](queue-01-critical-path.md#sophia-01), include a short
+housekeeping pass in this review. Each owner can retire unused, clean
+worktrees and local scratch branches after verifying that the exact tip
+is in the published history and recoverable from a backup. Keep active
+work, unmerged changes, test evidence and rollback references. Leave
+uncertain cases for their owners. Cleanup does not delay acceptance.
+
 
 Exit: the declared workflow is usable and recoverable with no unresolved
 blockers, and Sophia's native-X authority model is preserved. Comparison and
