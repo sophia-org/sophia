@@ -334,11 +334,11 @@ fn resolve_desktop_cursor(
 }
 
 impl PersistentXtermSessionConfig {
-    /// Session supplies this service itself, so no provider stands for it.
+    /// Session supplies some services itself, so no provider stands for them.
     fn grants_session_service(&self) -> bool {
         let components = &self.session_profile.candidate().components.shell_components;
         components.iter().any(|component| {
-            component.services.contains(&sophia_config::ServiceName::Session)
+            component.services.iter().any(|service| service.supplied_by_session())
         })
     }
 

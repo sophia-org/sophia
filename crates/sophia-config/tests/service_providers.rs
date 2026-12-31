@@ -191,3 +191,60 @@ fn the_session_service_has_no_provider() {
     let error = session(&provider, "session-provider").expect_err("a provider");
     assert!(error.contains("Session supplies"), "{error}");
 }
+
+const THEME: &str = "theme \"/home/user/theme\"";
+
+#[test]
+fn theme_and_settings_need_a_file_and_no_provider() {
+    let both = component(
+        "bar",
+        "config \"/home/user/panel\"; services \"theme\" \"settings\"",
+    );
+    let components = session(&format!("{THEME}\n{both}"), "contents")
+        .unwrap()
+        .components;
+    assert_eq!(components.theme, Some(PathBuf::from("/home/user/theme")));
+    assert_eq!(
+        components.shell_components[0].services,
+        [ServiceName::Theme, ServiceName::Settings]
+    );
+    // A theme that nobody reads, or a config without the grant, is no mistake.
+    let plain = component("bar", "config \"/home/user/panel\"");
+    let components = session(&format!("{THEME}\n{plain}"), "unread")
+        .unwrap()
+        .components;
+    assert_eq!(components.shell_components[0].services, []);
+
+    let theme = component("bar", "services \"theme\"");
+    for (label, body) in [
+        ("theme-unset", theme.clone()),
+        (
+            "settings-unset",
+            format!("{THEME}\n{}", component("bar", "services \"settings\"")),
+        ),
+        (
+            "theme-provider",
+            format!("{THEME}\n{}", PROVIDER.replace("\"system\"", "\"theme\"")),
+        ),
+        (
+            "settings-provider",
+            PROVIDER.replace("\"system\"", "\"settings\""),
+        ),
+        (
+            "theme-action",
+            format!(
+                "{THEME}\n{}",
+                component("bar", "services \"theme\"; service-actions \"theme\"")
+            ),
+        ),
+        ("theme-relative", format!("theme \"theme\"\n{theme}")),
+        ("theme-empty", format!("theme\n{theme}")),
+        (
+            "theme-extra",
+            format!("theme \"/home/user/theme\" \"/other\"\n{theme}"),
+        ),
+        ("theme-twice", format!("{THEME}\n{THEME}\n{theme}")),
+    ] {
+        assert!(session(&body, label).is_err(), "{label}");
+    }
+}

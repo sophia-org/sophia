@@ -19,9 +19,8 @@ Revision 4 [adds](notes/decisions/n6wq3zke-add-network-as-a-read-only-host-servi
 [adds](notes/decisions/k7r2wmze-let-granted-bars-lock-log-out-restart-and-shut-down.md)
 `session` and `power`. Revision 6
 [adds](notes/decisions/x755bnfr-serve-a-shared-theme-and-component-settings-through-the-services-role.md)
-`theme` and `settings`. **Session does not serve `power`, `theme` or `settings`
-yet**: it selects revision 5 at most, and a profile that names one of them is a
-configuration error.
+`theme` and `settings`. **Session does not serve `power` yet**, and a profile that
+names it is a configuration error.
 
 No revision changes a record of an earlier one. A client that negotiates an
 older revision keeps every rule it had. Text that names no revision applies to

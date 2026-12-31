@@ -149,6 +149,7 @@ mod output_replacement;
 mod output_startup_activation;
 mod owner_wake;
 mod present_clock;
+mod service_content;
 mod service_provider;
 mod service_wait_components;
 mod supervisor_exit_wait;
