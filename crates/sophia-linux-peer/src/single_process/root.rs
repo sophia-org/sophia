@@ -5,7 +5,7 @@ use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -33,7 +33,7 @@ impl Mount {
             data: target.starts_with("proc")
                 || target.starts_with("sys")
                 || target == Path::new("pulse")
-                || target == Path::new("broker.sock"),
+                || metadata.file_type().is_socket(),
         })
     }
 
@@ -72,37 +72,37 @@ impl Root {
     pub(super) fn new(
         program: &File,
         loader: &File,
-        libraries: &[File; 2],
+        libraries: &[File],
         profile: &SingleProcess,
     ) -> io::Result<Self> {
-        let wm = matches!(profile, SingleProcess::WindowManager);
+        if libraries.len() != profile.libraries().len() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let mut root = Self {
             mounts: vec![
                 Mount::new(program, Path::new(&profile.executable()[1..]))?,
                 Mount::new(loader, Path::new("lib64/ld-linux-x86-64.so.2"))?,
-                Mount::new(&libraries[0], Path::new("lib/libc.so.6"))?,
-                Mount::new(
-                    &libraries[1],
-                    Path::new(if wm {
-                        "lib/libm.so.6"
-                    } else {
-                        "lib/libgcc_s.so.1"
-                    }),
-                )?,
             ],
             dirs: Default::default(),
             readable: vec![],
         };
+        for (file, name) in libraries.iter().zip(profile.libraries()) {
+            root.mounts
+                .push(Mount::new(file, &Path::new("lib").join(name))?);
+        }
         match profile {
             SingleProcess::WindowManager | SingleProcess::Network => {}
-            SingleProcess::MetadataBroker(socket) => {
-                use std::os::unix::fs::FileTypeExt;
+            SingleProcess::MetadataBroker(socket) | SingleProcess::OutputAuthority(socket) => {
                 if !socket.metadata()?.file_type().is_socket() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
                 // Pin just the socket. The child cannot see its host directory.
-                root.mounts
-                    .push(Mount::new(socket, Path::new("broker.sock"))?);
+                let name = if matches!(profile, SingleProcess::OutputAuthority(_)) {
+                    "output.sock"
+                } else {
+                    "broker.sock"
+                };
+                root.mounts.push(Mount::new(socket, Path::new(name))?);
             }
             SingleProcess::System => {
                 for name in ["/proc/stat", "/proc/meminfo"] {

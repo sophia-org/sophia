@@ -14,6 +14,7 @@ mod root;
 pub enum SingleProcess {
     WindowManager,
     MetadataBroker(File),
+    OutputAuthority(File),
     System,
     Battery(Vec<std::path::PathBuf>),
     Network,
@@ -21,10 +22,20 @@ pub enum SingleProcess {
 }
 
 impl SingleProcess {
+    /// Exact glibc siblings, in the same order for pinning and mounting.
+    pub fn libraries(&self) -> &'static [&'static str] {
+        match self {
+            Self::WindowManager => &["libc.so.6", "libm.so.6"],
+            Self::OutputAuthority(_) => &["libc.so.6"],
+            _ => &["libc.so.6", "libgcc_s.so.1"],
+        }
+    }
+
     pub fn executable(&self) -> &'static str {
         match self {
             Self::WindowManager => "/wm",
             Self::MetadataBroker(_) => "/broker",
+            Self::OutputAuthority(_) => "/output",
             _ => "/provider",
         }
     }
@@ -36,7 +47,7 @@ pub fn restrict_single_process_on_exec(
     command: &mut Command,
     program: &File,
     loader: &File,
-    libraries: &[File; 2],
+    libraries: &[File],
     profile: SingleProcess,
 ) -> io::Result<()> {
     #[cfg(not(all(target_arch = "x86_64", target_pointer_width = "64")))]
@@ -58,7 +69,7 @@ pub fn restrict_single_process_on_exec(
         // after fork. The kernel copies the filter before the call returns.
         unsafe {
             command.pre_exec(move || {
-                // Keep the broker socket pinned through the mount identity check.
+                // Keep the role socket pinned through the mount identity check.
                 let _pinned = &profile;
                 if matches!(profile, SingleProcess::Battery(_)) {
                     filter::battery_directory(rules.as_raw_fd())?;

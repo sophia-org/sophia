@@ -128,6 +128,7 @@ sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features 
 
 [features]
 experimental-linux-services = ["sophia-runtime/experimental-linux-services"]
+experimental-linux-output = ["experimental-linux-broker", "sophia-runtime/experimental-linux-output"]
 experimental-linux-broker = ["experimental-linux-wm", "sophia-runtime/experimental-linux-broker"]
 experimental-linux-wm = ["sophia-runtime/experimental-linux-wm"]
 native-pixel-popout = ["native-pixel-pull"]

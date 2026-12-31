@@ -13,6 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
+mod backend;
 #[cfg(all(
     target_os = "linux",
     any(
@@ -21,6 +22,7 @@ use std::sync::Arc;
     )
 ))]
 mod linux;
+pub use backend::{ProtectionBackendKind, ProtectionDomainEvidence};
 mod owned_filesystem;
 #[cfg(target_os = "linux")]
 pub mod power_supply;
@@ -342,36 +344,6 @@ impl ProtectionDomainSpec {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProtectionBackendKind {
-    Bubblewrap,
-    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-    LinuxWmProbe,
-    #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
-    LinuxMetadataBroker {
-        device: u64,
-        inode: u64,
-    },
-    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
-    LinuxProvider(sophia_protocol::service_files::ServiceId),
-    #[cfg(all(target_os = "macos", feature = "procage-headless"))]
-    ProcageProvider(sophia_protocol::service_files::ServiceId),
-    #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
-    ProcageWm,
-    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
-    ProcageShellProbe,
-    #[cfg(all(target_os = "macos", feature = "experimental-private-wm-test"))]
-    ProcageWmProbe,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ProtectionDomainEvidence {
-    pub backend: ProtectionBackendKind,
-    pub supervisor_pid: u32,
-    pub peer_pid: u32,
-    pub roles: BTreeSet<ProtectionDomainRole>,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProtectionDomainLaunchError {
     ReservedEnvironment,
@@ -471,6 +443,19 @@ pub(crate) fn spawn_protected_with_io(
     ) {
         let extra = channel.is_some() || stderr.is_some() || pipes.is_some() || exec_gate.is_some();
         return linux::broker(process, launch, domain, extra);
+    }
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
+    if matches!(
+        domain.backend,
+        ProtectionBackendKind::LinuxOutputAuthority { .. }
+    ) {
+        return linux::output(
+            process,
+            launch,
+            domain,
+            channel,
+            stderr.is_some() || pipes.is_some() || exec_gate.is_some(),
+        );
     }
     #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
     if matches!(domain.backend, ProtectionBackendKind::LinuxProvider(_))

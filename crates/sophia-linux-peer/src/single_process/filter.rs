@@ -151,8 +151,8 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
         instruction(LOAD, std::mem::offset_of!(seccomp_data, nr) as u32, 0, 0),
     ];
     // The loader needs openat and execve. Landlock limits the inodes.
-    // The common profile allows byte I/O on inherited streams. The broker
-    // and sound provider can also connect to a local stream in their root.
+    // Inherited streams need only byte I/O. Roles with a named endpoint
+    // can also connect to a local stream in their private root.
     for call in [
         SYS_execve,
         SYS_close,
@@ -225,17 +225,28 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
             extra.push(SYS_getsockopt);
             ioctls.extend([SIOCGIWNAME as u32, SIOCETHTOOL as u32]);
         }
-        SingleProcess::Volume(_) | SingleProcess::MetadataBroker(_) => {
+        SingleProcess::Volume(_)
+        | SingleProcess::MetadataBroker(_)
+        | SingleProcess::OutputAuthority(_) => {
             let mut kind = SOCK_STREAM | SOCK_CLOEXEC;
-            if matches!(profile, SingleProcess::MetadataBroker(_)) {
+            if !matches!(profile, SingleProcess::Volume(_)) {
                 // The 9P client connects nonblocking and checks SO_ERROR
                 // if the connection completes asynchronously.
                 kind |= SOCK_NONBLOCK;
+                let output = matches!(profile, SingleProcess::OutputAuthority(_));
+                let additional = u8::from(output);
                 code.extend([
-                    instruction(EQUAL, SYS_getsockopt as u32, 0, 6),
+                    instruction(EQUAL, SYS_getsockopt as u32, 0, 6 + additional),
                     instruction(LOAD, args + 8, 0, 0),
-                    instruction(EQUAL, SOL_SOCKET as u32, 0, 2),
+                    instruction(EQUAL, SOL_SOCKET as u32, 0, 2 + additional),
                     instruction(LOAD, args + 16, 0, 0),
+                ]);
+                if output {
+                    // The C output client checks the server's UID.
+                    extra.push(SYS_geteuid);
+                    code.push(instruction(EQUAL, SO_PEERCRED as u32, 2, 0));
+                }
+                code.extend([
                     instruction(EQUAL, SO_ERROR as u32, 1, 0),
                     instruction(BPF_RET | BPF_K, DENY, 0, 0),
                     instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
