@@ -286,7 +286,7 @@ impl ShellFiles {
             return Err(Errno::EINVAL);
         }
         #[cfg(feature = "experimental-target-pointer")]
-        if pointer::is_ack(&staging.bytes) {
+        if self.shell_r20 && pointer::is_ack(&staging.bytes) {
             return self.submit_pointer_ack(submit);
         }
         let revision = self.submission_revision();

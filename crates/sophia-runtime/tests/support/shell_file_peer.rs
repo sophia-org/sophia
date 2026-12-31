@@ -183,12 +183,10 @@ impl Peer {
 
     pub fn open(&mut self, fid: u32, name: &[u8], mode: u32) {
         self.walk(fid, name);
-        assert_eq!(
-            self.rpc(12, &[fid.to_le_bytes(), mode.to_le_bytes()].concat())
-                .unwrap()
-                .0,
-            13
-        );
+        let reply = self.rpc(12, &[fid.to_le_bytes(), mode.to_le_bytes()].concat());
+        let (kind, body) = reply.unwrap();
+        let name = String::from_utf8_lossy(name);
+        assert_eq!(kind, 13, "opening {name}: {body:?}");
     }
 
     pub fn write(&mut self, fid: u32, bytes: &[u8]) -> (u8, Vec<u8>) {

@@ -107,6 +107,10 @@ mod tracing;
 #[path = "../tests/support/shell_file_peer.rs"]
 pub(crate) mod raw_file_test_peer;
 
+#[cfg(all(test, feature = "experimental-target-pointer"))]
+#[path = "../tests/support/r20_frame.rs"]
+mod r20_test_frame;
+
 mod prelude {
     pub(crate) use core::fmt;
     pub(crate) use std::ffi::OsString;
