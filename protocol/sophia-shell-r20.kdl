@@ -32,7 +32,27 @@ body "Limits" revision=20 size=296 prefix="sophia-shell-files-v1 Limits" prefix-
     // grant. When it is 0 the other three are 0. When it is 1 they are within
     // the bounds below. The profile's default lifetime is 5000.
     field "max_overlays" type="u32" offset=280 max=1
-    field "max_overlay_extent_px" type="u32" offset=284 granted-min=1 max=1024
-    field "max_overlay_bytes" type="u32" offset=288 granted-min=1 max=1048576
-    field "overlay_lifetime_ms" type="u32" offset=292 granted-min=1000 max=10000
+    field "max_overlay_extent_px" type="u32" offset=284 zero-or-min=1 max=1024
+    field "max_overlay_bytes" type="u32" offset=288 zero-or-min=1 max=1048576
+    field "overlay_lifetime_ms" type="u32" offset=292 zero-or-min=1000 max=10000
 }
+
+// ---------------------------------------------------------------------------
+// CONTENT_OVERLAY (t537). Exists only when the bit was selected.
+// The bodies keep their revision 19 sizes and offsets. Role 4 is an overlay.
+extend "AllocationRequest" field="role" value=4 {
+    parent "bar" presentation-epoch="nonzero"
+    zero "anchor_x" "anchor_y" "anchor_width" "anchor_height"
+}
+extend "AllocationResult" field="role" value=4 {
+    zero "acknowledged_anchor" "allowed_reservation_extent"
+}
+extend "ContentSurface" field="role" value=4 {
+    field-value "parent_surface_index" value=0
+    zero "reservation_extent" "anchor_x" "anchor_y" "anchor_width" "anchor_height"
+    targets max=0
+}
+// Entries are matched by allocation id and generation. With two entries the
+// second is the popout or the overlay.
+discovery "SP1D" offset=40 entry-size=48 min=1 max=3 order="bar popout? overlay?" match="allocation allocation-generation"
+scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 retire-max=1 parent="bar"

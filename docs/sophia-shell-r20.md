@@ -126,6 +126,100 @@ The profile sets the lifetime, 5000 by default. A client that refuses the
 object closes the connection. It never clamps a value or drops an extension
 and goes on. A Limits object is immutable for its connection, as today.
 
+## Overlay
+
+This section applies only when `CONTENT_OVERLAY` was selected. It carries out
+[k3v8qd2m](notes/decisions/k3v8qd2m-admit-an-input-transparent-overlay-and-raise-two-component-content-limits.md).
+Without the bit, role 4 and a third discovery entry are malformed.
+
+### Asking for one
+
+An overlay is allocation and surface role 4. Its parent is the bar's current
+allocation on the same output.
+
+| Field | Overlay value |
+| --- | --- |
+| `AllocationRequest.role`, `ContentSurface.role` | 4 |
+| `edge` and margins | The edge and distances that the component asks for |
+| `parent_id`, `parent_generation`, `parent_presentation_epoch` | The presented bar, as for a popout |
+| anchor rectangle, and `acknowledged_anchor` in the result | zero |
+| `reservation_extent`, and `allowed_reservation_extent` in the result | zero |
+| `parent_surface_index` | The bar's index, 0 |
+
+Session centers the overlay along the edge, inside the area that reservations
+leave free on the bar's output. It never clips or shrinks one.
+
+Session refuses a request with `AllocationResult` status 2. The bar, the popout
+and the frame stream continue.
+
+| Reason | Cause |
+| --- | --- |
+| 1 (Stale) | The bar or its presentation epoch is no longer current |
+| 2 (Budget) | The connection already has an overlay, the size is over `max_overlay_extent_px` on an axis or over `max_overlay_bytes`, the overlay does not fit the free area, or it would pass the coverage or resident limit |
+| 4 (Unauthorized) | The overlay is not granted, or no longer granted |
+| 8 (AllocationLost) | The session is locked, as for a popout |
+
+The byte size is `width * height * 4` in pixels. A role 4 request with a nonzero
+anchor or without a parent is malformed.
+
+### What it is
+
+- One for the component. It may be shown together with the popout.
+- It counts toward the coverage limit and reserves no space.
+- It is drawn above the bar and its popout. The dock, an edge provider, the
+  launcher, Session notices and the lock cover are drawn above it. An opening
+  launcher or popout does not withdraw it.
+- It takes no input. Pointer events and the cursor resolve as if it were
+  absent, and it cannot hold focus. A press does not dismiss it. Opening or
+  closing one does not end a held press or a hover. A target on an overlay
+  makes the commit malformed.
+
+### How it ends
+
+The component may close it as it closes a popout. Session also withdraws it at
+once, without an `Action` and without waiting for its owner:
+
+| Cause | Reason in `AllocationResult` status 4 |
+| --- | --- |
+| `overlay_lifetime_ms` has passed since the last presented change to its picture | 8 (AllocationLost) |
+| the session locks, or the bar's allocation ends | 8 (AllocationLost) |
+| the output is lost | 7 (OutputLost) |
+| the permission is revoked | 12 (Revoked) |
+
+The time starts when the first picture is presented. A commit that keeps the
+same picture does not restart it. A granted overlay whose first picture is
+never presented ends after the same time from the grant. Unlock does not bring
+an overlay back.
+
+After a withdrawal, a pending loan, a racing offer and a racing commit settle as
+for a [dismissed popout](sophia-shell-pull-v1.md#a-bar-with-one-popout).
+
+### Discovery and commits
+
+The source, the outstanding loan and the frame credit stay one each. Session
+reserves the overlay's two private destinations of `max_overlay_bytes` before
+launch, and only when the profile grants the overlay.
+
+`SP1D` has one 48-byte entry for each live allocation: the bar, then the popout
+if there is one, then the overlay if there is one. It is 88, 136 or 184 bytes.
+Read up to 184 bytes at offset zero after each grant.
+
+**Tell the entries apart by allocation id and generation, never by position.**
+A second entry is the popout or the overlay. The client matches each entry to
+the `AllocationResult` that it received. It ignores an entry whose result it
+has not read yet, and one for an allocation that has ended. An entry is never
+a grant.
+
+A commit names its surfaces in the same order: bar, popout, overlay. It still
+changes at most one picture and retires at most one predecessor. When several
+surfaces need a new picture, the client takes turns, starting with the one that
+opened last. An overlay can therefore wait for one popout picture, and the
+reverse.
+
+A component could draw a false label over an application, because clicks pass
+through. The permission, the size and the coverage limit reduce that risk and do
+not remove it. The profile documentation must say so.
+
 ## A press held when a popout opens
 
 A popout that is presented ends a press or drag held in every other component,
@@ -136,5 +230,7 @@ continues while that target stays unchanged. This is the rule in
 
 [s41omo34](notes/decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md)
 point 9 says that hover ends, and a press or drag is cancelled, when a popout
-opens, "for everything outside it". For hover that includes the owner's own
-bar. For a press or drag it means other components only.
+opens, "for everything outside it". For a press or drag that means other
+components only. For hover it includes the owner's own bar, with one exception:
+while a press on the bar continues, hover may still name the pressed target.
+After the release, hover outside the popout is none.
