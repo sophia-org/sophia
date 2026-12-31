@@ -1766,6 +1766,38 @@ and the new values. The runs used no physical audio device. They did
 not start a desktop, test a packaged closure or establish that the
 system can do without Bubblewrap.
 
+### Packaged Linux providers
+
+2026-12-31. The Mini ran the [package checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-packaged-linux-providers)
+on Linux `6.18.71_1` under QEMU without Bubblewrap, drives or a network
+device. The provider feature worked independently of the WM feature.
+
+At `7fc49cfb4` all three Runtime tests passed. Each of the four private
+roots exposed its own inputs. Only Network inherited a route socket.
+The probe could read the listed libc but neither its unlisted neighbour
+nor the ordinary host library tree. Seven bad packages stopped before
+child creation. The guest recorded five successful executions including
+the test owner.
+
+At `8975bb13d` two fresh boots used `sophia-services` at `8ae67d664`
+linked to the reviewed store loader, libc and libgcc. Both passed the
+two Session tests. System withdrew readings at lock, resumed after
+unlock and recovered after replacement. Battery saw an empty view.
+Network reported through the inherited socket. Volume reached the
+private sound socket and reported `Waiting`. An extra environment
+entry stopped an otherwise working launch through all three retries.
+Each boot recorded seven successful executions. All three guests
+detected both deliberate missing-program controls, then recorded no
+failed executions or lost events. All groups drained.
+
+| Image | SHA-256 |
+| --- | --- |
+| Runtime | `90632152ac371884a66ffc5da75a5e8b6353d9f2d8ee34459f561d67ffa9161e` |
+| Session | `b6211b5f2f4b7e111bc4b77452439cbe7ab198cdac56a75a14075a78d15c9635` |
+
+These runs exercised providers individually. A real battery, audio
+actions, a packaged login and physical acceptance remain separate.
+
 ## Linux launch requests for the protected panel and menu
 
 2026-12-30. The [Linux migration](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#retire-bubblewrap-on-linux)
