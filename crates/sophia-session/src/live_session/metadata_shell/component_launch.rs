@@ -63,7 +63,7 @@ impl ShellComponentLaunch {
         selection.config = selection
             .config
             .as_deref()
-            .map(component_config)
+            .map(sophia_config::resolve_component_config)
             .transpose()?;
         let gpu = ShellGpuLaunchPolicy::new(selection.gpu, device)?;
         let panel_thickness = match selection.role {
@@ -130,11 +130,6 @@ impl ShellComponentLaunch {
     }
 }
 
-fn component_config(path: &Path) -> LaunchResult<PathBuf> {
-    sophia_config::resolve_component_config(path)
-        .map_err(|error| format!("component config cannot be used: {error}").into())
-}
-
 pub(super) fn base_launch_spec<'a>(
     program: impl Into<ComponentProgram<'a>>,
     socket: &Path,
@@ -150,7 +145,9 @@ pub(super) fn base_launch_spec<'a>(
     let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?
         .bubblewrap_path(bubblewrap)
         .path(ProtectionPath::read_only(parent))?;
-    let private_config: Option<PathBuf> = selected_config.map(component_config).transpose()?;
+    let private_config: Option<PathBuf> = selected_config
+        .map(sophia_config::resolve_component_config)
+        .transpose()?;
     if let Some(path) = private_config.as_ref() {
         domain = domain.path(ProtectionPath::read_only(path))?;
     }

@@ -300,7 +300,7 @@ fn component_config_that_is_a_directory_is_refused() {
         }
         let output = fixture.component_command(true).output().unwrap();
         assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("it is not a regular file"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("config is not a regular file"));
     }
 }
 

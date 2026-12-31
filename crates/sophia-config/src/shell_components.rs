@@ -110,7 +110,9 @@ pub fn resolve_component_config(path: &std::path::Path) -> std::io::Result<PathB
     if path.metadata()?.is_file() {
         Ok(path)
     } else {
-        Err(std::io::Error::other("it is not a regular file"))
+        Err(std::io::Error::other(
+            "component config is not a regular file",
+        ))
     }
 }
 
