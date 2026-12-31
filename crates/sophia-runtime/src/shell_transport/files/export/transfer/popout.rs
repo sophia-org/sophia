@@ -85,7 +85,7 @@ impl ShellFiles {
             || pixel.height == 0
             || pixel.width > limits.max_width_px
             || pixel.height > limits.max_height_px
-            || pixel.width.max(pixel.height) > limits.max_popout_extent_px.min(1024)
+            || pixel.width.max(pixel.height) > limits.max_popout_extent_px
         {
             return false;
         }

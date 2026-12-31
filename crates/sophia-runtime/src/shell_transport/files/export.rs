@@ -265,6 +265,8 @@ pub(in crate::shell_transport) struct ShellFiles {
     descriptor: bool,
     /// The negotiated welcome's capability set, once negotiation completed.
     capabilities: u64,
+    #[cfg(feature = "experimental-target-pointer")]
+    shell_r20: bool,
     qid_base: u64,
     next_qid: u64,
     limits: Option<Vec<u8>>,

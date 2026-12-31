@@ -39,8 +39,14 @@ impl ShellFiles {
                 || self.catalog_allowed
                     != (capabilities == crate::shell_transport::negotiation_panel::LAUNCHER_PULL)
                 || !matches!(self.trial, transfer::Pilot::Eligible)
-                || limits
-                    .is_none_or(|l| l.grant.connection_epoch != self.epoch || l.validate().is_err())
+                || limits.is_none_or(|l| {
+                    l.grant.connection_epoch != self.epoch
+                        || if revision == crate::shell_transport::negotiation_panel::R20_REVISION {
+                            !crate::panel_r20::limits_valid(l)
+                        } else {
+                            l.validate().is_err()
+                        }
+                })
             {
                 return Err(Errno::EACCES);
             }
@@ -161,5 +167,19 @@ impl ShellFiles {
             return Err(Errno::EACCES);
         }
         Ok(Inbound::Frame(Box::new(record)))
+    }
+
+    /// The bar's commit at revision 20, which has its own ceiling of targets.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(super) fn decode_r20_commit(&self, bytes: &[u8]) -> Result<Inbound, Errno> {
+        if self.submission_revision() != SHELL_FRAME_REVISION {
+            return Err(Errno::EACCES);
+        }
+        let limits = self.content_limits.as_ref().ok_or(Errno::EACCES)?;
+        let commit = crate::panel_r20::decode_commit(limits, bytes).ok_or(Errno::EINVAL)?;
+        if commit.image.is_some() {
+            return Err(Errno::EACCES);
+        }
+        Ok(Inbound::Frame(Box::new(ShellFrameRecord::Commit(commit))))
     }
 }

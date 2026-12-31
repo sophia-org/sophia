@@ -52,6 +52,7 @@ experimental-linux-output = ["experimental-linux-broker", "sophia-session/experi
 experimental-linux-broker = ["experimental-linux-wm", "sophia-session/experimental-linux-broker"]
 experimental-linux-wm = ["native-session", "sophia-session/experimental-linux-wm"]
 native-pixel-popout = ["native-pixel-pull", "sophia-session/native-pixel-popout"]
+experimental-target-pointer = ["native-pixel-popout", "sophia-session/experimental-target-pointer"]
 native-pixel-pull = ["native-session-base", "sophia-session/native-pixel-pull"]
 panel-control-ring = ["sophia-session/panel-control-ring"]
 experimental-sustained-panel-check = ["experimental-sustained-panel","sophia-backend-live/experimental-sustained-panel-check"]

@@ -28,6 +28,18 @@ pub(super) const LAUNCHER_PULL: u64 = LAUNCHER | (1 << 28);
 const PULL_RETAINED: u64 = PULL | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
 pub(super) const PAIRED_BAR: u64 = PULL_RETAINED | (1 << 29);
 
+/// Draft revision 20 of the paired bar. Without an extension its mask is the
+/// one of revision 19.
+pub(super) const R20_REVISION: u16 = 20;
+/// The extensions this host serves in full. A selected one promises every
+/// record of it, so `TARGET_POINTER` stays out until all of them work.
+#[cfg(all(
+    feature = "experimental-target-pointer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+const IMPLEMENTED: u64 = 0;
+
 pub(super) fn pull_profile(caps: u64) -> bool {
     cfg!(all(
         feature = "experimental-resident-transfer",
@@ -38,12 +50,14 @@ pub(super) fn pull_profile(caps: u64) -> bool {
         || (cfg!(feature = "experimental-native-frame-transaction") && caps == PULL_RETAINED))
 }
 pub(super) fn transfer_revision(revision: u16) -> bool {
-    revision == REVISION || revision == PULL_REVISION
+    revision == REVISION || revision == PULL_REVISION || revision == R20_REVISION
 }
 pub(super) fn matches_revision(revision: u16, caps: u64) -> bool {
     transfer_profile(caps)
         && if revision == PULL_REVISION {
             pull_profile(caps)
+        } else if revision == R20_REVISION {
+            cfg!(feature = "experimental-target-pointer") && caps == PAIRED_BAR
         } else {
             revision == REVISION && !pull_profile(caps)
         }
@@ -81,6 +95,12 @@ pub(super) enum Profile {
         target_arch = "x86_64"
     ))]
     Popout,
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    R20,
     #[cfg(feature = "experimental-native-frame-transaction")]
     Retained,
     #[cfg(all(
@@ -100,6 +120,10 @@ impl Profile {
             target_arch = "x86_64"
         ))]
         {
+            #[cfg(feature = "experimental-target-pointer")]
+            if matches!(self, Self::R20) {
+                return true;
+            }
             matches!(self, Self::Pull(_) | Self::Popout)
         }
         #[cfg(not(all(
@@ -207,6 +231,23 @@ impl ShellComponentTransport {
         self.begin_private_panel(epochs, epoch, timeout, policy, Profile::Popout)
     }
 
+    /// Revision 20 alone, for the same bar as [`Self::begin_popout_negotiation`].
+    /// The peer cannot reach it from revision 19, or fall back to 19 here.
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn begin_r20_negotiation(
+        &mut self,
+        epochs: &crate::ContentEpochRegistry,
+        epoch: u64,
+        timeout: Duration,
+        policy: ShellContentAdmissionPolicy,
+    ) -> Result<(), ShellTransportError> {
+        self.begin_private_panel(epochs, epoch, timeout, policy, Profile::R20)
+    }
+
     fn begin_private_panel(
         &mut self,
         epochs: &crate::ContentEpochRegistry,
@@ -283,6 +324,22 @@ impl ShellComponentTransport {
                 target_arch = "x86_64"
             ))]
             Profile::Popout => (PULL_REVISION, PAIRED_BAR),
+            #[cfg(all(
+                feature = "experimental-target-pointer",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::R20 if launcher => return Err(ShellTransportError::MissingCapability),
+            #[cfg(all(
+                feature = "experimental-target-pointer",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::R20 => (
+                R20_REVISION,
+                sophia_protocol::shell_r20::select(hello, IMPLEMENTED)
+                    .ok_or(ShellTransportError::MissingCapability)?,
+            ),
             Profile::Bytes => (REVISION, WELCOME),
             #[cfg(all(
                 target_os = "linux",

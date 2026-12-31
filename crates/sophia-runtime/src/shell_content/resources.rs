@@ -197,9 +197,9 @@ impl ContentResourceStore {
     }
 
     pub fn new(limits: ContentLimits) -> Result<Self, ContentStoreError> {
-        limits
-            .validate()
-            .map_err(|_| ContentStoreError::Malformed)?;
+        if !crate::panel_r20::limits_valid(&limits) {
+            return Err(ContentStoreError::Malformed);
+        }
         Ok(Self {
             limits,
             transfers: BTreeMap::new(),

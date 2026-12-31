@@ -118,9 +118,9 @@ impl ContentAllocationStore {
         limits: ContentLimits,
         profile: ContentStoreProfile,
     ) -> Result<Self, ContentAllocationError> {
-        limits
-            .validate()
-            .map_err(|_| ContentAllocationError::Malformed)?;
+        if !crate::panel_r20::limits_valid(&limits) {
+            return Err(ContentAllocationError::Malformed);
+        }
         Ok(Self {
             profile,
             limits,

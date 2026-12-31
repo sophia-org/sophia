@@ -257,9 +257,9 @@ impl ContentCandidateStore {
         limits: ContentLimits,
         profile: ContentStoreProfile,
     ) -> Result<Self, ContentCandidateError> {
-        limits
-            .validate()
-            .map_err(|_| ContentCandidateError::Malformed)?;
+        if !crate::panel_r20::limits_valid(&limits) {
+            return Err(ContentCandidateError::Malformed);
+        }
         Ok(Self {
             profile,
             limits,

@@ -50,6 +50,7 @@ mod output_file_transport;
     all(target_os = "macos", feature = "experimental-private-wm-test")
 ))]
 pub mod owned_ring_protocol;
+mod panel_r20;
 #[cfg(target_os = "linux")]
 pub mod passphrase;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -229,3 +229,62 @@ fn shell_source_limits_survive_attempts_and_share_one_session_total() {
     drop(owner);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(all(
+    feature = "experimental-target-pointer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[test]
+fn revision_20_is_the_operators_choice_and_raises_only_the_bar() {
+    use ShellComponentRole::{ApplicationLauncher, Bar};
+    let ceilings = |owner: &ShellComponentConnections, slot: usize| {
+        let limits = owner.connections[slot].limits.as_ref().unwrap();
+        (limits.max_candidate_targets, limits.max_popout_extent_px)
+    };
+    let root = std::env::temp_dir().join(format!("bar-r20-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let uid = rustix::process::geteuid().as_raw();
+    for enabled in [false, true] {
+        let mut owner = ShellComponentConnections::new().unwrap();
+        for (slot, role) in [Bar, ApplicationLauncher].into_iter().enumerate() {
+            let path = root.join(format!("{enabled}{slot}"));
+            owner.add(&format!("role{slot}"), role, &path, uid).unwrap();
+        }
+        if enabled {
+            owner.enable_shell_r20().unwrap();
+        }
+        let bar = owner.reserve_attempt(0).unwrap();
+        owner.reserve_attempt(1).unwrap();
+        let raised = if enabled { (128, 2048) } else { (64, 1024) };
+        assert_eq!(ceilings(&owner, 0), raised);
+        assert_eq!(ceilings(&owner, 1), (64, 1024));
+        // Never under a running attempt.
+        assert!(matches!(
+            owner.enable_shell_r20(),
+            Err(ComponentConnectionError::Busy)
+        ));
+        if enabled {
+            // Without the paired source there is no revision 20 to serve, and
+            // the bar gets no other.
+            let evidence = ProtectionDomainEvidence {
+                backend: sophia_runtime::ProtectionBackendKind::LinuxNamespace,
+                supervisor_pid: std::process::id(),
+                peer_pid: std::process::id(),
+                roles: [sophia_runtime::ProtectionDomainRole::MetadataShell]
+                    .into_iter()
+                    .collect(),
+            };
+            let policy = ShellContentAdmissionPolicy::Granted {
+                discrete_input: true,
+            };
+            assert!(matches!(
+                owner.begin_negotiation(bar, &evidence, Duration::from_secs(5), policy),
+                Err(ComponentConnectionError::Transport(
+                    ShellTransportError::UnsupportedRevision
+                ))
+            ));
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
