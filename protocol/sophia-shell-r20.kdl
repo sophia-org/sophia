@@ -28,10 +28,11 @@ body "Limits" revision=20 size=296 prefix="sophia-shell-files-v1 Limits" prefix-
     field "drag_axis_steps" type="u32" offset=272
     field "drag_max_rate_millihz" type="u32" offset=276
 
-    // Zero unless CONTENT_OVERLAY was selected. max_overlays is the grant.
-    // The other three are nonzero exactly when it is 1.
+    // Zero unless CONTENT_OVERLAY was selected. max_overlays is the initial
+    // grant. When it is 0 the other three are 0. When it is 1 they are within
+    // the bounds below. The profile's default lifetime is 5000.
     field "max_overlays" type="u32" offset=280 max=1
-    field "max_overlay_extent_px" type="u32" offset=284 max=1024
-    field "max_overlay_bytes" type="u32" offset=288 max=1048576
-    field "overlay_lifetime_ms" type="u32" offset=292 max=10000
+    field "max_overlay_extent_px" type="u32" offset=284 granted-min=1 max=1024
+    field "max_overlay_bytes" type="u32" offset=288 granted-min=1 max=1048576
+    field "overlay_lifetime_ms" type="u32" offset=292 granted-min=1000 max=10000
 }
