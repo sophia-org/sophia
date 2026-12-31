@@ -100,6 +100,8 @@ candidate "PointerAck" kind=283
 //   over required before the PointerPressEnd of a release inside is sent
 //     from a place reserved at admission;
 //   none is always sent when the last one sent said over.
+// A change that could not be sent is worked out again, without motion, on
+// ack progress, at unlock and when a press ends.
 // So at most five are outstanding. A repaint that keeps the target's id,
 // generation and bounds sends none.
 body "PointerHover" size=128 {

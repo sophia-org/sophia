@@ -228,11 +228,16 @@ records are outstanding after its required one, and this also holds when no
 record was required. At most five are then ever outstanding: two at
 admission, a none when the pointer leaves, the over at release and the none
 that follows it. An admitted press always gets its end, and a release inside
-always gets its `Action`. A further press is refused while three or more are
+a target that is not a drag target always gets its `Action`. A further press is refused while three or more are
 outstanding.
 
 A target without `HOVER` needs only none before its records, and no place
 for over.
+
+A change that could not be sent is not lost. Session works the state out
+again, with no new motion, whenever an ack makes progress, at unlock and when
+a press ends, and sends it as soon as there is room. A still pointer over a
+target is therefore reported once the client catches up.
 
 ### Room
 
