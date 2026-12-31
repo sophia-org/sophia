@@ -149,8 +149,8 @@ Escape and the arrows, or key events with modifiers. Global shortcuts stay with
 the WM. A lease must end when the surface is withdrawn, covered by a lock or
 replaced.
 
-A [proposed decision](../decisions/207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md)
-awaits acceptance.
+The accepted decision is [207bij6b](../decisions/207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md).
+The grant and its contract are still to be written.
 
 Exit: an accepted decision, then the grant and its contract. Tests cover focus
 taken and returned to the previous target, revocation while a key is held, and
@@ -257,8 +257,8 @@ command reaches a named surface of another component, such as a bar's popout.
 [Scripting](../../scripting.md) lists shell discovery and invocation as future
 extensions.
 
-A [proposed decision](../decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md)
-awaits acceptance.
+The accepted decision is [ei8cndcv](../decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md).
+The contract is still to be written.
 
 Exit: a component can advertise a bounded set of named openings. The profile
 can bind a key to one, and an authorized caller can request one through the

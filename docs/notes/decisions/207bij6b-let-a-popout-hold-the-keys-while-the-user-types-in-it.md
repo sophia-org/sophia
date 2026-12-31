@@ -2,7 +2,7 @@
 id: 207bij6b
 date: 2026-12-31
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, input, text]
 ---
 # Let a popout hold the keys while the user types in it
@@ -348,7 +348,13 @@ queued leaves it without focus for a moment, so that keys could reach the
 application. That needs a test before it is called a defect. Whether
 injected input can start a lease or type into one has not been traced.
 
-## Connections
+## Acceptance and connections
+
+niltempus accepted this on 2026-12-31 with choices A to F as recommended,
+after two reviewers had read it against the source. The integration lead
+relayed the acceptance. Choice E is accepted in its recommended form: the
+lease ends whenever the focused window changes. Nothing was run for this
+record. t536 stays open: the grant, its contract and the tests above follow.
 
 [Transient rule](p7n4xw9c-let-one-component-at-a-time-hold-interactive-transients.md),
 [pointer input](s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md),

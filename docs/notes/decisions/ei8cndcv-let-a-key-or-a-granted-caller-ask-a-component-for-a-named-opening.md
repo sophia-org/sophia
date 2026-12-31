@@ -2,7 +2,7 @@
 id: ei8cndcv
 date: 2026-12-31
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, input, control]
 ---
 # Let a key or a granted caller ask a component for a named opening
@@ -183,7 +183,12 @@ Not determined: whether commands on the control path are held during a lock
 today, and what the catalog's limit of 259 commands leaves for components.
 Both are read before the contract is written.
 
-## Connections
+## Acceptance and connections
+
+niltempus accepted this on 2026-12-31 with choices A to D as recommended.
+The integration lead relayed the acceptance. The record rests on a reading
+of the source and on no run. t540 stays open: the contract, its revision and
+the tests above follow.
 
 [Transient rule](p7n4xw9c-let-one-component-at-a-time-hold-interactive-transients.md),
 [pointer input](s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md),
