@@ -192,7 +192,10 @@ separates the guest traces from the motion-to-picture requirement.
 **Typing while the launcher opens.** The [two-launcher guest trial](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#typing-during-launcher-startup)
 found letters in the previously focused window. The window manager first
 commits the action. Session then accepts the opening (`open_requested`).
-Until acceptance, typing follows its usual route.
+Until acceptance, typing follows its usual route. A profile with a bar but
+no application launcher cannot accept this request. Session leaves
+typing and repeat with the application. When the profile selects a
+launcher, Session can accept a request before that launcher connects.
 
 From acceptance until the first `NativeFocus` or the end of the opening,
 Session consumes new ordinary key presses, including an unbound Escape.

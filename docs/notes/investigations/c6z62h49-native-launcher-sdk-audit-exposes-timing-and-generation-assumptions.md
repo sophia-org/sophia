@@ -191,6 +191,24 @@ cargo test --locked --offline -p sophia-session --lib --features native-session 
   session_lock_route_tests session_question_route_tests
 ```
 
+### No launcher in the profile
+
+The desktop with a bar and no launcher used to accept an opening that no
+component could answer. The guest lost keystrokes for about five seconds
+before the request expired. At `8b8e8fd0c` Session checks the launch plans
+before accepting. It reports `open_refused` with cause `unavailable` and
+leaves the application’s keyboard and repeat state alone. A selected
+launcher can still be starting or restarting. It keeps the original
+bounded wait, including when its executable is missing.
+
+The [keyboard regression](../../../crates/sophia-session/tests/support/component_reconnect/picker_keyboard.rs)
+failed on `70bf517f6`. It checks the repeat due after refusal, then the
+release and the next key pair. The control checks that a configured
+launcher without a first connection still suppresses the repeat and the
+next key pair. Both cases passed in 57 focused Linux tests with the
+pointer extension enabled and again with it disabled. These tests use a
+supplied component selection and exercise the catalog and keyboard route.
+
 ### Linux integration check
 
 On 2026-12-31 the offline `cargo xtask check` on Bean passed at
@@ -276,3 +294,20 @@ Keep this run as a failed logout. A repeat needs to distinguish a missed
 sample from an actual failure to retire a frame. Crunch holds
 `~/dev/tmp-konche/rel/out/162542/console`, SHA-256
 `9e52d5ec13841bc4a99be2eded26c42da305d7b7a02c555aa20c8dfc136b96fa`.
+
+At `70bf517f6` Session checks retirement separately from pixel evidence.
+A normal interactive session can now end cleanly after black samples.
+The count stays zero. A runtime limit alone asks for no pixel proof.
+A run that requests proof and had a window still needs a lit sample over
+the session. With a steady topology it also needs one on a current head.
+Pending cleanup, unretired ownership and failed submissions still fail
+the logout check in either mode.
+
+The original 143 submissions, 142 retirements and 145 export attempts
+are the control in the [Session tests](../../../crates/sophia-session/tests/support/native_session_evidence.rs).
+The 145 attempts count exports, separately from the three pixel reads.
+For desktop acceptance, check the displayed picture independently of
+the exit code. The guest evidence on Crunch is in
+`~/.local/state/sophia/development-evidence/t547-logout-proof-162542`.
+Its corrected manifest `SHA256SUMS-2` has SHA-256
+`0999720019a8e639a3c3890995cdf97e7971c1f95e698bec6487be226c42446b`.
