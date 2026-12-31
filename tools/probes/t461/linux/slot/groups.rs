@@ -42,11 +42,11 @@ pub fn member(group: &str, pid: u32) {
     );
 }
 
-pub fn place(group: &str, wrapper: u32) {
+pub fn place(group: &str, monitor: u32) {
     limits(group, 6, 32 << 20);
     assert_eq!(read(group, "pids.current"), "0");
-    fs::write(format!("{group}/cgroup.procs"), wrapper.to_string()).unwrap();
-    member(group, wrapper);
+    fs::write(format!("{group}/cgroup.procs"), monitor.to_string()).unwrap();
+    member(group, monitor);
     assert_eq!(read(group, "pids.current"), "1");
 }
 pub fn reaped(group: &str) -> (u32, u64) {

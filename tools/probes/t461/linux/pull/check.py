@@ -63,7 +63,7 @@ def verify(log, peers=False):
         take(f"slot authority case={case} peer=live previous=held current={current}")
         take(f"limit launch group=/cg/lab/p{epoch} peer={launch[1]} waited=1 empty=1")
         take(f"pull reader epoch={epoch} reaped=1 frame=1 charge=3936256")
-        # Wrapper, application and libtest thread. No slot writer thread.
+        # Monitor, application and libtest thread. No slot writer thread.
         row = take(f"pull receipt epoch={epoch} peak=[3-6] memory=([0-9]+) empty=1 final=0")
         if not 0 < int(row[1]) <= 32 << 20:
             raise ValueError("launch peak")

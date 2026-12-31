@@ -40,7 +40,7 @@ static void group(const char *path, const char *count, const char *memory)
 int main(int argc, char **argv)
 {
     if (getpid() != 1) return 2;
-    /* Bubblewrap needs a pivotable root. Keep PID 1 across the bind. */
+    /* Move off initramfs without changing PID 1. */
     if (argc != 2 || strcmp(argv[1], "mounted")) {
         execl("/reroot", "/reroot", "/newroot", "/init", "mounted", NULL);
         CHECK(0);

@@ -62,16 +62,15 @@ EOF
     ln -s usr/lib lib
     ln -s lib usr/lib64
     touch etc/ld.so.cache
-    install -m 755 /usr/bin/bwrap usr/bin/bwrap
     chmod 755 usr/bin/sophia-intake owner init "$peer"
-    for exe in owner usr/bin/bwrap "${sdk[@]}"; do
+    for exe in owner "${sdk[@]}"; do
         ldd "./$exe"
     done | awk '{for(i=1;i<=NF;i++)if($i~/^\//) print $i}' | sort -u >"$root/libs"
     while read -r lib; do
         install -m 755 "$lib" "usr/lib/${lib##*/}"
     done <"$root/libs"
     find . -type d -exec chmod 755 {} +
-    sha256sum init reroot usr/bin/sophia-intake owner "$peer" usr/bin/bwrap "${sdk[@]}"
+    sha256sum init reroot usr/bin/sophia-intake owner "$peer" "${sdk[@]}"
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"
