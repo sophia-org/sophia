@@ -326,18 +326,17 @@ exits 2 where no render node is writable, which the gate reports by name: a
 question that was never asked is neither a pass nor a failure, and treating it
 as either is how an unreferenced proof rots.
 
-`cargo xtask check layout` compares normalized audit identities with
-`docs/source-layout-debt.txt`. That file is not an exception list: every entry
-still fails `tools/audit_source_layout.sh`. Exact identities prevent a new
-violation from hiding behind an unchanged numeric count and make retirement
-visible as a reviewed path change.
+`cargo xtask check layout` needs the ripgrep executable (`rg`) on the
+`PATH` visible to `/bin/sh`. An interactive shell function alone cannot
+supply it. The audit checks for inline tests and direct printing in
+production code. A failed search, unexpected diagnostic or interrupted
+audit fails the check.
 
-A size row also carries the count it was admitted at, and growing past it
-fails the gate naming the path, the count and the ceiling together. Shrinking
-is free, so the number is a cap and not a measurement. The gate additionally
-refuses any `error:` line its normalizer cannot read, because the audit's own
-exit status is not decisive here -- it is non-zero whenever any debt stands --
-so an unrecognised failure would otherwise be dropped rather than enforced.
+A completed audit exits 0 when clean or 1 with findings. The gate compares
+each finding with `docs/source-layout-debt.txt`. A new or retired entry
+requires review even if the total count stays the same. A recorded line
+count sets a ceiling. A file can shrink freely, and growing past its
+ceiling fails the check with the path and both counts.
 
 Hardware gates remain explicit because they require a real TTY, DRM ownership,
 and operator authorization. Their argument parsing, evidence verification, and
