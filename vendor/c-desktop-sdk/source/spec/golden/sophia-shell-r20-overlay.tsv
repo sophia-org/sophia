@@ -1,0 +1,91 @@
+# Draft. SP1D rows: connection 41, grant 42, channel 43, topology 5, output 8 generation 3.
+# Bar is allocation 1, popout 2, overlay 3 at 512 by 128. The two-entry popout row equals revision 19.
+SP1D bar	535031445800000029000000000000002a000000000000002b000000000000000500000000000000010000000000000001000000000000000800000000000000030000000000000080070000000000001800000000000000
+SP1D bar popout	535031448800000029000000000000002a000000000000002b000000000000000500000000000000010000000000000001000000000000000800000000000000030000000000000080070000000000001800000000000000020000000000000001000000000000000800000000000000030000000000000054010000000000001801000000000000
+SP1D bar overlay	535031448800000029000000000000002a000000000000002b000000000000000500000000000000010000000000000001000000000000000800000000000000030000000000000080070000000000001800000000000000030000000000000001000000000000000800000000000000030000000000000000020000000000008000000000000000
+SP1D bar popout overlay	53503144b800000029000000000000002a000000000000002b000000000000000500000000000000010000000000000001000000000000000800000000000000030000000000000080070000000000001800000000000000020000000000000001000000000000000800000000000000030000000000000054010000000000001801000000000000030000000000000001000000000000000800000000000000030000000000000000020000000000008000000000000000
+# kind (case or refuse), name, state, input, result
+case	overlay-alone	granted	request 512 by 128, edge 3	AllocationResult 1; SP1D has bar and overlay
+case	overlay-then-popout	granted, overlay shown	popout granted	SP1D has bar, popout, overlay; the overlay moves from the second entry to the third
+case	popout-closes-under-overlay	granted, both shown	popout released	SP1D has bar and overlay; the overlay is the second entry again
+case	read-before-result	granted	SP1D read before the AllocationResult is read	the extra entry is ignored until its result is read
+case	bytes-at-limit	granted	1024 by 256 pixels, 1048576 bytes	AllocationResult 1
+case	refused-overlay-bar-updates	denied by the profile	request, then a bar commit	AllocationResult 2 reason 4; the commit is presented
+case	lifetime-from-last-change	granted, lifetime 5000	picture at 0 ms, new picture at 3000	AllocationResult 4 reason 8 at 8000
+case	bar-commit-does-not-restart	granted, lifetime 5000	picture at 0 ms, commit that changes only the bar at 3000	AllocationResult 4 reason 8 at 5000
+case	identical-bytes-restart	granted, lifetime 5000	picture at 0 ms, commit at 3000 that replaces it with a new resource generation holding identical bytes	AllocationResult 4 reason 8 at 8000
+case	owner-stops	granted, lifetime 5000	client sends nothing after the first picture	AllocationResult 4 reason 8 at 5000; the bar stays shown
+case	first-picture-never-comes	granted, lifetime 5000	granted, no commit	AllocationResult 4 reason 8 at 5000 after the grant
+case	press-through	granted	press and release on an application under the overlay	the application receives both; no Action; the overlay stays
+case	held-press-survives	granted	press held on the bar, overlay opens and closes, release inside	Action kind 1
+case	scroll-through	granted	scroll over an application under the overlay	the application receives it; the overlay stays
+case	drag-through	granted	press on an application under the overlay, move, release	the application receives the whole drag
+case	cursor-through	granted	pointer rests on an application under the overlay	the application's cursor stays
+case	outside-press-on-overlay	granted, both shown	press outside the popout at a point under the overlay	the popout is dismissed and the press consumed; the overlay stays
+case	hover-unchanged	granted, HOVER on a bar target	overlay appears over the still pointer on that target	no PointerHover
+case	launcher-opens	granted, both shown	launcher opens	the popout is withdrawn; the overlay stays, below the launcher
+case	refused-popout-overlay-updates	granted, overlay shown	popout request over the coverage limit, then a bar commit and an overlay commit	AllocationResult 2 reason 2; both commits are presented
+case	bar-allocation-ends	granted	the bar's allocation is invalidated	AllocationResult 4 reason 8 for the overlay
+case	results-by-request-id	granted	popout request 7 and overlay request 8, both granted	each result is matched by allocation_request_id; it has no role
+case	invalidation-by-identity	granted, both shown	overlay lifetime passes	AllocationResult 4 with request id 0 names the overlay's allocation id and generation; the popout stays
+case	release	granted	operation 3, role 4, edge 1 to 4, prior is the live overlay; parent, epoch, anchor, size and margins zero	AllocationResult 3; the bar stays
+case	modify-does-not-restart	granted, lifetime 5000	picture at 0 ms, modify granted at 3000, no new picture	AllocationResult 4 reason 8 at 5000 for the modified allocation
+case	first-picture-restarts	granted at 0 ms, lifetime 5000	first picture presented at 4000	AllocationResult 4 reason 8 at 9000
+case	late-commit-does-not-revive	granted, lifetime 5000	picture queued at 4990, not presented by 5000	AllocationResult 4 reason 8 at 5000; the commit is rejected; the overlay is not shown
+case	popout-under-overlay	granted, both shown	press on a popout target under the overlay	Action kind 1 for the popout target
+case	lock-while-shown	granted	lock, then unlock	AllocationResult 4 reason 8; the bar returns without the overlay
+case	revoked-while-shown	granted	permission revoked	AllocationResult 4 reason 12; the bar and its popout stay
+case	output-lost	granted	output removed	AllocationResult 4 reason 7
+case	revoked-before-first-picture	granted, not presented, loan waiting	permission revoked	AllocationResult 4 reason 12 once; SP1D has no overlay entry; the loan settles as cancelled with ResourceStatus 4 and SP1R, reason 11
+case	revoked-then-late-commit	granted, not presented, then revoked	a commit that names the overlay arrives	CandidateOutcome kind 3 reason 11; no second AllocationResult
+case	revoked-then-old-deadline	granted, not presented, lifetime 5000, revoked at 3000	time passes 5000	nothing more is sent
+case	revoked-without-allocation	no live overlay allocation	permission revoked, then a request	no notice; AllocationResult 2 reason 4 for the request
+case	resource-follows-role	overlay is the second entry, then the third, then the second	the overlay's picture is reused after each release	its resource id stays valid for the overlay and is never valid for the popout
+case	both-withdrawn-retire-popout-first	both shown and both withdrawn by a lock, now unlocked	bar alone unchanged, predecessor is the popout picture; ResourceRetire for the overlay picture after ResourceReleased	Presented; ResourceReleased popout; ResourceReleased overlay; each once
+case	both-withdrawn-retire-overlay-first	both shown and both withdrawn by a lock, now unlocked	bar alone unchanged, predecessor is the overlay picture; ResourceRetire for the popout picture after ResourceReleased	Presented; ResourceReleased overlay; ResourceReleased popout; each once
+case	both-withdrawn-separately	both shown	overlay lifetime passes, then the popout is withdrawn before the next commit	the same bar-only commit is accepted
+case	both-withdrawn-under-lock	both shown, locked	bar-only commit while the cover is installed	CandidateOutcome kind 3 reason 11 with renewed credit; nothing is retired; both pictures stay accepted
+case	both-withdrawn-retry-after-unlock	the commit above was cancelled, then unlock	at 1000 ms, bar-only commit with new ids, now with the other picture as predecessor	Presented; both released once in the new order
+case	cleanup-prolonged-cover	both withdrawn, locked for 10 s	bar-only commit cancelled at receipt time 0, redraws and timers of the client fire throughout	no commit before 1000 ms; then one attempt for each 1000 ms after the last cancellation; releases and loans settle meanwhile
+case	cleanup-one-child	only a popout was shown, locked	bar-only commit cancelled at receipt time 0	the same pacing: next attempt at 1000 ms
+case	cleanup-expired-credit	bar-only commit cancelled at receipt time 0 with a credit of 250 ms	the credit expires at 250 ms	the stream closes; no open before 1000 ms; then one open and one commit with its new credit
+case	cleanup-quiet-unlock	bar-only commit cancelled at receipt time 0, unlock at 400 ms	no motion, no new data, no eligible record	one attempt at 1000 ms; Presented; the retirements follow; the bar shows its old picture until a later commit
+case	cleanup-early-click-no-extension	no extension selected, a popout was shown; bar-only commit cancelled at receipt time 0, unlock at 400 ms	click on a bar target at 500 ms, Action kind 1	one attempt at 500 ms; Presented; no attempt at 1000 ms
+case	cleanup-early-still-pointer	TARGET_POINTER, hover granted; bar-only commit cancelled at receipt time 0, unlock at 400 ms	pointer rests on a HOVER target of the bar, PointerHover(over) read at 410 ms	one attempt at 410 ms; Presented; then one commit with the hovered look
+case	cleanup-early-once	bar-only commit cancelled at receipt time 0, unlock at 400 ms	PointerHover(over), PointerPress and Action kind 1 read before the attempt settles	one attempt, from the first of them
+case	cleanup-early-credit-expired	bar-only commit cancelled at receipt time 0, unlock at 400 ms, credit expired at 250 ms	Action kind 1 read at 500 ms	one open at 500 ms, then one commit with its new credit
+case	cleanup-delayed-lock-end	still locked; cancelled at receipt time 0	PointerHover(none, reason 8) and PointerPressEnd(outcome 3, reason 8) are read after the outcome	no early attempt; next attempt at 1000 ms
+case	cleanup-older-record	cancelled at receipt time 0	Action kind 1 with a lower journal sequence than the FrameOutcome is handled later	no early attempt; next attempt at 1000 ms
+case	cleanup-ineligible-records	cancelled at receipt time 0	PointerDrag, Action kind 2, Action kind 3, or input for a withdrawn child	no early attempt; next attempt at 1000 ms
+case	cleanup-early-cancelled	locked again before the attempt	eligible record at 300 ms, attempt cancelled at 320 ms, another eligible record at 600 ms	no attempt at 600 ms; next attempt at 1320 ms
+case	cleanup-early-allowed-again	the timed attempt at 1320 ms is cancelled at 1340 ms	eligible record at 1500 ms	one early attempt at 1500 ms
+case	cleanup-lost-grant	bar-only commit cancelled at receipt time 0	the grant is revoked or the bar's allocation ends at 500 ms	no attempt and no open at 1000 ms
+case	cleanup-refused-before-admission	both withdrawn	bar-only commit gets FrameRefused	no terminal outcome follows; the credit is neither spent nor renewed; nothing is retired; this timer does not start
+case	both-withdrawn-render-failure	both shown and both withdrawn by a lock, now unlocked	bar-only commit fails in the renderer	CandidateOutcome kind 3 reason 9; nothing is retired; the same retry is accepted
+case	both-withdrawn-loan-held	both shown and both withdrawn by a lock, now unlocked, a loan for either still held	bar-only commit, then the copy finishes	the commit is accepted without waiting; ResourceStatus 4 and SP1R reason 11; the copy is never shown
+case	both-withdrawn-unused-picture	both shown and both withdrawn by a lock, now unlocked, and an accepted popout picture never presented	the sequence above, then ResourceRetire for the unused picture	three ResourceReleased, each once
+case	both-withdrawn-reopen	both pictures released	popout and overlay requests	fresh allocations; SP1D has three entries; full pictures are needed
+refuse	role-4-without-bit	CONTENT_OVERLAY not selected	role 4 request	malformed
+refuse	second-overlay	granted, overlay live	another role 4 request	AllocationResult 2 reason 2
+refuse	extent-1025	granted	1025 by 16	AllocationResult 2 reason 2
+refuse	bytes-one-row-more	granted	1024 by 257 pixels	AllocationResult 2 reason 2
+refuse	does-not-fit	granted	larger than the free area	AllocationResult 2 reason 2; nothing is clipped
+refuse	while-locked	granted	request during a lock	AllocationResult 2 reason 8
+refuse	after-revocation	revoked on this connection	request, also after the profile grants it again	AllocationResult 2 reason 4
+refuse	over-coverage	granted	within its own limits, but the total would pass the coverage limit	AllocationResult 2 reason 2
+refuse	over-resident-bytes	granted	within its own limits, but the total would pass max_resident_bytes	AllocationResult 2 reason 2
+refuse	bar-not-live	granted	parent names a bar allocation that has ended	AllocationResult 2 reason 8
+refuse	release-with-parent	granted	operation 3 with a nonzero parent	malformed
+refuse	release-with-geometry	granted	operation 3 with a nonzero size, anchor or margin	malformed
+refuse	acquire-without-parent	granted	operation 1 with a zero parent	malformed
+refuse	stale-bar-epoch	granted	old parent_presentation_epoch	AllocationResult 2 reason 1
+refuse	nonzero-anchor	granted	role 4 with an anchor rectangle	malformed
+refuse	target-on-overlay	granted	commit with a target whose surface is the overlay	malformed
+refuse	wrong-order	granted, both shown	commit names bar, overlay, popout	malformed
+refuse	both-dropped-by-client	both shown, both allocations live	bar alone, predecessor is one picture	refused as two changes
+refuse	both-dropped-one-withdrawn	both shown, only the overlay withdrawn	bar alone, predecessor is the overlay picture	refused as two changes; bar and popout with that predecessor is accepted
+refuse	both-withdrawn-no-predecessor	both shown and both withdrawn by a lock, now unlocked	bar alone without a predecessor	refused; both pictures stay accepted
+refuse	both-withdrawn-new-bar-picture	both shown and both withdrawn by a lock, now unlocked	bar alone with a new bar picture	refused; both pictures stay accepted
+refuse	both-withdrawn-names-child	both shown and both withdrawn by a lock, now unlocked	bar and one withdrawn child	CandidateOutcome kind 3 reason 11
+refuse	known-entry-wrong-beside-unknown	overlay known, popout result not read yet	SP1D with an unknown popout entry and a wrong size in the overlay entry	the client refuses the record
+refuse	two-changed-pictures	granted, both shown	commit changes the popout and the overlay	refused as at revision 19

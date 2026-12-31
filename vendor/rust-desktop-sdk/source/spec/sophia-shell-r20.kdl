@@ -1,0 +1,282 @@
+// Draft. No host offers revision 20. Not a qualified contract.
+// sophia-shell-allocations.md owns the revision and bits. Text:
+// docs/sophia-shell-r20.md. Untagged integers are little-endian.
+
+// Every row is an exact pair. minimum_revision = maximum_revision = 20.
+profile "sophia-shell-r20" revision=20 base="sophia-shell-pull-popout-v1" {
+    extension "TARGET_POINTER" bit=30 mask=0x40000000
+    extension "CONTENT_OVERLAY" bit=31 mask=0x80000000
+    select required=0x30040781 welcome=0x30040783
+    select required=0x70040781 welcome=0x70040783 extensions="TARGET_POINTER"
+    select required=0xb0040781 welcome=0xb0040783 extensions="CONTENT_OVERLAY"
+    select required=0xf0040781 welcome=0xf0040783 extensions="TARGET_POINTER CONTENT_OVERLAY"
+}
+
+// The first 264 bytes are the "Limits" body of sophia-shell-files-v1.kdl with
+// its normative rules. Two ceilings differ, for every row above.
+body "Limits" revision=20 size=296 prefix="sophia-shell-files-v1 Limits" prefix-size=264 {
+    ceiling "max_candidate_targets" offset=136 max=128
+    ceiling "max_popout_extent_px" offset=196 max=2048
+
+    // Zero unless TARGET_POINTER was selected.
+    field "hover_granted" type="u16" offset=264 max=1
+    field "press_granted" type="u16" offset=266 max=1
+    field "drag_granted" type="u16" offset=268 max=1
+    field "reserved" type="u16" offset=270 value=0
+    // Both are nonzero exactly when drag_granted is 1. drag_axis_steps is the
+    // number of equal parts an axis is divided into: a drag value runs from 0
+    // to drag_axis_steps inclusive. drag_max_rate_millihz is the most drag
+    // values Session sends in a second, in thousandths of a hertz, and is a
+    // multiple of 1000: 60000 is 60 values a second. The final value of a
+    // press is outside the rate. Each is 0 when drag_granted is 0 and within
+    // its range otherwise. The three permissions are independent in Limits.
+    field "drag_axis_steps" type="u32" offset=272 zero-or-min=16 max=4096
+    field "drag_max_rate_millihz" type="u32" offset=276 zero-or-min=1000 max=240000 multiple-of=1000
+
+    // Zero unless CONTENT_OVERLAY was selected. max_overlays is the initial
+    // grant. When it is 0 the other three are 0. When it is 1 they are within
+    // the bounds below. The profile's default lifetime is 5000.
+    field "max_overlays" type="u32" offset=280 max=1
+    field "max_overlay_extent_px" type="u32" offset=284 zero-or-min=1 max=1024
+    field "max_overlay_bytes" type="u32" offset=288 zero-or-min=1 max=1048576
+    field "overlay_lifetime_ms" type="u32" offset=292 zero-or-min=1000 max=10000
+}
+
+// The scene inside FrameCommit, for every row above. Earlier revisions keep 64.
+// Offset 68 is in the neutral Candidate value, which omits the transaction.
+extend "FrameCommit.scene" field="target_count" type="u16" offset=68 max=128
+
+// ---------------------------------------------------------------------------
+// CONTENT_OVERLAY (t537). Exists only when the bit was selected.
+// The bodies keep their revision 19 sizes and offsets. Role 4 is an overlay.
+extend "AllocationRequest" field="role" value=4 {
+    operations 1 2 {
+        parent "bar" presentation-epoch="nonzero"
+        nonzero "desired_width" "desired_height"
+        zero "anchor_x" "anchor_y" "anchor_width" "anchor_height"
+    }
+    // As for every role: prior is the live overlay, everything else is zero.
+    operations 3 {
+        nonzero "prior_id" "prior_generation"
+        zero "parent_id" "parent_generation" "parent_presentation_epoch" "anchor_x" "anchor_y" "anchor_width" "anchor_height" "desired_width" "desired_height" "margin_top" "margin_right" "margin_bottom" "margin_left"
+    }
+}
+// AllocationResult has no role. Match allocation_request_id, or for status 4
+// the live allocation id and generation. For a granted overlay
+// acknowledged_anchor and allowed_reservation_extent are zero.
+extend "ContentSurface" field="role" value=4 {
+    field-value "parent_surface_index" value=0
+    zero "reservation_extent" "anchor_x" "anchor_y" "anchor_width" "anchor_height"
+    targets max=0
+}
+// Entries are matched by allocation id and generation. With two entries the
+// second is the popout or the overlay.
+discovery "SP1D" offset=40 entry-size=48 min=1 max=3 order="bar popout? overlay?" match="allocation allocation-generation"
+scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 retire-max=1 parent="bar" {
+    // The only scene that may drop two pictures. Session must already have
+    // withdrawn both. The other picture needs a ResourceRetire after the
+    // predecessor's ResourceReleased.
+    reconcile surfaces="bar" bar-picture="unchanged" dropped="popout overlay" when="both withdrawn by Session" predecessor="popout | overlay" required=#true
+    // Client pacing for a cleanup of one or both withdrawn children, counted
+    // from receipt of CandidateOutcome kind 3, reason 11.
+    retry-after-cancel milliseconds=1000 clock="monotonic" attempts-per-timer=1 {
+        // A scheduling hint, never proof of unlock. Only a record journaled
+        // after the cancelling FrameOutcome, for a live target on the same bar.
+        early "PointerHover over" "PointerPress" "PointerSteps" "Action 1" "Action 4" max=1
+        early-cancelled wait-milliseconds=1000 early=#false
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TARGET_POINTER (t535). Everything below exists only when the bit was
+// selected. The allocation owner assigned the kind numbers below.
+// Decision: docs/notes/decisions/s41omo34-*.md.
+
+// The reserved u32 at offset 44 of a ContentTarget row becomes pointer_flags.
+// It is zero unless TARGET_POINTER was selected. A set flag whose permission
+// is denied in Limits makes the commit malformed; it is never ignored.
+//   HOVER needs hover_granted. PRESS and both STEPS flags need press_granted.
+//   Both DRAG flags need drag_granted and PRESS.
+//   A row with a DRAG flag is a drag target: it receives no Action of any
+//   kind, 4 included, and its action_id stays nonzero and unused. A row sets
+//   STEPS or DRAG, not both.
+flags "ContentTarget.pointer_flags" type="u32" offset=44 allowed=0x0000003f {
+    flag "HOVER" bit=0
+    flag "PRESS" bit=1
+    flag "STEPS_VERTICAL" bit=2
+    flag "STEPS_HORIZONTAL" bit=3
+    flag "DRAG_X" bit=4
+    flag "DRAG_Y" bit=5
+}
+
+// At revision 20 with TARGET_POINTER and press_granted=1, Action.kind may
+// also be 4, SecondaryActivation: a release of the secondary button inside a
+// target with PRESS that is not a drag target. Fields and ActionAck as for kind 1. No press record
+// precedes it. Action stays event 37, and ContentTarget.action_kind stays 1.
+extend "Action" field="kind" max=4
+
+event "PointerHover" kind=60
+event "PointerPress" kind=61
+event "PointerPressEnd" kind=62
+event "PointerDrag" kind=63
+event "PointerSteps" kind=64
+candidate "PointerAck" kind=283
+
+// event_id comes from the counter that Action uses, so one order covers all.
+// reason, wherever it appears: 0 none, 1 pointer left, 2 target or surface
+// replaced, moved or withdrawn, 3 transient opened or its dismissal issued,
+// 4 launcher took focus, 5 application or WM gesture took the pointer,
+// 6 output policy, topology, WM policy, seat, VT or input saturation,
+// 7 output or device lost, 8 lock, or the question Session asks before it
+// ends.
+
+// state 1 Over: every identity field nonzero, reason=0. state 2 None: the
+// fields from output_id to action_id are all zero and reason says why.
+// sequence counts PointerHover records from 1, in the order sent.
+// The client's hover state is the last PointerHover it received and nothing
+// else. With "outstanding" meaning sent and not yet acknowledged:
+//   over after motion or a presented change is sent only when none is
+//     outstanding; a newer value replaces the one waiting in Session;
+//   over required before a PointerPress, a PointerSteps, an Action of kind 4
+//     or an Action of kind 1 with no press is sent when at most one is
+//     outstanding, else the input is refused before admission;
+//   a press on a HOVER target is admitted only when at most two are
+//     outstanding after that;
+//   over required before the PointerPressEnd of a release inside is sent
+//     from a place reserved at admission;
+//   none is always sent when the last one sent said over.
+// A change that could not be sent is worked out again, without motion, on
+// ack progress, at unlock and when a press ends.
+// So at most five are outstanding. A repaint that keeps the target's id,
+// generation and bounds sends none.
+body "PointerHover" size=128 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "output_id" type="u64" offset=24
+    field "output_generation" type="u64" offset=32
+    field "candidate_generation" type="u64" offset=40
+    field "presentation_epoch" type="u64" offset=48
+    field "interaction_generation" type="u64" offset=56
+    field "allocation_id" type="u64" offset=64
+    field "allocation_generation" type="u64" offset=72
+    field "target_id" type="u64" offset=80
+    field "target_generation" type="u64" offset=88
+    field "action_id" type="u64" offset=96
+    field "event_id" type="u64" offset=104 nonzero=#true
+    field "state" type="u16" offset=112 min=1 max=2
+    field "reason" type="u16" offset=114 max=8
+    field "reserved" type="u32" offset=116 value=0
+    field "sequence" type="u64" offset=120 nonzero=#true
+}
+
+// The primary button went down on a target with PRESS. press_id is nonzero
+// and rises within the connection. It needs no acknowledgement and takes no
+// place in the action ledger. Exactly one PointerPressEnd follows.
+body "PointerPress" size=128 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "output_id" type="u64" offset=24 nonzero=#true
+    field "output_generation" type="u64" offset=32 nonzero=#true
+    field "candidate_generation" type="u64" offset=40 nonzero=#true
+    field "presentation_epoch" type="u64" offset=48 nonzero=#true
+    field "interaction_generation" type="u64" offset=56 nonzero=#true
+    field "allocation_id" type="u64" offset=64 nonzero=#true
+    field "allocation_generation" type="u64" offset=72 nonzero=#true
+    field "target_id" type="u64" offset=80 nonzero=#true
+    field "target_generation" type="u64" offset=88 nonzero=#true
+    field "action_id" type="u64" offset=96 nonzero=#true
+    field "event_id" type="u64" offset=104 nonzero=#true
+    field "press_id" type="u64" offset=112 nonzero=#true
+    field "reserved" type="u64" offset=120 value=0
+}
+
+// outcome 1 released inside the target, 2 released outside it, 3 cancelled.
+// It does not change the client's hover state. Before outcome 1 on a HOVER
+// target Session sends the PointerHover that names it, if the last one sent
+// does not.
+// reason is 0 unless outcome=3. No acknowledgement. After outcome 1 on a
+// target that is not a drag target, one Action of kind 1 follows, and its
+// acknowledgement deadline starts at this record.
+body "PointerPressEnd" size=48 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "event_id" type="u64" offset=24 nonzero=#true
+    field "press_id" type="u64" offset=32 nonzero=#true
+    field "outcome" type="u16" offset=40 min=1 max=3
+    field "reason" type="u16" offset=42 max=8
+    field "reserved" type="u32" offset=44 value=0
+}
+
+// A value for the press named by press_id, on a drag target. x and y run from
+// 0 to Limits.drag_axis_steps, clamped at the ends; an axis the target did
+// not declare is 0. final is 1 on the last value of a press, which Session
+// sends before the PointerPressEnd, outside the rate, from a place reserved
+// when the press was admitted. sequence counts PointerDrag records from 1.
+// At most one ordinary PointerDrag is outstanding and a newer value replaces
+// the one waiting. A press on a drag target is admitted only when no
+// PointerDrag is outstanding, so at most two ever are.
+body "PointerDrag" size=64 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "event_id" type="u64" offset=24 nonzero=#true
+    field "press_id" type="u64" offset=32 nonzero=#true
+    field "x" type="u32" offset=40 max=4096
+    field "y" type="u32" offset=44 max=4096
+    field "final" type="u16" offset=48 max=1
+    field "reserved" type="u16" offset=50 value=0
+    field "reserved_tail" type="u32" offset=52 value=0
+    field "sequence" type="u64" offset=56 nonzero=#true
+}
+
+// Whole wheel steps over a target with a STEPS flag. Each count is from -16
+// to 16 and they are not both zero. A count is zero for an axis the target
+// did not declare. Positive is down or right. sequence counts PointerSteps
+// records from 1. At most one is outstanding; movement meanwhile stays in a
+// count bounded at 16 that belongs to that target and presentation. The
+// count is discarded when the pointer leaves the target, when the target
+// changes and on every end reason; it is never sent for another target or
+// after an unlock.
+// WheelSteps, kind 59, and IndicatorStep, kind 282, keep their meaning for
+// indicators at revisions 10 and 14.
+body "PointerSteps" size=128 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "output_id" type="u64" offset=24 nonzero=#true
+    field "output_generation" type="u64" offset=32 nonzero=#true
+    field "candidate_generation" type="u64" offset=40 nonzero=#true
+    field "presentation_epoch" type="u64" offset=48 nonzero=#true
+    field "interaction_generation" type="u64" offset=56 nonzero=#true
+    field "allocation_id" type="u64" offset=64 nonzero=#true
+    field "allocation_generation" type="u64" offset=72 nonzero=#true
+    field "target_id" type="u64" offset=80 nonzero=#true
+    field "target_generation" type="u64" offset=88 nonzero=#true
+    field "action_id" type="u64" offset=96 nonzero=#true
+    field "event_id" type="u64" offset=104 nonzero=#true
+    field "steps_vertical" type="i16" offset=112 min=-16 max=16
+    field "steps_horizontal" type="i16" offset=114 min=-16 max=16
+    field "reserved" type="u32" offset=116 value=0
+    field "sequence" type="u64" offset=120 nonzero=#true
+}
+
+// kind 1 PointerHover, 2 PointerDrag, 3 PointerSteps. Acknowledges every
+// record of that kind with a sequence up to and including the one named.
+// Session keeps two numbers for each kind, the highest sent and the highest
+// acknowledged, and nothing else. A sequence at or below the highest
+// acknowledged is a late or repeated ack and is accepted with no effect.
+// One above the highest sent is fatal, and so is a wrong grant. Sequences
+// belong to the connection, are never 0 and never wrap. No ack is needed to
+// lock, withdraw or revoke.
+body "PointerAck" size=40 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "sequence" type="u64" offset=24 nonzero=#true
+    field "kind" type="u16" offset=32 min=1 max=3
+    field "reserved" type="u16" offset=34 value=0
+    field "reserved_tail" type="u32" offset=36 value=0
+}

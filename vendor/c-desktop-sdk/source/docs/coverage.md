@@ -684,3 +684,11 @@ receipt before reuse. Ordinary single-surface clients keep their limits.
 
 Run `make check-panel-pair` for the private [C adapter](../src/st1/README.md).
 The caller supplies the authenticated connection, allocations and journal.
+
+## Shell revision 20, not supported
+
+The [revision 20 draft](../spec/sophia-shell-r20.md), its
+[layout](../spec/sophia-shell-r20.kdl) and its golden tables
+`spec/golden/sophia-shell-r20-*.tsv` are pinned copies only. This SDK has no
+codec or client for them and never offers revision 20. No Sophia host
+accepts it either.
