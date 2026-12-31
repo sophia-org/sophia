@@ -1,4 +1,4 @@
-"""Actual Python/bubblewrap startup with a private root, never host root/PAM."""
+"""Actual Python and namespace startup with a private root, never host root/PAM."""
 import hashlib
 import json
 import os
@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from development_seat_namespace import namespace
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "development_seat"
@@ -35,7 +36,7 @@ class Bootstrap(unittest.TestCase):
                              "startup must ignore unchecked source-adjacent bytecode")
 
     def test_real_bootstrap_verifies_before_importing_any_bundle_code(self):
-        # bwrap maps only this unprivileged UID to namespace root. /etc and /
+        # The runner maps only this unprivileged UID to namespace root. /etc and /
         # are fresh private tmpfs mounts; no installed authority is invoked.
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -51,18 +52,12 @@ class Bootstrap(unittest.TestCase):
                 for p in bundle.iterdir()]}
             settings = root / "launch.json"
             settings.write_text(json.dumps(config))
-            argv = ["bwrap", "--unshare-all", "--uid", "0", "--gid", "0", "--die-with-parent",
-                    "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
-                    "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
-                    "--dev", "/dev", "--proc", "/proc", "--dir", "/etc",
-                    "--dir", "/etc/sophia-development", "--ro-bind", str(settings),
-                    "/etc/sophia-development/launch.json", "--ro-bind", str(bundle), "/bundle",
-                    "--clearenv", "--setenv", "LANG", "C.UTF-8", "--chdir", "/"]
-            if Path("/nix/store").is_dir():
-                argv += ["--ro-bind", "/nix/store", "/nix/store"]
-            argv += ["--", sys.executable, *bootstrap.PYTHON_FLAGS, "/bundle/bootstrap.py", "owner"]
+            argv = [*namespace(root=True), "--dir", "/etc/sophia-development",
+                    "--ro", str(settings), "/etc/sophia-development/launch.json",
+                    "--ro", str(bundle), "/bundle", "--", sys.executable,
+                    *bootstrap.PYTHON_FLAGS, "/bundle/bootstrap.py", "owner"]
             def run(reason=None):
-                result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True,
+                result = subprocess.run(argv, env={"LANG": "C.UTF-8"}, stdin=subprocess.DEVNULL, capture_output=True,
                                         text=True, timeout=10)
                 if reason is None:
                     self.assertEqual(result.returncode, 0, result.stderr)

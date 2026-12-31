@@ -51,7 +51,7 @@ int development_socket_filter(void)
 {
     /* Kernel socket arguments are ints; inspecting their low 32 bits matches
      * their syscall conversion. No architecture switch or x32 bypass. Nested
-     * bubblewrap may create stricter namespaces, but cannot enter other ones.
+     * roles can create stricter namespaces but cannot enter other ones.
      * clone3 gets ENOSYS so libc can use clone, as tested by a real child. */
     struct sock_filter insns[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),

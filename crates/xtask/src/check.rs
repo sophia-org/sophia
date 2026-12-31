@@ -129,7 +129,6 @@ fn all(repo: &Path) -> Result<Vec<String>, String> {
         "operator_hold_test.py",
         "x11_application_test.py",
         "development_session_login_test.py",
-        "development_seat_*_test.py",
     ] {
         command(
             repo,
@@ -145,6 +144,25 @@ fn all(repo: &Path) -> Result<Vec<String>, String> {
                 pattern,
             ],
         )?;
+    }
+    let xtask = std::env::current_exe().map_err(|error| error.to_string())?;
+    let seat = Command::new("python3")
+        .current_dir(repo)
+        .env("SOPHIA_XTASK", xtask)
+        .args([
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tools/tests",
+            "-p",
+            "development_seat_*_test.py",
+        ])
+        .status()
+        .map_err(|error| format!("development seat checks: {error}"))?;
+    if !seat.success() {
+        return Err(format!("development seat checks exited with {seat}"));
     }
     present_cpu(repo)?;
     let mut report = vec![archives(repo)?];

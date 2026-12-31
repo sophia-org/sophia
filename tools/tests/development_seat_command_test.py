@@ -25,23 +25,20 @@ class Commands(unittest.TestCase):
         devices = {"nodes": [{"node": "/dev/dri/card1"}, {"node": "/dev/dri/renderD129"}]}
         argv = sandbox.command(config, Path("/var/lib/sophia-development/runs/fixture"), row,
                                devices, 9, nix_store=True)
+        self.assertEqual(argv[:8], [config["tools"]["drop"]["path"], "1200", "1200",
+                                    "/var/lib/sophia-development/runs/fixture", config["bundle"],
+                                    "/dev/dri/card1", "/dev/dri/renderD129", "store"])
         last = argv.index("--")
-        self.assertEqual(argv[last + 1:last + 5],
-                         [config["tools"]["drop"]["path"], "1200", "1200", "--"])
+        self.assertEqual(argv[8:last], [f"{k}={v}" for k, v in sandbox.environment(config, row).items()])
         self.assertNotIn(config["tools"]["sophia"]["path"], argv)
-        self.assertEqual(argv[last + 5:], [config["tools"]["python"]["path"], "-I", "-B", "-S",
+        self.assertEqual(argv[last + 1:], [config["tools"]["python"]["path"], "-I", "-B", "-S",
                                          "-X", "pycache_prefix=/dev/null",
                                          config["bundle"] + "/bootstrap.py", "audit", "9"])
-        for flag in ("--unshare-pid", "--unshare-ipc", "--unshare-uts", "--clearenv", "--new-session"):
-            self.assertIn(flag, argv)
-        self.assertNotIn("--unshare-user", argv)
-        self.assertNotIn("--unshare-net", argv)
-        bound = [(argv[i+1], argv[i+2]) for i, item in enumerate(argv) if item == "--dev-bind"]
-        self.assertEqual(bound, [("/dev/dri/card1", "/dev/dri/card1"),
-                                 ("/dev/dri/renderD129", "/dev/dri/renderD129")])
-        ro = [(argv[i+1], argv[i+2]) for i, item in enumerate(argv) if item == "--ro-bind"]
-        self.assertIn(("/run/dbus/system_bus_socket", "/run/dbus/system_bus_socket"), ro)
-        self.assertNotIn(("/", "/"), ro)
+        self.assertEqual(sandbox.command(config, Path("/run/test"), row, devices, 9,
+                                         nix_store=False)[7], "no-store")
+        with self.assertRaises(ValueError):
+            sandbox.command(config, Path("/run/test"), row, {"nodes": devices["nodes"] * 2},
+                            9, nix_store=True)
 
     def test_session_is_inputless_bounded_and_never_inherits_desktop_environment(self):
         config = fixture_config()
@@ -55,7 +52,10 @@ class Commands(unittest.TestCase):
         self.assertIn("--no-input", command)
         self.assertIn("--development-seat=seat-sophia-dev", command)
         self.assertIn("--max-runtime-ms=300000", command)
-        self.assertIn("--bubblewrap=" + config["tools"]["nested_bubblewrap"]["path"], command)
+        self.assertEqual(command, [config["tools"]["sophia"]["path"], "session",
+                                   "--native-scanout", "--no-input",
+                                   "--development-seat=seat-sophia-dev", "--max-runtime-ms=300000",
+                                   "--desktop-profile=" + config["profile"]])
 
     def test_service_has_an_independent_hard_bound_and_parent_death_edge(self):
         config = fixture_config()
