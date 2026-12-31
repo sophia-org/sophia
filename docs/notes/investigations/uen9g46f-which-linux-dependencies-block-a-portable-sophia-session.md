@@ -2328,3 +2328,36 @@ and `50f09d0d2c8892ef70b82c3efda19b3312fc8ec824fdebfa65f1f78cde8bda0c`.
 The [installed check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
 still needs rollback. This single display run cannot establish the
 two-output lock, hotplug or per-output bar results.
+
+## Rollback and guest teardown on Crunch
+
+On 2026-12-31 niltempus rolled back from `niltempus-2e57c3b729ff51fb59a3`
+to `niltempus-1bd464f84e2aad54240b` and returned. The older release
+uses Bubblewrap. The native release does not. Both transitions waited for
+the preceding login group to disappear. Both logouts returned zero.
+The bar, launcher, sound, lock and unlock worked after each selection.
+The operator did not have to recover from a failed login. There is no
+capture after the return or direct record of the final resource counters.
+
+The original guest 140640 had a teardown failure. Session reported
+`app_groups=0` and exited zero, but the guest still counted six tasks
+after two seconds. Its init failed at lines 71 and 93. The original
+verdict missed those failures. In a disposable repeat on the same release,
+the remaining tasks belonged to the guest script. Stopping its background
+loops let init observe `populated 0` and power down cleanly. The guest
+also showed an xterm process and its shell in the session group, both gone
+after logout. The earlier two-task result has no equivalent rerun.
+
+The records are under `~/.local/state/sophia/development-evidence/` on
+Crunch. The SHA-256 digests identify each directory's `SHA256SUMS` file.
+
+| Record | Digest |
+| --- | --- |
+| `t547-rollback-20261231` | `97315d0860c221966abb9438de2caa2126f72dfad3e26660cba2e9e62831c702` |
+| `t547-guest-teardown` | `d53f4e6a1dfba981b94483c1a01fac3a439a01aa919f3991ccadb5e64ee4933f` |
+
+[t547](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
+remains open. These records do not show isolation after a refused
+application launch. Repeat affected checks with the Konche launcher on
+the signed release candidate. Preserve the installed and guest results
+separately.

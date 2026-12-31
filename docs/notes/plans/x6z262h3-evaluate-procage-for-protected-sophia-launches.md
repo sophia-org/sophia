@@ -226,7 +226,9 @@ native namespace launcher. Identify the release, Sophia binary, SDK
 pins, root profile and previous working release. Check the guest image
 and runtime closure for an external launcher. The
 [guest and first login](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#first-native-login-on-crunch)
-cover different parts of this test.
+cover different parts of this test. The
+[rollback and teardown record](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#rollback-and-guest-teardown-on-crunch)
+separates the installed results from the corrected guest check.
 
 Exit requires the packaged login on hardware. Confirm the window manager,
 bar, launcher and granted providers start. Check an application and its
