@@ -418,3 +418,25 @@ fn a_lock_cancels_a_dismissal_its_owner_has_not_answered() {
         .unwrap();
     expect_lost(&mut h, key, &mut peer, &child);
 }
+
+#[test]
+fn an_opening_launcher_ends_an_open_popout_without_waiting_for_its_owner() {
+    let mut h = Harness::new();
+    let (key, mut peer, child) = open_popout(&mut h);
+    let (_launcher, _launcher_peer, _focus) =
+        super::coordination::present_launcher(&mut h, &[output()]);
+    h.service();
+    let left = h
+        .owner
+        .with_service(key, |_, t| t.content_allocation_snapshots())
+        .unwrap();
+    assert!(
+        left.iter().all(|allocation| allocation.role != 2),
+        "the popout is still allocated: {left:?}"
+    );
+    expect_lost(&mut h, key, &mut peer, &child);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+}

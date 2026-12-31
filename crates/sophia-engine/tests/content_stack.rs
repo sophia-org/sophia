@@ -171,6 +171,31 @@ fn outside_press_dismisses_the_top_popout_without_activating_a_lower_component()
 }
 
 #[test]
+fn a_press_on_a_component_above_a_popout_dismisses_it_and_activates_nothing() {
+    let mut bar = component(1, 0);
+    bar.popouts.push(sophia_engine::PresentedContentPopout {
+        allocation: bar.allocations[0].0,
+        parent: ContentAllocationId {
+            id: 9,
+            generation: 1,
+        },
+        surface_index: 1,
+    });
+    let grant = bar.grant;
+    let stack = [bar, component(2, 200)];
+    let mut state = ContentCaptureState::default();
+    let press = pointer(&mut state, &stack, 250.0, true);
+    assert!(
+        matches!(&press, Outcome::OutsideDismiss(dismissal) if dismissal.grant == grant),
+        "{press:?}"
+    );
+    assert_eq!(
+        pointer(&mut state, &stack[1..], 250.0, false),
+        Outcome::Consumed
+    );
+}
+
+#[test]
 fn overlapping_components_select_topmost_not_numeric_epoch_or_target_id() {
     let stack = [component(100, 0), component(2, 20)];
     let mut state = ContentCaptureState::default();
