@@ -49,7 +49,7 @@ body "Limits" revision=22 size=328 prefix="sophia-shell-r21 Limits" prefix-size=
 // now), status 2 reason 1; 3 Bound, output absent from Outputs, reason 7;
 // 4 Bound, output row None, reason 2; 5 Bound, another output or output
 // generation, reason 1; 6 ordinary rules. A binding stops being Bound for
-// this order when its input is revoked.
+// this order when its row is published as Retiring.
 body "AllocationRequest" revision=22 size=144 prefix="sophia-shell-r21 AllocationRequest" prefix-size=136 proposed=#true {
     field "binding_generation" type="u64" offset=136 nonzero=#true
 }
