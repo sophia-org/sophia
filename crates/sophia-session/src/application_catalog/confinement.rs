@@ -27,7 +27,6 @@ pub struct ApplicationConfinement<'a> {
 #[derive(Clone, Copy)]
 struct Target<'a> {
     applications: &'a BTreeMap<String, u32>,
-    bubblewrap: &'a Path,
     cookie_file: &'a Path,
     display_number: Option<u32>,
     group_directory: GroupDirectory,
@@ -37,7 +36,6 @@ impl<'a> ApplicationConfinement<'a> {
     #[cfg(feature = "native-session")]
     pub(crate) fn new(
         applications: &'a BTreeMap<String, u32>,
-        bubblewrap: &'a Path,
         cookie_file: &'a Path,
         display_number: Option<u32>,
         group_directory: GroupDirectory,
@@ -45,7 +43,6 @@ impl<'a> ApplicationConfinement<'a> {
         Self {
             target: (!applications.is_empty()).then_some(Target {
                 applications,
-                bubblewrap,
                 cookie_file,
                 display_number,
                 group_directory,
@@ -62,7 +59,7 @@ impl<'a> ApplicationConfinement<'a> {
     /// `Some(Err)` for a mapped one that cannot be confined: the caller fails
     /// the launch and must not spawn it any other way.
     ///
-    /// The command is the runtime's confined Bubblewrap command with this
+    /// The command is the runtime's confined application command with this
     /// Session's process group and stdio. No host endpoint, environment or
     /// working directory is added: the sandbox has its own.
     pub(crate) fn command(
@@ -86,7 +83,6 @@ impl<'a> ApplicationConfinement<'a> {
             let launch = sophia_runtime::ConfinedXApplicationLaunch {
                 executable: executable.to_path_buf(),
                 args: arguments.iter().map(OsString::from).collect(),
-                bubblewrap: target.bubblewrap.to_path_buf(),
                 group_directory: (target.group_directory)(display_number, group)?,
                 cookie_file: target.cookie_file.to_path_buf(),
                 display_number,

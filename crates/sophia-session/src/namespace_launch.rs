@@ -479,7 +479,7 @@ impl PendingNamespaceClient {
     }
 
     /// Call after the shared coordinator's owner turn. Pending work never waits
-    /// for filesystem access, Factotum or Bubblewrap on this thread.
+    /// for filesystem access, Factotum or namespace setup on this thread.
     pub fn poll(
         &mut self,
         launches: &mut LaunchCoordinator,
@@ -844,7 +844,7 @@ impl RunningNamespaceClient {
             service.stop();
         }
     }
-    /// The supervised process (Bubblewrap monitor for a protected launch).
+    /// The supervised process, which is the monitor for a protected launch.
     /// Keep this distinct from the actual peer identity used for admission.
     pub fn process_id(&self) -> Option<u32> {
         self.supervisor

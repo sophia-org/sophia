@@ -325,7 +325,7 @@ impl ProcessSupervisor {
         self.child.as_ref().map(|child| child.peer_pid)
     }
 
-    /// Capture the peer identity before authorization. Bubblewrap reaps its
+    /// Capture the peer identity before authorization. The monitor reaps its
     /// own child, so check the parent relationship after opening the pidfd.
     #[cfg(target_os = "linux")]
     pub(crate) fn peer_pidfd(&self) -> std::io::Result<Option<std::os::fd::OwnedFd>> {

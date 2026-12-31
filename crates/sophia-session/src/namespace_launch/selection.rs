@@ -152,7 +152,6 @@ pub struct RecipeLaunchTarget {
         sophia_runtime::service_files::ServiceGrant,
     )>,
     pub portal: (ApprovedEndpoint, Arc<PortalObjectRecipient>),
-    pub bubblewrap: PathBuf,
     pub host_control: Option<PathBuf>,
     pub host_inspection: Option<PathBuf>,
 }
@@ -209,12 +208,9 @@ impl ResolvedApplicationLaunch {
 }
 
 impl RecipeLaunchTarget {
-    fn contained(&self) -> Result<ProtectionDomainSpec, String> {
-        Ok(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
-                .map_err(|e| e.to_string())?
-                .bubblewrap_path(&self.bubblewrap),
-        )
+    fn contained() -> Result<ProtectionDomainSpec, String> {
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
+            .map_err(|e| e.to_string())
     }
 
     pub fn resolve(
@@ -342,7 +338,7 @@ impl RecipeLaunchTarget {
                 {
                     return Err("observer service owner mismatch".into());
                 }
-                launch = launch.protection_domain(self.contained()?);
+                launch = launch.protection_domain(Self::contained()?);
                 approved.insert("inspection".into(), endpoint.clone());
                 services.inspection = Some((endpoint.service.clone(), owner.clone()));
             }
@@ -361,7 +357,7 @@ impl RecipeLaunchTarget {
                 {
                     return Err("native window owner mismatch".into());
                 }
-                launch = launch.protection_domain(self.contained()?);
+                launch = launch.protection_domain(Self::contained()?);
                 approved.insert("application".into(), endpoint.clone());
                 let windows = ApplicationWindows {
                     #[cfg(target_os = "linux")]

@@ -91,10 +91,6 @@ fn host_only_client() {
 
 #[test]
 fn confined_cookie_lookup_reaches_the_group_frontend() {
-    assert!(
-        std::path::Path::new("/usr/bin/bwrap").exists(),
-        "this joined confinement test requires bubblewrap"
-    );
     assert_ne!(
         rustix::system::uname().nodename().to_bytes(),
         sophia_runtime::PROTECTION_DOMAIN_HOSTNAME.as_bytes(),
@@ -200,7 +196,6 @@ fn confined_cookie_lookup_reaches_the_group_frontend() {
             ]
             .map(Into::into)
             .into(),
-            bubblewrap: "/usr/bin/bwrap".into(),
             group_directory: group.clone(),
             cookie_file: path.into(),
             display_number: display,

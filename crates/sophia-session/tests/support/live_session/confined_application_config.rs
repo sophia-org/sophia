@@ -1,8 +1,7 @@
 //! Confined application mapping: parsing, startup refusal, command selection
 //! on every Session launch path, and the group socket preparation that comes
 //! before any of them. Nothing here starts a session; the only processes
-//! spawned are `/usr/bin/true` on the host path, and real Bubblewrap is only
-//! asked for its version when present.
+//! spawned are `/usr/bin/true` on the host path.
 use super::*;
 use std::collections::BTreeMap;
 use std::os::unix::fs::DirBuilderExt as _;
@@ -218,10 +217,6 @@ fn mapping() -> BTreeMap<String, u32> {
     BTreeMap::from([("browser".to_owned(), 7)])
 }
 
-fn bubblewrap() -> &'static Path {
-    Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH)
-}
-
 #[test]
 fn only_a_mapped_application_gets_the_confined_command() {
     let fixture = GroupFixture::new("select");
@@ -229,7 +224,6 @@ fn only_a_mapped_application_gets_the_confined_command() {
     let map = mapping();
     let confinement = crate::application_catalog::ApplicationConfinement::new(
         &map,
-        bubblewrap(),
         &fixture.cookie,
         Some(DISPLAY),
         fixture_group,
@@ -251,44 +245,26 @@ fn only_a_mapped_application_gets_the_confined_command() {
         confinement.command("browser", true_path, &[], Some(Path::new("/"))),
         Some(Err(_))
     ));
-    assert!(
-        bubblewrap().is_file(),
-        "confined command selection requires Bubblewrap"
-    );
     let command = confinement
         .command("browser", true_path, &["--fixture".to_owned()], None)
         .unwrap()
         .unwrap();
-    assert_eq!(command.get_program(), bubblewrap());
-    // Nothing from the host launch path: no DISPLAY, XAUTHORITY, control or
-    // inspection socket set on Bubblewrap, and no host working directory.
-    assert_eq!(command.get_envs().count(), 0);
-    assert_eq!(command.get_current_dir(), None);
-    let argv = command
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    let group = fixture.group.to_string_lossy().into_owned();
+    assert_eq!(command.get_program(), true_path);
+    assert!(command.get_args().eq(["--fixture"]));
+    let vars = command
+        .get_envs()
+        .map(|(key, value)| (key.to_str().unwrap(), value.unwrap().to_str().unwrap()))
+        .collect::<BTreeMap<_, _>>();
     let display = format!(":{DISPLAY}");
-    for window in [
-        [
-            "--ro-bind",
-            group.as_str(),
-            sophia_runtime::CONFINED_X_SOCKET_DIRECTORY,
-        ],
-        ["--setenv", "DISPLAY", display.as_str()],
-        [
-            "--setenv",
-            "XAUTHORITY",
-            sophia_runtime::CONFINED_X_AUTHORITY_FILE,
-        ],
-    ] {
-        assert!(
-            argv.windows(3).any(|w| w == &window[..]),
-            "missing {window:?} in {argv:?}"
-        );
-    }
-    assert_eq!(argv.last().map(String::as_str), Some("--fixture"));
+    assert_eq!(
+        vars,
+        BTreeMap::from([
+            ("DISPLAY", display.as_str()),
+            ("PATH", "/usr/bin"),
+            ("PWD", "/"),
+            ("XAUTHORITY", sophia_runtime::CONFINED_X_AUTHORITY_FILE),
+        ])
+    );
 }
 
 #[test]
@@ -298,14 +274,12 @@ fn a_mapped_application_that_cannot_be_confined_never_launches_on_the_host() {
     for confinement in [
         crate::application_catalog::ApplicationConfinement::new(
             &map,
-            bubblewrap(),
             &fixture.cookie,
             Some(DISPLAY),
             unresolvable_group,
         ),
         crate::application_catalog::ApplicationConfinement::new(
             &map,
-            bubblewrap(),
             &fixture.cookie,
             None,
             fixture_group,

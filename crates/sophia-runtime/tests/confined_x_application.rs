@@ -1,10 +1,8 @@
 //! Device-free controls for the confined X application command.
 //!
-//! Validation is checked without spawning anything. With Bubblewrap present,
-//! the command is run for real against this test binary as the application:
-//! the `confined_x_probe` test below, ignored in ordinary runs, reports what
-//! it can reach from inside, and the parent asserts it. The probe proves
-//! "cannot reach" as absence (ENOENT, a refused abstract connect), not denial.
+//! Check the grants before spawning, then run this test binary as the
+//! application. The probe reports the environment, open descriptors and
+//! paths it can reach from inside the namespace.
 
 use std::ffi::OsString;
 use std::io::{Read as _, Write as _};
@@ -17,8 +15,8 @@ use std::process::Stdio;
 
 use sophia_runtime::{
     CONFINED_X_AUTHORITY_FILE, CONFINED_X_SOCKET_DIRECTORY, ConfinedXApplicationError,
-    ConfinedXApplicationLaunch, ConfinedXPathFault, DEFAULT_BUBBLEWRAP_PATH,
-    check_system_directory,
+    ConfinedXApplicationLaunch, ConfinedXPathFault, ProtectionDomainRole, ProtectionNetworkAccess,
+    ProtectionPath, check_system_directory,
 };
 
 const COOKIE: &[u8] = b"sophia-confined-cookie";
@@ -94,7 +92,6 @@ impl Fixture {
         ConfinedXApplicationLaunch {
             executable: executable.into(),
             args,
-            bubblewrap: DEFAULT_BUBBLEWRAP_PATH.into(),
             group_directory: self.group.clone(),
             cookie_file: self.cookie.clone(),
             display_number: self.display,
@@ -110,13 +107,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
-}
-
-fn require_bubblewrap() {
-    assert!(
-        Path::new(DEFAULT_BUBBLEWRAP_PATH).is_file(),
-        "confinement proof requires Bubblewrap"
-    );
 }
 
 fn group_fault(launch: &ConfinedXApplicationLaunch) -> ConfinedXPathFault {
@@ -214,93 +204,60 @@ fn a_cookie_is_refused_unless_it_is_an_owner_only_file() {
     ));
 }
 
-fn position(args: &[String], window: &[&str]) -> Option<usize> {
-    args.windows(window.len())
-        .position(|candidate| candidate == window)
-}
-
-#[test]
-fn the_command_grants_the_group_and_cookie_read_only_and_nothing_else() {
-    require_bubblewrap();
-    let fixture = Fixture::new("arguments");
-    let command = fixture
-        .launch("/usr/bin/true", Vec::new())
-        .command()
-        .unwrap();
-    assert_eq!(command.get_program(), Path::new(DEFAULT_BUBBLEWRAP_PATH));
-    // No explicit variables on the cleared outer environment; sandbox
-    // variables come from the three --setenv entries below.
-    assert_eq!(command.get_envs().count(), 0);
-    let args = command
-        .get_args()
-        .map(|arg| arg.to_str().unwrap().to_owned())
-        .collect::<Vec<_>>();
-    let group = fixture.group.to_str().unwrap();
-    let cookie = fixture.cookie.to_str().unwrap();
-    let display = format!(":{}", fixture.display);
-    let windows: &[&[&str]] = &[
-        &["--ro-bind", group, CONFINED_X_SOCKET_DIRECTORY],
-        &["--ro-bind", cookie, CONFINED_X_AUTHORITY_FILE],
-        &["--setenv", "DISPLAY", display.as_str()],
-        &["--setenv", "XAUTHORITY", CONFINED_X_AUTHORITY_FILE],
-        &["--setenv", "PATH", "/usr/bin"],
-        &["--tmpfs", "/tmp"],
-        &["--proc", "/proc"],
-        &["--dev", "/dev"],
-        &["--dir", "/run"],
-        &["--unshare-net"],
-        &["--unshare-pid"],
-        &["--clearenv"],
-    ];
-    for window in windows {
-        assert!(
-            position(&args, window).is_some(),
-            "missing {window:?} in {args:?}"
-        );
-    }
-    // The private /tmp comes first, so the group mount lands on top of it.
-    assert!(position(&args, &["--tmpfs", "/tmp"]) < position(&args, &["--ro-bind", group]));
-    for forbidden in ["--bind", "--dev-bind", "--share-net"] {
-        assert!(
-            !args.iter().any(|arg| arg == forbidden),
-            "{forbidden} in {args:?}"
-        );
-    }
-    let shared = fixture.shared.to_str().unwrap();
-    let root = fixture.root.to_str().unwrap();
-    let setenvs = args.iter().filter(|arg| *arg == "--setenv").count();
-    assert_eq!(setenvs, 3, "{args:?}");
-    for arg in &args {
-        assert!(!arg.starts_with(shared), "{arg}");
-        assert!(!arg.contains("/run/user"), "{arg}");
-        // The only paths under the fixture are the two grants' sources.
-        if arg.starts_with(root) {
-            assert!(arg == group || arg == cookie, "{arg}");
-        }
-    }
-}
-
 const FONT_DIRECTORIES: [&str; 2] = ["/etc/fonts", "/var/cache/fontconfig"];
 
 #[test]
-fn the_font_directories_are_shown_read_only_where_they_belong_to_the_system() {
-    require_bubblewrap();
-    let fixture = Fixture::new("fonts");
-    let command = fixture
-        .launch("/usr/bin/true", Vec::new())
+fn a_recipe_grants_only_its_x_group_cookie_and_trusted_font_directories() {
+    let fixture = Fixture::new("grants");
+    let launch = fixture.launch("/usr/bin/true", vec!["--fixture".into()]);
+    let spec = launch.namespace_client_spec().unwrap();
+    let domain = spec.protection_domain.unwrap();
+    assert_eq!(
+        domain.roles(),
+        &[ProtectionDomainRole::NamespaceClient].into()
+    );
+    assert_eq!(domain.network(), ProtectionNetworkAccess::Denied);
+    assert!(domain.devices().is_empty());
+    let mut expected = vec![
+        ProtectionPath::read_only_at(&fixture.group, CONFINED_X_SOCKET_DIRECTORY),
+        ProtectionPath::read_only_at(&fixture.cookie, CONFINED_X_AUTHORITY_FILE),
+    ];
+    for path in FONT_DIRECTORIES {
+        if check_system_directory(Path::new(path), 0).is_ok() {
+            expected.push(ProtectionPath::read_only(path));
+        }
+    }
+    assert_eq!(domain.paths(), expected);
+    assert_eq!(spec.program, launch.executable.as_os_str());
+    assert_eq!(spec.args, launch.args);
+    assert_eq!(
+        spec.environment,
+        [
+            (
+                OsString::from("DISPLAY"),
+                format!(":{}", fixture.display).into()
+            ),
+            ("XAUTHORITY".into(), CONFINED_X_AUTHORITY_FILE.into()),
+        ]
+    );
+}
+
+#[test]
+fn a_confined_command_keeps_literal_arguments_and_the_child_exit_status() {
+    let fixture = Fixture::new("arguments");
+    let args = vec![
+        OsString::from("-c"),
+        r#"test "$1" = '--fixture with spaces' && exit 37"#.into(),
+        "fixture".into(),
+        "--fixture with spaces".into(),
+    ];
+    let mut command = fixture
+        .launch("/usr/bin/sh", args.clone())
         .command()
         .unwrap();
-    let args = command
-        .get_args()
-        .map(|arg| arg.to_str().unwrap().to_owned())
-        .collect::<Vec<_>>();
-    for path in FONT_DIRECTORIES {
-        assert_eq!(
-            position(&args, &["--ro-bind", path, path]).is_some(),
-            check_system_directory(Path::new(path), 0).is_ok(),
-            "{path} in {args:?}"
-        );
-    }
+    assert_eq!(command.get_program(), Path::new("/usr/bin/sh"));
+    assert!(command.get_args().eq(&args));
+    assert_eq!(command.status().unwrap().code(), Some(37));
 }
 
 #[test]
@@ -425,68 +382,6 @@ fn assert_sentinel_unchanged(sentinel: &mut std::fs::File) {
 }
 
 #[test]
-fn the_version_probe_also_excludes_host_environment_and_descriptors() {
-    // Other tests fork concurrently. A fork during script creation can retain
-    // its writable fd until exec, making this test's exec fail with ETXTBSY.
-    // Create and execute the script in a process with no competing test forks.
-    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-    command.args([
-        "version_probe_child",
-        "--exact",
-        "--ignored",
-        "--nocapture",
-        "--test-threads=1",
-    ]);
-    assert_eq!(run_probe(command)["version_exclusion"], "ok");
-}
-
-#[test]
-#[ignore = "invoked by the version-probe parent in a process without competing forks"]
-fn version_probe_child() {
-    let fixture = Fixture::new("version");
-    let mut sentinel = inheritable_sentinel();
-    let fake = fixture.root.join("bwrap");
-    let script = format!(
-        "#!/bin/sh\n/usr/bin/env > \"$0.env\"\nif test -e /proc/$$/fd/{}; then echo present; else echo absent; fi > \"$0.fd\"\nprintf 'bubblewrap 0.11.2\\n'\n",
-        sentinel.as_raw_fd()
-    );
-    std::fs::write(&fake, script).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
-    // The existing public probe still inherits its caller's environment and
-    // descriptors. It supplies the control for the confined probe below.
-    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
-    sophia_runtime::bubblewrap_version(&fake).unwrap();
-    let environment = fake.with_extension("env");
-    let descriptor = fake.with_extension("fd");
-    assert!(
-        std::fs::read_to_string(&environment)
-            .unwrap()
-            .contains("CARGO_MANIFEST_DIR=")
-    );
-    assert_eq!(
-        std::fs::read_to_string(&descriptor).unwrap().trim(),
-        "present"
-    );
-
-    let mut launch = fixture.launch("/usr/bin/true", Vec::new());
-    launch.bubblewrap = fake;
-    let _command = launch.command().unwrap();
-    let observed = std::fs::read_to_string(environment).unwrap();
-    assert!(
-        !observed.lines().any(|line| line.starts_with("CARGO_")
-            || line.starts_with("HOME=")
-            || line.starts_with("LD_")),
-        "{observed}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(descriptor).unwrap().trim(),
-        "absent"
-    );
-    assert_sentinel_unchanged(&mut sentinel);
-    println!("probe version_exclusion ok");
-}
-
-#[test]
 fn the_cloexec_hook_withholds_an_inheritable_descriptor_and_leaves_the_parent_alone() {
     let mut sentinel = inheritable_sentinel();
     let fd = sentinel.as_raw_fd();
@@ -507,7 +402,6 @@ fn the_cloexec_hook_withholds_an_inheritable_descriptor_and_leaves_the_parent_al
 
 #[test]
 fn a_confined_application_reaches_its_own_socket_and_nothing_else() {
-    require_bubblewrap();
     let fixture = Fixture::new("sandbox");
     // A live abstract endpoint under the name X clients try first. Reachable
     // from the host, so its absence inside is the network namespace's doing.
@@ -554,6 +448,9 @@ fn a_confined_application_reaches_its_own_socket_and_nothing_else() {
     assert_eq!(report["xauthority"], CONFINED_X_AUTHORITY_FILE);
     assert_eq!(report["environment"], "DISPLAY,PATH,PWD,XAUTHORITY");
     assert_eq!(report["pwd"], "/");
+    assert_eq!(report["cwd"], "/");
+    assert_eq!(report["path"], "/usr/bin");
+    assert_eq!(report["pid"], "1");
     assert_eq!(report["sentinel"], ENOENT);
     assert_eq!(report["descriptors"], "0,1,2", "{report:?}");
 
@@ -667,6 +564,12 @@ fn confined_x_probe() {
     report("display", std::env::var("DISPLAY").unwrap_or_default());
     report("xauthority", xauthority);
     report("pwd", std::env::var("PWD").unwrap_or_default());
+    report(
+        "cwd",
+        std::env::current_dir().unwrap().display().to_string(),
+    );
+    report("path", std::env::var("PATH").unwrap_or_default());
+    report("pid", std::process::id().to_string());
     let mut environment = std::env::vars_os()
         .map(|(key, _)| key.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
