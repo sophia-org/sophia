@@ -15,6 +15,11 @@ pub enum SingleProcess {
     WindowManager,
     MetadataBroker(File),
     OutputAuthority(File),
+    LockProvider {
+        directory: File,
+        socket: File,
+        config: Option<File>,
+    },
     System,
     Battery(Vec<std::path::PathBuf>),
     Network,
@@ -26,7 +31,7 @@ impl SingleProcess {
     pub fn libraries(&self) -> &'static [&'static str] {
         match self {
             Self::WindowManager => &["libc.so.6", "libm.so.6"],
-            Self::OutputAuthority(_) => &["libc.so.6"],
+            Self::OutputAuthority(_) | Self::LockProvider { .. } => &["libc.so.6"],
             _ => &["libc.so.6", "libgcc_s.so.1"],
         }
     }
@@ -36,6 +41,7 @@ impl SingleProcess {
             Self::WindowManager => "/wm",
             Self::MetadataBroker(_) => "/broker",
             Self::OutputAuthority(_) => "/output",
+            Self::LockProvider { .. } => "/lock",
             _ => "/provider",
         }
     }
@@ -72,7 +78,9 @@ pub fn restrict_single_process_on_exec(
                 // Keep the role socket pinned through the mount identity check.
                 let _pinned = &profile;
                 if matches!(profile, SingleProcess::Battery(_)) {
-                    filter::battery_directory(rules.as_raw_fd())?;
+                    filter::directory(rules.as_raw_fd(), c"/sys/class/power_supply")?;
+                } else if matches!(profile, SingleProcess::LockProvider { .. }) {
+                    filter::directory(rules.as_raw_fd(), c"/endpoints")?;
                 }
                 if libc::syscall(libc::SYS_landlock_restrict_self, rules.as_raw_fd(), 0) != 0 {
                     return Err(io::Error::last_os_error());

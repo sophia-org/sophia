@@ -13,6 +13,12 @@ pub enum ProtectionBackendKind {
     },
     #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
     LinuxProvider(sophia_protocol::service_files::ServiceId),
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+    LinuxLockProvider {
+        directory: (u64, u64),
+        socket: (u64, u64),
+        config: Option<(u64, u64)>,
+    },
     #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
     LinuxOutputAuthority {
         device: u64,

@@ -95,14 +95,14 @@ pub(super) fn filesystem(
     Ok(rules)
 }
 
-// The directory only exists after the private root has been built. Grant
-// enumeration on that synthetic tree, never on the host's sysfs.
-pub(super) fn battery_directory(rules: i32) -> io::Result<()> {
+// Authorize opening a directory in the finished root. Its files do not
+// inherit read permission from this rule.
+pub(super) fn directory(rules: i32, path: &std::ffi::CStr) -> io::Result<()> {
     // SAFETY: fixed path in the private root. The fd is live for the rule
     // addition and closed before returning from the child hook.
     unsafe {
         let fd = libc::open(
-            c"/sys/class/power_supply".as_ptr(),
+            path.as_ptr(),
             libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
         );
         if fd < 0 {
@@ -221,6 +221,11 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
             extra.push(SYS_getdents64);
             open_flags |= O_DIRECTORY | O_NONBLOCK;
         }
+        SingleProcess::LockProvider { .. } => {
+            lock_calls(&mut code, args);
+            extra.extend([SYS_connect, SYS_sendmsg]);
+            open_flags |= O_DIRECTORY | O_PATH | O_NOFOLLOW;
+        }
         SingleProcess::Network => {
             extra.push(SYS_getsockopt);
             ioctls.extend([SIOCGIWNAME as u32, SIOCETHTOOL as u32]);
@@ -292,10 +297,60 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
         instruction(BPF_RET | BPF_K, DENY, 0, 0),
         instruction(LOAD, args + 8, 0, 0),
     ]);
-    for op in [F_GETFD, F_SETFD, F_GETFL, F_SETFL, F_DUPFD_CLOEXEC] {
+    let mut fcntls = vec![F_GETFD, F_SETFD, F_GETFL, F_SETFL, F_DUPFD_CLOEXEC];
+    if matches!(profile, SingleProcess::LockProvider { .. }) {
+        fcntls.extend([F_ADD_SEALS, F_GET_SEALS]);
+    }
+    for op in fcntls {
         code.push(instruction(EQUAL, op as u32, 0, 1));
         code.push(instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0));
     }
     code.push(instruction(BPF_RET | BPF_K, DENY, 0, 0));
     code
+}
+
+/// A local stream for 9P, plus a distinct sequenced packet socket for
+/// descriptor offers. The provider cannot bind, listen or receive rights.
+fn lock_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
+    use libc::*;
+    const LOAD: u32 = BPF_LD | BPF_W | BPF_ABS;
+    const EQUAL: u32 = BPF_JMP | BPF_JEQ | BPF_K;
+    const DENY: u32 = SECCOMP_RET_ERRNO | EPERM as u32;
+    code.extend([
+        instruction(EQUAL, SYS_socket as u32, 0, 9),
+        instruction(LOAD, args, 0, 0),
+        instruction(EQUAL, AF_UNIX as u32, 0, 5),
+        instruction(LOAD, args + 8, 0, 0),
+        instruction(EQUAL, (SOCK_STREAM | SOCK_CLOEXEC) as u32, 1, 0),
+        instruction(
+            EQUAL,
+            (SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK) as u32,
+            0,
+            2,
+        ),
+        instruction(LOAD, args + 16, 0, 0),
+        instruction(EQUAL, 0, 1, 0),
+        instruction(BPF_RET | BPF_K, DENY, 0, 0),
+        instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+        instruction(EQUAL, SYS_getsockopt as u32, 0, 6),
+        instruction(LOAD, args + 8, 0, 0),
+        instruction(EQUAL, SOL_SOCKET as u32, 0, 2),
+        instruction(LOAD, args + 16, 0, 0),
+        instruction(EQUAL, SO_TYPE as u32, 1, 0),
+        instruction(BPF_RET | BPF_K, DENY, 0, 0),
+        instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+    ]);
+    // Only the SDK's sealable private memory and mode-zero allocation.
+    for (call, value) in [
+        (SYS_memfd_create, MFD_CLOEXEC | MFD_ALLOW_SEALING),
+        (SYS_fallocate, 0),
+    ] {
+        code.extend([
+            instruction(EQUAL, call as u32, 0, 4),
+            instruction(LOAD, args + 8, 0, 0),
+            instruction(EQUAL, value, 1, 0),
+            instruction(BPF_RET | BPF_K, DENY, 0, 0),
+            instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+        ]);
+    }
 }

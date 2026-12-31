@@ -163,6 +163,51 @@ static int image_pump(struct sophia_lc_client *client, struct sophia_lc_image *i
     return status;
 }
 
+/* The ordinary launch has no report directory. Demand a frame only
+ * after source release, so the owner can observe settlement over 9P. */
+static void submit(struct sophia_lc_client *client, struct sophia_lc_image *img,
+                   const struct sophia_lf_record *record) {
+    /* SourceReleased and FramePermit can arrive before the previous
+     * transaction fid has reopened. BUSY means nothing was submitted. */
+    for (int guard = 0; ; ++guard) {
+        int status = sophia_lc_submit(client, record);
+        if (status == 0) return;
+        assert(status == SOPHIA_9P_BUSY && guard < 2000 && image_pump(client, img) == 0);
+    }
+}
+
+static void present(struct sophia_lc_client *client, struct sophia_lc_image *img,
+                    uint64_t epoch, const struct sophia_lf_allocation *alloc) {
+    struct sophia_lf_record v = {0};
+    v.header.kind = SOPHIA_LF_FRAME_DEMAND;
+    v.value.frame_demand = (struct sophia_lf_frame_demand){
+        32, epoch, alloc->allocation, alloc->allocation_generation, 3};
+    submit(client, img, &v);
+    for (int guard = 0; ; ++guard) {
+        assert(guard < 10000 && sophia_lc_service(client, 4096) == 0);
+        const struct sophia_lf_record *event = NULL;
+        while (sophia_lc_event(client, &event) == 0 && event) {
+            if (event->header.kind == SOPHIA_LF_FRAME_PERMIT) {
+                struct sophia_lf_frame_permit permit = event->value.frame_permit;
+                assert(permit.demand == 3 && permit.pacing_permit);
+                assert(sophia_lc_event_consume(client) == 0);
+                memset(&v, 0, sizeof v);
+                v.header.kind = SOPHIA_LF_CANDIDATE;
+                v.value.candidate = (struct sophia_lf_candidate){
+                    33, epoch, alloc->output, alloc->output_generation,
+                    alloc->allocation, alloc->allocation_generation, 1,
+                    permit.pacing_permit, {7, 1}};
+                submit(client, img, &v);
+                return;
+            }
+            assert(sophia_lc_event_consume(client) == 0);
+            event = NULL;
+        }
+        struct timespec delay = {0, 1000000};
+        nanosleep(&delay, NULL);
+    }
+}
+
 static void run_image(struct sophia_lc_client *client, int endpoint_dir,
                       const char *report) {
     static uint8_t formats[4096];
@@ -202,7 +247,8 @@ static void run_image(struct sophia_lc_client *client, int endpoint_dir,
      * from the presented lock object - not the transport maxima. */
     const struct sophia_lf_lock *lock = sophia_lc_lock(client, &generation);
     assert(lock && lock->allocation_count >= 1);
-    const struct sophia_lf_allocation *alloc = &lock->allocations[0];
+    const struct sophia_lf_allocation allocation = lock->allocations[0];
+    const struct sophia_lf_allocation *alloc = &allocation;
     int source = -1;
     void *pixels = NULL;
     size_t bytes = 0;
@@ -251,6 +297,7 @@ static void run_image(struct sophia_lc_client *client, int endpoint_dir,
     }
     assert(info.disposition == 1);
     mark(report, "image-accepted\n");
+    if (!report) present(client, &img, meta.admission_epoch, alloc);
     /* The connection now waits as any locked provider does; revocation
      * ends the journal and no release is owed on a dead journal. */
     for (;;) {
@@ -265,18 +312,42 @@ static void run_image(struct sophia_lc_client *client, int endpoint_dir,
 }
 #endif
 static void mark(const char *path, const char *value) {
+    if (!path) return;
     FILE *f = fopen(path, "w"); assert(f); assert(fputs(value, f) >= 0); assert(fclose(f) == 0);
 }
 int main(int argc, char **argv) {
-    alarm(20);
-    assert(argc == 3 || (argc == 4 && (strcmp(argv[3], "upload") == 0 || strcmp(argv[3], "image") == 0)));
+    int stream = SOCK_STREAM;
+    const char *socket_path = argc > 1 ? argv[1] : NULL;
+#ifdef SOPHIA_TEST_C_SDK
+    if (argc == 1) {
+        socket_path = getenv("SOPHIA_LOCK_9P_SOCKET");
+        const char *config = getenv("SOPHIA_LOCK_CONFIG");
+        assert(socket_path && config);
+        int file = open(config, O_RDONLY | O_CLOEXEC);
+        char b[8];
+        assert(file >= 0 && read(file, b, sizeof b) == 6 && !memcmp(b, "sample", 6));
+        close(file);
+        assert(open(config, O_WRONLY | O_CLOEXEC) == -1);
+        stream |= SOCK_CLOEXEC;
+        if (strcmp(socket_path, "/endpoints/lock.sock") == 0) {
+            assert(strcmp(config, "/lock.kdl") == 0);
+            assert(open("/proc/self/status", O_RDONLY | O_CLOEXEC) == -1);
+            assert(open("/etc/passwd", O_RDONLY | O_CLOEXEC) == -1);
+            assert(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0) == -1);
+        }
+    } else
+#endif
+    {
+        alarm(20);
+        assert(argc == 3 || (argc == 4 && (strcmp(argv[3], "upload") == 0 || strcmp(argv[3], "image") == 0)));
+    }
     const char *fd = getenv("SOPHIA_LAUNCH_AUTH_FD"); assert(fd);
     int relay_fd = atoi(fd); assert(relay_fd > 2);
     assert(fcntl(relay_fd, F_SETFD, FD_CLOEXEC) == 0);
     struct sockaddr_un address; memset(&address, 0, sizeof address);
-    address.sun_family = AF_UNIX; assert(strlen(argv[1]) < sizeof address.sun_path);
-    memcpy(address.sun_path, argv[1], strlen(argv[1]) + 1);
-    channel = socket(AF_UNIX, SOCK_STREAM, 0); assert(channel >= 0);
+    address.sun_family = AF_UNIX; assert(strlen(socket_path) < sizeof address.sun_path);
+    memcpy(address.sun_path, socket_path, strlen(socket_path) + 1);
+    channel = socket(AF_UNIX, stream, 0); assert(channel >= 0);
     assert(connect(channel, (struct sockaddr *)&address, sizeof address) == 0);
     version();
     attach(UINT32_MAX, 7);
@@ -295,7 +366,7 @@ int main(int argc, char **argv) {
     authenticate(relay_fd, &relay_tag, 0);
 #ifdef SOPHIA_TEST_C_SDK
     struct sophia_lc_client client;
-    int image_mode = argc == 4 && strcmp(argv[3], "image") == 0;
+    int image_mode = argc == 1 || (argc == 4 && strcmp(argv[3], "image") == 0);
     struct sophia_lf_negotiate offer; memset(&offer, 0, sizeof offer);
     offer.minimum_revision = 1;
     offer.maximum_revision = image_mode ? 2 : 1;
@@ -307,13 +378,13 @@ int main(int argc, char **argv) {
         /* The endpoint directory is the lock socket's parent: the
          * runtime binds its image endpoint beside it. */
         char dirbuf[108];
-        const char *slash = strrchr(argv[1], '/');
-        assert(slash && (size_t)(slash - argv[1]) < sizeof dirbuf);
-        memcpy(dirbuf, argv[1], (size_t)(slash - argv[1]));
-        dirbuf[slash - argv[1]] = 0;
+        const char *slash = strrchr(socket_path, '/');
+        assert(slash && (size_t)(slash - socket_path) < sizeof dirbuf);
+        memcpy(dirbuf, socket_path, (size_t)(slash - socket_path));
+        dirbuf[slash - socket_path] = 0;
         int endpoint_dir = open(dirbuf, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         assert(endpoint_dir >= 0);
-        run_image(&client, endpoint_dir, argv[2]);
+        run_image(&client, endpoint_dir, argc == 1 ? NULL : argv[2]);
         return 0;
     }
     for (;;) {

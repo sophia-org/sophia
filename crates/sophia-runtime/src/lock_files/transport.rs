@@ -119,6 +119,10 @@ impl From<PolicyRoleEndpointError> for LockFileTransportError {
 
 pub struct LockFileTransport {
     endpoint: PolicyRoleEndpoint,
+    // A direct request may be prepared some time after bind.
+    // Keep the bound name pinned even if it is unlinked in the meantime.
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+    bound_socket: std::fs::File,
     assignee: Option<OwnedFd>,
     qids: LockFileQids,
     limits: LockFileLimits,
@@ -166,12 +170,21 @@ impl LockFileTransport {
         if first_epoch == 0 {
             return Err(Errno::EINVAL.into());
         }
+        let endpoint =
+            PolicyRoleEndpoint::bind_role_for_supervised_uid(directory, PolicyRole::Lock, uid)?;
         Ok(Self {
-            endpoint: PolicyRoleEndpoint::bind_role_for_supervised_uid(
-                directory,
-                PolicyRole::Lock,
-                uid,
-            )?,
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+            bound_socket: {
+                use rustix::fs::{Mode, OFlags};
+                rustix::fs::open(
+                    endpoint.socket_path(),
+                    OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(std::io::Error::from)?
+                .into()
+            },
+            endpoint,
             assignee: None,
             qids: LockFileQids::default(),
             limits,
@@ -220,6 +233,13 @@ impl LockFileTransport {
 
     pub fn socket_path(&self) -> &Path {
         self.endpoint.socket_path()
+    }
+
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+    pub(crate) fn bound_socket_identity(&self) -> std::io::Result<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        let m = self.bound_socket.metadata()?;
+        Ok((m.dev(), m.ino()))
     }
 
     pub fn next_epoch(&self) -> u64 {

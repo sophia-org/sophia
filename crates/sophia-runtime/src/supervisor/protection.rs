@@ -444,6 +444,19 @@ pub(crate) fn spawn_protected_with_io(
         let extra = channel.is_some() || stderr.is_some() || pipes.is_some() || exec_gate.is_some();
         return linux::broker(process, launch, domain, extra);
     }
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+    if matches!(
+        domain.backend,
+        ProtectionBackendKind::LinuxLockProvider { .. }
+    ) {
+        return linux::lock(
+            process,
+            launch,
+            domain,
+            channel,
+            stderr.is_some() || pipes.is_some() || exec_gate.is_some(),
+        );
+    }
     #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
     if matches!(
         domain.backend,

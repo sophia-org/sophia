@@ -179,8 +179,12 @@ impl ProtectionDomainSpec {
     }
 }
 
+#[cfg(feature = "experimental-linux-lock")]
+mod lock;
 #[cfg(feature = "experimental-linux-broker")]
 mod named;
+#[cfg(feature = "experimental-linux-lock")]
+pub(super) use lock::lock;
 #[cfg(feature = "experimental-linux-broker")]
 pub(super) use named::broker;
 #[cfg(feature = "experimental-linux-output")]

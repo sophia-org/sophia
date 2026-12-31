@@ -521,3 +521,7 @@ fn isb_image_offer_crosses_through_the_normal_provider_owner() {
     );
     drop(held);
 }
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+#[path = "lock_provider_direct.rs"]
+mod direct;
