@@ -62,7 +62,8 @@ class GateTests(unittest.TestCase):
         with patch.dict('os.environ', {'SOPHIA_LIVE_NATIVE_SCANOUT': '1', 'HAGIA_X': 'x',
                                       'DISPLAY': ':0', 'WAYLAND_SOCKET': '7', 'PYTHONOPTIMIZE': '1'}):
             env = clean_environment()
-            self.assertFalse(any(k.startswith(('SOPHIA_', 'HAGIA_')) for k in env))
+            self.assertFalse(any(k.startswith(('SOPHIA_', 'HAGIA_')) for k in env
+                             if k != 'SOPHIA_XTASK'))
             self.assertNotIn('DISPLAY', env)
             self.assertNotIn('WAYLAND_SOCKET', env)
             self.assertNotIn('PYTHONOPTIMIZE', env)
@@ -88,14 +89,13 @@ class GateTests(unittest.TestCase):
     def test_xts_namespace_hides_live_sockets_and_devices(self):
         from isolation import command as isolated_command
         from xts import inner_command
-        command = isolated_command('/usr/bin/bwrap', inner_command(), [], 9)
-        self.assertIn('--unshare-all', command)
+        command = isolated_command('/xtask', inner_command(), [], 9)
+        self.assertEqual(command[:4], ['/xtask', 'namespace', '--tmpfs', '/'])
         self.assertIn('--tmpfs', command)
         self.assertIn('--dev', command)
         self.assertIn('--activation-fd', command)
         self.assertNotIn(['/', '/'], [command[i+1:i+3] for i, x in enumerate(command)
-                                     if x == '--ro-bind'])
-        self.assertNotIn('--share-net', command)
+                                     if x in ('--ro', '--rw')])
 
     def test_xts_direct_inner_entry_cannot_create_host(self):
         from unittest.mock import patch
@@ -117,7 +117,7 @@ class GateTests(unittest.TestCase):
         from unittest.mock import patch
         from xts import dependency_errors
         with patch('shutil.which', return_value=None) as search:
-            dependency_errors(Path('/nonexistent-sophia-xts'), '/usr/bin/bwrap')
+            dependency_errors(Path('/nonexistent-sophia-xts'), '/xtask')
         search.assert_called_once_with('tcc', path='/usr/bin:/bin')
 
     def test_new_accepted_request_cannot_disappear_from_inventory(self):

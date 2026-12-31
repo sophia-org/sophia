@@ -17,81 +17,50 @@ pub struct Sandbox {
 }
 
 impl Sandbox {
-    pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
-        let mut command = Command::new("bwrap");
+    pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Result<Command, String> {
+        let mut command = sophia_conformance::namespace::command()?;
+        let path = format!("{}:/usr/bin:/bin", self.toolchain.join("bin").display());
         command
+            .env_clear()
+            .env("PATH", path)
+            .env("HOME", "/tmp")
+            .env("TMPDIR", "/tmp")
+            .env("LC_ALL", "C")
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("RUST_TEST_THREADS", "1")
+            .env("CARGO_BUILD_JOBS", self.jobs.to_string())
+            .env("CARGO_HOME", self.output.join("cargo-home"))
+            .env("CARGO_TARGET_DIR", self.output.join("target"))
+            .args(["--tmpfs", "/"])
+            .args(["--ro", "/usr", "/usr", "--ro", "/etc", "/etc"])
+            .args(["--symlink", "usr/bin", "/bin"])
             .args([
-                "--unshare-all",
-                "--die-with-parent",
-                "--clearenv",
-                "--ro-bind",
-                "/usr",
-                "/usr",
-                "--symlink",
-                "usr/bin",
-                "/bin",
                 "--symlink",
                 "usr/lib",
                 "/lib",
                 "--symlink",
                 "usr/lib",
                 "/lib64",
-                "--ro-bind",
-                "/etc",
-                "/etc",
-                "--proc",
-                "/proc",
-                "--dev",
-                "/dev",
-                "--tmpfs",
-                "/tmp",
-                "--tmpfs",
-                "/run",
             ])
-            .arg("--ro-bind")
+            .args(["--proc", "/proc", "--dev", "/dev"])
+            .args(["--tmpfs", "/tmp", "--tmpfs", "/run"])
+            .arg("--ro")
             .arg(&self.repo)
             .arg(&self.repo)
-            .arg("--ro-bind")
+            .arg("--ro")
             .arg(&self.toolchain)
             .arg(&self.toolchain)
-            .arg("--bind")
+            .arg("--rw")
             .arg(&self.output)
             .arg(&self.output)
-            .arg("--ro-bind")
+            .arg("--ro")
             .arg(&self.registry)
             .arg(self.output.join("cargo-home/registry"))
-            .args(["--setenv", "PATH"])
-            .arg(format!(
-                "{}:/usr/bin:/bin",
-                self.toolchain.join("bin").display()
-            ))
-            .args([
-                "--setenv",
-                "HOME",
-                "/tmp",
-                "--setenv",
-                "TMPDIR",
-                "/tmp",
-                "--setenv",
-                "LC_ALL",
-                "C",
-                "--setenv",
-                "CARGO_NET_OFFLINE",
-                "true",
-                "--setenv",
-                "RUST_TEST_THREADS",
-                "1",
-            ])
-            .args(["--setenv", "CARGO_BUILD_JOBS"])
-            .arg(self.jobs.to_string())
-            .args(["--setenv", "CARGO_HOME"])
-            .arg(self.output.join("cargo-home"))
-            .args(["--setenv", "CARGO_TARGET_DIR"])
-            .arg(self.output.join("target"))
             .arg("--chdir")
             .arg(&self.repo)
+            .arg("--")
             .arg(program);
-        command
+        Ok(command)
     }
 }
 
@@ -126,8 +95,8 @@ struct OwnedChild(Child, bool);
 impl Drop for OwnedChild {
     fn drop(&mut self) {
         if !self.1 {
-            // Signal only while the direct child remains unreaped. bwrap owns
-            // a PID namespace, so its termination also removes descendants.
+            // Signal only while the direct child remains unreaped. It is the
+            // monitor of a PID namespace, so its termination also removes descendants.
             if let Some(pid) = rustix::process::Pid::from_raw(self.0.id() as i32) {
                 let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
             }

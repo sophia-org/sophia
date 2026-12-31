@@ -24,7 +24,7 @@ ROOT = HERE.parents[2]
 
 def clean_environment():
     return {k: v for k, v in os.environ.items()
-            if not k.startswith(('SOPHIA_', 'HAGIA_', 'DBUS_', 'XDG_'))
+            if (k == 'SOPHIA_XTASK' or not k.startswith(('SOPHIA_', 'HAGIA_', 'DBUS_', 'XDG_')))
             and k not in ('DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET',
                           'PYTHONOPTIMIZE')}
 

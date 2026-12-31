@@ -22,7 +22,7 @@
 //! host is. Anything short of every test passing there is an unstable oracle,
 //! and the run is FAIL without a word about the authority.
 //!
-//! CONFINEMENT. The gate re-enters itself inside bubblewrap
+//! CONFINEMENT. The gate re-enters itself inside `xtask namespace`
 //! (`x11-profile --x11bench-contained`) with a private `/tmp`, no network and
 //! no System V IPC, and a cleared environment; both servers and every client
 //! run in there, so no display outside the namespace is reachable and none is
@@ -292,11 +292,11 @@ pub(super) fn run(
             bench.display()
         )));
     }
-    let (Some(bwrap), Some(_)) = (on_path("bwrap"), on_path("Xvnc")) else {
+    if on_path("Xvnc").is_none() {
         return Ok(blocked(
-            "bubblewrap and Xvnc (TigerVNC) are both required: one confines the run, the other draws the references",
+            "Xvnc (TigerVNC) is required: it draws the references",
         ));
-    };
+    }
     let rows = match std::fs::read_to_string(expected)
         .map_err(|error| format!("could not read {}: {error}", expected.display()))
         .and_then(|text| manifest(&text))
@@ -313,23 +313,18 @@ pub(super) fn run(
     };
     std::fs::create_dir(output).map_err(|error| error.to_string())?;
     let gate = std::env::current_exe().map_err(|error| error.to_string())?;
-    let mut command = Command::new(bwrap);
+    let mut command = sophia_conformance::namespace::command()?;
     command
-        .args(["--die-with-parent", "--new-session"])
-        .args(["--unshare-net", "--unshare-ipc", "--unshare-pid"])
-        .args(["--ro-bind", "/", "/"])
+        .env_clear()
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .env("HOME", "/tmp")
+        .env("LANG", "C.UTF-8")
+        .args(["--ro", "/", "/"])
         .args(["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"])
-        .arg("--bind")
+        .arg("--rw")
         .arg(output)
         .arg(output)
-        .args([
-            "--clearenv",
-            "--setenv",
-            "PATH",
-            "/usr/local/bin:/usr/bin:/bin",
-        ])
-        .args(["--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8"])
-        .arg("--")
+        .args(["--chdir", "/", "--"])
         .arg(gate)
         .args(["check", "x11-profile", "--x11bench-contained"])
         .arg(format!("--host={}", host.display()))

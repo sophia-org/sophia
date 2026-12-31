@@ -31,7 +31,7 @@ struct Host(Child);
 impl Drop for Host {
     fn drop(&mut self) {
         // The fixture forks no children. The host owns its protected supervisor;
-        // bwrap's die-with-parent also ends that domain if we kill a stuck host.
+        // the namespace's process 1 also ends that domain if we kill a stuck host.
         let _ = self.0.kill();
         let _ = self.0.wait();
     }

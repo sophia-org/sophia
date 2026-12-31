@@ -370,14 +370,10 @@ fn launch(
         mounts.push(json!({"source":store,"destination":"/work/build-cache","writable":true}));
     }
     let plan = opts.output.join("launch.json");
-    let bwrap = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|directory| directory.join("bwrap"))
-        .find(|path| path.is_file())
-        .ok_or("bubblewrap unavailable; containment is required")?;
     identity::json(
         &plan,
         &json!({"mounts":mounts,"timeout":opts.timeout,
-        "bwrap":bwrap,"gate":gate.command(),
+        "xtask":executable,"gate":gate.command(),
         "isolation_directory":source.join("tools/probes/x11_conformance")}),
     )?;
     process::run(

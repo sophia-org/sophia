@@ -69,7 +69,7 @@ fn prepare(repo: &Path, output: &Path, source: &serde_json::Value) -> Result<(),
     fs::create_dir_all(output.join("cargo-home/registry")).map_err(|e| e.to_string())?;
     let sandbox = sandbox(repo, output)?;
     let sdk_source = repo.join("vendor/c-desktop-sdk/source");
-    let mut sdk = sandbox.command("make");
+    let mut sdk = sandbox.command("make")?;
     sdk.arg("-C")
         .arg(&sdk_source)
         .arg(format!("-j{}", sandbox.jobs))
@@ -77,7 +77,7 @@ fn prepare(repo: &Path, output: &Path, source: &serde_json::Value) -> Result<(),
         .arg(format!("BUILD={}", output.join("sdk").display()))
         .arg("all");
     process::run(&mut sdk, output, "sdk-build", Duration::from_secs(600))?;
-    let mut cc = sandbox.command("cc");
+    let mut cc = sandbox.command("cc")?;
     cc.args([
         "-std=c99",
         "-O2",
@@ -96,7 +96,7 @@ fn prepare(repo: &Path, output: &Path, source: &serde_json::Value) -> Result<(),
     .arg("-o")
     .arg(output.join("peer"));
     process::run(&mut cc, output, "peer-build", Duration::from_secs(120))?;
-    let mut cargo = sandbox.command("cargo");
+    let mut cargo = sandbox.command("cargo")?;
     cargo.args([
         "test",
         "--offline",
@@ -116,7 +116,7 @@ fn prepare(repo: &Path, output: &Path, source: &serde_json::Value) -> Result<(),
     fs::copy(executable, output.join("harness")).map_err(|e| e.to_string())?;
     let peer_digest = digest(&output.join("peer"))?;
     let harness_digest = digest(&output.join("harness"))?;
-    let mut check = sandbox.command("env");
+    let mut check = sandbox.command("env")?;
     check
         .arg(format!(
             "SOPHIA_OUTPUT_NATIVE_PROOF_PEER={}",
@@ -127,7 +127,7 @@ fn prepare(repo: &Path, output: &Path, source: &serde_json::Value) -> Result<(),
     process::run(&mut check, output, "real-export", Duration::from_secs(180))?;
     let log = fs::read_to_string(output.join("real-export.stdout")).map_err(|e| e.to_string())?;
     check_export_result(&log)?;
-    let mut cargo = sandbox.command("cargo");
+    let mut cargo = sandbox.command("cargo")?;
     cargo.args([
         "test",
         "--offline",
@@ -152,7 +152,7 @@ fn prepare(repo: &Path, output: &Path, source: &serde_json::Value) -> Result<(),
     let executable = artifact_for(&messages, "sophia_session")?;
     fs::copy(executable, output.join("session-harness")).map_err(|e| e.to_string())?;
     let session_digest = digest(&output.join("session-harness"))?;
-    let mut check = sandbox.command("env");
+    let mut check = sandbox.command("env")?;
     check
         .arg(format!(
             "SOPHIA_OUTPUT_NATIVE_PROOF_PEER={}",
