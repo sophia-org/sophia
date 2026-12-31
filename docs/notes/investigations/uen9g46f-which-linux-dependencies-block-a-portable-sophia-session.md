@@ -2348,6 +2348,19 @@ loops let init observe `populated 0` and power down cleanly. The guest
 also showed an xterm process and its shell in the session group, both gone
 after logout. The earlier two-task result has no equivalent rerun.
 
+Two disposable guests on the same release exercised launch failures.
+In one, the focus demo lacked execute permission and the Rust colour
+client was absent. The first group peaked at two tasks and drained. The
+sampler saw no process for the second client. The next C colour client
+drew a window in its own user, PID, network, mount, IPC, UTS and cgroup
+namespaces with no effective capabilities, no new privileges and a
+seccomp filter. Logout returned zero and init observed an empty login
+group before power down. Sampling every 300 ms can miss a short process.
+
+These failures tested execution errors. In the other guest an altered
+program and a world-writable program both started in isolation. Session
+withheld the picture channel from each. Both exited with status 1.
+
 The records are under `~/.local/state/sophia/development-evidence/` on
 Crunch. The SHA-256 digests identify each directory's `SHA256SUMS` file.
 
@@ -2355,9 +2368,10 @@ Crunch. The SHA-256 digests identify each directory's `SHA256SUMS` file.
 | --- | --- |
 | `t547-rollback-20261231` | `97315d0860c221966abb9438de2caa2126f72dfad3e26660cba2e9e62831c702` |
 | `t547-guest-teardown` | `d53f4e6a1dfba981b94483c1a01fac3a439a01aa919f3991ccadb5e64ee4933f` |
+| `t547-denied-launch-guest` | `8d7b2e894efd26f120dc270023a72515a9c28a085c9e621dc48015bcbf4b8647` |
 
 [t547](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
-remains open. These records do not show isolation after a refused
-application launch. Repeat affected checks with the Konche launcher on
-the signed release candidate. Preserve the installed and guest results
-separately.
+remains open. Verify a policy denial followed by an isolated launch,
+and collect the installed login's teardown counters. Repeat the affected
+checks on the signed candidate with Konche in both roles. Keep the guest
+evidence separate from the hardware results.
