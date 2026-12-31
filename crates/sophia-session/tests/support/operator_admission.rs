@@ -667,7 +667,8 @@ fn protected_registration_ends_access_before_child_exit() {
         ProcessLaunchSpec::new("/usr/bin/sleep")
             .arg("20")
             .protection_domain(
-                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
+                    .unwrap(),
             )
     };
     let (r, mut child, worker) =

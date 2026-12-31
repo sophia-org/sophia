@@ -259,7 +259,8 @@ impl OperatorHost for Trial {
         registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
-        let mut domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])?;
+        let mut domain =
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])?;
         let seat_trial = self.handoff.is_none();
         for peer in [
             "command-peer",

@@ -33,7 +33,8 @@ impl Staged {
             audience: principal,
             role: ProtectionDomainRole::NamespaceClient,
         };
-        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])?;
+        let domain =
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])?;
         let (registration, supervisor, worker, mut wire, _) =
             launch(launches, policy, domain, spec, false)?;
         let key = read(&mut wire)?;

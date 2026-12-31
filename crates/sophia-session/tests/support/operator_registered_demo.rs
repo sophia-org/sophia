@@ -71,8 +71,7 @@ pub(super) fn session(restored: bool) {
     let mut f = Fixture::new();
     let wake = sophia_wake::Wake::new().unwrap();
     let (mut seat, mut agent) =
-        RegisteredAgent::connect(handoff, &mut f.coordinator, 2, wake.notifier())
-            .unwrap();
+        RegisteredAgent::connect(handoff, &mut f.coordinator, 2, wake.notifier()).unwrap();
     owner::review::pin_handoff(&mut seat);
     seat.set_request_key(RequestKey::ScrollLock).unwrap();
     agent.demo = Some(Stage::driver(agent.program.demo().unwrap().recipe));
