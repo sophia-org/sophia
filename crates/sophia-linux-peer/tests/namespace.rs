@@ -1,0 +1,94 @@
+//! Exercise real namespace launches without relying on an installed desktop.
+#![cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+
+use sophia_linux_peer::namespace::{Namespace, isolate};
+use std::{env, fs, path::Path, process::Command};
+
+fn peer(mode: &str) -> Command {
+    let mut command = Command::new(env::current_exe().unwrap());
+    command
+        .env_clear()
+        .env("SOPHIA_TEST_MODE", mode)
+        .args(["--exact", "child", "--nocapture"]);
+    command
+}
+
+#[test]
+fn child() {
+    let Ok(mode) = env::var("SOPHIA_TEST_MODE") else {
+        return;
+    };
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    assert!(status.contains("NoNewPrivs:\t1"));
+    assert_eq!(std::process::id(), 1);
+    if mode == "driver" {
+        assert!(status.contains("CapEff:\t0000000000200000"));
+        assert!(status.contains("CapAmb:\t0000000000200000"));
+        assert!(std::net::TcpListener::bind("127.0.0.1:0").is_ok());
+    } else {
+        assert!(status.contains("CapEff:\t0000000000000000"));
+        assert!(status.contains("CapAmb:\t0000000000000000"));
+        assert_eq!(
+            fs::read_to_string("/proc/sys/kernel/hostname").unwrap(),
+            "sophia-domain\n"
+        );
+        assert_eq!(fs::read_to_string("/input").unwrap(), "known");
+        assert_eq!(
+            fs::write("/input", "change").unwrap_err().raw_os_error(),
+            Some(libc::EROFS)
+        );
+        assert!(!Path::new("/etc/passwd").exists());
+        fs::write("/tmp/local", "private").unwrap();
+        fs::write("/out/report", "ready").unwrap();
+        // SAFETY: scalar request, run only inside the disposable role.
+        assert_eq!(unsafe { libc::unshare(libc::CLONE_NEWUSER) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::EPERM)
+        );
+    }
+    std::process::exit(37);
+}
+
+#[test]
+#[ignore = "requires unprivileged Linux user and mount namespaces"]
+fn role_runs_with_only_its_grants() {
+    let dir = env::temp_dir().join(format!("sophia-role-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let input = dir.join("input");
+    fs::write(&input, "known").unwrap();
+    let launch = || {
+        let mut command = peer("desktop");
+        let mut root = Namespace::new("sophia-domain", Path::new("/")).unwrap();
+        root.desktop().unwrap();
+        let program = env::current_exe().unwrap();
+        root.bind(Path::new("/usr"), Path::new("/usr"), false)
+            .unwrap();
+        root.bind(&program, &program, false).unwrap();
+        root.bind(&input, Path::new("/input"), false).unwrap();
+        root.bind(&dir, Path::new("/out"), true).unwrap();
+        root.install(&mut command).unwrap();
+        command
+    };
+    assert_eq!(launch().status().unwrap().code(), Some(37));
+    assert_eq!(fs::read_to_string(dir.join("report")).unwrap(), "ready");
+    let mut changed = launch();
+    fs::rename(&input, dir.join("old")).unwrap();
+    fs::write(&input, "replacement").unwrap();
+    assert_eq!(
+        changed.spawn().unwrap_err().raw_os_error(),
+        Some(libc::ESTALE)
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "requires unprivileged Linux namespaces"]
+fn only_the_test_driver_keeps_mount_authority() {
+    let mut command = peer("driver");
+    isolate(&mut command).unwrap();
+    assert_eq!(command.status().unwrap().code(), Some(37));
+}
