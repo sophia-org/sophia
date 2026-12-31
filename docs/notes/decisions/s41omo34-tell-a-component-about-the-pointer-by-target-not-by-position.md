@@ -268,6 +268,50 @@ D. **The fallback.** If the measurement fails, amend the pull
    profile for Engine-selected looks, or accept slower hover. I recommend
    deciding this after the number exists.
 
+## What the contract draft settled
+
+The [revision 20 draft](../../sophia-shell-r20.md#pointer-records) carries this
+decision out. Its review on 2026-12-30 and 2026-12-31 settled points that the
+decision left open. None changes a numbered point above.
+
+- **Hover has one source.** A client's hover state is the last hover record
+  it received. A press, its end, steps and an action never change it. Point 4
+  holds as written. Session makes hover current before a press, before
+  steps, before an activation that follows no press, and before the end of
+  a press released inside its target. The end of a press released outside or
+  cancelled, a dismissal and a cancel need none.
+- **Acknowledgement is bounded.** Hover, drag and steps records each carry a
+  sequence of their own, and one ack covers every earlier record of its kind.
+  Late and repeated acks do nothing. At most five hover records are
+  unacknowledged.
+- **An admitted click keeps its action.** Session admits a press only when it
+  has reserved everything the press can need, so a release inside always gets
+  its end and its action, however the pointer moved and whatever the client
+  acknowledged. Input that cannot be preceded by a current hover is refused
+  before it starts.
+- **A target declares activation or drag, never both.** A drag target gets a
+  press, values and one end, and no action of any kind. Its action id stays
+  nonzero and unused. A flag whose permission is denied makes the commit
+  malformed.
+- **A press on the popout's own bar survives the opening.** "Everything
+  outside it" in point 9 means other components for a press or a drag. For
+  hover it includes the owner's bar once that press ends.
+- **A consumed outside press.** The target under a popout closed by a press
+  gets no press. Hover is worked out again after the button is released and
+  the closed surface has left the picture.
+- **Queued steps die with their target.** A waiting count is dropped when the
+  pointer leaves, the target changes or the session locks.
+- **The three grants are independent.** Drag alone is valid and unusable,
+  because a drag target also needs press.
+
+**The look at unlock.** A hovered or pressed look drawn before a lock shows
+until the first presented commit that changes the bar picture. If the lock
+withdrew a popout or an overlay, a cleanup commit comes first, and without
+new input the bar can show the old look for up to 1000 ms after the unlock.
+niltempus accepted this as a stated limit on 2026-12-31. The delay on this
+path has not been measured, and the hardware result above does not cover it.
+One measurement of it is part of accepting revision 20.
+
 ## Acceptance and connections
 
 niltempus accepted this on 2026-12-30 with the choices as recommended. The basis is one model for the four component records of that day: what a component may learn or cover follows Sophia's accepted contracts, what the user sees follows the conventions that panel shells already follow, and sizes, counts and timeouts are defaults that may change without a successor record. He accepted the disclosure stated above: Hyprland gives every client the pointer's coordinates inside its own surface without a grant, and this gives less. Choices A, B and C are taken as recommended. Acceptance was conditional on the measurement above. It passed on 2026-12-30, so the acceptance is final and choice D, the fallback, is not needed. The contract, layout and SDK work may start. The [plan](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)

@@ -103,8 +103,10 @@ larger source in stage 2.
 
 Raise `max_candidate_targets` from 64 to 128 for the whole scene. The record
 limit stays at 8192 bytes. The largest scene the other limits allow is
-`40 + 8 x 64 + 32 x 32 + 128 x 48 = 7720` bytes, under the 8144 a commit can
-carry. The panel and its popout keep sharing one count. The component decides
+`72 + 8 x 64 + 32 x 32 + 128 x 48 = 7752` bytes, under the 8144 a commit can
+carry. This figure was corrected on 2026-12-31: the record first gave 7720,
+from a 40-byte prefix that is not the wire one. The limit and the decision
+are unchanged. The panel and its popout keep sharing one count. The component decides
 how to divide it.
 
 ### Memory

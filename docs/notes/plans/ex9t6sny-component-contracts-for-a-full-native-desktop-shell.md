@@ -31,6 +31,9 @@ critical path, on the ground that Sophia needs them for any full shell.
 The plan is complete when a native client can do all nine without a private
 protocol, a toolkit type on the wire or a wider sandbox than its grants name.
 
+[Window lists](#t542) were requested separately on 2026-12-31. They
+share the rules below and leave the original nine exits unchanged.
+
 These rules bind every task here:
 
 - Contracts stay generic. No task names a toolkit or a shell, and none adds a
@@ -39,6 +42,8 @@ These rules bind every task here:
   with an independent C client and a Rust client reading the same records.
 - Every grant is denied by default and revocable. A component learns nothing
   about another component, an application or the desktop outside its surface.
+  For [t542](#t542), the exception is limited to the window facts that the
+  profile explicitly grants and the broker allows.
 - Lom is the existing consumer. A minimal independent probe is enough to prove
   a contract. No task requires a new shell.
 
@@ -55,7 +60,8 @@ This plan allocates no revision, capability bit or record number.
 ### t534
 
 **The pull path in both SDKs.** Owner: the shell role contract and the two SDK
-repositories. Depends on t461.
+repositories. Depends on t461. Assigned on 2026-12-31 to the agent that
+published the SDKs for t539.
 
 The current pixel path is private in name. Lom already uses it from the public
 Rust SDK as a source dependency. The C adapters are built only by special
@@ -72,6 +78,22 @@ existing ones present a bar alone, or use a socket pair.
 The [investigation](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md)
 holds the references and names who must settle the second output for t101,
 t081, t492 and stage 2 of t537.
+
+niltempus decided on 2026-12-31 that the default package serves the bar with
+its popout. A read of the source that day found that a Session build accepts
+exactly one bar profile and compares the offered mask for equality. The
+change therefore replaces the profile that the default package serves: it
+accepts `0x30040781` and no longer `0x10040781`, and a client that offers
+only the older mask is refused. niltempus approved it in that form. It is a
+change to the Nix package alone, with no new task row, no change to a Cargo
+default and no change to a default profile. The agent that owns this task
+makes it after the SDK merges, as a separate change.
+
+It is not yet built. Before it is accepted, the package itself is built and
+run with the C and the Rust example client, each presenting the bar and its
+popout, and with a client that offers only the older mask, which must be
+refused. Accepted with it: t538 stays open with two exit cases unproven, and
+nothing beyond daily use has been checked on hardware.
 
 Exit: the component pull profile is stated as supported or as replaced, with
 its revision and masks, the hosts it runs on and whether Session ships it by
@@ -124,9 +146,14 @@ hover and press has an ordered end on leave, cancel, withdrawal, lock, output
 loss and device removal. Tests cover denial, a stale target, a moved or
 withdrawn surface during a drag, a flood that does not delay another
 component, and a lock taken while a target is hovered and while it is pressed,
-after which nothing looks active at unlock. A client in each SDK shows hover
-and a drag in a disposable desktop, with the measured delay from motion to
-picture.
+after which the client is told that nothing is hovered or pressed. A look
+drawn before the lock may show until the bar's first changed picture after
+unlock, as the decision accepts. A client in each SDK shows hover and a drag
+in a disposable desktop, with the measured delay from motion to picture,
+including once across an unlock that withdrew a popout.
+
+The contract is drafted as [shell revision 20](../../sophia-shell-r20.md). No
+host offers it yet.
 
 ### t536
 
@@ -142,6 +169,9 @@ lease, and what it then receives: committed text and edits, named keys such as
 Escape and the arrows, or key events with modifiers. Global shortcuts stay with
 the WM. A lease must end when the surface is withdrawn, covered by a lock or
 replaced.
+
+The accepted decision is [207bij6b](../decisions/207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md).
+The grant and its contract are still to be written.
 
 Exit: an accepted decision, then the grant and its contract. Tests cover focus
 taken and returned to the previous target, revocation while a key is held, and
@@ -208,7 +238,8 @@ launcher opened over a popout, a press on another component, a press on the
 bar itself while its popout is open, a press on another output, two popout
 owners, Escape once t536 allows it, a popout whose owner has stopped
 answering, and a withdrawal deferred by a busy renderer while the component
-still runs.
+still runs. Two of these cannot be shown yet: two popout owners wait for
+stage 2 of t537, and Escape waits for t536.
 
 ### t539
 
@@ -247,6 +278,9 @@ command reaches a named surface of another component, such as a bar's popout.
 [Scripting](../../scripting.md) lists shell discovery and invocation as future
 extensions.
 
+The accepted decision is [ei8cndcv](../decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md).
+The contract is still to be written.
+
 Exit: a component can advertise a bounded set of named openings. The profile
 can bind a key to one, and an authorized caller can request one through the
 existing control path. An opening carries no arguments beyond its name. Tests
@@ -269,6 +303,44 @@ contract states the bounds on senders and live notices, what a presenter
 learns about the sender, and what happens with no presenter. History and
 do-not-disturb stay client features unless a contract is needed for them.
 
+### t542
+
+**A window list for a granted bar.** The
+[decision](../decisions/e3tw5sr8-let-a-granted-bar-read-the-window-list.md)
+was accepted on 2026-12-31. Session projects eligible top-level windows
+and dialogs from the policy scene, including minimized and unplaced
+windows. The broker and the component grant both limit disclosure.
+Only a fresh click bound to the corresponding presented row can request
+focus. The WM chooses whether to restore a minimized window.
+
+Keep [t043](queue-14-native-wm-and-shell-product.md#t043) independent. A
+bar showing just the focused label needs no list, trust or activation.
+
+First test a minimized dialog and an unplaced top-level window with one
+broker entry missing. Both rows must appear, only the authorized one may
+request focus, and its click must fail on the other row.
+
+**Exit.** Specify bounds, publication rate, read lifetime and budget.
+Deliver the contract, layout, fixtures and both SDKs together. Exercise
+the decision's disclosure table, lock, revocation, broker restart,
+stale snapshots and action checks. Show independent C and Rust clients
+reading the list and requesting focus against a live Session. Record
+what the WM actually did and verify the focused-label grant alone
+cannot open the list.
+
+## Held for release acceptance
+
+niltempus decided on 2026-12-31 that these are checked in one sitting at the
+next release, not in sessions of their own:
+
+- t538 on real hardware: a launcher opened over a popout, an outside press on
+  another component and on another output;
+- a second monitor: a pull bar when a second output is present at login and
+  when one is added while it runs, as read in
+  [ldrcw6um](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md);
+- hover across an unlock that withdrew a popout, once a host offers
+  revision 20.
+
 ## Connections
 
 A review on 2026-12-30 by the agent that built Lom's pull client corrected
@@ -281,8 +353,9 @@ different bar on each screen.
 
 The [services role](../../sophia-service-files.md) supplies host facts and is
 tracked under t110. Bluetooth, brightness, media and a tray follow there and
-are not repeated here. Background surfaces remain t049, the focused label and
-a window feed t043, and idle observation the deferred part of t110.
+are not repeated here. Background surfaces remain t049. The focused label is
+t043, the window list is [t542](#t542), and idle observation remains
+part of t110.
 
 The [concept note](../concepts/uy81of9i-separate-shell-processes-stay-consistent-by-sharing-modules-and-session-facts.md)
 gives the reason for one process for each role. [todo.md](../../../todo.md)
