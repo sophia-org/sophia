@@ -26,8 +26,14 @@ things, and neither is a window list.
   connection, so it cannot serve a second reader as it is.
 - The switcher asks for a candidate over every surface that policy manages
   in the layout, with the broker's label, trust, attention and action token
-  for each. That is the set of windows a taskbar wants. It is built on
-  request for the descriptor role and is not published as an object.
+  for each. It is built on request for the descriptor role and is not
+  published as an object. It also misses windows: the layout holds only what
+  the WM placed, so a minimized window, and one the WM placed on no output,
+  are absent from it and cannot be focused through it.
+- The policy scene, the snapshot that Session gives the WM, has every
+  surface with its kind, its current output if it has one and whether it is
+  minimized. It is built from planning and authority facts and not from the
+  layout. This is the set a taskbar wants.
 
 Both use one entry layout of 196 bytes. Session assigns the `descriptor`
 role before negotiation, to a sole component that cannot be mixed with
@@ -62,14 +68,19 @@ component and can be revoked without ending the component's surfaces.
 In this stage it applies to the retained bar. A dock or an edge provider can
 receive the same grant once it has a content profile of its own.
 
-### 2. A new read-only object from the switcher's source
+### 2. A new read-only object from the policy scene
 
-Session publishes a `Windows` object to a granted bar. Its rows come from
-the same source as the switcher's candidate: the policy-managed surfaces in
-the layout and the broker's entry for each. A row reuses the descriptor
-entry's fields and adds the output, a focused flag and a minimized flag. The
+Session publishes a `Windows` object to a granted bar. Its rows are the
+surfaces of the policy scene whose kind is Toplevel or Dialog, each joined
+with the broker's entry for it. A row reuses the descriptor entry's fields
+and adds the output, a focused flag and a minimized flag. The output is 0
+for a window that has no current output, and a bar must accept that. The
 slots, the recipient epoch and the labels are this bar's own. The object is
 read-only. The bar submits no candidate for it and holds no credit for it.
+
+A window with no current broker entry is listed with no label and no token,
+so it can be shown and cannot be raised. One such window never holds the
+whole object back.
 
 It is an optional extension of a later shell revision. The
 [allocation ledger](../../../protocol/sophia-shell-allocations.md) assigns
@@ -111,12 +122,18 @@ of each. The grant is what permits that, at `class` as at `title`.
 
 Today nothing lets a bar send an entry's token. The bar gets a new request,
 on the pattern of indicator activation. It names a row's token and the
-`event_id` of a fresh `Action` on one of the bar's own targets, so that a
-bar cannot raise a window without a click from the user. Session resolves
-the token with the broker and asks the WM to focus, as the switcher does.
+`event_id` of an `Action` of kind 1 on one of the bar's own targets, in the
+bar or in its popout. Each such `Action` serves one request, and only before
+its acknowledgement deadline. A bar therefore cannot raise a window without
+a click from the user.
 
-The WM decides what that means. The bar cannot close, move or resize a
-window, and it learns only whether the request was taken or was stale.
+Session resolves the token with the broker, checks the window against the
+policy scene and queues the existing focus request. It does not use the
+layout check that guards a pointer click on a stale window, and that check
+is not loosened. Whether a minimized window is restored is the WM's choice.
+
+The bar cannot close, move or resize a window, and it learns only whether
+the request was taken or was stale.
 
 ### 5. The focused window
 
@@ -144,6 +161,8 @@ withdrawal as the end of the connection. This record proposes a default of
   and a second connection would still have to pass its data to the bar.
 - **Add titles to the indicators.** Rejected. The indicator contract excludes
   identity so that every status bar does not gain the right to read it.
+- **Build the object from the switcher's source.** Rejected after review.
+  The layout drops minimized and unplaced windows.
 - **Serve the bar the `Tabs` object.** Rejected after review. It lists the
   WM's tab groups and not the windows, loses windows that are fullscreen or
   minimized, and its owner serves one connection.
@@ -183,22 +202,27 @@ Tests required before this is complete:
 - revocation while the bar shows a list, and no object after it;
 - a request with a token from an older object, from another connection,
   after revocation and with no fresh click, each refused;
-- a fullscreen window, a minimized one and one in no tab group are listed;
+- a fullscreen window, a minimized one, one in no tab group and one on no
+  output are listed, and each can be asked for;
+- a window with no broker entry is listed without a token and the rest of
+  the object is published;
+- the same `Action` named in two requests, refused the second time, and one
+  named after its deadline;
 - a title that the text rule refuses is dropped and the connection stays;
 - the focused flag follows a focus change and is absent for a window that
   cannot take input;
 - the object's own bounds;
 - a bar in each SDK draws a list and raises a window.
 
-Not determined: whether minimized windows and windows on other workspaces
-stay in the layout's layers, which decides whether any window is hidden and
-must be settled before the contract promises that none is; the object's
-bounds and how its snapshot is charged to a bar; how often it is
-republished while titles change; what focusing does under each WM; and
-where icons come from.
+Not determined: the object's bounds and how its snapshot is charged to a
+bar; how often it is republished while titles change; what each WM does
+with a focus request for a minimized window; and where icons come from.
 
-Reviewed once against the source on 2026-12-31. The first draft proposed the
-`Tabs` object and was wrong about what it holds. Nothing was run.
+The switcher, which reads the layout, cannot show a minimized window today.
+That is present behaviour and a separate question.
+
+Reviewed twice against the source on 2026-12-31. The first draft proposed
+the `Tabs` object and the second the switcher's source. Each loses windows. Nothing was run.
 
 ## Connections
 
