@@ -452,7 +452,12 @@ replaced selection. Shell executables are never inferred from the WM's name or
 directory. An explicitly enabled shell requires a component selection in the
 profile; an external desktop integration owns any defaults.
 
-The session launches the native shell with `--serve` in a metadata-shell Bubblewrap
+On Linux, Session creates a namespace for each protected launch. Omit the
+launcher flags for ordinary profiles. Explicit `--wm-launch=namespace` and
+`--service-launch=namespace` select the same defaults. Session refuses the
+retired `--bubblewrap` override, including a path to an executable file.
+
+Session launches the native shell with `--serve` in a metadata-shell
 domain. It receives sanitized descriptors and opaque actions, never
 application identities or raw input. A component's `config` node selects its
 private file; ambient `SOPHIA_SHELL_CONFIG` cannot override it. It must name an

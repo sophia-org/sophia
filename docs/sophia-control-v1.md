@@ -214,7 +214,7 @@ tools/check_control_protocol.sh
 
 The check runs the real endpoint with the Rust and pinned Go clients, config
 admission, sequencing, overload and command deadlines. Add
-`--live-owner` for bubblewrap namespace denial and supervised policy owner
+`--live-owner` for cross-namespace denial and supervised policy owner
 settlement, including withholding the commit after replacement to prove that
 restart admission alone cannot report success. It launches no desktop.
 

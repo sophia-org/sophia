@@ -280,9 +280,8 @@ silent omission, not deliberate misreporting.
 
 The blind spatial-policy, output and lock roles follow the same rule (t033).
 No role admits on a supervised PID, and the socket publishes no PID-only
-call. Session launches each of them in a Bubblewrap domain, so a host
-without `bwrap` cannot run them: the launch fails and nothing is admitted
-unprotected.
+call. Session launches each role in its own Linux namespace. If a host cannot
+provide the required isolation, the launch fails before admission.
 
 ## Versioning
 

@@ -345,36 +345,27 @@ remains transitional shell until production session startup owns that boundary.
 
 ### Isolated gate on a development host
 
-The t344 source gate used an unprivileged Bubblewrap environment with
-`/dev/dri` and `/dev/input` hidden, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`
-and `SOPHIA_*` experiment variables unset, stdin from `/dev/null`, and `umask 022`.
-Run the canonical gate through the checkout's Cargo slot in that environment.
-Environment clearing prevents a live session or inherited experiment setting
-from selecting a different path; device hiding prevents the gate from opening
-the display and input nodes. This is a test environment, not a security sandbox
-for untrusted repository code.
-
-The recorded Bash invocation was the following, with `.artifacts/` already
-present. For a new run, choose a fresh log name; do not overwrite an earlier
-attempt. The trailing `echo` succeeds even if the gate fails: read the recorded
-`exit=` value, not the enclosing shell task's status.
+Use a clean checkout on a Linux test host. Give the gate a fresh device
+tree so it cannot open the running desktop's input and graphics devices.
+The conformance runner creates its own namespaces. Run the direct loader
+checks outside that runner so the owner of system files remains visible.
 
 ```bash
 umask 022
-bwrap --dev-bind / / --tmpfs /dev/dri --tmpfs /dev/input --die-with-parent -- \
-  env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY \
-  $(env | grep -o '^SOPHIA_[A-Z_]*' | sed 's/^/-u /') \
-  cargo-slot sophia cargo xtask check < /dev/null \
-  > .artifacts/t344-xtask-check-4.log 2>&1
-echo exit=$? >> .artifacts/t344-xtask-check-4.log
+cargo-slot sophia bash -ec '
+    cargo build --locked --offline -p xtask
+    export SOPHIA_XTASK="$CARGO_TARGET_DIR/debug/xtask"
+    "$SOPHIA_XTASK" namespace --ro / / --dev /dev --proc /proc \
+        --tmpfs /tmp --tmpfs /run --rw "$CARGO_TARGET_DIR" "$CARGO_TARGET_DIR" \
+        --rw "$PWD" "$PWD" --chdir "$PWD" -- \
+        /usr/bin/env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY cargo xtask check
+' </dev/null
 ```
 
-This historical name filter covers uppercase letters and underscores; if a
-`SOPHIA_*` name contains digits or other characters, unset that full name too.
-The recipe does not isolate the network or PID namespace, hide `/dev/kfd`, or
-remove device descriptors inherited from the launching process. Launch it from
-a shell with no device descriptors open; do not describe it as denying every
-possible route to hardware.
+Use a disposable checkout and keep the build cache outside it. Clear
+ambient session options before launching. The canonical test command
+also clears the real scanout opt-in. The t344 record below used an older
+tool to hide the devices.
 
 Keep the gate's combined output and actual exit status, with the source commit
 and invocation. Preserve earlier failures and their explanations when rerunning

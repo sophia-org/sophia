@@ -40,7 +40,7 @@ fn public_profile_test_config_rooted(
 /// A window manager that starts, stays up, and never connects.
 ///
 /// `/usr/bin/true` cannot stand in for this. It exits at once, which leaves the
-/// supervisor racing its two readings of a failed launch: bubblewrap already
+/// supervisor racing its two readings of a failed launch: monitor already
 /// gone (`protection.rs`, `child.try_wait()`), against the child found in
 /// /proc and the launch carrying on to time out at the accept. Both readings
 /// are honest and the faster one wins, so the error a caller sees depends on

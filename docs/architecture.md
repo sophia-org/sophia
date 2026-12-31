@@ -242,14 +242,16 @@ input and recovery require separate desktop integration evidence.
   with an explicit service error rather than blocking. Disconnect or teardown
   reports abandoned notification delivery; it does not claim that an input
   effect was undone. Session still checks the exact lease identity and epoch.
-- Public WM policy and the metadata broker are launched through the production
-  Bubblewrap protection backend. The backend rejects forbidden role composition,
-  clears the ambient environment, inherits only selected standard streams, denies
-  networking, creates private user/PID/IPC/UTS/cgroup namespaces and filesystem
-  roots, and exposes only declared role paths. The session authenticates each role
-  socket against the actual host peer PID inside the wrapper. Bubblewrap 0.11.2 is
-  the installed-session floor. Other future external authorities must opt into an
-  appropriate separately supervised domain before production admission.
+- Session launches the WM and metadata broker in separate Linux protection
+  domains. The supervisor keeps the monitor as its child and pins the actual
+  peer with a pidfd. Session checks the kernel identity of the connecting
+  peer against that launch before authenticating it. The role sees only
+  the selected environment, descriptors, system files and grants. A failure
+  to build the namespace ends the attempt. The implementation lives in
+  [Runtime](../crates/sophia-runtime/src/supervisor/protection/namespace.rs)
+  and [sophia-linux-peer](../crates/sophia-linux-peer/src/namespace.rs).
+  Older SDK snapshots describe the external monitor used when the contracts
+  were written. The launch and 9P protocols are unchanged.
 - Standard DRI3 1.2 carries FD-bearing `Open`, modifier-bearing multi-plane
   pixmaps, xshmfences, and Present submissions through bounded frontend batches.
   A Mesa RADV `vkcube` trace reaches an Engine transaction without an X11 error.
@@ -1405,8 +1407,8 @@ source and executables only by launching separately supervised, sandboxed
 processes without such ambient channels. Exact UID/PID endpoint admission is
 authentication, not proof of that isolation, so every role socket refuses it
 outright: each admits only the peer its supervisor launched into a domain
-carrying that role, and a host without `bwrap` cannot run them. Production public WM policy and the metadata
-broker therefore run in separate Bubblewrap domains. A shell-enabled session
+carrying that role. Linux runs the public WM and broker in separate namespaces.
+A shell-enabled session
 launches each configured shell in a domain carrying only the metadata-shell role
 and its read-only socket path.
 Their environments are cleared, inherited descriptors are explicitly selected,

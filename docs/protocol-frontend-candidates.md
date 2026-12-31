@@ -99,10 +99,10 @@ lock-free event rings.
 
 ### Relationship to Sophia's Internal Protocols
 
-- **Bubblewrap vs. SHMIF:** SHMIF is an IPC transport; it does not replace
+- **Process isolation and SHMIF** SHMIF is an IPC transport; it does not replace
   OS-level sandboxing. An unconfined SHMIF client can still inspect `/proc`,
-  read `~/.ssh`, or access the network. In Sophia, Bubblewrap (or equivalent OS
-  namespaces) isolates the process, while the protocol boundary provides the
+  read `~/.ssh`, or access the network. In Sophia, the host launcher
+  isolates the process, while the protocol boundary provides the
   confinement channel.
 - **Sophia WM (`sophia_wm_v1`):** A fundamental mismatch. The WM computes
   pure spatial algebra over opaque node bounds. SHMIF's video/audio buffers and

@@ -3,9 +3,9 @@
 **Role:** decision record for Sophia protection-domain backends.
 
 The evaluated source is `mikedanese/pnut` commit
-`32044e4a1eb945611686166c5d2422d9325364a7` (`0.2.1`). Pnut is a serious
-candidate for a later native backend, but it does not replace Bubblewrap in the
-current critical-path tranche.
+`32044e4a1eb945611686166c5d2422d9325364a7` (`0.2.1`). This record explains why Sophia first used
+an external monitor. The current Linux launcher lives in
+[`sophia-linux-peer`](../crates/sophia-linux-peer/src/namespace.rs).
 
 ## What Fits
 
@@ -24,7 +24,7 @@ unrestricted for compatibility, while an explicit empty list installs the handle
 right with no allow rule and therefore denies all. Focused builder, bind, and
 connect tests cover the distinction.
 
-## Why Bubblewrap Ships First
+## Why Sophia used an external monitor
 
 Sophia's supervisor needs a nonblocking child handle with three properties at the
 same time:
@@ -42,13 +42,9 @@ mode satisfies all three requirements, and parsing `/proc` around another
 supervisor would make a private implementation detail part of Sophia's security
 contract.
 
-Bubblewrap 0.11.2 supplies the deployable boundary today. Sophia owns its wrapper
-as a process group, discovers the wrapper's single role child through a bounded
-startup check, authenticates the role socket against that exact host PID, and
-retains normal poll/terminate behavior. The protected broker smoke makes the
-filesystem, environment, descriptor, and network claims executable. This is a
-backend choice, not a permanent architectural dependency: callers construct a
-backend-neutral `ProtectionDomainSpec`.
+The original launcher used Bubblewrap 0.11.2 for this boundary. Sophia now
+owns both the monitor and its single role child. Runtime checks the role's
+host PID, retains the pidfd and supervises the same launch through shutdown.
 
 ## Pnut API Needed For Reconsideration
 

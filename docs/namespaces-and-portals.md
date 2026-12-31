@@ -391,10 +391,10 @@ Session X group / portal recipient / inspection generation
 ```
 
 Before spawning, the preparation worker rechecks the conventional X group's
-one-entry layout, cookie and captured socket inode. Replacement refuses rather
-than rebinding the published alias. The existing t142 pathname-validation race
-limit still applies between that check and Bubblewrap's bind; this is not a new
-claim of atomic filesystem custody. Session captures these resources once after
+one-entry layout, cookie and captured socket inode. A mismatch refuses the launch.
+The Linux launcher pins each mount source and verifies the detached tree
+against that identity before attaching it. The contents of a mounted
+directory can still change. Session captures these resources once after
 the X listeners are ready. Primary and secondary startup apps, shortcut targets,
 and both catalog paths use the same recipe/resource owner.
 
@@ -526,7 +526,8 @@ is a process observation, not proof of an authenticated operation or a window.
 A short-lived namespace application may exit before activation. Session reports
 the observed process status exactly once without inventing Started or Active
 custody, and retires the published grants. For protected launches the status is
-Bubblewrap's process status, as for an ordinary protected reap; it is not proof
+the monitor's exit code (128 plus the signal number for a signalled child).
+It gives no proof
 that an application operation succeeded. Fixed desktop roles still require a
 live ready peer. Channel EOF while the spawn worker is pending cannot erase a
 subsequent exit result; the existing startup deadline bounds that wait.
@@ -770,9 +771,7 @@ socket path sees `:<n>` and nothing about its launch has to change.
 
 **The contract a sandbox must keep.** A confined client is given exactly one
 group directory, mounted read-only at `/tmp/.X11-unix` inside the sandbox, and is given
-nothing else under `$XDG_RUNTIME_DIR/sophia/`. That is the whole of it. It
-names no sandbox: Bubblewrap satisfies it with one bind, an unshare-based
-launcher satisfies it with one mount, and the session refuses to know which.
+nothing else under `$XDG_RUNTIME_DIR/sophia/`. The Linux launcher binds this group with a read-only mount.
 What the contract buys is exit 3 of the socket-directory plan: a confined
 client cannot *reach* the trusted socket, as distinct from being denied at it.
 Denial is admission's job and stays so; the directory is a second layer under
@@ -836,20 +835,21 @@ The mapping names a registry identity, not an executable. Scanned desktop
 entries remain unmapped even when they invoke the same executable. This is
 not an executable-wide confinement policy, nor a new `client-launch` mode.
 
-The runtime uses the shared Bubblewrap builder with an exclusive application
+Runtime uses the shared Linux namespace launcher with an exclusive application
 role. It mounts only the selected socket directory and the session cookie file
 read-only, supplies `DISPLAY` and `XAUTHORITY`, and gives the child private
 network, `/tmp`, `/run` and home namespaces. No host control or inspection
 endpoint is added. Private networking also excludes the host's abstract X
 sockets. This bounded launch has no host home, network, D-Bus or GPU access.
 It also sees [the system's font settings and font list](sophia-operator-security.md#what-a-confined-x-program-sees).
-Both the Bubblewrap version probe and launch clear the host environment and
-mark inherited descriptors above standard I/O close-on-exec; unsupported
-`close_range` fails the launch closed.
+The launcher clears the host environment and marks inherited descriptors
+above standard I/O close-on-exec. Failure to close them refuses launch.
 
-Session owns the Bubblewrap monitor as the child. On Session termination of
-that process group, the sandbox is torn down; this does not deliver a graceful
-termination signal to the application in its separate session.
+Session owns the monitor. Its single child becomes PID 1 in a new PID
+namespace. The monitor closes its own copies of the descriptors and waits
+for the child. If the monitor dies, the kernel kills the child. Ending PID 1
+also ends the other processes in that namespace. This is why a helper cannot
+outlive an application by starting another process group.
 
 When groups are configured, the cookie file adds a `FAMILY_LOCAL` record for
 the sandbox hostname using the same display and secret. It keeps the host

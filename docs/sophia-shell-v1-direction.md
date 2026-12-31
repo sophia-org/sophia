@@ -194,7 +194,7 @@ cross-process proof runs both C and Hagia clients through presentation,
 activation, and complete withdrawal.
 
 The same slice now runs in a normal Hagia session when its shell profile is
-enabled. Sophia launches `narthex --serve` in its own Bubblewrap domain,
+enabled. Sophia launches `narthex --serve` in its own Linux namespace,
 and `session:window-switcher` asks it for a candidate drawn only from current
 presented policy-managed descriptors. Engine renders and
 publishes the exact targets. A click returns to the shell for acknowledgement,

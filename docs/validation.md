@@ -138,7 +138,9 @@ Both agents can run correctness tests on different GPUs. Performance results
 still need a quiet host, and display/KMS tests need separate ownership.
 
 ```sh
+cargo build --locked --release -p sophia-linux-peer --example namespace_check
 python3 -B tools/run_render_node_test.py \
+  --namespace-check "${CARGO_TARGET_DIR:-$PWD/target}/release/examples/namespace_check" \
   --pci 0000:16:00.0 --sha256 FROZEN_TEST_SHA256 \
   --output /absolute/new/receipt --timeout 60 \
   -- /absolute/frozen/test --ignored --nocapture --test-threads=1
@@ -155,11 +157,10 @@ The runner deliberately strips ambient graphics/loader flags, so select a
 frozen executable with the runtime libraries it needs available in `/usr` or
 the Nix store. It does not build or install anything.
 
-The executable and runner are frozen, but shared libraries and the host
-`bwrap` are not. Record their scope and the confinement tool's identity when
-qualifying a recipe. The minimal `/etc` contains only the loader cache; tests
-that need other host configuration must account for its absence. Negative child
-exit values in the receipt denote POSIX signals. The admission file is in the
+The receipt records the runner, helper and test hashes. Record the host
+library versions when qualifying a recipe. The minimal `/etc` contains
+only the loader cache. A signalled workload returns 128 plus the signal
+number. The admission file is in the
 test's writable artifacts directory, so it is evidence from a reviewed test,
 not an immutable audit against a test that rewrites its own results.
 
@@ -224,7 +225,7 @@ These offline checks are separate from the [tabbed-layout operator gate](tabbed-
 [administrative files](sophia-admin-files.md), the Rust and pinned Go clients,
 real Unix endpoint, config opt-in, sequencing, dispatch recheck, cancellation,
 deadlines, and bounded queue pressure. Add `--live-owner` to require the
-bubblewrap namespace denial proof and the live session owner fixture: policy
+cross-namespace denial proof and the live session owner fixture: policy
 success waits for Engine settlement; restart waits for the intended
 replacement's first commit. These tests use temporary sockets and supervised
 test processes, not a graphical session. Installed input/render fairness is a
@@ -593,7 +594,7 @@ for the limit on coordinates during dismissal.
 
 Run `cargo-slot sophia tools/remote_login/check.sh` on a Linux development
 host with KVM, the [Session guest](#session-lock-in-qemu) build dependencies,
-elogind, bubblewrap, Python, OpenSSH, Go and offline dependencies for
+elogind, Linux user namespaces, Python, OpenSSH, Go and offline dependencies for
 the [relay](sophia-operator-security.md#private-remote-login). The output
 attachment case uses `dbus-run-session`, `busctl` and QEMU's D-Bus display.
 The image runs without a disk, network, host input or host display.
@@ -931,13 +932,13 @@ cargo xtask check x11-profile --profile=xtest \
 
 `~/src/x11bench` is a checkout of `github.com/KarpelesLab/x11bench`, built
 with `cmake -B build && make -C build`; its committed references are not
-used. The gate re-enters itself inside bubblewrap with a private `/tmp`, no
+used. The gate re-enters itself through `xtask namespace` with a private `/tmp`, no
 network or System V IPC and a cleared environment, starts the host and
 TigerVNC's Xvnc there at the host's own screen size in pixels and
 millimetres (read from each setup reply and required to match, because Xft
 derives its DPI from the millimetres), generates the references on Xvnc,
 requires Xvnc to pass every test against them, and then runs the host
-against the same references. Without the binary, bubblewrap or Xvnc the
+against the same references. Without the binary, Linux namespaces or Xvnc the
 report says `x11bench BLOCKED`. `x11bench_expected.json` names every test
 the suite lists; one the host does not pass is declared `FAIL` with a
 reason, a declaration that starts passing fails the run as stale, and the

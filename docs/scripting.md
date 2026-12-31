@@ -445,8 +445,8 @@ shell executable. The CLI is a convenience client of that interface.
 Python clients, the real endpoint, config opt-in, sequencing, cancellation,
 deadlines, and queue pressure. `--live-owner` also runs the namespace denial
 proof and a supervised policy fixture through the live session's action and
-restart settlement paths. These tests need Linux Unix sockets and bubblewrap;
-they do not install software or launch a graphical session.
+restart settlement paths. These tests need Unix sockets and Linux user namespaces.
+They run without installing software or starting a graphical session.
 
 A short optional installed-session smoke discovers commands, invokes one safe
 registered action, and requests restart while checking the desktop remains

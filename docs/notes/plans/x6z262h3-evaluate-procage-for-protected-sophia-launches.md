@@ -138,16 +138,10 @@ Test a native implementation in the
 enforce the requested policy. Repeat the same positive and negative
 controls on the pinned guest before enabling a role there.
 
-**Linux.** Use Bubblewrap as the control. The earlier Procage comparison
-measured the cost of reproducing path grants.
-The [private stream trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#wm-resources-over-a-private-stream)
-still needs an exact read grant for the policy file (`fs-literal`) and
-trust-handoff protection that holds after spawn (`hd-trust-handoff`).
-A named socket also needs `ipc-unix-sockets`. Reject approximations.
-Verify checkpoint replacement, authentication, revocation and cleanup
-against the control on the deployed kernel. Cover device, lock,
-portal and application roles as well as the WM. Test installed login,
-recovery and rollback before removing the old launcher.
+**Linux.** Compare direct single-process clients against the standard
+namespace launch. Use the same 9P authority, executable and workload
+for both. The earlier external-launcher measurements remain historical
+evidence. Keep installed login, recovery and rollback as separate gates.
 
 **FreeBSD.** The [upstream discussion](https://github.com/hupe1980/procage/issues/6#issuecomment-8212762647)
 informs the trial. Test executable loading and the two inherited streams
@@ -163,11 +157,18 @@ lets this work proceed independently of the Darwin and BSD ports.
 Session grants resources over 9P. Sophia's Linux launcher enforces the
 host restrictions on a stock kernel. Linux needs no Procage step.
 
-Keep one policy for each role. Use Bubblewrap for comparison until
-that role passes the same positive and negative checks. A failure on
-the selected backend must stop that attempt. Preserve retry limits,
-launch identity, cancellation and reaping. Never retry under a different
-backend or silently start a host process.
+For ordinary Linux launches, Session
+uses [Runtime's role policy](../../../crates/sophia-runtime/src/supervisor/protection/namespace.rs)
+and the [Linux namespace launcher](../../../crates/sophia-linux-peer/src/namespace.rs)
+by default. This change keeps the named endpoints, read-only
+system tree and selected grants. It does not enable the narrower
+single-process experiments by default. The tests below compare those
+experiments with the ordinary launcher. Installed releases carry their
+own Sophia pins and require separate qualification.
+
+Keep one policy for each role. A failure must stop that attempt.
+Preserve retry limits, launch identity, cancellation and reaping.
+Never retry under a different backend or silently start a host process.
 
 1. **Qualify the shared launcher.** Run the [WM](#compare-the-direct-linux-wm)
    and [provider](#compare-linux-service-providers) comparisons on the
@@ -203,24 +204,18 @@ backend or silently start a host process.
    checks. Migrate the disposable development seat, conformance tests,
    performance tools and CI. Check release inputs in the desktop
    repository separately.
-6. **Prove removal on a clean image.** Prepare this test early. The
-   [image builder](../../../tools/build_qemu_session_initramfs.sh) copies
-   and hashes Bubblewrap. The [guest](../../../tools/qemu_guest_init.sh)
-   and [verifier](../../../tools/verify_qemu_session_lock_provider.py)
-   require a Bubblewrap smoke test. Give the native image an equivalent
-   launch and denial check. Verify the image and its runtime closure
-   contain no `bwrap`, and check that nothing tries to execute it.
-   An empty `PATH` misses absolute paths. Run the packaged login, services,
-   applications, lock, logout and a second login. Repeat on the installed
-   desktop and rehearse rollback to the previous matched release.
+6. **Prove removal on a clean image.** The [image builder](../../../tools/build_qemu_session_initramfs.sh)
+   hashes the fixed `namespace_check` guest helper. The [guest](../../../tools/qemu_guest_init.sh)
+   must run that helper before the [lock check](../../../tools/verify_qemu_session_lock_provider.py).
+   Check the image and its runtime closure for any external launcher.
+   Run the packaged login, services, applications, lock, logout and a second
+   login. Repeat on the installed desktop and rehearse rollback to the
+   previous matched release.
 
-Switch the default only after those checks pass. Then delete the old
-backend, selection flags, probes and package requirements together
-with their obsolete fixtures. Keep the denial tests. Run `cargo test`
-and `cargo xtask check` from a clean checkout without Bubblewrap. Run
-the dedicated launch checks too. Check for tests skipped because
-the executable is missing. Review remaining `bwrap` and `bubblewrap`
-references on master. Historical evidence can stay.
+Run `cargo test` and `cargo xtask check` from a clean checkout. Run the
+dedicated launch checks too. No test may quietly skip a missing external
+launcher. Preserve prior evidence. Do not count a source check or a
+synthetic desktop as installed acceptance.
 
 ## Linux WM control
 
@@ -235,7 +230,7 @@ after a third surface appears.
 export SOPHIA_PRIVATE_PROFILE=/absolute/path/to/desktop.kdl
 export SOPHIA_PRIVATE_ACTION=focus-column-next
 cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
-    --all-features a_private_wm_recovers_over_bubblewrap -- --ignored --nocapture
+    --all-features a_private_wm_recovers_in_a_namespace -- --ignored --nocapture
 ```
 
 Session reads the profile. The test supervisor grants the WM its executable
@@ -264,20 +259,19 @@ session user in a private directory with `umask 077`. Both paths reject
 set-ID bits, file capabilities and group or world write access. Keep the
 test profile private. The launcher always runs as an ordinary user.
 
-The first check needs a C compiler. The second needs Bubblewrap for the
-control half.
+The first check needs a C compiler. The second needs unprivileged Linux user namespaces.
 
 ```sh
 cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
     --features experimental-linux-wm --test linux_wm -- --include-ignored
 cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
-    --all-features native_linux_matches_bubblewrap -- --ignored --nocapture
+    --all-features direct_linux_matches_namespace -- --ignored --nocapture
 ```
 
 Require the child to fail when it tries to open an unrelated file, make
 a socket or fork. Check the inherited descriptors, cancellation, normal
 exit and loss of the launching thread. Run the same WM directly and
-under Bubblewrap. Compare the frames before and after the action across
+under the namespace launcher. Compare the frames before and after the action across
 launchers. Require each replacement to restore its predecessor's frame
 with fresh authority.
 
@@ -336,7 +330,7 @@ Session policy admission remain separate checks.
 Build both binaries with `sophia-cli/experimental-linux-broker`.
 Keep `sophia-metadata-broker` next to `sophia`. Only this build with
 `--wm-launch=native` selects the direct broker. A missing helper or
-failed launch ends startup. Ordinary and private Bubblewrap launches
+failed launch ends startup. Ordinary and private namespace launches
 still run the broker command inside the Session executable. The
 provider choice remains independent.
 
@@ -365,11 +359,10 @@ disposable directory. Name the test executable `session`. Supply the
 [private profile and action](#linux-wm-control) and run there.
 
 ```sh
-export SOPHIA_TEST_BUBBLEWRAP=/usr/bin/bwrap
 export SOPHIA_TEST_EXECUTABLE="$PWD/sophia"
 export SOPHIA_TEST_NATIVE_BROKER="$PWD/sophia-metadata-broker"
 ./session live_broker_files:: --ignored --test-threads=1
-./session native_linux_matches_bubblewrap --ignored --test-threads=1
+./session direct_linux_matches_namespace --ignored --test-threads=1
 ```
 
 Require both WM launches to recover the same frame. The native pair
@@ -385,7 +378,7 @@ On a [direct WM host](#compare-the-direct-linux-wm), build both CLI
 binaries with `experimental-linux-output`. This enables the private
 broker build too. With `--wm-launch=native`, a configured output
 authority runs as a direct child. The selection does not add an output
-authority to a profile that lacks one. Both Bubblewrap modes keep the
+authority to a profile that lacks one. Both namespace modes keep the
 ordinary output launcher.
 
 The [output protocol](../../sophia-output-files.md) stays the same.
@@ -411,8 +404,7 @@ cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
 Require two passing Session tests. Each validates a layout, refuses
 a bad request, applies and restores a change, then loses its peer
 during an apply. Verify rollback leaves no pending transaction.
-The direct child must be the admitted peer even with the Bubblewrap
-path set to `/usr/bin/false`. A changed socket, a second descriptor
+The direct child must be the admitted peer. A changed socket, a second descriptor
 or an extra file grant must prevent launch.
 
 The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-output-authority)
@@ -424,7 +416,7 @@ package and attended display before relying on physical restoration.
 On a [direct WM host](#compare-the-direct-linux-wm), build the CLI with
 `experimental-linux-lock`. This also enables the output and broker trials.
 `--wm-launch=native` selects the direct launcher for the configured lock
-renderer. Other modes retain the configured Bubblewrap path. The direct
+renderer. Other modes use the namespace launcher. The direct
 trial accepts a CPU renderer linked only to x86-64 glibc. A requested
 render node fails the launch. Session keeps Engine's lock fill when the
 renderer is unavailable.
@@ -438,7 +430,7 @@ It receives no password.
 
 Run the [comparison](../../../tools/probes/t256/check-lock.sh) from the
 repository root as an ordinary user on x86-64 Linux with the pinned SDK,
-offline dependencies, Bubblewrap and an executable `/tmp`.
+offline dependencies, user namespaces and an executable `/tmp`.
 
 ```sh
 cargo-slot sophia tools/probes/t256/check-lock.sh
@@ -680,7 +672,7 @@ interpreter. A program with another dependency needs separate qualification.
 Build `sophia-cli` with `experimental-linux-services` to try
 `session run --service-launch=native` in a disposable Session. The
 choice covers all configured providers. Omitting the option or choosing
-`--service-launch=bubblewrap` selects the named endpoint. The WM choice
+`--service-launch=namespace` selects the named endpoint. The WM choice
 is independent. A profile without providers needs no provider launcher.
 A failed launch uses the usual three retry delays and stays on the
 selected backend. Restore the ordinary choice by restarting Session
@@ -697,7 +689,7 @@ host socket cannot share it.
 | Provider | Extra access inside the private root |
 | --- | --- |
 | System | Read `/proc/stat` and `/proc/meminfo`. |
-| Battery | List a synthetic `/sys/class/power_supply` and read the same individual files Session selected for Bubblewrap. The directory exists even when empty. |
+| Battery | List a synthetic `/sys/class/power_supply` and read the same individual files Session selected for the ordinary provider. The directory exists even when empty. |
 | Network | Query the host through the inherited route socket. It can reveal addresses and routes. Never log them. |
 | Volume | Connect through the sound server directory at `/pulse`. The host socket carries more authority than a volume slider. Grant it only to the trusted provider. |
 
@@ -739,8 +731,8 @@ Use a machine with a system battery and the matched
 `sophia-services` checkout. Set `SOPHIA_SERVICES` to its absolute path
 and `SOPHIA_TEST_PROVIDERS` as above. Run each check with its own
 simulated sound server. The four-provider check uses an in-process
-reader and gives Session a nonexistent Bubblewrap path. The two action
-checks use the same SDK reader under Bubblewrap and vary the provider.
+reader. The two action
+checks use the same SDK reader in its namespace and vary the provider.
 
 ```sh
 (
@@ -833,15 +825,14 @@ WM, no input and a fresh X display. Choose the launcher once at startup.
 | `session run` option | WM client | Resource handoff |
 | --- | --- | --- |
 | `--wm-launch=native` | Private | Direct child, launch stream and one private 9P stream |
-| `--wm-launch=private-bubblewrap` | Same private build | Bubblewrap, same two streams |
-| `--wm-launch=bubblewrap` or omit the option | Ordinary | Installed named endpoint and file grants |
+| `--wm-launch=private-namespace` | Same private build | Namespace monitor, same two streams |
+| `--wm-launch=namespace` or omit the option | Ordinary | Installed named endpoint and file grants |
 
 Name the private executable by its absolute path. Omit WM arguments,
-extra grants and proof controls. The control uses the Bubblewrap
-executable selected by Session with `--bubblewrap`. Both private launchers
+extra grants and proof controls. Both private launchers
 reject profile reload. Restart Session to change profiles or launchers.
 For rollback with the paired binary, choose
-`private-bubblewrap`. For the installed desktop restore the ordinary
+`private-namespace`. For the installed desktop restore the ordinary
 client and omit the flag. A failure never changes launchers.
 
 Map and paint two X windows. Record geometry and X focus. Ask Session
@@ -867,7 +858,7 @@ and the physical seat together.
    two windows, WM restart, keyboard focus, lock, rejected unlock,
    successful unlock and ordinary logout. Verify the recorded display
    manager handoff and a second login.
-3. Repeat with the paired Bubblewrap launcher. Test emergency recovery
+3. Repeat with the paired namespace launcher. Test emergency recovery
    and watchdog recovery separately. Restore the ordinary release,
    omit the launcher flag and check the fallback session.
 
@@ -884,7 +875,7 @@ the feature lists and two launch paths. At `take_channel` in
 requests before either can consume a stream or create a gate. In the
 supervisor, check the reserved environment first, including
 `SOPHIA_PIXEL_SOURCE_FD`. Reject mixed companions again before dispatch
-to the direct launcher or the Bubblewrap command. Exercise both roles
+to the direct launcher or the namespace launcher. Exercise both roles
 alone and the mixed refusal with both features enabled. The independent
 Linux tests do not qualify that combination.
 
