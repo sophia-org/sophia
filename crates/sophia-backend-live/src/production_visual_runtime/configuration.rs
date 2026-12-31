@@ -102,6 +102,7 @@ impl LiveProductionVisualRuntime {
             floating_outline: None,
             indicator_publication: None,
             descriptor_overlay: None,
+            backgrounds: Backgrounds::default(),
             session_lock: None,
             session_notice: None,
             descriptor_overlay_interactive: false,

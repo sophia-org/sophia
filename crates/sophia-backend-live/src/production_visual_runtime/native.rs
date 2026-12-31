@@ -543,6 +543,7 @@ impl LiveProductionVisualRuntime {
             .checked_add(1)
             .ok_or("content layout generation exhausted")?;
         native_scanout.handoff_topology_custody(&mut self.outputs, &mut next)?;
+        self.backgrounds.retain_outputs(outputs);
         self.outputs = next;
         self.source_availability.outputs_rebound();
         self.ordinary_repaints_pending.clear();

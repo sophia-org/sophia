@@ -283,7 +283,8 @@ pub fn presented_session_lock_image(
                         CompositorImageSourceIdentity::Lock(identity) => {
                             Some((*identity, image.generation))
                         }
-                        CompositorImageSourceIdentity::Shell(_) => None,
+                        CompositorImageSourceIdentity::Background(_)
+                        | CompositorImageSourceIdentity::Shell(_) => None,
                     },
                     _ => None,
                 },

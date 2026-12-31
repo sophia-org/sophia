@@ -297,6 +297,7 @@ pub(crate) fn combined_eligibility(
                         LiveCpuPixelStorage::Shared(_)
                             | LiveCpuPixelStorage::Content(_)
                             | LiveCpuPixelStorage::Bytes(_)
+                            | LiveCpuPixelStorage::Background(_)
                             | LiveCpuPixelStorage::Lock(_)
                     )
                 {
@@ -323,6 +324,12 @@ pub(crate) fn combined_eligibility(
                 CompositorImageSourceIdentity::Shell(_),
                 Some(LiveOwnedMixedCompositionLayer::Cpu { buffer, .. }),
             ) => matches!(buffer.bytes, LiveCpuPixelStorage::Content(_)),
+            (
+                CompositorImageSourceIdentity::Background(version),
+                Some(LiveOwnedMixedCompositionLayer::Cpu { buffer, .. }),
+            ) => {
+                matches!(&buffer.bytes, LiveCpuPixelStorage::Background(image) if image.pixel_version() == *version)
+            }
             (CompositorImageSourceIdentity::Lock(_), Some(_)) => true,
             _ => false,
         };

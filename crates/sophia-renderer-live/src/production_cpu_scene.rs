@@ -568,6 +568,19 @@ impl LiveProductionCpuScene {
                         }
                         return Err("shell content targets a stale output size".into());
                     }
+                    // Ordinary CPU layers copy exact texels. A single opaque
+                    // fallback texel instead fills the complete output.
+                    if let sophia_engine::CompositorImageSource::Background(image) =
+                        &content.resource
+                        && let &[blue, green, red, 255] = image.bytes()
+                    {
+                        elements.push(LiveCpuCompositionElementRef::Solid {
+                            opacity: 255,
+                            geometry: content.geometry_px,
+                            color: sophia_engine::CompositorRgb8 { red, green, blue },
+                        });
+                        continue;
+                    }
                     elements.push(LiveCpuCompositionElementRef::Layer(
                         LiveCpuCompositionLayerRef {
                             geometry: content.geometry_px,
@@ -576,6 +589,9 @@ impl LiveProductionCpuScene {
                                 handle: match &content.resource {
                                     sophia_engine::CompositorImageSource::Shell(lease) => {
                                         lease.description().resource.id
+                                    }
+                                    sophia_engine::CompositorImageSource::Background(image) => {
+                                        image.pixel_version().get()
                                     }
                                     sophia_engine::CompositorImageSource::Lock(image) => {
                                         crate::lock_image_handle(image.identity)

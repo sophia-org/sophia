@@ -50,6 +50,10 @@ pub enum CompositorNodeId {
         slot: u16,
         role: DescriptorOverlayNodeRole,
     },
+    /// An output's internal base layer. No grant, surface or input target.
+    Background {
+        output: OutputId,
+    },
     ShellContent {
         grant: sophia_protocol::ContentGrant,
         output: OutputId,
@@ -400,7 +404,8 @@ pub(crate) fn compositor_display_list_structure_is_valid<C: CompositorContentMet
     }
     let mut nodes = BTreeSet::new();
     let mut stamped = false;
-    display_list.commands.iter().all(|command| match command {
+    let mut commands = display_list.commands.iter().enumerate();
+    commands.all(|(index, command)| match command {
         CompositorDisplayCommand::Surface { .. } => true,
         // At most one, for this list's output.
         CompositorDisplayCommand::PresentationStamp(stamp) => {
@@ -429,7 +434,8 @@ pub(crate) fn compositor_display_list_structure_is_valid<C: CompositorContentMet
         CompositorDisplayCommand::IndicatorStrip(strip) => nodes.insert(strip.node),
         CompositorDisplayCommand::ContentImage(image) => {
             let image = image.content_identity();
-            image.generation != 0
+            image.valid_background(display_list.output, index)
+                && image.generation != 0
                 && image.output_size_px.width > 0
                 && image.output_size_px.height > 0
                 && !image.geometry_px.is_empty()

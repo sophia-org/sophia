@@ -1,10 +1,79 @@
 use super::*;
+use std::num::NonZeroU64;
+use std::sync::Arc;
+
+/// A trusted compositor owner supplies a complete immutable, opaque BGRA image.
+/// Its exact allocation and debit live together through the last renderer use.
+/// The version is unique in the renderer's immutable CPU pixel namespace.
+pub trait BackgroundPixels: Send + Sync {
+    fn size(&self) -> Size;
+    fn bytes(&self) -> &[u8];
+    fn pixel_version(&self) -> NonZeroU64;
+}
+
+impl CompositorDisplayList {
+    /// Insert the base layer once, before every window and decoration.
+    pub fn prepend_background(
+        &mut self,
+        output_size_px: Size,
+        pixels: Arc<dyn BackgroundPixels>,
+    ) -> Result<(), CompositorDisplayListError> {
+        if self.commands.len() >= MAX_COMPOSITOR_DISPLAY_COMMANDS {
+            return Err(CompositorDisplayListError::CapacityExceeded);
+        }
+        let size = pixels.size();
+        let stride = u32::try_from(size.width)
+            .ok()
+            .and_then(|w| w.checked_mul(4))
+            .ok_or(CompositorDisplayListError::InvalidOutput)?;
+        let len = usize::try_from(size.height)
+            .ok()
+            .and_then(|h| h.checked_mul(stride as usize));
+        if output_size_px.width <= 0
+            || output_size_px.height <= 0
+            || (size != output_size_px
+                && size
+                    != (Size {
+                        width: 1,
+                        height: 1,
+                    }))
+            || len != Some(pixels.bytes().len())
+            || self
+                .content_images()
+                .any(|image| matches!(image.node, CompositorNodeId::Background { .. }))
+        {
+            return Err(CompositorDisplayListError::InvalidOutput);
+        }
+        self.commands.insert(
+            0,
+            CompositorDisplayCommand::ContentImage(CompositorContentImage {
+                node: CompositorNodeId::Background {
+                    output: self.output,
+                },
+                generation: pixels.pixel_version().get(),
+                output_size_px,
+                geometry_px: Rect {
+                    x: 0,
+                    y: 0,
+                    width: output_size_px.width,
+                    height: output_size_px.height,
+                },
+                size_px: size,
+                stride,
+                format: sophia_renderer_live_format_argb8888(),
+                resource: CompositorImageSource::Background(pixels),
+            }),
+        );
+        Ok(())
+    }
+}
 
 /// Where a content image's pixels come from. Each source keeps its own
 /// identity and its own texture handle space, so no source can name, or be
 /// drawn as, another's pixels.
 #[derive(Clone)]
 pub enum CompositorImageSource {
+    Background(Arc<dyn BackgroundPixels>),
     /// A shell component's accepted resource, under its content grant.
     Shell(sophia_runtime::ContentResourceLease),
     /// A lock provider's image, shown only while its lock covers the output.
@@ -19,6 +88,7 @@ pub enum CompositorImageSource {
 /// The comparable, non-owning identity of a source: no pixels are retained.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CompositorImageSourceIdentity {
+    Background(NonZeroU64),
     Shell(sophia_protocol::ContentResourceBegin),
     Lock(crate::SessionLockImageIdentity),
 }
@@ -28,7 +98,7 @@ impl CompositorImageSourceIdentity {
     pub fn shell(&self) -> Option<&sophia_protocol::ContentResourceBegin> {
         match self {
             Self::Shell(begin) => Some(begin),
-            Self::Lock(_) => None,
+            Self::Background(_) | Self::Lock(_) => None,
         }
     }
 }
@@ -42,6 +112,9 @@ impl From<sophia_runtime::ContentResourceLease> for CompositorImageSource {
 impl CompositorImageSource {
     pub fn identity(&self) -> CompositorImageSourceIdentity {
         match self {
+            Self::Background(image) => {
+                CompositorImageSourceIdentity::Background(image.pixel_version())
+            }
             Self::Shell(lease) => CompositorImageSourceIdentity::Shell(lease.description().clone()),
             Self::Lock(image) => CompositorImageSourceIdentity::Lock(image.identity),
             // The resource it will be once installed; local to provisional
@@ -53,6 +126,7 @@ impl CompositorImageSource {
 
     pub fn cpu_bytes(&self) -> Option<&[u8]> {
         match self {
+            Self::Background(image) => Some(image.bytes()),
             Self::Shell(lease) => lease.cpu_bytes(),
             Self::Lock(image) => Some(&image.pixels),
             #[cfg(feature = "experimental-combined-frame-job")]
@@ -65,7 +139,7 @@ impl CompositorImageSource {
     pub fn shell(&self) -> Option<&sophia_runtime::ContentResourceLease> {
         match self {
             Self::Shell(lease) => Some(lease),
-            Self::Lock(_) => None,
+            Self::Background(_) | Self::Lock(_) => None,
             // Not a lease: shell content admission refuses it.
             #[cfg(feature = "experimental-combined-frame-job")]
             Self::Provisional(_) => None,
@@ -133,6 +207,20 @@ pub struct CompositorContentIdentity {
     pub source_bytes: usize,
 }
 
+impl CompositorContentIdentity {
+    pub(super) fn valid_background(&self, output: OutputId, index: usize) -> bool {
+        match (self.node, &self.resource) {
+            (
+                CompositorNodeId::Background { output: id },
+                CompositorImageSourceIdentity::Background(version),
+            ) => index == 0 && output == id && self.generation == version.get(),
+            (CompositorNodeId::Background { .. }, _)
+            | (_, CompositorImageSourceIdentity::Background(_)) => false,
+            _ => true,
+        }
+    }
+}
+
 /// Metadata common to a live composition source and its non-owning history.
 pub trait CompositorContentMetadata {
     fn content_identity(&self) -> CompositorContentIdentity;
@@ -153,6 +241,7 @@ impl CompositorContentMetadata for CompositorContentImage {
                 CompositorImageSource::Shell(lease) => {
                     usize::try_from(lease.description().total_bytes).unwrap_or(usize::MAX)
                 }
+                CompositorImageSource::Background(image) => image.bytes().len(),
                 CompositorImageSource::Lock(image) => image.pixels.len(),
                 #[cfg(feature = "experimental-combined-frame-job")]
                 CompositorImageSource::Provisional(begin) => {

@@ -682,6 +682,7 @@ impl LiveProductionVisualRuntime {
             committed_surfaces,
             presentation_order,
             presenting,
+            &self.backgrounds,
         )
         .map_err(|_| "preview recovery display list invalid")
     }
@@ -694,6 +695,7 @@ impl LiveProductionVisualRuntime {
         committed_surfaces: &[CommittedSurfaceState],
         presentation_order: &[SurfaceId],
         presenting: Option<SurfaceId>,
+        backgrounds: &Backgrounds,
     ) -> Result<CompositorDisplayList, CompositorDisplayListError> {
         let owned = self.drawable_order(
             output,
@@ -702,6 +704,7 @@ impl LiveProductionVisualRuntime {
             presenting,
         );
         let mut composition = self.output_composition();
+        composition.backgrounds = backgrounds;
         composition.policy_presentation = None;
         composition.display_list(output, viewport, committed_surfaces, &owned)
     }
@@ -717,6 +720,7 @@ impl LiveProductionVisualRuntime {
             shell_content: &self.shell_content,
             descriptor_overlay: self.descriptor_overlay.as_ref(),
             policy_presentation: self.policy_presentation.as_ref(),
+            backgrounds: &self.backgrounds,
             session_lock: self.session_lock.clone(),
             session_notice: self.session_notice.as_ref().map(|n| &n.notice),
         }

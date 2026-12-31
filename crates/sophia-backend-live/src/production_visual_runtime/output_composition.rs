@@ -12,6 +12,7 @@ pub(super) struct OutputComposition<'a> {
     pub shell_content: &'a BTreeMap<ShellContentKey, AdmittedShellContent>,
     pub descriptor_overlay: Option<&'a sophia_engine::DescriptorOverlayProjection>,
     pub policy_presentation: Option<&'a LivePolicyPresentation>,
+    pub backgrounds: &'a Backgrounds,
     pub session_lock: Option<sophia_engine::SessionLockCover>,
     pub session_notice: Option<&'a LiveSessionNotice>,
 }
@@ -75,6 +76,7 @@ impl OutputComposition<'_> {
             self.focused_surface,
             self.surface_chrome_style,
         )?;
+        self.backgrounds.place(&mut display_list)?;
         if let Some(publication) = self.indicator_publication.filter(|_| !replaces) {
             sophia_engine::append_tab_bars(
                 &mut display_list.commands,
@@ -166,6 +168,7 @@ pub(super) struct OutputCompositionSnapshot {
     shell_content: BTreeMap<ShellContentKey, AdmittedShellContent>,
     descriptor_overlay: Option<sophia_engine::DescriptorOverlayProjection>,
     policy_presentation: Option<LivePolicyPresentation>,
+    backgrounds: Backgrounds,
     session_lock: Option<sophia_engine::SessionLockCover>,
     session_notice: Option<LiveSessionNotice>,
     viewports: BTreeMap<OutputId, Rect>,
@@ -184,6 +187,7 @@ impl OutputCompositionSnapshot {
             shell_content: runtime.shell_content.clone(),
             descriptor_overlay: runtime.descriptor_overlay.clone(),
             policy_presentation: runtime.policy_presentation.clone(),
+            backgrounds: runtime.backgrounds.clone(),
             session_lock: runtime.session_lock.clone(),
             session_notice: runtime.session_notice.as_ref().map(|n| n.notice.clone()),
             viewports: runtime.outputs.logical_viewports().collect(),
@@ -205,6 +209,7 @@ impl OutputCompositionSnapshot {
             shell_content: &self.shell_content,
             descriptor_overlay: self.descriptor_overlay.as_ref(),
             policy_presentation: self.policy_presentation.as_ref(),
+            backgrounds: &self.backgrounds,
             session_lock: self.session_lock.clone(),
             session_notice: self.session_notice.as_ref(),
         }
