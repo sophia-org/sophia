@@ -67,7 +67,7 @@ pub(super) fn present_launcher(
     NativeLauncherBinding,
 ) {
     let (key, mut peer, _image) = h.connect(1);
-    submit_launcher(h, heads, key, &mut peer);
+    submit_launcher(h, heads, key, &mut peer, 1);
     let binding = h
         .owner
         .with_service(key, |service, t| {
@@ -107,6 +107,7 @@ pub(super) fn submit_launcher(
     heads: &[HeadlessOutput],
     key: ComponentConnectionKey,
     peer: &mut ShellConnection,
+    generation: u64,
 ) {
     let catalog = ShellApplicationCatalog {
         connection_epoch: key.grant.connection_epoch,
@@ -126,8 +127,8 @@ pub(super) fn submit_launcher(
             t.grant_content_permit(
                 tx(81),
                 OUTPUT,
-                1,
-                1,
+                generation,
+                generation,
                 crate::shell_component_connections::content_now_msec(),
             )
             .unwrap();
@@ -136,11 +137,15 @@ pub(super) fn submit_launcher(
                 ShellContentRecord::FramePermit(_)
             ));
             let mut frame = launcher_frame(key.grant);
-            frame.candidate.opening = t.native_launcher_state().unwrap().0.opening;
+            let (opening, revision) = t.native_launcher_state().unwrap();
+            frame.candidate.opening = opening.opening;
+            frame.candidate.state_revision = revision;
+            frame.candidate.candidate.candidate_generation = generation;
+            frame.candidate.candidate.pacing_permit = generation;
             let ticket = peer.enqueue_native_candidate_tracked(&frame).unwrap();
             wire::flush(t, peer, ticket);
             content.prepare_fixture_submission(t, &mut h.backend, heads, &catalog);
-            wire::outcome(t, peer, 1, 1);
+            wire::outcome(t, peer, generation, 1);
             h.backend.simulate_submit(output().id);
             assert!(
                 !content
@@ -148,7 +153,9 @@ pub(super) fn submit_launcher(
                     .unwrap()
             );
             assert!(!content.service_focus(t, tx(83)).unwrap());
-            assert!(t.native_launcher_focus().is_none());
+            if generation == 1 {
+                assert!(t.native_launcher_focus().is_none());
+            }
         })
         .unwrap();
 }

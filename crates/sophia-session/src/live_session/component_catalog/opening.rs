@@ -10,9 +10,8 @@ mod picker_clock;
 /// How long after the key press a picker may still be asked to open.
 const OPEN_DEADLINE: Duration = Duration::from_secs(5);
 
-/// Bound both presentation and first focus. The launcher may stop reading
-/// even after its picture is on screen.
-const PRESENT_DEADLINE: Duration = Duration::from_secs(5);
+/// Bound presentation and each uninterrupted wait for usable focus.
+const FOCUS_DEADLINE: Duration = Duration::from_secs(5);
 
 /// No picker may appear later than this after the key press, a replacement
 /// included: it takes the keyboard, and the user may be typing elsewhere by
@@ -33,7 +32,7 @@ pub(super) struct OpenRequest {
     retry_spent: bool,
 }
 
-pub(super) struct FirstFocus {
+pub(super) struct FocusWait {
     grant: ContentGrant,
     opening: u64,
     deadline: Instant,
@@ -41,7 +40,7 @@ pub(super) struct FirstFocus {
 
 impl OpenRequest {
     fn deadline(&self, sent: Instant) -> Instant {
-        (sent + PRESENT_DEADLINE).min(self.since + LAST_DEADLINE)
+        (sent + FOCUS_DEADLINE).min(self.since + LAST_DEADLINE)
     }
 
     fn expired_unsent(&self) -> bool {
@@ -118,7 +117,7 @@ impl ComponentCatalog {
         lost: ContentGrant,
         cause: &'static str,
     ) {
-        self.first_focus.take_if(|focus| focus.grant == lost);
+        self.focus_wait.take_if(|focus| focus.grant == lost);
         let Some(request) = self
             .open_request
             .as_mut()
@@ -195,27 +194,40 @@ impl ComponentCatalog {
 
     /// A stalled focus or close must not hold the keyboard. Only the exact
     /// opening originally sent can consume this deadline.
-    fn expire_first_focus(
+    fn expire_focus_wait(
         &mut self,
         content: &mut NativeLauncherContentService,
         transport: &mut ShellTransportConnection<'_>,
         now: Instant,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let Some(focus) = &self.first_focus else {
+        let Some((opening, _)) = transport.native_launcher_state().filter(|(opening, _)| {
+            content.holds_opening(opening.opening)
+                && transport.native_launcher_admitted_opening().is_none()
+                && transport.native_launcher_focus().is_none()
+        }) else {
+            self.focus_wait
+                .take_if(|wait| wait.grant == content.grant());
             return Ok(false);
         };
-        if focus.grant != content.grant() {
-            return Ok(false);
-        }
-        if !content.holds_opening(focus.opening) {
-            self.first_focus = None;
+        // The first wait starts at send. After a valid lease, a newer
+        // picture can lose focus while credit or the right revision is
+        // missing. Repaints within that gap do not restart its clock.
+        let grant = opening.grant;
+        let opening = opening.opening;
+        self.focus_wait
+            .take_if(|wait| wait.grant == grant && wait.opening != opening);
+        let focus = self.focus_wait.get_or_insert_with(|| FocusWait {
+            grant,
+            opening,
+            deadline: now + FOCUS_DEADLINE,
+        });
+        if focus.grant != grant {
             return Ok(false);
         }
         if now < focus.deadline {
             return Ok(false);
         }
-        let opening = focus.opening;
-        self.first_focus = None;
+        self.focus_wait = None;
         content.withdraw_unseen(transport, opening, self.mint_transaction()?)?;
         Ok(true)
     }
@@ -278,7 +290,7 @@ impl ComponentCatalog {
             content.withdraw_unseen(transport, opening, self.mint_transaction()?)?;
             *stage = "open_request";
         }
-        self.expire_first_focus(content, transport, Instant::now())?;
+        self.expire_focus_wait(content, transport, Instant::now())?;
         self.offer_open(content)?;
         let publication = self
             .publications
@@ -329,7 +341,7 @@ impl ComponentCatalog {
             let sent = Instant::now();
             request.sent = Some(sent);
             let (grant, opening) = request.opening.ok_or("sent launcher opening missing")?;
-            self.first_focus = Some(FirstFocus {
+            self.focus_wait = Some(FocusWait {
                 grant,
                 opening,
                 deadline: request.deadline(sent),
@@ -368,10 +380,10 @@ impl ComponentCatalog {
         content.observe_presentation(transport, runtime)?;
         *stage = "focus";
         // A service visit can itself cross the deadline.
-        if !self.expire_first_focus(content, transport, Instant::now())?
+        if !self.expire_focus_wait(content, transport, Instant::now())?
             && content.service_focus(transport, self.mint_transaction()?)?
         {
-            self.first_focus = None;
+            self.focus_wait = None;
         }
         Ok(())
     }

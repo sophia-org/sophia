@@ -27,8 +27,8 @@ pub(super) struct ComponentCatalog {
     publications: [Option<NativeCatalogPublication>; sophia_config::MAX_SHELL_COMPONENTS],
     next_transaction: u64,
     open_request: Option<opening::OpenRequest>,
-    // Presentation settles the request. The first focus may still be owed.
-    first_focus: Option<opening::FirstFocus>,
+    // Presentation settles a request. A new picture can still need focus.
+    focus_wait: Option<opening::FocusWait>,
     /// An opening its picker did not show in time, still to be closed.
     withdrawn_opening: Option<(ContentGrant, u64)>,
     next_opening: u64,
@@ -293,7 +293,7 @@ impl ComponentCatalog {
     pub(super) fn stop(&mut self, launches: &mut SessionLaunchQueue, failures: &mut Vec<String>) {
         self.stopped = true;
         self.cancel_open_request("stopped");
-        self.first_focus = None;
+        self.focus_wait = None;
         let Some(service) = self.service.as_mut() else {
             return;
         };
