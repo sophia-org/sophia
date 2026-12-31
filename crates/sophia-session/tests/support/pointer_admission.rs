@@ -652,6 +652,27 @@ fn a_wheel_count_never_survives_removal_of_its_device() {
         &change,
     );
     engine.remove_device(device);
+    // A later presentation still sees the cursor's old desktop position.
+    // Only fresh physical input can establish hover after device loss.
+    let still = engine.refresh_content_pointer(
+        seat,
+        Some(Point { x: 10., y: 10. }),
+        std::slice::from_ref(&binding),
+        None,
+    );
+    assert!(still.hover.over.is_none());
+    assert!(engine.content_hover(seat).is_none());
+    let restored = resolve_content_pointer_input(
+        &mut engine,
+        seat,
+        other,
+        Kind::PointerMotion,
+        Some(Point { x: 10., y: 10. }),
+        std::slice::from_ref(&binding),
+        None,
+        false,
+    );
+    assert_eq!(restored.hover.over.as_ref(), Some(&t));
     let movement = resolve_content_pointer_input(
         &mut engine,
         seat,

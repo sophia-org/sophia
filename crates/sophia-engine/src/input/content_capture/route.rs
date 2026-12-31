@@ -190,16 +190,20 @@ impl ContentCaptureState {
         seat: SeatId,
         device: DeviceId,
     ) -> Option<ContentPointerInput> {
-        if self.captures.get(&seat).is_some_and(|c| c.device == device) {
+        let held = self.captures.get(&seat).is_some_and(|c| c.device == device);
+        let hovered = self
+            .hovered
+            .get(&seat)
+            .is_some_and(|h| h.device == Some(device));
+        if (held || hovered) && self.awaiting_pointer.len() < MAX_CONTENT_CAPTURE_SEATS {
+            self.awaiting_pointer.insert(seat);
+        }
+        if held {
             return Some(self.cancel_content_pointer(seat));
         }
         let mut change = result(Disposition::Consumed);
         change.discard_steps = self.wheels.get(&seat).is_some_and(|w| w.device == device);
-        if self
-            .hovered
-            .get(&seat)
-            .is_some_and(|h| h.device == Some(device))
-        {
+        if hovered {
             change.hover.clear = self
                 .hovered
                 .remove(&seat)
@@ -432,9 +436,15 @@ impl ContentCaptureState {
         if !dismissing {
             self.dismissals.remove(&seat);
         }
+        // Retiring an output picture can leave the cursor's last position
+        // intact. It cannot stand in for a mouse that has gone away.
+        if packet.is_some() {
+            self.awaiting_pointer.remove(&seat);
+        }
         let held = self.captures.get(&seat);
         let on_target = hit.target.filter(|t| {
             !dismissing
+                && !self.awaiting_pointer.contains(&seat)
                 && t.continuity.is_some()
                 && held.is_none_or(|capture| content_target_continues(t, &capture.target))
         });

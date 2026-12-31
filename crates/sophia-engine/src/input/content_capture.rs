@@ -165,6 +165,7 @@ pub struct ContentCaptureState {
     captures: BTreeMap<SeatId, ContentCapture>,
     wheels: BTreeMap<SeatId, Wheel>,
     hovered: BTreeMap<SeatId, Hover>,
+    awaiting_pointer: BTreeSet<SeatId>,
     dismissals: BTreeMap<SeatId, Dismissal>,
     suppressed: BTreeSet<(SeatId, DeviceId, u32)>,
     quarantined: BTreeMap<DeviceId, QuarantinedDevice>,
@@ -252,6 +253,7 @@ impl ContentCaptureState {
         self.captures.clear();
         self.wheels.clear();
         self.hovered.clear();
+        self.awaiting_pointer.clear();
         self.dismissals.clear();
         self.suppressed.clear();
         self.quarantined.clear();
