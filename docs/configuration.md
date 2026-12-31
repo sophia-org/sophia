@@ -1187,10 +1187,16 @@ validates the resulting protocol proposals without selecting that policy.
 
 ### Static wallpaper
 
-In the `session` block of `desktop.kdl`, set a default colour and
-override it for individual connectors. The following example gives the
-main monitor an image, the second monitor a solid colour, and every
-other output the default.
+Use the `session` block of the active desktop profile. A personal
+profile normally lives at `${XDG_CONFIG_HOME:-$HOME/.config}/sophia/desktop.kdl`.
+If your login supplies `--desktop-profile`, Sophia uses that file alone.
+For example, the Niltempus login selects its packaged profile, built
+from `profiles/desktop.kdl` in the Niltempus repository. Reloading that
+session does not merge settings from your home directory.
+
+Set a default colour and override it for individual connectors.
+This example gives the main monitor an image, the second monitor a
+solid colour and every other output the default.
 
 ```kdl
 session {

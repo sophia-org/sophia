@@ -15,7 +15,7 @@ shell for a second set of pixels?
 
 ## Evidence
 
-The Linux candidate is `5d37ec4965e8a46934d1ede96612cb59409af6a8`,
+The Linux build used for the focused checks is `5d37ec4965e8a46934d1ede96612cb59409af6a8`,
 tree `39fdfe32b11e231ea5b4e8327fdfefb6f88c707b`, based on
 `164a19669`. The [settings](../../configuration.md#static-wallpaper)
 belong to Session. A desktop profile can select a regular P6 file, a
@@ -108,6 +108,140 @@ The Mini retains the focused results and scratch test in
 The SHA-256 of `SHA256SUMS` is
 `c10de9f67f13c37be05cf6d5eefe53feffefb36e9858ed4242577ad7370f1732`.
 
+### Desktop image and missing-file control
+
+On Crunch two disposable 1280 × 800 guests used the Niltempus
+`b629c4c2a77c` package with the candidate Sophia executable and a
+fixture profile. The first check assumed an opaque bar. Konche draws
+the workspace labels, clock and icons on a transparent bar. That
+assumption caused both first attempts to stop before a clean shutdown.
+The revised check required marks in each of those three regions. It
+kept the comparison below row 26 unchanged.
+
+With a P6 fixture, all 990,720 pixels below the bar matched the file
+at startup, after 30 seconds without input and after unlock. With a
+missing file, all matched the configured `#142E50` instead. Session
+reported `ppm-open` once in the missing-file guest. On both lock
+screens all 1,024,000 pixels differed from the expected desktop
+background. A separate byte comparison of the retained PPM
+screen dumps confirmed the counts. Both revised runs drained and
+powered down with Session status zero.
+
+Crunch retains all four attempts under
+`~/.local/state/sophia/development-evidence/t049-guest-5d37ec496/`.
+The SHA-256 of the 49-file manifest is
+`8fdc0581f0adff4bf79f05f1d55242112b203d1dea26306217dd21eeee06b621`.
+
+### Package image preparation
+
+The private Niltempus preview used an original SVG and produced P6
+images with librsvg and Netpbm. The following two inputs passed the
+same full-size scratch check.
+
+| Pixel dimensions | File size | SHA-256 |
+| --- | ---: | --- |
+| 2560 × 1440 | 11,059,217 bytes | `0445943a18525e3f4b961f1d984c2e4a786bb4ef59578a4ff6f9c9bd149f95b7` |
+| 1920 × 1080 | 6,220,817 bytes | `63f9dd29de566185410c04151ae7d3ee2a2d6a0bea7f7258f06f32fdb97874c4` |
+
+The Mini retains the comparison under `package-check/` beside the
+focused results. Its `SHA256SUMS` has SHA-256
+`18e2c2b5ef9392771348d65a3300567a9aa3a9e4554f4899bfc23e50dc03a246`.
+The full-size check used supplied output descriptors. The published
+launcher package at `931b0d4cb` contains neither of these images.
+
+### Connector selection on a GPU with an identity
+
+The Niltempus preview at `122534f89` used a local Sophia pin for
+`5d37ec496`. On a 2560 × 1440 virtual display, the rule for
+`Virtual-1` produced the fallback colour. The rule for
+`pci-0000:00:02.0/Virtual-1` produced the expected Strait image at
+startup, after 30 seconds and after unlock. The lock covered the image.
+Crunch retains both attempts in the same evidence directory under
+`t049-preview-122534f/`. The SHA-256 of the 35-file manifest is
+`20f558317c0faa6504031d1cdbc4c4408190b41fcabf4e1a245d926d9c92898b`.
+
+The adopted head table already held the GPU-qualified connector key.
+The lookup added a second prefix and passed the original key as the
+short name. That explains why only the qualified rule worked. The
+initial test supplied both forms separately and missed this mistake.
+At `1d5ac4079` Session uses the stored key directly. It tries an exact
+match first, then the part after the slash, then the wildcard. The
+regression test starts with a single key, as the real head table does.
+
+Two guests ran the complete private preview
+`niltempus-218504a62a691e14718d` with this change and the same two P6
+digests. The drive and comparison rules stayed fixed. Both the bare
+name and the GPU-qualified name selected the correct picture. Every
+pixel below the bar matched the 2560 × 1440 file at startup, after 30
+seconds without input and after unlock. While locked, every pixel in
+that area differed from the wallpaper. Neither guest logged a wallpaper
+failure. Both exited with status zero and powered down.
+
+### Independent pictures on two outputs
+
+The same private preview ran once on two virtual cards, each with
+one 1280 × 800 output. The profile selected a different fixture on
+each connector. The check read each display separately at startup,
+while locked and after unlock.
+
+| Connector | Desktop comparison at startup and after unlock |
+| --- | --- |
+| `pci-0000:00:02.0/Virtual-1` | Every pixel below the bar matched `left.ppm`. |
+| `pci-0000:00:10.0/Virtual-2` | Every pixel on the display matched `right.ppm`. |
+
+Neither output showed the other picture. While locked all 1,024,000
+pixels on each display differed from its picture. The guest logged no
+wallpaper error, exited with status zero and powered down. The frozen
+rules, profiles, connector reports and screen dumps for these three
+runs are on Crunch in
+`~/.local/state/sophia/development-evidence/t049-preview-1d5ac4079/`.
+The SHA-256 of the 56-file manifest is
+`fb7a8dfc0ffd916b2938204af2bf875b177d9506e14f2a10825a4277442f1000`.
+The preview used a local pin for Sophia and injected input.
+
+### Workspace checks
+
+The first local layout check flagged two new test declarations inside
+the source tree. The run at `9ec6ed145` was stopped. Both fixtures now
+select test builds inside `tests/support`, like the Session harness.
+At `5d37ec496` all 1,033 Rust test groups passed on Bean, with 12,444
+tests passed and 421 ignored. Rust 1.101 Clippy then rejected three
+constant-size chunk loops in the fixtures. That run exited with status
+one. Its log has SHA-256
+`3d84156dfb7c7b9723a8805f70d26d9781b824ec5e54a1e061e285e5169a67fd`.
+
+The next candidate, `04dc9de37542bec14ec1bdc6be081828d8e4b994`,
+tree `d7b1486ebad35902230890d1b0ea00343f9234e6`, uses four-byte
+arrays in those tests and includes the [named bar guest](ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#a-supervised-bar-on-a-named-output).
+Its production sources, contracts and vendored SDKs are identical to
+those at `5d37ec496`. Standalone workspace Clippy passed. We stopped
+the full check after the connector failure in the desktop guest. The
+first 142 groups reported 2,125 passes, 21 ignored tests and no
+failures. The SHA-256 of the partial log is
+`82f3775360048f7b5f3fe65995ddf9e5b0ad169df9329cef2d0be4483a1065c0`.
+
+The next check used `1d5ac4079c1442de20a5e68c257020f8088be1ce`,
+tree `1faef57fc8ec2266794d1d62fac124411f61caf3`. The focused Linux
+Session build with pointer input enabled passed all 21 wallpaper
+tests, including selection by bare name on a GPU-qualified head.
+Ten neighbouring output checks passed. The supervised bar guest is
+ignored in this invocation and has its own evidence above. Targeted
+Clippy, formatting and the layout check passed on the Mini. The Mini
+holds the focused logs in
+`~/.local/state/sophia/t535-session.yDl66RYf/gate-1d5a/`. The SHA-256
+of `focused-SHA256SUMS` is
+`5af0ca060aa51c5d803394238abbc84d234cd5e9bdc8d38e93a7477267fc4d8b`.
+
+On the same signed tree, strict workspace Clippy and a complete offline
+`cargo xtask check` passed on Bean. The full check took 828 seconds.
+The 1,033 Rust groups reported 12,445 passes, zero failures and 422
+ignored tests. The 24 Python runs reported 285 passes and 21 skips.
+The existing portal client deprecation and ring transport manifest
+warnings remained. This host had no graphics device for buffer age,
+GLX or EGL pixel checks and no direct scanout archive. The full log
+has SHA-256
+`02f78ea7f9ecb988c95c8e2fcf0a4678b20e2bc8fbaca2c401c91940659f67f5`.
+
 ## Finding and resolution
 
 The current and replacement images share one account separate from
@@ -121,8 +255,9 @@ does not interrupt a stalled filesystem operation.
 ## Validation and remaining work
 
 The [Linux wallpaper exit](../plans/queue-17-compositor-graphics-and-effects.md#t049)
-still requires a two-output desktop. Check removal, return, resize,
-scale, lock and unlock on the selected package. Verify that an opaque
+still needs checks on the selected package. Test different sizes on
+two outputs together, two heads on one card, file reload, removal,
+return, resize, scale, lock and unlock. Verify that an opaque
 fullscreen client remains eligible for direct scanout and that the
 image returns below a smaller window. An ARGB buffer at full layer
 opacity does not establish that every pixel is opaque. Measure GPU

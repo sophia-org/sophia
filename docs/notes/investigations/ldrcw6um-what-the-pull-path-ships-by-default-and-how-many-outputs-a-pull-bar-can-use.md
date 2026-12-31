@@ -356,3 +356,40 @@ exercised the connector preference here. Bean had no graphics device
 for the buffer age, GLX or EGL pixel checks and there was no direct
 scanout archive. The existing portal client and ring transport warnings
 remain.
+
+### A supervised bar on a named output
+
+The guest on Crunch at `b8e4ed811dd61ce208c326bad9366b36c724df85`
+ran a real Session process owner, intake helper, cgroup leaf and Rust
+revision 20 pull client. The client was `sophia-panel-rs` built with
+`experimental-target-pointer` at SDK revision `141d86edf`. Its SHA-256
+was `65841ebd773dbd28e506c3fbd79c1803df28aae73627c339b78495ef477e6e7f`.
+The test supplied the displays, their names, the primary, the configured
+preference, the Factotum fixture and the flip.
+
+| Preferred connector | What the client and Session reported |
+| --- | --- |
+| `HDMI-A-2` | Output 2, 800 pixels wide, successful exit |
+| `pci-b/DP-2`, with two connectors named `DP-2` | Output 2, 800 pixels wide, successful exit |
+| `unplugged` | Primary output 1, 640 pixels wide, successful exit |
+| `DP-2` on both GPUs | Service failed with cause `layout`, no reservation, client exited with failure |
+
+Each placed bar drew a nonuniform image of the correct width. Its
+reservation stayed on its output when the primary moved. All four
+groups drained. Disabling connector lookup on the Mini sent the first
+case to output 1 and failed the test. The earlier Bemenu control ran
+at `c54293740`. Neither control establishes physical scanout.
+
+The original checker could not tell a successful connection close
+from a successful client exit. The revised guest reports Session's
+process outcomes. The checker at `9cc4536c9` accepted both the Crunch
+and Mini traces and refused all 23 altered copies of each. The Mini
+log omits the revision and executable digest, so the Crunch log is
+the reproducible reference. The Mini holds the logs in
+`~/.local/state/sophia/w3p7-named-bar-evidence/`, with SHA-256
+`d6b2faa2894d3404b1cc922fc12326d199e875b8537c192fbdc2d20066ffcdf9`
+for `SHA256SUMS`.
+
+This checks one bar beside another output. The [multi-output exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
+still requires independent bars, input, different scales and hotplug
+with both SDKs.

@@ -156,6 +156,85 @@ The [Konche retry comparison](c6z62h49-native-launcher-sdk-audit-exposes-timing-
 checks the selected desktop separately. The [t535 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
 still needs measurements on the release clients and physical hardware.
 
+## Retry timing in the ordinary panel examples
+
+A separate test on Crunch ran the four unmodified revision 19 panel
+examples against one scripted peer. It measured the time from sending
+a cleanup cancellation with reason 11 to receiving the next stream
+open. The commit followed in under half a millisecond. Each cell below
+gives the range in milliseconds across ten runs. The timed retry had to
+fall between 1000 and 1100 ms.
+
+- In the first case the peer published indicators after 500 ms.
+- In the second case a click on the bar after 100 ms triggered one
+  early retry. Every client responded within a millisecond. The peer
+  cancelled the retry and sent a second click 100 ms later. The last
+  column measures from the second cancellation. This click should
+  leave the timer running.
+
+| Example | Indicator update | After a second cancellation |
+| --- | ---: | ---: |
+| C `eb74b371e` | 1501.05–1501.43 | 100.24–100.43 |
+| C `85dd64286` | 999.87–1000.93 | 999.61–1001.35 |
+| Rust `141d86edf` | 1000.09–1000.13 | 100.21–100.43 |
+| Rust `817856c58` | 1000.10–1000.13 | 1001.02–1001.08 |
+
+The C example at `85dd64286` rounded its starting time down to whole
+milliseconds. Five of its 20 retries started early. Both Rust examples
+met the indicator deadline while consuming almost a full CPU core. A
+separate one-second sample after publication measured 990 and 980 ms
+of CPU time respectively, compared with zero for both C examples at
+the sample resolution of about 10 ms. A fetch could finish after the
+event handler returned and leave unread indicators ready on every wait.
+
+The Mini holds the 80 results in
+`~/.local/state/sophia/w3p6-t535-timing/results.jsonl`, SHA-256
+`028705c3e512300aca81234e6116808dac91576792e5b10b6f02743f7ef48323`.
+These are client loop timings. The peer supplied the events and
+outcomes without a real Session or display.
+
+### Exact pause and idle CPU use
+
+The repeat on Crunch added a late picture release without an indicator
+update and two delayed indicator fetches. Each of the six builds ran
+four cases ten times. Keeping the release separate from the indicator
+fetch exposed the late wake in both published examples. Both retried
+after about 1501 ms when the peer released the picture at 500 ms.
+
+The C example at `24ed8a9d4` keeps the deadline in nanoseconds and
+rounds the remaining poll interval up. The Rust example at `087191f22`
+drains completed indicator reads before waiting. Both passed all 40
+checks each. The timed stream opens took 1000.42–1001.38 ms in C and
+1000.41–1001.06 ms in Rust. The Rust process used at most 0.17 ms of
+CPU in a 600 ms indicator sample. The previous two Rust builds used
+545–549 ms. The Mini holds the 240 results in `retest/counted.jsonl`
+beside the first run, SHA-256
+`edc6d1a2f71b91e866201e0b03c63bc61027c2ad689fda96abdf3e006a6f6d36`.
+
+Two separate checks of the outputs object exposed another busy loop.
+When the output changed, the C client exited and requested a restart.
+When the peer republished identical facts, the client stayed idle.
+The Rust client at `087191f22` stayed alive in both cases and used
+2991 and 2987 ms of CPU respectively in about three seconds each.
+These observations are separate from the 240 timing results.
+
+### Consuming an outputs publication
+
+The Rust example at `1dd6c8cd0` now takes each completed outputs
+object. The C example already did this at `24ed8a9d4`. Its follow-up
+`39aac0e0b` adds tests only. Both examples passed the four preceding
+cases ten times each. On three changed publications each printed a
+restart request and exited with status one. On three identical
+republications each kept running and used at most 0.15 ms of CPU in
+the first second. The published Rust control at `141d86edf` failed
+both output checks on every repetition.
+
+The 138 results including controls are in `final/counted.jsonl`
+beside the first run, SHA-256
+`d10f9d4275ae4f82ad92e71ce94ca8788c32f5e58d9e14debebff9e799f8d017`.
+This test used private example revisions. It did not change the
+selected SDKs or measure the time to a displayed frame.
+
 ## Connections
 
 The [target input decision](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md)
