@@ -131,6 +131,10 @@ lists nine gaps between the component contracts and a full shell, with what
 was checked and what was only read. Three are deliberate limits that need a
 decision. Tasks t534 to t541 own the work.
 
+[What the pull path ships by default and how many outputs a pull bar can use](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md)
+records the SDK and Session defaults before t534, and that a bar on the pull
+path presents on one output. It names who must settle the second output.
+
 [Which custody polls protect an obligation that channel liveness cannot](../investigations/px8oi1bw-which-custody-polls-protect-an-obligation-that-channel-liveness-cannot.md)
 maps the owner's 27 per-frame launch-custody polls to the Session action each
 guards and to the wake routes that already exist; it separates a readiness
