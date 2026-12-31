@@ -24,6 +24,7 @@ struct Pin {
     identity: (u64, u64, u64),
     directory: bool,
     attributes: u64,
+    recursive: bool,
     tree: i32,
 }
 
@@ -161,6 +162,12 @@ impl Root {
             source: string(&source)?,
             name,
             directory: meta.is_dir(),
+            // Host modules beneath /usr may be locked to their parent mount
+            // in a user namespace. Clone and restrict that entire system tree.
+            recursive: meta.is_dir()
+                && !writable
+                && target == Path::new("usr")
+                && source == Path::new("/usr"),
             identity,
             attributes,
             tree: -1,
@@ -232,9 +239,11 @@ impl Pin {
     fn detach(&mut self) -> io::Result<()> {
         use libc::*;
         // SAFETY: descriptors remain live until exit or exec. The detached
-        // tree belongs to the new namespace and has no unverified descendants.
+        // tree is restricted before any mount becomes visible to the workload.
         unsafe {
-            let flags = OPEN_TREE_CLONE | O_CLOEXEC as u32 | AT_SYMLINK_NOFOLLOW as u32;
+            let recursive = if self.recursive { AT_RECURSIVE } else { 0 };
+            let flags =
+                OPEN_TREE_CLONE | O_CLOEXEC as u32 | (AT_SYMLINK_NOFOLLOW | recursive) as u32;
             self.tree = syscall(SYS_open_tree, AT_FDCWD, self.source.as_ptr(), flags) as i32;
             check(self.tree)?;
             let mut stat = std::mem::MaybeUninit::<stat>::uninit();
@@ -249,7 +258,7 @@ impl Pin {
                 SYS_mount_setattr,
                 self.tree,
                 c"".as_ptr(),
-                AT_EMPTY_PATH,
+                AT_EMPTY_PATH | recursive,
                 attr.as_ptr(),
                 size_of_val(&attr),
             ) as i32)

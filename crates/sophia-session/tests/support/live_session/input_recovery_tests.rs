@@ -194,7 +194,6 @@ impl OperatorHost for AgentHost {
         _: sophia_protocol::NamespaceId,
         _: &Arc<Mutex<NamespaceRegistry>>,
         _: sophia_wake::Notifier,
-        _: &std::path::Path,
     ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>> {
         unreachable!()
     }
