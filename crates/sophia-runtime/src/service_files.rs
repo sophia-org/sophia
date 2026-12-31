@@ -25,11 +25,18 @@ pub use filesystem::{ServiceFileAttachment, ServiceFileHandle, ServiceFileNode};
 #[cfg(target_os = "linux")]
 pub use transport::{ServiceFileTransport, ServiceTurn};
 
-/// No owner here can reach a `power` provider yet, and Session itself supplies
-/// `session`.
+/// The newest revision that this owner serves. The codec already has 6.
+const SERVED_REVISION: u16 = 5;
+
+/// No owner here can reach a `power` provider yet or read the files of `theme`
+/// and `settings`, and Session itself supplies `session`.
 fn served(access: &ServiceAccess) -> bool {
-    !access.services().contains(&ServiceId::Power)
-        && *access != ServiceAccess::Provider(ServiceId::Session)
+    !access.services().iter().any(|service| {
+        matches!(
+            service,
+            ServiceId::Power | ServiceId::Theme | ServiceId::Settings
+        )
+    }) && *access != ServiceAccess::Provider(ServiceId::Session)
 }
 
 /// Every host service, shared by the providers, the readers and Session. A
@@ -71,7 +78,9 @@ macro_rules! service {
                 let $service = &mut $state.network;
                 $call
             }
-            ServiceId::Session | ServiceId::Power => $unserved,
+            ServiceId::Session | ServiceId::Power | ServiceId::Theme | ServiceId::Settings => {
+                $unserved
+            }
         }
     };
 }
@@ -694,7 +703,7 @@ impl ServiceFileExport {
                     ServiceProfile::Provider(service) => service.revision(),
                     ServiceProfile::Reader => 1,
                 };
-                let revision = maximum_revision.min(SERVICE_FILE_REVISION);
+                let revision = maximum_revision.min(SERVED_REVISION);
                 let supported = revision >= minimum_revision.max(oldest);
                 self.negotiate(supported.then_some(revision), submitted, now)?;
             }

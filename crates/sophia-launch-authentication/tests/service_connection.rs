@@ -338,7 +338,9 @@ fn exchange(
             ServiceId::Battery => state.battery.current().1 == BATTERY,
             ServiceId::Volume => matches!(state.volume().current().1, ServiceState::Available(_)),
             ServiceId::Network => matches!(state.network.current().1, ServiceState::Available(_)),
-            ServiceId::Session | ServiceId::Power => unreachable!("not served yet"),
+            ServiceId::Session | ServiceId::Power | ServiceId::Theme | ServiceId::Settings => {
+                unreachable!("not served yet")
+            }
         };
     }
     assert!(published);

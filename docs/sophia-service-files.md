@@ -1,4 +1,4 @@
-# Service files — revision 5
+# Service files — revision 6
 
 **Status: design accepted on 2026-12-29.** The implementation is not accepted
 until the [required evidence](#required-evidence) exists on both Linux and
@@ -17,8 +17,11 @@ its [decision](notes/decisions/v4nk8wtr-let-granted-bars-change-the-volume-throu
 Revision 4 [adds](notes/decisions/n6wq3zke-add-network-as-a-read-only-host-service.md)
 `network`, which has no actions. Revision 5
 [adds](notes/decisions/k7r2wmze-let-granted-bars-lock-log-out-restart-and-shut-down.md)
-`session` and `power`. **Session does not serve them yet**: it selects revision 4
-at most, and a profile that names either one is a configuration error.
+`session` and `power`. Revision 6
+[adds](notes/decisions/x755bnfr-serve-a-shared-theme-and-component-settings-through-the-services-role.md)
+`theme` and `settings`. **Session does not serve `power`, `theme` or `settings`
+yet**: it selects revision 5 at most, and a profile that names one of them is a
+configuration error.
 
 No revision changes a record of an earlier one. A client that negotiates an
 older revision keeps every rule it had. Text that names no revision applies to
@@ -108,8 +111,11 @@ descriptor component may not. These are configuration errors:
 
 - an unknown or repeated service name
 - two providers for one service
-- a grant for a service with no configured provider, except `session`
-- a provider for `session`, which Session supplies itself
+- a grant for a service with no configured provider, except `session`, `theme`
+  and `settings`
+- a provider for `session`, `theme` or `settings`, which Session supplies itself
+- a grant for `theme` without a `theme` file, or for `settings` without the
+  component's own `config`
 
 From revision 3, `service-actions` takes one or more names of services that have
 actions: `volume`, and from revision 5 `session` and `power`. Each must also appear in the same component's
@@ -138,6 +144,20 @@ shell-component "panel" "bar" {
 }
 ```
 
+From revision 6, `theme` names one file for the whole session. `settings` serves
+the file that the component's own `config` names:
+
+```kdl
+session {
+    theme "/absolute/path/to/theme"
+    shell-component "panel" "bar" {
+        executable "/absolute/path/to/bar"
+        config "/absolute/path/to/panel/settings"
+        services "theme" "settings"
+    }
+}
+```
+
 A profile without `services` launches exactly as it does today, with no
 service endpoint.
 
@@ -157,7 +177,8 @@ session {
 ```
 
 Any recipe profile may use `services`, with the same names and errors as above,
-except that `session` and `power` are for shell components only.
+except that `session`, `power`, `theme` and `settings` are for shell
+components only.
 Session refuses to start when a recipe reads a service that the desktop profile
 gives no provider. An independent grant cannot include services.
 
@@ -174,11 +195,12 @@ gives the steps.
 
 | Resource | Bound |
 | --- | --- |
-| Services | 8 |
+| Services | 16. Before revision 6, 8 |
 | Providers for each service | 1 |
 | Reader connections from shell components | 4, one for each component |
 | Reader connections from programs started by a recipe | 4 in the session |
-| Any whole record | 1,024 bytes |
+| Any whole record, except `theme` and `settings` | 1,024 bytes |
+| Contents of `theme` or `settings` | 65,536 bytes, in a record of at most 65,600 |
 | Journal for each connection | 64 records and 4,096 bytes |
 | Retained versions of each object | The current one and at most one older pinned one |
 | Interval between accepted snapshots | At least 1 second. `volume` 100 milliseconds |
@@ -186,7 +208,7 @@ gives the steps.
 | Time for a provider to answer an action | 2 seconds from its `Perform` |
 | Time for a person to answer a [question](#session-asks-first) | 30 seconds |
 | Time for windows to close before `restart` or `shut_down` | 5 seconds |
-| Silence before a value is withdrawn | `system` and `network` 3 seconds, `battery`, `volume` and `power` 30 seconds. `session` none |
+| Silence before a value is withdrawn | `system` and `network` 3 seconds, `battery`, `volume` and `power` 30 seconds. `session`, `theme` and `settings` none |
 | Silence before a provider has failed | `system` and `network` 30 seconds, `battery`, `volume` and `power` 90 seconds |
 | Time from launch to negotiation | 10 seconds |
 
@@ -195,8 +217,9 @@ bar from reading. A program over the limit is disconnected without a login.
 
 These values are fixed. `limits` reports those that a client needs. It is the
 same object in every revision because a client may read it before it negotiates,
-so its revision field is 1 and its interval and silence limit are those of
-`system`. The limits of other services are those in this table.
+so its revision field is 1, its record limit is 1,024 bytes and its interval and
+silence limit are those of `system`. The limits of other services are those in
+this table.
 
 ## Files
 
@@ -215,6 +238,8 @@ so its revision field is 1 and its interval and silence limit are those of
 | `network` | reader, if granted | read | The state and current facts of `network`. Needs revision 4 |
 | `session` | reader, if granted | read | The state of `session` and the actions that could start now. Needs revision 5 |
 | `power` | reader, if granted | read | The same for `power`. Needs revision 5 |
+| `theme` | reader, if granted | read | The session's theme file. Needs revision 6 |
+| `settings` | reader, if granted | read | This component's own settings file. Needs revision 6 |
 
 A walk to an ungranted service fails with `ENOENT`, as does a walk to a name
 this contract does not define. The root lists granted services only.
@@ -250,7 +275,8 @@ for it. The rest of the connection works as before.
 
 The same rules hold for `volume` and any revision before 3, for `network` and
 any revision before 4, and for `power` and any revision before 5. For `session`
-only the rule for readers applies, because it has no provider.
+before 5, and `theme` and `settings` before 6, only the rule for readers applies,
+because they have no provider.
 
 A provider then receives its first `Demand`. A reader receives an announcement
 for each granted service. Negotiation works during a lock, but those
@@ -292,7 +318,7 @@ Each service has one object that holds both its state and its facts.
 
 | State | Meaning | Facts |
 | --- | --- | --- |
-| `available` | The facts are current | At least one is present, except in `session` and `power` |
+| `available` | The facts are current | At least one is present, except in `session`, `power`, `theme` and `settings` |
 | `waiting` | There are no current facts. Some may arrive later | None |
 | `unsupported` | The provider says this host cannot supply the service | None |
 
@@ -325,9 +351,9 @@ history.
   can reach it.
 - Acknowledging an announcement does not require reading its object.
 
-A reader with every service announced holds at most ten records: two from
-negotiation and eight announcements. A full journal therefore cannot hide a
-withdrawal. A reader that stops acknowledging may miss one until the
+A reader with all 16 services announced holds at most 18 records: two from
+negotiation and 16 announcements, or 984 bytes. A full journal therefore cannot
+hide a withdrawal. A reader that stops acknowledging may miss one until the
 acknowledgement deadline ends its connection.
 
 A reader must hide or mark a service as soon as it learns that the service is
@@ -337,7 +363,8 @@ value.
 ## Lock
 
 When a lock starts, Session makes demand inactive, sets every `available`
-service to `waiting` and stops announcing service objects. During the lock:
+service to `waiting`, except `theme` and `settings`, and stops announcing service
+objects. During the lock:
 
 - opening a service file fails with `EAGAIN`
 - announcements already in the journal and objects already pinned stay readable
@@ -500,6 +527,43 @@ Each reports two bits, one for each of its actions. A bit is set when that actio
 No fact says who else is logged in, what is blocking an action or which host
 interface was asked.
 
+## The `theme` and `settings` services
+
+Session reads a file that the operator names and serves its bytes. Neither
+service has a provider, demand or an action, and neither is ever `unsupported`.
+
+| Service | Contents | Read by |
+| --- | --- | --- |
+| `theme` | The file named by `theme` in the profile | Every component with the grant, which all get the same bytes |
+| `settings` | The file named by the component's own `config` | That component only |
+
+**Session does not interpret the bytes.** The clients agree on the format. Session
+checks only that the source is a regular file of at most 65,536 bytes. An empty
+file is valid.
+
+The object holds a content version, a length and the bytes. A reader opens the
+file and reads at increasing offsets until the end. The open pins one whole
+version, so a later one never mixes with it. The version starts at 1 in each
+session and increases when the contents change. For `theme` it is the same for
+every reader, unlike the generation, which belongs to one connection.
+
+Session reads the files when it starts and at each profile reload. On a host with
+a file watcher it also reads them after a change. It publishes nothing when the
+contents are the same, and it may merge quick changes. A reader always reaches the
+newest version.
+
+- **Components switch one after another.** Session waits for none of them, so two
+  can show different versions for a while.
+- A client that cannot use a version keeps the last one that it could use.
+- If a file becomes missing, too large or unreadable, Session keeps the last good
+  version and tells the operator. If there never was one, the service is
+  `waiting`, and the client uses its own default.
+- A lock does not withdraw either service, and a client keeps the look that it
+  has. The bytes are the operator's own, not facts about the host or the user's
+  activity. A new version waits for the unlock.
+
+A change of grant, of the `theme` path or of `config` needs a new login.
+
 ## Actions
 
 Actions need revision 3 or later. Those of `volume` follow. Those of `session` and
@@ -587,7 +651,13 @@ answer, cover or skip the question.** A client must not ask as well.
 - The question is drawn above everything else, names the action and offers Cancel
   and the action. Cancel is chosen first.
 - It takes the keyboard and pointer while it is open. Keys and buttons that were
-  already down do not count, and synthetic input is refused.
+  already down do not count, and synthetic input is refused. A key or button
+  answers when it is released.
+- Only a device that the host reports as hardware can choose or confirm. A virtual
+  one, or one of unknown origin, can only cancel, with Escape.
+- An answer counts only while every screen shows the question. If it
+  cannot be opened, the action is `refused` and the 10-second limit below does not
+  apply.
 - Escape, 30 seconds without an answer, a lock or the loss of its screen cancels.
 - One question is open at a time, for either service. After a cancel, Session
   refuses new questions from that component for 10 seconds with `EAGAIN`.
@@ -740,6 +810,12 @@ Acceptance requires all of the following from the implementation:
 - for `session`, each refusal, a question cancelled by key, click, timeout and
   lock, no answer from held keys or synthetic input, and one lock and one log out
   from a bar
+- for `theme` and `settings`, two components that get the same theme version after
+  an atomic replacement without a relaunch, one that stalls while the other
+  changes, and none that gets another's settings
+- for both, a pinned old version that stays whole, a missing file, a file at the
+  limit and one byte past it, quick replacements that end on the newest, and a
+  replacement during a lock that is seen only after it
 - for `power`, one restart and one shutdown in a guest, the right outcome for a
   blocked, refused and lost request, and a provider that can call nothing else
 

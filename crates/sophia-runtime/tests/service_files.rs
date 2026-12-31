@@ -305,7 +305,8 @@ fn negotiation_reports_the_fixed_profile_and_starts_each_side() {
 #[test]
 fn an_unsupported_revision_is_refused_and_then_ends_the_connection() {
     let service = HostServices::new(false);
-    let newer = SERVICE_FILE_REVISION + 1;
+    // The codec has this revision, but nothing here serves it yet.
+    let newer = SERVICE_FILE_REVISION;
     for (epoch, (minimum_revision, maximum_revision)) in
         [(newer, newer + 1), (0, 0), (1, 0)].into_iter().enumerate()
     {
@@ -1066,6 +1067,8 @@ fn power_is_not_offered_and_session_has_no_provider() {
     let services = HostServices::new(false);
     for access in [
         reads(&[ServiceId::System, ServiceId::Power]),
+        reads(&[ServiceId::System, ServiceId::Theme]),
+        reads(&[ServiceId::System, ServiceId::Settings]),
         ServiceAccess::Provider(ServiceId::Power),
         ServiceAccess::Provider(ServiceId::Session),
     ] {
