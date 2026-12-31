@@ -1610,6 +1610,42 @@ peer or prove resource limits. No production path selects this monitor.
   cross-group refusal, resource accounting and revocation separately.
   Preserve the existing host launch as an explicit choice.
 
+### A direct X client and a helper
+
+On 2026-12-31 two sequential headless runs on x13 (x86-64 Void,
+Linux 6.18.71_1) each passed one root test, eight lifetime controls and
+four X tests at `095af262d`. The Mini cross-compiled the Linux tests with
+Rust 1.96.1. SHA-256 on both machines matched for
+`application_root` (`1401d3bde279bd7969c369e9fd9d8f3f7576f46b197a0e03ee2d2a818e355bfc`)
+and `application_tree` (`1b89db669b05069eb6ee77aa83f35de48a1b0b8b9843a93ac703946d559ad9f5`).
+
+Before dropping capabilities, PID 1 installed the root from `40b4fd7d3`.
+The monitor kept the files pinned through installation. The parent
+rechecked each name and pinned descriptor before releasing PID 2.
+The first two runs failed to reach the X socket. The loader searched
+`/usr/lib64`, while the root contained the selected libraries at `/lib`.
+The fixed `LD_LIBRARY_PATH=/lib` used for single processes resolved this.
+
+Two groups used display 235 with different private sockets and synthetic
+cookies. A direct `xprop -root` connected with the leader PID. In the
+other group, the peer was a child of `dash`. Both clients sent the
+expected X11 setup request to their own listener. Neither contacted the
+unselected listener. The helper path also checked for a writable private
+scratch file, read-only data and cookie, and absence of selected host and
+sibling paths.
+
+Cancelling the second group ended its leader and helper. The first
+remained connected and exited 1 when its listener refused X setup.
+In another run the leader mapped its helper's refusal to exit 29, which
+the monitor reported unchanged. Replacing the socket, cookie or data
+file before mounting or while held prevented launch. Making the held
+cookie world-readable also prevented launch.
+
+Only the test selects these fixed commands. It deliberately refuses X
+setup after reading the request. It does not exercise a live display,
+Session admission, an application syscall policy, process limits,
+fonts, portal or network grants. The default launcher is unchanged.
+
 ## Linux service providers on inherited streams
 
 2026-12-30. The [provider comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-linux-service-providers)
