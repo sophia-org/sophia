@@ -86,3 +86,25 @@ pub(crate) fn decode_commit(
     (frame.candidate.targets, flags) = targets.into_iter().unzip();
     Some((frame, flags))
 }
+
+/// The body of an `Action` of kind 4, which the revision 19 codec refuses.
+#[cfg(feature = "experimental-target-pointer")]
+pub(crate) fn encode_secondary_action(
+    transaction: sophia_protocol::TransactionId,
+    action: &sophia_protocol::ContentAction,
+) -> Option<Vec<u8>> {
+    use sophia_protocol::shell_files::{SHELL_FILE_HEADER_BYTES, ShellFileHeader, ShellFileKind};
+    let mut limits = denied(&ContentLimits::prototype(action.grant));
+    limits.press_granted = true;
+    let header = ShellFileHeader {
+        kind: ShellFileKind::Action,
+        connection_epoch: action.grant.connection_epoch,
+        submission_id: 0,
+        // The journal puts its own number on the body.
+        sequence: 1,
+    };
+    let bytes =
+        sophia_protocol::shell_r20::pointer::encode_action(header, &limits, transaction, action)
+            .ok()?;
+    Some(bytes[SHELL_FILE_HEADER_BYTES..].to_vec())
+}

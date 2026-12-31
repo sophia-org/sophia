@@ -355,3 +355,97 @@ fn a_base_connection_takes_no_ack() {
     };
     assert_eq!(ack(&mut peer, state, value, |_| {}), Err(13));
 }
+
+fn action(grant: ContentGrant, kind: u16, event_id: u64) -> ContentAction {
+    ContentAction {
+        grant,
+        output: PLACE.output,
+        candidate_generation: PLACE.candidate_generation,
+        presentation_epoch: PLACE.presentation_epoch,
+        interaction_generation: PLACE.interaction_generation,
+        allocation: PLACE.allocation,
+        target_id: PLACE.target_id,
+        target_generation: PLACE.target_generation,
+        action_id: PLACE.action_id,
+        event_id,
+        kind,
+        reason: 0,
+    }
+}
+
+#[test]
+fn an_action_from_held_room_needs_no_new_room_and_can_still_be_cancelled() {
+    // Room for a press and the two records of its action, and no more.
+    let mut fixture = fixture(3);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &mut fixture.transport.content_epochs,
+    );
+    let grant = state.content_grant.unwrap();
+    let mut click = action(grant, 1, 2);
+    assert!(
+        state.send_reserved_action(epochs, tx(2), &click).is_err(),
+        "nothing is held"
+    );
+    assert!(state.reserve_pointer(epochs, 3, true));
+    assert!(state.send_content_action(epochs, tx(2), &click).is_err());
+    let press = Message::Press {
+        place: PLACE,
+        press_id: 1,
+    };
+    state.send_pointer(epochs, tx(1), 1, press).unwrap();
+    // A dismissal is not an activation.
+    assert!(
+        state
+            .send_reserved_action(epochs, tx(2), &action(grant, 2, 2))
+            .is_err()
+    );
+    assert_eq!((state.pointer.credits, state.pointer.action_places), (2, 1));
+    state.send_reserved_action(epochs, tx(2), &click).unwrap();
+    assert_eq!((state.pointer.credits, state.pointer.action_places), (0, 0));
+    assert_eq!(state.action_cancellations.len(), 1);
+    assert!(!state.reserve_pointer(epochs, 1, false));
+    click.kind = 3;
+    click.reason = ContentReason::Revoked as u16;
+    state.send_content_action(epochs, tx(3), &click).unwrap();
+    assert_eq!(state.output.records(), 3);
+    assert!(state.action_cancellations.is_empty());
+}
+
+#[test]
+fn a_secondary_action_reaches_a_client_with_the_capability_only() {
+    let mut fixture = fixture(12);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &mut fixture.transport.content_epochs,
+    );
+    let mut peer = Peer::attach_r20(state);
+    let grant = state.content_grant.unwrap();
+    let secondary = action(grant, ACTION_SECONDARY, 7);
+    let mut other = secondary.clone();
+    other.event_id = 8;
+    state
+        .send_content_action(epochs, tx(1), &secondary)
+        .unwrap();
+    assert!(state.reserve_pointer(epochs, 2, true));
+    state.send_reserved_action(epochs, tx(2), &other).unwrap();
+    assert_eq!(state.action_cancellations.len(), 2);
+    assert!(Peer::drain(state));
+    let bytes = crate::panel_r20::encode_limits(1, state.content_limits.as_ref().unwrap()).unwrap();
+    let mut limits = sophia_protocol::shell_r20::Limits::decode(&bytes, 0).unwrap();
+    limits.press_granted = true;
+    let events = peer.read(state, 2);
+    for (event, sent) in events
+        .iter()
+        .zip([(tx(1), secondary.clone()), (tx(2), other)])
+    {
+        assert_eq!(decode_action(&limits, event).unwrap(), sent);
+    }
+    state.capabilities = 0x3004_0783;
+    let refused = state.send_content_action(epochs, tx(3), &action(grant, ACTION_SECONDARY, 9));
+    assert!(matches!(
+        refused,
+        Err(ShellTransportError::MissingCapability)
+    ));
+    assert_eq!(state.output.records(), 0);
+}

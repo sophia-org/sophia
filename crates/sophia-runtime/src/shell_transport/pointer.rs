@@ -69,6 +69,10 @@ pub(super) struct PointerState {
 }
 
 impl ShellComponentTransport {
+    pub(super) fn serves_pointer(&self) -> bool {
+        self.capabilities & TARGET_POINTER != 0
+    }
+
     /// Holds room for `credits` records, and a pending-action place with
     /// `action_place`. It holds all of it or, with `false`, nothing.
     #[must_use]
@@ -78,7 +82,7 @@ impl ShellComponentTransport {
         credits: usize,
         action_place: bool,
     ) -> bool {
-        if self.capabilities & TARGET_POINTER == 0
+        if !self.serves_pointer()
             || !self.control_capacity_available(epochs, credits)
             || (action_place && !self.action_place_available())
         {
@@ -120,7 +124,7 @@ impl ShellComponentTransport {
     ) -> Result<Option<u64>, ShellTransportError> {
         let grant = self
             .content_grant
-            .filter(|_| self.capabilities & TARGET_POINTER != 0)
+            .filter(|_| self.serves_pointer())
             .ok_or(ShellTransportError::MissingCapability)?;
         if self.pointer.credits == 0 {
             return Err(ShellTransportError::ContentQueueSaturated);
@@ -213,6 +217,44 @@ impl ShellComponentTransport {
         Ok(sequence)
     }
 
+    /// Queues an activation, kind 1 or 4, from room that is already held: two
+    /// credits, for it and its possible cancellation, and an action place.
+    /// From then on it is a live action like any other. An error changes
+    /// nothing.
+    pub fn send_reserved_action(
+        &mut self,
+        epochs: &mut crate::ContentEpochRegistry,
+        transaction: TransactionId,
+        action: &sophia_protocol::ContentAction,
+    ) -> Result<(), ShellTransportError> {
+        if !self.serves_pointer() {
+            return Err(ShellTransportError::MissingCapability);
+        }
+        if !matches!(action.kind, 1 | pointer::ACTION_SECONDARY) {
+            return Err(ShellTransportError::WrongContentRecord);
+        }
+        if self.pointer.credits < 2
+            || self.pointer.action_places == 0
+            || self
+                .action_cancellations
+                .iter()
+                .any(|pending| pending.event_id == action.event_id)
+        {
+            return Err(ShellTransportError::ContentQueueSaturated);
+        }
+        self.queue_content_record(
+            epochs,
+            transaction,
+            &sophia_protocol::ShellContentRecord::Action(action.clone()),
+            true,
+        )?;
+        self.pointer.credits -= 2;
+        self.pointer.action_places -= 1;
+        // The held place counted against the capacity, so this never grows.
+        self.action_cancellations.push(action.clone());
+        Ok(())
+    }
+
     pub fn pointer_progress(&self) -> ContentPointerProgress {
         self.pointer.progress
     }
@@ -269,6 +311,16 @@ impl ShellTransportConnection<'_> {
     ) -> Result<Option<u64>, ShellTransportError> {
         self.state
             .send_pointer(self.content_epochs, transaction, event_id, message)
+    }
+
+    /// See [`ShellComponentTransport::send_reserved_action`].
+    pub fn send_reserved_action(
+        &mut self,
+        transaction: TransactionId,
+        action: &sophia_protocol::ContentAction,
+    ) -> Result<(), ShellTransportError> {
+        self.state
+            .send_reserved_action(self.content_epochs, transaction, action)
     }
 
     pub fn pointer_progress(&self) -> ContentPointerProgress {
