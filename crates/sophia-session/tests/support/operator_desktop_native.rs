@@ -57,7 +57,7 @@ impl Application {
         let (registration, supervisor, worker, stream, producer) = launch(
             launches,
             policy,
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?,
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])?,
             ProcessLaunchSpec::new("/build/native-peer")
                 .env("TRIAL_STOP", stop)
                 .env(

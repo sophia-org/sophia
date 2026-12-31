@@ -37,11 +37,8 @@ impl OperatorHost for Seat {
         namespace: sophia_protocol::NamespaceId,
         registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
-        bubblewrap: &std::path::Path,
     ) -> TrialResult<AuthenticatedSeat> {
-        let mut seat = self
-            .trial
-            .connect(launches, namespace, registry, wake, bubblewrap)?;
+        let mut seat = self.trial.connect(launches, namespace, registry, wake)?;
         seat.require_trial_review(self.keyboard.take().ok_or("missing pinned keyboard")?)?;
         self.trial.windows.as_mut().ok_or("missing driver")?.single = true;
         Ok(seat)
@@ -285,11 +282,10 @@ pub(super) fn run(console: UnixStream) -> TrialResult {
         &args,
         &mut crate::diagnostics::SessionRunStage::Startup,
         SessionEntry::Local(Some(Box::new(host))),
-        |bubblewrap| {
-            LiveMetadataBroker::start_executable(
-                std::path::Path::new("/opt/sophia-window-trial/sophia"),
-                bubblewrap,
-            )
+        || {
+            LiveMetadataBroker::start_executable(std::path::Path::new(
+                "/opt/sophia-window-trial/sophia",
+            ))
         },
     );
     let outcome = worker.join().map_err(|_| "driver panic")?;

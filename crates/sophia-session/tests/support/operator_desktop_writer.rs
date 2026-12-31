@@ -19,7 +19,6 @@ impl Staged {
     pub(super) fn launch(
         launches: &mut LaunchCoordinator,
         registry: &Arc<Mutex<NamespaceRegistry>>,
-        bubblewrap: &std::path::Path,
         principal: u64,
         spec: ProcessLaunchSpec,
     ) -> TrialResult<Self> {
@@ -34,8 +33,8 @@ impl Staged {
             audience: principal,
             role: ProtectionDomainRole::NamespaceClient,
         };
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?
-            .bubblewrap_path(bubblewrap);
+        let domain =
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])?;
         let (registration, supervisor, worker, mut wire, _) =
             launch(launches, policy, domain, spec, false)?;
         let key = read(&mut wire)?;
@@ -50,7 +49,6 @@ impl Writer {
     pub(super) fn launch(
         launches: &mut LaunchCoordinator,
         registry: &Arc<Mutex<NamespaceRegistry>>,
-        bubblewrap: &std::path::Path,
         resumed: bool,
         reader: Event,
         events: &SyncSender<Event>,
@@ -63,7 +61,7 @@ impl Writer {
         let Staged {
             agent,
             event: mut writer,
-        } = Staged::launch(launches, registry, bubblewrap, 43, spec)?;
+        } = Staged::launch(launches, registry, 43, spec)?;
         require(
             sophia_factotum::operator::fingerprint(agent.1)
                 == "SHA256:mwxnPXQQeKEs0JMCoXhSaUtXTbBYj3qBiEWkN69zHh0",

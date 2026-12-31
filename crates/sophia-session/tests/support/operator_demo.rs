@@ -237,7 +237,7 @@ fn a_launched_agent_gets_these_steps_on_a_personal_desktop() {
     let sleeper = ProcessLaunchSpec::new("/usr/bin/sleep")
         .arg("20")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
         );
     let (_launch, mut child, worker) =
         protected_process(&mut f.coordinator, fixture_policy(77), sleeper).unwrap();
@@ -403,7 +403,7 @@ fn restored_child() {
             AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, file, expected)
                 .unwrap();
         let domain =
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap();
         let sleeper = ProcessLaunchSpec::new("/usr/bin/sleep")
             .arg("20")
             .protection_domain(domain);

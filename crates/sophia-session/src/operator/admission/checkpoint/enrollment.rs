@@ -4,6 +4,7 @@
 use super::*;
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use serde::{Deserialize, Serialize};
+use sophia_linux_peer::namespace::Namespace;
 use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::Path,
@@ -394,17 +395,9 @@ pub fn open(console: &UnixStream) -> io::Result<Option<(CheckpointCustodian, Fil
     }
     let exe = std::env::current_exe()?;
     launch(Path::new(CUSTODY), console, |keys| {
-        let mut command = Command::new("/usr/bin/bwrap");
-        command
-            .args(["--die-with-parent", "--unshare-user", "--unshare-all"])
-            .args(["--uid", "0", "--gid", "0", "--ro-bind", "/", "/"])
-            .args(["--clearenv", "--proc", "/proc", "--dev", "/dev"])
-            .args(["--tmpfs", "/tmp", "--tmpfs", CUSTODY, "--ro-bind"])
-            .arg(keys)
-            .args(["/tmp/key", "--chdir", "/tmp/key"])
-            .arg(&exe)
-            .arg("signer");
-        command
+        let mut command = Namespace::signer(&exe, File::open(keys)?)?;
+        command.arg("signer");
+        Ok(command)
     })
     .map(Some)
 }
@@ -412,7 +405,7 @@ pub fn open(console: &UnixStream) -> io::Result<Option<(CheckpointCustodian, Fil
 pub(crate) fn launch(
     root: &Path,
     mut console: &UnixStream,
-    spawn: impl Fn(&Path) -> Command,
+    spawn: impl Fn(&Path) -> io::Result<Command>,
 ) -> io::Result<(CheckpointCustodian, File, Signers)> {
     let client = Client::load(root)?;
     remaining(client.expires_unix)?;
@@ -427,9 +420,8 @@ pub(crate) fn launch(
             SocketFlags::CLOEXEC,
             None,
         )?;
-        let mut command = spawn(&root.join("keys").join(role.name()));
+        let mut command = spawn(&root.join("keys").join(role.name()))?;
         command.stdin(stdin);
-        sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut command);
         let signer = sophia_runtime::ProtectedChild::hold(command.spawn()?);
         // Its end of the channel is the signer's alone from here on.
         drop(command);

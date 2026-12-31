@@ -70,10 +70,8 @@ pub(super) fn session(restored: bool) {
     assert_eq!(handoff.resumed(), restored);
     let mut f = Fixture::new();
     let wake = sophia_wake::Wake::new().unwrap();
-    let bubblewrap = std::path::Path::new("/usr/bin/bwrap");
     let (mut seat, mut agent) =
-        RegisteredAgent::connect(handoff, &mut f.coordinator, 2, wake.notifier(), bubblewrap)
-            .unwrap();
+        RegisteredAgent::connect(handoff, &mut f.coordinator, 2, wake.notifier()).unwrap();
     owner::review::pin_handoff(&mut seat);
     seat.set_request_key(RequestKey::ScrollLock).unwrap();
     agent.demo = Some(Stage::driver(agent.program.demo().unwrap().recipe));

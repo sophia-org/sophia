@@ -100,7 +100,6 @@ impl Trial {
         &mut self,
         launches: &mut LaunchCoordinator,
         registry: &Arc<Mutex<NamespaceRegistry>>,
-        bubblewrap: &std::path::Path,
         event: Event,
     ) -> TrialResult {
         let expires = self.expires_unix.to_string();
@@ -115,7 +114,7 @@ impl Trial {
                 .env("TRIAL_EXPIRES", expires.clone())
                 .env("RESUMED", "false");
             let (principal, spec) = identity(spec, state.as_ref(), identity_role)?;
-            writer::Staged::launch(launches, registry, bubblewrap, principal, spec)
+            writer::Staged::launch(launches, registry, principal, spec)
         };
         let capture = std::env::var("BRIDGE_CAPTURE").as_deref() == Ok("1");
         if let Some(clients) = &mut self.clients {

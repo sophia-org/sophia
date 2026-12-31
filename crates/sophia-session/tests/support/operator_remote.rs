@@ -108,7 +108,7 @@ fn remote_holder_never_unlocks_the_console() {
     };
     use std::io::Write;
     let mut domain =
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap();
     for (key, dest) in [
         ("SOPHIA_DESKTOP_C", "/reader-c"),
         ("SOPHIA_DESKTOP_RUST", "/reader-rust"),

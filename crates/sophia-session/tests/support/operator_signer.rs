@@ -243,7 +243,7 @@ impl Agent {
         } else {
             ProtectionPath::read_only_at(&keys.0, dest)
         };
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
             .unwrap()
             .path(mount)
             .unwrap();
