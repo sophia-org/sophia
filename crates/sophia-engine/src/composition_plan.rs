@@ -317,6 +317,17 @@ pub fn build_output_head_plans(
     snapshot: &OutputSceneSnapshot,
     targets: &[HeadRenderTarget],
 ) -> Result<Vec<HeadCompositionPlan>, HeadCompositionPlanError> {
+    build_output_head_plans_with_source_opacity(snapshot, targets, &|_| false)
+}
+
+/// Supply opacity only for the exact source selected on this head. A fully
+/// opaque layer multiplier says nothing about alpha in the source pixels.
+/// Unknown sources must return false.
+pub fn build_output_head_plans_with_source_opacity(
+    snapshot: &OutputSceneSnapshot,
+    targets: &[HeadRenderTarget],
+    opaque: &dyn Fn(&HeadLayerBinding) -> bool,
+) -> Result<Vec<HeadCompositionPlan>, HeadCompositionPlanError> {
     if targets.is_empty()
         || targets
             .iter()
@@ -326,7 +337,7 @@ pub fn build_output_head_plans(
     }
     targets
         .iter()
-        .map(|target| build_head_composition_plan(snapshot, *target))
+        .map(|target| plan_head(snapshot, *target, opaque))
         .collect()
 }
 
@@ -526,6 +537,14 @@ pub fn build_head_composition_plan(
     snapshot: &OutputSceneSnapshot,
     target: HeadRenderTarget,
 ) -> Result<HeadCompositionPlan, HeadCompositionPlanError> {
+    plan_head(snapshot, target, &|_| false)
+}
+
+fn plan_head(
+    snapshot: &OutputSceneSnapshot,
+    target: HeadRenderTarget,
+    opaque: &dyn Fn(&HeadLayerBinding) -> bool,
+) -> Result<HeadCompositionPlan, HeadCompositionPlanError> {
     validate_snapshot(snapshot)?;
     if !target.head.is_valid()
         || !target.output.is_valid()
@@ -585,16 +604,8 @@ pub fn build_head_composition_plan(
         });
     }
 
-    // Only the window's own draw command covers earlier images. A layer
-    // used solely by a preview cannot hide anything in the main scene.
     let commands = &snapshot.display_list.commands;
-    let cover = match layers.as_slice() {
-        [layer] if layer_scanout_verdict(layer, target.native_size).is_eligible() => commands
-            .iter()
-            .position(|cmd| matches!(cmd, CompositorDisplayCommand::Surface { surface } if *surface == layer.surface))
-            .unwrap_or(0),
-        _ => 0,
-    };
+    let cover = covered_image_prefix(&layers, target.native_size, commands, opaque);
     let mut compositor = background_commands(projected_scene, target.native_size);
     let mut instance_sampled = false;
     for (index, command) in commands.iter().enumerate() {

@@ -48,12 +48,17 @@ fn scene_with_background() -> OutputSceneSnapshot {
     scene
 }
 
-fn plan(scene: &OutputSceneSnapshot) -> HeadCompositionPlan {
-    build_head_composition_plan(scene, target(1, 4, 2, OutputHeadMapping::Fit)).unwrap()
+fn opaque_plan(scene: &OutputSceneSnapshot) -> HeadCompositionPlan {
+    build_output_head_plans_with_source_opacity(
+        scene,
+        &[target(1, 4, 2, OutputHeadMapping::Fit)],
+        &|_| true,
+    )
+    .unwrap()
+    .remove(0)
 }
 
-fn assert_visible_below_window(scene: &OutputSceneSnapshot) {
-    let plan = plan(scene);
+fn assert_visible_below_window(scene: &OutputSceneSnapshot, plan: &HeadCompositionPlan) {
     assert!(!plan.direct_scanout.is_eligible());
     let mut commands = plan
         .compositor
@@ -73,7 +78,7 @@ fn assert_visible_below_window(scene: &OutputSceneSnapshot) {
 #[test]
 fn fullscreen_dma_buf_hides_the_background_until_the_window_shrinks() {
     let mut scene = scene_with_background();
-    let fullscreen = plan(&scene);
+    let fullscreen = opaque_plan(&scene);
     assert!(
         !fullscreen
             .compositor
@@ -95,15 +100,90 @@ fn fullscreen_dma_buf_hides_the_background_until_the_window_shrinks() {
     window.committed_generation += 1;
     window.damage = Region::single(window.geometry);
     scene.scene_generation += 1;
-    assert_visible_below_window(&scene);
+    let revealed = opaque_plan(&scene);
+    assert_visible_below_window(&scene, &revealed);
+    let before = head_output_damage_snapshot(&fullscreen);
+    let after = head_output_damage_snapshot(&revealed);
+    let (damage, causes) = output_frame_damage_with_causes(Some(&before), &after).unwrap();
+    assert!(causes.contains(OutputDamageCause::Compositor));
+    assert!(damage.rects.contains(&scene.logical_viewport));
+    assert!(
+        output_frame_damage(Some(&after), &after)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn a_clip_or_translucency_keeps_the_background_visible() {
     let mut clipped = scene_with_background();
     clipped.surfaces[0].clip.width -= 1;
-    assert_visible_below_window(&clipped);
+    assert_visible_below_window(&clipped, &opaque_plan(&clipped));
     let mut translucent = scene_with_background();
     translucent.surfaces[0].opacity_millis = 999;
-    assert_visible_below_window(&translucent);
+    assert_visible_below_window(&translucent, &opaque_plan(&translucent));
+}
+
+#[test]
+fn an_unknown_pixel_format_cannot_hide_the_background() {
+    let scene = scene_with_background();
+    assert_eq!(scene.surfaces[0].opacity_millis, 1_000);
+    let target = target(1, 4, 2, OutputHeadMapping::Fit);
+    assert_visible_below_window(
+        &scene,
+        &build_head_composition_plan(&scene, target).unwrap(),
+    );
+    assert_visible_below_window(
+        &scene,
+        &build_output_head_plans(&scene, &[target]).unwrap()[0],
+    );
+    let plans = build_output_head_plans_with_source_opacity(&scene, &[target], &|_| false).unwrap();
+    assert_visible_below_window(&scene, &plans[0]);
+}
+
+#[test]
+fn a_preview_only_source_cannot_cover_the_background() {
+    let mut scene = scene_with_background();
+    let source = &scene.surfaces[0];
+    let preview = Rect {
+        width: 2,
+        height: 1,
+        ..scene.logical_viewport
+    };
+    scene.display_list.commands[1] =
+        CompositorDisplayCommand::SurfaceInstance(CompositorSurfaceInstance {
+            owner_epoch: 1,
+            id: 1,
+            generation: 1,
+            source: source.surface,
+            source_generation: source.committed_generation,
+            destination: preview,
+            clip: preview,
+            opacity_millis: 1_000,
+        });
+    let plan = opaque_plan(&scene);
+    assert!(!plan.direct_scanout.is_eligible());
+    assert!(
+        plan.compositor
+            .iter()
+            .any(|cmd| matches!(cmd, HeadCompositorCommand::ContentImage(_)))
+    );
+    assert!(
+        plan.compositor
+            .iter()
+            .any(|cmd| matches!(cmd, HeadCompositorCommand::SurfaceInstance(_)))
+    );
+    assert!(head_output_damage_snapshot(&plan).surfaces.is_empty());
+}
+
+#[test]
+fn even_an_opaque_frame_cannot_hide_an_image_above_it() {
+    let mut scene = scene_with_background();
+    scene.display_list.commands.swap(0, 1);
+    let plan = opaque_plan(&scene);
+    assert!(matches!(
+        plan.compositor.last(),
+        Some(HeadCompositorCommand::ContentImage(_))
+    ));
+    assert!(!plan.direct_scanout.is_eligible());
 }

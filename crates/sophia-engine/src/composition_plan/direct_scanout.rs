@@ -160,8 +160,33 @@ fn command_requires_composition(command: &HeadCompositorCommand) -> Option<&'sta
     }
 }
 
-// This proof uses head-native geometry, including clipping. It is also the
-// condition under which an image behind this layer cannot contribute a pixel.
+// Only a window's own draw command covers earlier images. A surface
+// sampled solely by a preview has no such command.
+fn covered_image_prefix(
+    layers: &[HeadLayerBinding],
+    native_size: Size,
+    commands: &[CompositorDisplayCommand],
+    opaque: &dyn Fn(&HeadLayerBinding) -> bool,
+) -> usize {
+    let [layer] = layers else { return 0 };
+    if !layer_scanout_verdict(layer, native_size).is_eligible() {
+        return 0;
+    }
+    let mut image = false;
+    for (index, command) in commands.iter().enumerate() {
+        match command {
+            CompositorDisplayCommand::ContentImage(_) => image = true,
+            CompositorDisplayCommand::Surface { surface } if *surface == layer.surface => {
+                return if image && opaque(layer) { index } else { 0 };
+            }
+            _ => {}
+        }
+    }
+    0
+}
+
+// Pixel alpha matters when covering another image. It does not change
+// eligibility for a lone layer with nothing behind it.
 fn layer_scanout_verdict(layer: &HeadLayerBinding, native_size: Size) -> DirectScanoutVerdict {
     if layer.outcome != HeadBindingOutcome::Active {
         return DirectScanoutVerdict::LayerNotActive;

@@ -538,7 +538,7 @@ impl LiveProductionVisualRuntime {
         if targets.is_empty() {
             return Err(ProvisionalComposeError::Topology);
         }
-        let plans = sophia_engine::build_output_head_plans(&snapshot, &targets)?;
+        let plans = head_plans::build(&snapshot, &targets, &source_set.sources)?;
         if plans.len() != targets.len() {
             return Err(ProvisionalComposeError::Topology);
         }
