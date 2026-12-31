@@ -2,6 +2,7 @@
 //! only the Session command that would need a PAM login and native devices.
 use super::*;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
+use std::process::Command;
 
 #[test]
 #[ignore = "requires the standalone Assistant signer and requester"]
