@@ -953,6 +953,7 @@ fn run_session(
     {
         outer_cleanup_failures.push(format!("operator checkpoint failed: {error}"));
     }
+    application_launches.finish_retirement(&mut outer_cleanup_failures);
     if outer_cleanup_failures.is_empty() {
         crate::session_println!(
             "sophia_live_session_cleanup schema=1 status=clean app_groups=0 frontend_workers=0 namespace=revoked xauthority=removed"
