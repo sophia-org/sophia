@@ -420,8 +420,11 @@ receives today.
 
 ### Order
 
-All of these records and `Action` take their `event_id` from one counter, so a
-client can order them.
+Session assigns each new pointer event and each new action an `event_id`
+from one increasing counter. An `Action` of kind 3 cancels an earlier
+action. It repeats that action's `event_id` and every identity field,
+requires no acknowledgement and leaves the counter unchanged. A
+cancellation that crosses the matching acknowledgement needs no response.
 
 A client's hover state is the last `PointerHover` it received, and nothing
 else. `PointerPress`, `PointerPressEnd`, `PointerSteps` and `Action` never
@@ -476,11 +479,14 @@ records are outstanding after its required one, and this also holds when no
 record was required. At most five are then ever outstanding: two at
 admission, a none when the pointer leaves, the over at release and the none
 that follows it. An admitted press always gets its end, and a release inside
-a target that is not a drag target always gets its `Action`. A further press is refused while three or more are
-outstanding.
+a target that is not a drag target always gets its `Action`.
+A further press on a target with `HOVER` is refused while three or more
+hover records are outstanding.
 
-A target without `HOVER` needs only none before its records, and no place
-for over.
+This limit applies only to a target with `HOVER`. Before a press on a
+target without it, Session clears any reported over with the reserved
+none. The press needs no credit for over. All other admission checks
+still apply.
 
 A change that could not be sent is not lost. Session works the state out
 again, with no new motion, whenever an ack makes progress, at unlock and when
@@ -542,8 +548,14 @@ grant that no row can use, because a drag row needs `PRESS`.
 over none. It is not a stream. A sweep across many targets may deliver only
 the last.
 
-- A repaint that keeps a target's id, generation and bounds sends nothing. A
-  client matches by target id and generation, not by candidate generation.
+- An over has reason 0. A none has a reason from 1 through 8.
+- When the reported target is replaced, moves, changes bounds or loses
+  `HOVER`, send none with reason 2 first, even if the generation stays
+  the same. Recompute hover under a still pointer. An ordinary over waits
+  until all outstanding hover records, including the none, are acknowledged.
+- A repaint that keeps the target's id, generation, bounds and `HOVER`
+  produces no hover change by itself. This includes a change to other
+  pointer flags. The client matches by target id and generation.
 - While a press is held, hover names the pressed target or none, so that a
   client can drop a pressed look when the pointer is dragged off. These are
   ordinary changes and may be skipped while one is outstanding. Before a
@@ -558,7 +570,8 @@ the last.
 `PointerPress` says that the primary button went down on a target with
 `PRESS`. Exactly one `PointerPressEnd` follows it, with the same `press_id`
 and one outcome: released inside the target, released outside it, or
-cancelled with a reason.
+cancelled with a reason. Releases inside and outside require reason 0.
+Cancellation requires reason 2 through 8. Reason 1 ends hover only.
 
 Neither record is acknowledged, and neither takes a place in the action
 ledger. A button can be held for longer than `action_ack_timeout_ms`. When
@@ -586,24 +599,34 @@ ends, and an undeclared axis is 0. Session sends no more than
 The last value of a press has `final` set. It comes from its reservation and
 is outside the rate, so it is sent at once, before the `PointerPressEnd`, even
 when a value was sent a moment earlier or is still unacknowledged.
+If release inside requires a new over, Session sends the over first,
+then the final drag value, then the end.
 
 The target is the track. A press continues across a repaint while the grant,
 output, output transform, interaction generation, allocation and its
-rectangles, scale generation, and the target's id, generation, action and
-bounds all match, and while the target is in every presented frame. The
-picture inside the target may change freely. A target missing from one frame
-ends the press as cancelled.
+rectangles, scale generation, and the target's id, generation, action,
+bounds and `pointer_flags` all match, and while the target is in every
+presented frame. The picture inside the target may change freely.
+For any held press, a missing target or a change to any pointer flag
+cancels the press with reason 2. A drag still gets its final value on
+the original axes before the end. No activation follows.
 
 ### Steps
 
 `PointerSteps` gives whole wheel steps over a target with a step flag: a
 vertical and a horizontal count, each from -16 to 16, not both zero. It
 carries no raw delta. Movement while one is outstanding stays in a count
-bounded at 16 for each axis. The count belongs to one target and its
-presentation. Session discards it when the pointer leaves the target, when
-the target changes and on every end below. It is never sent for another
-target, and never after an unlock. While a popout is open, steps
-outside it go nowhere.
+bounded at 16 for each axis.
+
+During a press, only steps on the pressed target are eligible, subject
+to the usual checks. Drop steps over any other target immediately. They
+never accumulate or move to the pressed target.
+
+The count belongs to one target and its presentation. Session discards
+it when the pointer leaves the target, when the target changes (including
+any change of `pointer_flags`) and on every end below. It is never sent
+for another target, and never after an unlock. While a popout is open,
+steps outside it go nowhere.
 
 The existing `WheelSteps` record keeps its meaning for bar indicators at
 revisions 10 and 14, with `IndicatorStep`, which ties a step to a WM action. This
