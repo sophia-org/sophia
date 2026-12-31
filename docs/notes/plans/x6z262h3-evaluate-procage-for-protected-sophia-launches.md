@@ -489,8 +489,8 @@ It cannot add names or provide two files with the same basename.
 Set the ELF interpreter and runpath to the reviewed store paths at link
 time. Only the program and its loader may execute. A standalone program
 outside the store with no list keeps the fixed glibc profile. A malformed
-list must end the attempt. Providers and application trees have separate
-rules.
+list must end the attempt. See the [provider checks](#check-packaged-linux-providers)
+for the four service profiles. Application trees have separate rules.
 
 Build the [test peer](../../../crates/sophia-runtime/tests/support/linux_role_peer.c)
 with `LIBDIR` defined as the quoted absolute directory of the store libc.
@@ -646,8 +646,9 @@ Use the same four trusted x86-64 glibc programs from
 [sophia-services](https://github.com/sophia-org/sophia-services)
 in each run. Keep the [WM host requirements](#compare-the-direct-linux-wm).
 Providers need the interpreter, `libc.so.6` and `libgcc_s.so.1`.
-The loader must find these in the private root. A program with another
-dependency or a Nix store interpreter needs separate qualification.
+The loader must find these in the private root. Use the
+[package check](#check-packaged-linux-providers) for a Nix store
+interpreter. A program with another dependency needs separate qualification.
 
 Build `sophia-cli` with `experimental-linux-services` to try
 `session run --service-launch=native` in a disposable Session. The
@@ -739,6 +740,53 @@ under the same four launch generations. Stop Network and require a fresh
 launch for that provider alone. Verify level, mute and default device
 by readback. The [x13 results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#battery-and-simulated-sound-on-the-x13)
 cover the provider owner and the two action paths.
+
+### Check packaged Linux providers
+
+Use `experimental-linux-services` alone on x86-64 Linux. Each program
+may have a sibling `<executable>.sophia-elf` in the
+[role list format](#check-packaged-linux-roles). A provider can list
+only `libc.so.6` and `libgcc_s.so.1`, once per name. No fonts. Link the
+interpreter and library search paths into the program. An absent list
+selects the fixed glibc layout only outside the store. An empty, invalid
+or writable list always ends the attempt. The service profile still
+selects the files, sockets and descriptors. No profile setting changes.
+
+Use two disposable images without Bubblewrap. Run as an ordinary user
+with an empty private `XDG_RUNTIME_DIR`. Build the tests separately.
+
+```sh
+cargo test --offline --locked -p sophia-runtime --features experimental-linux-services \
+    --test linux_packaged_providers --no-run
+cargo test --offline --locked -p sophia-session --lib \
+    --features native-session,experimental-linux-services --no-run
+```
+
+1. Compile [the probe](../../../crates/sophia-runtime/tests/support/provider_process.c)
+   with `LIBDIR` set to the quoted absolute store directory of libc.
+   Install it as `/usr/bin/provider-test` with its loader and libc list.
+   Supply `/etc/hidden` and `$LIBDIR/unlisted` outside the child.
+   Make the three bad copies from the role check, plus `empty-list`
+   with an empty list, `bad-program` with a zero program digest and
+   `bad-mode` with list mode `0666`. Put a copy without a list at
+   `/nix/store/00000000000000000000000000000000-fixture/bin/provider`.
+   Run [the Runtime tests](../../../crates/sophia-runtime/tests/linux_packaged_providers.rs)
+   with `--include-ignored --test-threads=1`. Require three passes.
+2. Install the four reviewed `sophia-services` programs with their lists
+   under `/usr/bin`. Set `SOPHIA_TEST_PROVIDERS=/usr/bin`. Run the
+   Session test binary with `--ignored --nocapture --test-threads=1`
+   and both filters below. Require two passes, an individual success
+   for every provider and empty groups on exit. The guest supplies
+   a private sound socket. No real audio service is needed.
+
+```text
+service_provider::tests::packaged_native_providers
+service_provider::tests::native::a_wider_environment_prevents_an_otherwise_working_provider_from_starting
+```
+
+Keep the [results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#packaged-linux-providers)
+separate from the comparison with both launchers and the four-provider
+test with a battery and simulated sound.
 
 ## Try the private WM in a normal Linux Session
 
