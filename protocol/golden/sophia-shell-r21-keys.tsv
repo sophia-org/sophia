@@ -21,7 +21,7 @@ case	escape-bound	lease held, the profile binds bare Escape	bare Escape	the popo
 case	escape-aborts-sequence	lease held, a sequence pending	Escape	the sequence is aborted; lease and popout stay
 case	escape-after-abort	after escape-aborts-sequence	a second fresh Escape	the popout closes
 case	escape-held-before	Escape held when the lease began	its repeats	no close
-case	escape-interrupts-hold	lease held, a hold being decided	Escape	the hold is interrupted without firing; lease and popout stay
+case	escape-aborts-hold	lease held, a hold being decided	a fresh bare Escape	the hold is aborted without firing its binding; the popout closes; KeyLeaseEnd(reason 2)
 case	key-after-dismissal	Escape decided, the owner has not withdrawn yet	type a	the application receives a; no KeyLeaseInput
 case	second-escape-after-dismissal	Escape decided, the owner has not withdrawn yet	a fresh Escape	a binding or the application receives it; the withdrawal is not extended
 case	outside-press	lease held	press outside the popout	KeyLeaseEnd(reason 2); Action(kind 2)
@@ -94,3 +94,6 @@ control	opening-revoked-in-window	claim made, popout not yet presented	the grant
 control	revoked-then-click	the grant was revoked, a flagged target presented	click it	Action(kind 1) only; no KeyLeaseBegin on this connection
 case	revoked-in-flight	lease held	a commit with TAKES_KEYS is sent, the grant is revoked before Session reads it	the commit is accepted; the flag does nothing
 control	window-not-renewed	claim made late in the window	the grant arrives, the picture comes just after the window	no lease
+case	escape-no-chord-credit	lease held, Escape bound, no ordinary chord credit free	a fresh bare Escape	the popout closes; the binding does not fire
+control	opening-no-room-for-begin	claim accepted, no two queue credits free at first presentation	the first picture with a key target	no lease; the association is discarded; a later picture starts none
+case	request-size-all-selections	each of the sixteen selections	AllocationRequest of 136 bytes with opening_event_id 0	accepted in each

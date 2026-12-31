@@ -54,6 +54,17 @@ profile denies it by default, and Session can revoke it later without
 changing Limits. A client refuses an object that breaks a rule above and
 closes the connection.
 
+## The allocation request
+
+At revision 21 `AllocationRequest` is 136 bytes for all sixteen selections,
+the empty one included. The first 128 bytes are unchanged. The last 8 are
+`opening_event_id`.
+
+It may be nonzero only in a request that acquires a popout, and only when
+both `NAMED_OPENINGS` and `POPOUT_KEYS` were selected. Anywhere else a
+nonzero value is malformed. What it does is under
+[how a lease starts](#how-a-lease-starts).
+
 ## Named openings
 
 This section applies only when `NAMED_OPENINGS` was selected.
@@ -76,7 +87,8 @@ connection starts with no list, and its first list is taken at once.
 
 **A number means one name for the whole connection.** Session keeps the
 highest number that the connection has ever sent. Each record is compared
-with the record accepted before it, whether or not that one took effect. An
+with the well-formed record before it, whether or not that one took effect.
+The order of entries inside a record does not matter. An
 entry whose name and number were both in that record survives and keeps its
 number. Every other entry is new, and its number must be higher than every
 number sent before. A name that was dropped and returns is new and needs a
@@ -177,11 +189,11 @@ Session sends the `Action` of kind 1 as usual and then `KeyLeaseBegin` with
 that target's id and generation. The lease does not wait for the `ActionAck`.
 
 **A key-requested opening.** This needs `NAMED_OPENINGS` as well. When a key
-caused an Opening, Session keeps one private association for it. At revision
-21 `AllocationRequest` is 136 bytes: the last 8 are `opening_event_id`. A
-component that answers an Opening sets it to the `event_id` of that `Action`
-in the request that acquires its popout. It is 0 in every other request, and
-a nonzero value there is malformed.
+caused an Opening and the component acknowledges it as consumed, Session
+keeps one private association for it. Disposition 2 creates none. A
+component that answers an Opening sets `opening_event_id` in the
+[request](#the-allocation-request) that acquires its popout to the
+`event_id` of that `Action`.
 
 There is one window. It opens when the Opening is acknowledged as consumed
 and lasts `opening_claim_ms` on the monotonic clock. The request, its grant
@@ -204,6 +216,7 @@ Session drops the association, used or not, at the first of these:
   that closes one popout to answer with another opens it normally, and the
   user clicks to type;
 - the claiming request is refused or its admission fails;
+- there is no room for `KeyLeaseBegin` when the first picture is presented;
 - a newer Opening is sent to the component, whichever source asked;
 - the focused window changes, or the launcher, the switcher, the reference
   sheet or a WM capture takes the keys;
@@ -287,8 +300,11 @@ A key goes through the protected chords and the profile's bindings first, as
 with no lease. Only a key that this path has finished with and not claimed
 reaches the lease, and nothing is replayed.
 
-While a lease is held, a fresh press of bare Escape that no pending sequence
-or undecided hold takes closes the popout. Without a lease Escape is routed
+While a lease is held, a fresh press of bare Escape closes the popout, with
+one exception: a sequence that is already pending takes the Escape to abort
+itself, and the popout stays. An undecided hold is aborted without firing
+its binding, and the popout closes all the same. The close needs no
+ordinary chord credit. Without a lease Escape is routed
 as today. The lease ends at once: Session sends `KeyLeaseEnd` with reason 2,
 then the `PointerHover` that ends hover in the popout where one is owed,
 then the dismissal, the `Action` of kind 2 that an outside press gives, when

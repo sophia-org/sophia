@@ -29,6 +29,17 @@ body "Limits" revision=21 size=312 prefix="sophia-shell-r20 Limits" prefix-size=
     field "reserved" type="u32" offset=308 value=0
 }
 
+// For all sixteen selections, the empty one included.
+// At revision 21 the body is 136 bytes. The first 128
+// are unchanged. opening_event_id is the event_id of the Action of kind 5
+// that this request answers. It may be nonzero only with operation=1,
+// role=2 and both NAMED_OPENINGS and POPOUT_KEYS selected; elsewhere a
+// nonzero value is malformed. A value Session does not hold, or one from a
+// component with keys_granted 0, is not an error and gives nothing.
+body "AllocationRequest" revision=21 size=136 prefix="sophia-shell-files-v1 AllocationRequest" prefix-size=128 {
+    field "opening_event_id" type="u64" offset=128
+}
+
 // ---------------------------------------------------------------------------
 // NAMED_OPENINGS (t540). Exists only when the bit was selected.
 
@@ -83,16 +94,6 @@ extend "Action" field="kind" value=5 requires="NAMED_OPENINGS"
 // already sent, and no new lease starts on the connection. The allowed mask is 0x40 without TARGET_POINTER and 0x7f with it.
 flags "ContentTarget.pointer_flags" type="u32" offset=44 {
     flag "TAKES_KEYS" bit=6 mask=0x40
-}
-
-// At revision 21 the body is 136 bytes for every selection. The first 128
-// are unchanged. opening_event_id is the event_id of the Action of kind 5
-// that this request answers. It may be nonzero only with operation=1,
-// role=2 and both NAMED_OPENINGS and POPOUT_KEYS selected; elsewhere a
-// nonzero value is malformed. A value Session does not hold, or one from a
-// component with keys_granted 0, is not an error and gives nothing.
-body "AllocationRequest" revision=21 size=136 prefix="sophia-shell-files-v1 AllocationRequest" prefix-size=128 {
-    field "opening_event_id" type="u64" offset=128
 }
 
 // A lease from a click names the key-taking target in target_id and
