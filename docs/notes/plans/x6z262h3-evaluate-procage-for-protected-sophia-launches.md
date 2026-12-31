@@ -626,14 +626,14 @@ repository root with Bash on Linux.
 
 ```sh
 p=tools/probes/t461/linux/pull
-sdk=vendor/c-desktop-sdk/source/src
 mkdir -p "$image/usr/bin"
 cc -O2 -static -DSOPHIA_DIRECT_SHELL_TEST "$p/launcher_init.c" -o "$image/init"
 cc -O2 -static "$p/intake.c" -o "$image/usr/bin/sophia-intake"
-cc -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
-    -DSOPHIA_LAUNCHER_PULL -I"$sdk" crates/sophia-session/tests/support/linux_shell_peer.c \
-    "$sdk"/{nine_p,launch_auth,shell_files,shell_session,image_channel,image_producer}/*.c \
-    "$sdk"/native_session/launcher_pull.c "$sdk"/st1/producer.c -o "$image/usr/bin/shell-test"
+sdk=$(mktemp -d)
+make -C vendor/c-desktop-sdk/source BUILD="$sdk/build" PREFIX="$sdk" install
+cc -O2 -Wall -Wextra -Werror crates/sophia-session/tests/support/linux_shell_peer.c \
+    $(PKG_CONFIG_PATH="$sdk/lib/pkgconfig" pkg-config --cflags --libs sophia-desktop) \
+    -o "$image/usr/bin/shell-test"
 ```
 
 Install the Session library test executable as `/owner` from
