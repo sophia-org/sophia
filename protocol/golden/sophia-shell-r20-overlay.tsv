@@ -28,7 +28,7 @@ case	refused-popout-overlay-updates	granted, overlay shown	popout request over t
 case	bar-allocation-ends	granted	the bar's allocation is invalidated	AllocationResult 4 reason 8 for the overlay
 case	results-by-request-id	granted	popout request 7 and overlay request 8, both granted	each result is matched by allocation_request_id; it has no role
 case	invalidation-by-identity	granted, both shown	overlay lifetime passes	AllocationResult 4 with request id 0 names the overlay's allocation id and generation; the popout stays
-case	release	granted	operation 3, role 4, prior is the live overlay, all else zero	AllocationResult 3; the bar stays
+case	release	granted	operation 3, role 4, edge 1 to 4, prior is the live overlay; parent, epoch, anchor, size and margins zero	AllocationResult 3; the bar stays
 case	modify-does-not-restart	granted, lifetime 5000	picture at 0 ms, modify granted at 3000, no new picture	AllocationResult 4 reason 8 at 5000 for the modified allocation
 case	first-picture-restarts	granted at 0 ms, lifetime 5000	first picture presented at 4000	AllocationResult 4 reason 8 at 9000
 case	late-commit-does-not-revive	granted, lifetime 5000	picture queued at 4990, not presented by 5000	AllocationResult 4 reason 8 at 5000; the commit is rejected; the overlay is not shown
@@ -36,6 +36,20 @@ case	popout-under-overlay	granted, both shown	press on a popout target under the
 case	lock-while-shown	granted	lock, then unlock	AllocationResult 4 reason 8; the bar returns without the overlay
 case	revoked-while-shown	granted	permission revoked	AllocationResult 4 reason 12; the bar and its popout stay
 case	output-lost	granted	output removed	AllocationResult 4 reason 7
+case	revoked-before-first-picture	granted, not presented, loan waiting	permission revoked	AllocationResult 4 reason 12 once; SP1D has no overlay entry; the loan settles as cancelled with ResourceStatus 4 and SP1R, reason 11
+case	revoked-then-late-commit	granted, not presented, then revoked	a commit that names the overlay arrives	CandidateOutcome kind 3 reason 11; no second AllocationResult
+case	revoked-then-old-deadline	granted, not presented, lifetime 5000, revoked at 3000	time passes 5000	nothing more is sent
+case	revoked-without-allocation	no live overlay allocation	permission revoked, then a request	no notice; AllocationResult 2 reason 4 for the request
+case	resource-follows-role	overlay is the second entry, then the third, then the second	the overlay's picture is reused after each release	its resource id stays valid for the overlay and is never valid for the popout
+case	both-withdrawn-retire-popout-first	both shown and both withdrawn by a lock, now unlocked	bar alone unchanged, predecessor is the popout picture; ResourceRetire for the overlay picture after ResourceReleased	Presented; ResourceReleased popout; ResourceReleased overlay; each once
+case	both-withdrawn-retire-overlay-first	both shown and both withdrawn by a lock, now unlocked	bar alone unchanged, predecessor is the overlay picture; ResourceRetire for the popout picture after ResourceReleased	Presented; ResourceReleased overlay; ResourceReleased popout; each once
+case	both-withdrawn-separately	both shown	overlay lifetime passes, then the popout is withdrawn before the next commit	the same bar-only commit is accepted
+case	both-withdrawn-under-lock	both shown, locked	bar-only commit while the cover is installed	CandidateOutcome kind 3 reason 11 with renewed credit; nothing is retired; both pictures stay accepted
+case	both-withdrawn-retry-after-unlock	the commit above was cancelled, then unlock	bar-only commit with new ids, now with the other picture as predecessor	Presented; both released once in the new order
+case	both-withdrawn-render-failure	both shown and both withdrawn by a lock, now unlocked	bar-only commit fails in the renderer	CandidateOutcome kind 3 reason 9; nothing is retired; the same retry is accepted
+case	both-withdrawn-loan-held	both shown and both withdrawn by a lock, now unlocked, a loan for either still held	bar-only commit, then the copy finishes	the commit is accepted without waiting; ResourceStatus 4 and SP1R reason 11; the copy is never shown
+case	both-withdrawn-unused-picture	both shown and both withdrawn by a lock, now unlocked, and an accepted popout picture never presented	the sequence above, then ResourceRetire for the unused picture	three ResourceReleased, each once
+case	both-withdrawn-reopen	both pictures released	popout and overlay requests	fresh allocations; SP1D has three entries; full pictures are needed
 refuse	role-4-without-bit	CONTENT_OVERLAY not selected	role 4 request	malformed
 refuse	second-overlay	granted, overlay live	another role 4 request	AllocationResult 2 reason 2
 refuse	extent-1025	granted	1025 by 16	AllocationResult 2 reason 2
@@ -53,4 +67,10 @@ refuse	stale-bar-epoch	granted	old parent_presentation_epoch	AllocationResult 2 
 refuse	nonzero-anchor	granted	role 4 with an anchor rectangle	malformed
 refuse	target-on-overlay	granted	commit with a target whose surface is the overlay	malformed
 refuse	wrong-order	granted, both shown	commit names bar, overlay, popout	malformed
+refuse	both-dropped-by-client	both shown, both allocations live	bar alone, predecessor is one picture	refused as two changes
+refuse	both-dropped-one-withdrawn	both shown, only the overlay withdrawn	bar alone, predecessor is the overlay picture	refused as two changes; bar and popout with that predecessor is accepted
+refuse	both-withdrawn-no-predecessor	both shown and both withdrawn by a lock, now unlocked	bar alone without a predecessor	refused; both pictures stay accepted
+refuse	both-withdrawn-new-bar-picture	both shown and both withdrawn by a lock, now unlocked	bar alone with a new bar picture	refused; both pictures stay accepted
+refuse	both-withdrawn-names-child	both shown and both withdrawn by a lock, now unlocked	bar and one withdrawn child	CandidateOutcome kind 3 reason 11
+refuse	known-entry-wrong-beside-unknown	overlay known, popout result not read yet	SP1D with an unknown popout entry and a wrong size in the overlay entry	the client refuses the record
 refuse	two-changed-pictures	granted, both shown	commit changes the popout and the overlay	refused as at revision 19

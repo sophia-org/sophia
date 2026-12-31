@@ -78,9 +78,9 @@ at every use.
 
 Session can revoke the overlay while the bar stays connected and shown. Then:
 
-1. Session withdraws a shown overlay at once, without waiting for its owner,
-   and sends its `AllocationResult` with status 4 (Invalidated) and reason
-   12 (Revoked). The bar, its popout, their targets and the frame stream continue.
+1. Session withdraws a live overlay allocation at once, shown or not, without
+   waiting for its owner. It sends its `AllocationResult` with status 4
+   (Invalidated) and reason 12 (Revoked). The bar, its popout, their targets and the frame stream continue.
 2. A frame that still shows the overlay is rejected with `CandidateOutcome`
    kind 3, reason 11 (Cancelled). It is not a renderer failure.
 3. Session refuses every further overlay request on this connection with
@@ -90,8 +90,13 @@ Session can revoke the overlay while the bar stays connected and shown. Then:
 4. The permission does not return on this connection, even if the profile
    grants it again. A new connection reads its own Limits.
 
-A revocation while no overlay is shown sends nothing. The component learns of
-it from the next refusal.
+"Live" includes an overlay that is granted but not presented yet, also while its
+loan waits. Session invalidates it once, removes its entry from `SP1D` and
+stops its lifetime, so the old deadline sends nothing more. A commit for it
+that arrives later is refused as in point 2.
+
+Only a connection with no live overlay allocation gets no notice. The component
+then learns of the revocation from the next refusal.
 
 ## Limits
 
@@ -113,10 +118,14 @@ The scene in `FrameCommit` has the same new ceiling: its `target_count` is at
 most 128 at revision 20, for every E. Earlier revisions keep 64 in the record
 itself, so raising Limits alone would not be enough. A count above 128 is
 malformed at decoding. A count up to 128 but above this connection's
-`max_candidate_targets` is refused as a count over Limits is today. With the
-existing bounds on rows, the largest scene is
+`max_candidate_targets` is refused as a count over Limits is today.
+
+The shared envelope's own bounds on rows allow a scene of at most
 `72 + 8 * 64 + 32 * 32 + 128 * 48 = 7752` bytes, under the 8144 that a commit
-can carry. The decision's figure of 7720 uses an older 40-byte prefix.
+can carry. The decision's figure of 7720 uses an older 40-byte prefix. This
+profile never needs that much. Three surfaces with one full placement each and
+128 targets take 6504 bytes. The whole record is then 6576 bytes with the
+32-byte file header, the 16-byte commit prefix and one 24-byte predecessor.
 
 The last 32 bytes state the permissions and limits of the extensions. Every
 pointer field is zero unless `TARGET_POINTER` was selected. Every overlay field
@@ -226,7 +235,10 @@ for as long as it stays connected.
 Unlock does not bring an overlay back.
 
 After a withdrawal, a pending loan, a racing offer and a racing commit settle as
-for a [dismissed popout](sophia-shell-pull-v1.md#a-bar-with-one-popout).
+for a [dismissed popout](sophia-shell-pull-v1.md#a-bar-with-one-popout). The
+popout and the overlay each keep their own most recent withdrawal for this.
+When both are withdrawn, see
+[Both withdrawn at once](#both-withdrawn-at-once).
 
 ### Discovery and commits
 
@@ -240,15 +252,70 @@ Read up to 184 bytes at offset zero after each grant.
 
 **Tell the entries apart by allocation id and generation, never by position.**
 A second entry is the popout or the overlay. The client matches each entry to
-the `AllocationResult` that it received. It ignores an entry whose result it
-has not read yet, and one for an allocation that has ended. An entry is never
-a grant.
+the `AllocationResult` that it received. An entry is never a grant.
+
+The client ignores an entry whose result it has not read yet, and one for an
+allocation that has ended. Such an entry excuses nothing else. The header, the
+bar's entry and every entry that the client does know must match in full:
+allocation, output and size.
+
+A resource id belongs to one role for the whole connection, and each accepted
+picture to one allocation. Neither follows the position of an entry in `SP1D`,
+which changes for the overlay when a popout opens or closes.
 
 A commit names its surfaces in the same order: bar, popout, overlay. It still
 changes at most one picture and retires at most one predecessor. When several
 surfaces need a new picture, the client takes turns, starting with the one that
 opened last. An overlay can therefore wait for one popout picture, and the
 reverse.
+
+### Both withdrawn at once
+
+A lock can withdraw a presented popout and a presented overlay before the next
+commit. A commit that still names either one is refused, and one commit has
+room for one predecessor. This profile therefore permits one exception.
+
+**The bar-only commit.** When Session has already withdrawn both allocations,
+one commit may leave out both. It names the bar alone with its presented
+picture unchanged. Its predecessor is the picture of the popout or of the
+overlay, whichever the client chooses. A commit without a predecessor, with a
+new bar picture, or with a predecessor that is neither of the two is refused.
+
+Session checks this against its own withdrawals, not the client's claim. If
+Session withdrew only one of them, leaving out both stays refused. A client
+that closes both itself uses two commits, as for any two changes.
+
+**The second picture.** The commit does not retire it. It stays accepted and
+charged. The client retires it in this order:
+
+1. read `Presented` for the bar-only commit;
+2. read `ResourceReleased` for the predecessor;
+3. send `ResourceRetire` for the second picture;
+4. read its `ResourceReleased`.
+
+Waiting for the first release keeps both pictures from needing the retiring
+budget together. Any other accepted picture of the two roles that was never
+presented is retired the same way, one at a time, after these.
+
+**If the commit is not presented.** A refused, failed or cancelled commit
+retires nothing. A commit that the lock cover overtakes ends as
+`CandidateOutcome` kind 3, reason 11 (Cancelled). A terminal outcome returns the
+credit under the stream's usual rules. Both pictures stay the presented
+predecessors in the accounts of both peers, and neither is shown. The client
+tries again with a new candidate generation and new transaction ids, and may
+name either picture. It waits for the terminal outcome first.
+
+**A loan still held.** An offer or a copy for either allocation settles as
+cancelled, with `ResourceStatus` 4 and then `SP1R`, both with reason 11. It
+never becomes a picture of a later allocation. The bar-only commit does not
+wait for it, because it needs no loan.
+
+Neither allocation returns, whatever arrives late. Each picture is released
+exactly once. The client asks for a new popout or overlay after both releases
+and receives a fresh allocation. An earlier request may be refused with
+reason 2 (Budget).
+
+### Risk
 
 A component could draw a false label over an application, because clicks pass
 through. The permission, the size and the coverage limit reduce that risk and do

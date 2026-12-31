@@ -72,7 +72,12 @@ extend "ContentSurface" field="role" value=4 {
 // Entries are matched by allocation id and generation. With two entries the
 // second is the popout or the overlay.
 discovery "SP1D" offset=40 entry-size=48 min=1 max=3 order="bar popout? overlay?" match="allocation allocation-generation"
-scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 retire-max=1 parent="bar"
+scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 retire-max=1 parent="bar" {
+    // The only scene that may drop two pictures. Session must already have
+    // withdrawn both. The other picture needs a ResourceRetire after the
+    // predecessor's ResourceReleased.
+    reconcile surfaces="bar" bar-picture="unchanged" dropped="popout overlay" when="both withdrawn by Session" predecessor="popout | overlay" required=#true
+}
 
 // ---------------------------------------------------------------------------
 // TARGET_POINTER (t535). Everything below exists only when the bit was
