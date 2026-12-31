@@ -116,7 +116,8 @@ fn run_role(
     let mut joined = policy.then(|| provider::Join::new(&f.root, &mut assignment));
     let mut request = f.request();
     let bootstrap;
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
+    let domain =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap();
     request.launch = if let Some(cli) = cli {
         let child = std::env::current_exe().unwrap();
         // The terminal must remain the issuer. Replacing the terminal
@@ -786,7 +787,6 @@ fn observer_named(f: &Fixture, name: &str) -> (InspectionService, issuer::Assign
                 context.id,
             )),
         ),
-        bubblewrap: "/usr/bin/bwrap".into(),
         host_control: None,
         host_inspection: None,
     };

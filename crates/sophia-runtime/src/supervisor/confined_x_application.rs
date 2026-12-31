@@ -1,25 +1,16 @@
 //! The command that launches one X application into one confined client group.
 //!
-//! A COMMAND, NOT CUSTODY. What this builds is an unspawned
-//! `std::process::Command`; it holds no child, waits for no peer and records
-//! no `ProtectionDomainEvidence`. Whoever spawns it owns the child, its exit
-//! and any claim about it. Supervised roles keep `spawn_bubblewrap`, which
-//! does all three.
+//! The caller owns the unspawned command, its child and the wait for exit.
+//! Supervised namespace clients use the same X grants and keep the monitor
+//! and authenticated peer identities separately.
 //!
-//! The sandbox is the production Bubblewrap domain, under the exclusive
-//! `ConfinedXApplication` role, with these grants: the group's socket
-//! directory read-only at the standard X11 path, and the session cookie file
-//! read-only at a fixed path. The system's font settings and font cache are
-//! added read-only where the system has them. Network, PID, IPC, UTS and cgroup namespaces,
-//! `/dev`, `/proc`, `/tmp` and `/run` are the domain's own; no host home,
-//! runtime directory, control or inspection socket is bound or named. Every
-//! descriptor above stdio is marked close-on-exec in the child before
-//! Bubblewrap runs, so nothing the spawner holds reaches the application.
-//!
-//! The checks below narrow replacement races between validation and
-//! Bubblewrap's own pathname resolution; they do not pin the directory.
+//! The native Linux domain exposes the group's socket directory and session
+//! cookie at fixed read-only paths. It can also expose the system font
+//! settings and cache. The application gets private namespaces and no host
+//! home, runtime directory, control or inspection socket. Only stdio survives
+//! exec. Check each grant before giving it to the namespace launcher.
 
-use super::protection::bubblewrap_command;
+use super::protection::namespace_command;
 use super::{
     ProcessLaunchSpec, ProtectionDomainLaunchError, ProtectionDomainRole, ProtectionDomainSpec,
     ProtectionDomainSpecError, ProtectionPath,
@@ -46,8 +37,6 @@ pub struct ConfinedXApplicationLaunch {
     /// Absolute path of the application, as for every protected launch.
     pub executable: PathBuf,
     pub args: Vec<OsString>,
-    /// Absolute path of the Bubblewrap executable; never looked up on PATH.
-    pub bubblewrap: PathBuf,
     /// The group directory, holding exactly the socket `X<display_number>`.
     pub group_directory: PathBuf,
     /// The session cookie file. Only this file is bound, never its directory.
@@ -109,22 +98,18 @@ impl core::fmt::Display for ConfinedXApplicationError {
 impl std::error::Error for ConfinedXApplicationError {}
 
 impl ConfinedXApplicationLaunch {
-    /// Validate the grants and build the unspawned Bubblewrap command.
+    /// Validate the grants and prepare a confined application.
     ///
-    /// Stdio is inherited. Bubblewrap and its version probe start with empty
-    /// environments. The application gets `PATH`, `DISPLAY`, `XAUTHORITY`
-    /// and Bubblewrap's `PWD=/` after `--clearenv`. The
-    /// caller may redirect stdio or set a process group on the result, and
-    /// must not add a `pre_exec` hook that hands a descriptor across.
-    ///
-    /// Bubblewrap runs with `--die-with-parent`, whose parent is the thread
-    /// that spawns it: spawn from a thread that outlives the application.
+    /// The application receives PATH, DISPLAY, XAUTHORITY and PWD. The
+    /// caller may redirect stdio and set a process group, and must keep
+    /// other descriptors private. Spawn from a thread that lives at least
+    /// as long as the application.
     pub fn command(&self) -> Result<Command, ConfinedXApplicationError> {
         let launch = self.spec_for_role(ProtectionDomainRole::ConfinedXApplication)?;
-        bubblewrap_command(
+        namespace_command(
             &launch,
             launch.protection_domain.as_ref().expect("confined domain"),
-            confine_host_command,
+            |_| {},
         )
         .map_err(ConfinedXApplicationError::Launch)
     }
@@ -151,7 +136,7 @@ impl ConfinedXApplicationLaunch {
                 fault,
             }
         })?;
-        let domain = ProtectionDomainSpec::bubblewrap([role])
+        let domain = ProtectionDomainSpec::linux_namespace([role])
             .and_then(|domain| {
                 domain.path(ProtectionPath::read_only_at(
                     &self.group_directory,
@@ -164,8 +149,7 @@ impl ConfinedXApplicationLaunch {
                     CONFINED_X_AUTHORITY_FILE,
                 ))
             })
-            .map_err(ConfinedXApplicationError::Domain)?
-            .bubblewrap_path(&self.bubblewrap);
+            .map_err(ConfinedXApplicationError::Domain)?;
         let domain = font_directories()
             .into_iter()
             .try_fold(domain, |domain, path| {
@@ -220,13 +204,6 @@ pub fn check_system_directory(path: &Path, owner: u32) -> Result<(), ConfinedXPa
         return Err(ConfinedXPathFault::Reachable(mode));
     }
     Ok(())
-}
-
-fn confine_host_command(command: &mut Command) {
-    // Apply to the version probe too: --clearenv only affects the sandbox,
-    // after the host loader has already started Bubblewrap.
-    command.env_clear();
-    sophia_linux_peer::cloexec_inherited_fds_on_exec(command);
 }
 
 /// Owner-only, ours, a real directory, and holding exactly its socket: the

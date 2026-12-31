@@ -155,7 +155,7 @@ fn recipe_dispatch_delivers_inspection_and_revokes_a_waiting_sdk_read() {
         .service
         .generation = service.generation().unwrap();
     let reference = request.approved["inspection"].service.clone();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
         .unwrap()
         .path(ProtectionPath::read_only(&executable))
         .unwrap()

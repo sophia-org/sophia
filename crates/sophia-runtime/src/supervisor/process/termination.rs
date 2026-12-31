@@ -6,7 +6,7 @@ impl ProcessSupervisor {
     pub fn request_termination(&mut self) -> Result<(), ProcessSupervisorError> {
         // These programs run in their own sessions. Terminating the launcher
         // first makes its child an orphan even if the pidfd then reports exit.
-        // Keep Bubblewrap alive to collect its child. Without an inner pidfd
+        // Keep the monitor alive to collect its child. Without an inner pidfd
         // request_end uses the existing direct child or process group path.
         let inner_first = matches!(
             self.process,

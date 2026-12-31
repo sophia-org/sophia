@@ -31,7 +31,6 @@ pub struct ShellComponentLaunch {
     selection: ShellComponentConfig,
     panel_thickness: Option<u16>,
     pub(super) gpu: ShellGpuLaunchPolicy,
-    bubblewrap: PathBuf,
 }
 
 pub(super) enum ComponentProgram<'a> {
@@ -56,7 +55,6 @@ impl ShellComponentLaunch {
         mut selection: ShellComponentConfig,
         panel_thickness: Option<u16>,
         device: Option<LiveRenderDeviceIdentitySnapshot>,
-        bubblewrap: &Path,
     ) -> LaunchResult<Self> {
         if !selection.executable.is_absolute() {
             return Err("component executable must be absolute".into());
@@ -96,7 +94,6 @@ impl ShellComponentLaunch {
             panel_thickness,
             selection,
             gpu,
-            bubblewrap: bubblewrap.to_path_buf(),
         })
     }
 
@@ -133,7 +130,6 @@ impl ShellComponentLaunch {
             self.selection.transport,
             self.panel_thickness,
             self.selection.config.as_deref(),
-            &self.bubblewrap,
         )?;
         self.gpu.prepare_observed(&base, key.grant.connection_epoch)
     }
@@ -145,14 +141,12 @@ pub(super) fn base_launch_spec<'a>(
     wire: sophia_config::ShellTransportSelection,
     panel_thickness: Option<u16>,
     selected_config: Option<&Path>,
-    bubblewrap: &Path,
 ) -> LaunchResult<ProcessLaunchSpec> {
     let parent = socket
         .parent()
         .filter(|p| p.is_absolute())
         .ok_or("metadata shell socket requires an absolute parent")?;
-    let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?
-        .bubblewrap_path(bubblewrap)
+    let mut domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])?
         .path(ProtectionPath::read_only(parent))?;
     let private_config: Option<PathBuf> = selected_config
         .map(sophia_config::resolve_component_config)

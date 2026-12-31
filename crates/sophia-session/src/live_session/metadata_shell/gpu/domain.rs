@@ -25,7 +25,7 @@ pub(crate) fn validate_input(path: &Path, name: &str) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-/// Bubblewrap binds the command it runs. Keep the original executable
+/// The namespace launcher binds the command it runs. Keep the original executable
 /// available read-only when the command becomes the Session's observer.
 pub(super) fn prepare(
     mut spec: ProcessLaunchSpec,
@@ -96,7 +96,7 @@ pub fn exec_client(client: &Path, args: &[OsString]) -> Result<(), Box<dyn std::
     if std::env::var(gpu::GPU_RENDER_NODE_ENV).as_deref() != Ok(node.as_str()) {
         return Err("GPU proof child render path disagrees with grant".into());
     }
-    // Bubblewrap resolves the source path after the parent's last check.
+    // The mount must still identify the device admitted by the parent.
     // A replacement node can have the same DRM major and minor.
     inspect(
         Path::new("/"),

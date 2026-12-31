@@ -52,7 +52,7 @@ fn connect_owner() -> std::io::Result<UnixStream> {
     Ok(UnixStream::from(socket))
 }
 
-// Bind the authenticated role and the supervisor's actual bwrap peer to
+// Bind the authenticated role and the supervisor's actual namespace peer to
 // this connection before the renderer is allowed to register any bytes.
 pub(super) fn identify(
     verifier: &UnixStream,

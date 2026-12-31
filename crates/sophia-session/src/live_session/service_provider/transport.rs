@@ -3,20 +3,17 @@
 use super::*;
 use crate::launch_authentication::startup::Started;
 use rustix::event::PollFd;
-use std::{io, path::PathBuf};
+use std::io;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::live_session) enum Launcher {
-    Bubblewrap(PathBuf),
+    Namespace,
     #[cfg(feature = "experimental-linux-services")]
     Native,
 }
 
 impl Launcher {
-    pub(in crate::live_session) fn parse(
-        args: &[String],
-        bubblewrap: &Path,
-    ) -> Result<Self, String> {
+    pub(in crate::live_session) fn parse(args: &[String]) -> Result<Self, String> {
         let mut requested = args
             .iter()
             .filter(|s| *s == "--service-launch" || s.starts_with("--service-launch="));
@@ -25,7 +22,7 @@ impl Launcher {
             return Err("select --service-launch only once".into());
         }
         match choice {
-            None | Some("--service-launch=bubblewrap") => Ok(Self::Bubblewrap(bubblewrap.into())),
+            None | Some("--service-launch=namespace") => Ok(Self::Namespace),
             #[cfg(feature = "experimental-linux-services")]
             Some("--service-launch=native") => Ok(Self::Native),
             Some(other) => Err(format!("unsupported service launcher {other:?}")),
@@ -41,7 +38,7 @@ impl Launcher {
         let id = service_id(selection.service);
         let spec = ProcessLaunchSpec::new(&selection.executable).process_group();
         match self {
-            Self::Bubblewrap(path) => {
+            Self::Namespace => {
                 let transport = ServiceFileTransport::bind(
                     directory,
                     rustix::process::geteuid().as_raw(),
@@ -50,8 +47,7 @@ impl Launcher {
                     host.clone(),
                 )?;
                 let domain =
-                    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ServiceProvider])?
-                        .bubblewrap_path(path)
+                    ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::ServiceProvider])?
                         .path(ProtectionPath::read_only(directory))?;
                 let spec = spec
                     .env(SOPHIA_SERVICE_9P_SOCKET_ENV, transport.socket_path())

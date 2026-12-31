@@ -89,7 +89,6 @@ fn target(f: &Fixture, group: Option<u32>) -> (RecipeLaunchTarget, UnixListener)
         &ConfinedXApplicationLaunch {
             executable: "/usr/bin/sleep".into(),
             args: vec![],
-            bubblewrap: sophia_runtime::DEFAULT_BUBBLEWRAP_PATH.into(),
             group_directory: directory,
             cookie_file: cookie,
             display_number: 77,
@@ -108,7 +107,6 @@ fn target(f: &Fixture, group: Option<u32>) -> (RecipeLaunchTarget, UnixListener)
                 endpoint(4, "portal-client", EndpointProtocol::NineP2000L),
                 Arc::new(PortalObjectRecipient::new(context.id)),
             ),
-            bubblewrap: sophia_runtime::DEFAULT_BUBBLEWRAP_PATH.into(),
             host_control: None,
             host_inspection: None,
         },
@@ -203,24 +201,41 @@ fn selected_x_applications_enter_the_common_supervisor_and_keep_their_group() {
             )
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
+        let (process, peer) = loop {
             assert!(
                 Instant::now() < deadline,
                 "selected application activation deadline"
             );
             f.auth.tick();
             match app.poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now()) {
-                Some(ApplicationProcessEvent::Started { .. }) => break,
+                Some(ApplicationProcessEvent::Started { process, peer }) => break (process, peer),
                 None => {}
                 Some(ApplicationProcessEvent::Failed(reason)) => {
                     panic!("selected application: {reason}")
                 }
                 _ => panic!("selected application ended before activation"),
             }
+        };
+        let owner = app.launch_identity().unwrap();
+        assert_eq!(owner.pid, process);
+        assert_eq!(app.process_id(), Some(process));
+        let program = crate::launch_origin::read_process(peer).unwrap();
+        if group.is_some() {
+            // The launch gate names the outer monitor. Only its child can authenticate.
+            assert_ne!(process, peer);
+            assert_eq!(program.parent, process);
+        } else {
+            assert_eq!(program.identity, owner);
         }
-        assert!(app.launch_identity().is_some());
         assert!(app.cancel_namespace());
         f.reclaimed();
+        for identity in [owner, program.identity] {
+            assert!(
+                crate::launch_origin::read_process(identity.pid)
+                    .is_none_or(|current| current.identity != identity),
+                "launch slot released while {identity:?} still exists"
+            );
+        }
     }
 }
 

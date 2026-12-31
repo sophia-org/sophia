@@ -133,7 +133,7 @@ fn run_with_inventory(
     let mut epochs =
         ContentEpochRegistry::new(64 * 1024 * 1024).map_err(ShellTransportError::from)?;
     let socket = owner.socket_path().to_path_buf();
-    let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?
+    let mut domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])?
         .path(ProtectionPath::read_only(
             socket.parent().ok_or("shell socket lacks a parent")?,
         ))?;

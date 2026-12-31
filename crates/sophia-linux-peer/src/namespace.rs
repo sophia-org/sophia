@@ -47,6 +47,16 @@ impl Namespace {
         }
         let mut ns = Self::new("sophia-domain", Path::new("/key"))?;
         ns.bind(Path::new("/usr/lib"), Path::new("/usr/lib"), false)?;
+        for path in [Path::new("/usr/lib64"), Path::new("/nix/store")] {
+            match std::fs::symlink_metadata(path) {
+                Ok(meta) if meta.is_dir() => ns.bind(path, path, false)?,
+                Ok(meta) if path == Path::new("/usr/lib64") && meta.is_symlink() => {
+                    ns.bind(path, path, false)?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                _ => return Err(io::ErrorKind::InvalidInput.into()),
+            }
+        }
         let cache = Path::new("/etc/ld.so.cache");
         if cache.try_exists()? {
             ns.bind(cache, cache, false)?;
@@ -82,21 +92,12 @@ impl Namespace {
     /// Install after any provenance gate and descriptor handoff. The caller
     /// supplies a cleared environment and remains responsible for reaping.
     pub fn install(mut self, command: &mut Command) -> io::Result<()> {
-        // SAFETY: scalar credential queries before fork.
-        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-        let user = format!("{uid} {uid} 1\n");
-        let group = format!("{gid} {gid} 1\n");
         let filter = policy::filter();
-        crate::bind_service_on_exec(command);
+        prepare(command);
         // SAFETY: all names, descriptors and buffers are retained by the
         // command. Only raw syscalls and errno are used in either child.
         unsafe {
             command.pre_exec(move || {
-                start_inner()?;
-                write_map(c"/proc/self/uid_map", user.as_bytes())?;
-                write_map(c"/proc/self/setgroups", b"deny")?;
-                write_map(c"/proc/self/gid_map", group.as_bytes())?;
-                check(libc::setsid())?;
                 check(libc::sethostname(
                     self.hostname.as_ptr(),
                     self.hostname.as_bytes().len(),
@@ -107,6 +108,60 @@ impl Namespace {
             });
         }
         Ok(())
+    }
+}
+
+/// Re-execute a trusted test driver as namespace init. The driver still
+/// has to construct its filesystem and drop its last namespace capability
+/// before running any workload. Never use this for desktop roles.
+pub fn isolate(command: &mut Command) -> io::Result<()> {
+    if command.get_program() != std::env::current_exe()?.as_os_str() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    prepare(command);
+    // SAFETY: post-fork calls only use stack buffers and raw Linux APIs.
+    unsafe {
+        command.pre_exec(|| {
+            loopback()?;
+            policy::mount_capability()
+        });
+    }
+    Ok(())
+}
+
+fn prepare(command: &mut Command) {
+    // SAFETY: scalar credential queries before fork.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let user = format!("{uid} {uid} 1\n");
+    let group = format!("{gid} {gid} 1\n");
+    crate::bind_service_on_exec(command);
+    // SAFETY: mappings prepared in the parent. The monitor never returns.
+    unsafe {
+        command.pre_exec(move || {
+            start_inner()?;
+            write_map(c"/proc/self/uid_map", user.as_bytes())?;
+            write_map(c"/proc/self/setgroups", b"deny")?;
+            write_map(c"/proc/self/gid_map", group.as_bytes())?;
+            check(libc::setsid())?;
+            Ok(())
+        });
+    }
+}
+
+fn loopback() -> io::Result<()> {
+    use libc::*;
+    // SAFETY: a zero-filled ifreq with terminated interface name. These
+    // two ioctls read and write only the flags field of the union.
+    unsafe {
+        let mut request = std::mem::zeroed::<ifreq>();
+        request.ifr_name[0] = b'l' as _;
+        request.ifr_name[1] = b'o' as _;
+        let socket = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        check(socket)?;
+        check(ioctl(socket, SIOCGIFFLAGS as _, &mut request))?;
+        request.ifr_ifru.ifru_flags |= IFF_UP as i16;
+        check(ioctl(socket, SIOCSIFFLAGS as _, &request))?;
+        check(close(socket))
     }
 }
 

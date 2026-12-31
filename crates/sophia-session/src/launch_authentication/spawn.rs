@@ -40,7 +40,7 @@ pub(crate) fn retire_process(
     waited
 }
 
-/// Bubblewrap's parent-death signal follows the spawning thread. Keep that
+/// The monitor's parent-death signal follows the spawning thread. Keep that
 /// thread alive until the returned supervisor's child has been reaped/dropped.
 pub(crate) struct SpawnLease {
     owner: mpsc::Sender<Box<dyn Send>>,

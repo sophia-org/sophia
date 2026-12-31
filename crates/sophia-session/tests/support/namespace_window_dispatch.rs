@@ -137,7 +137,7 @@ fn a_separate_client_library_logs_in_and_is_refused_a_window() {
             .arg("unused"),
     }
     .protection_domain(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
             .unwrap()
             .path(ProtectionPath::read_only(&peer))
             .unwrap(),
@@ -190,7 +190,7 @@ fn a_launched_application_logs_in_is_refused_a_window_and_loses_access_on_revoca
         .arg("unused")
         .arg(&report)
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                 .unwrap()
                 .path(ProtectionPath::read_only(&executable))
                 .unwrap()
@@ -273,7 +273,7 @@ fn a_disconnected_application_has_no_access_and_a_bounded_time_to_exit() {
             .arg(PROGRAM)
             .arg(&shared)
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                     .unwrap()
                     .path(ProtectionPath::read_write(&shared))
                     .unwrap(),
@@ -432,7 +432,7 @@ fn window_child(name: &str, test: &str) -> (Bootstrap, ProcessLaunchSpec) {
         .arg("unused")
         .arg("unused")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                 .unwrap()
                 .path(ProtectionPath::read_only(&executable))
                 .unwrap(),

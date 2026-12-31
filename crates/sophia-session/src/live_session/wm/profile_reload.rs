@@ -329,7 +329,7 @@ impl LiveWmSession {
         config: &mut PersistentXtermSessionConfig,
     ) -> Result<DesktopProfileReloadOutcome, Box<dyn std::error::Error>> {
         #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-        if config.wm_launch != WmLaunch::Bubblewrap {
+        if config.wm_launch != WmLaunch::Namespace {
             self.profile_report.refuse("policy", "private WM requires a new Session to change profiles");
             return Ok(DesktopProfileReloadOutcome::Declined);
         }
