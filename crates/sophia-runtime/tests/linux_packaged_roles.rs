@@ -165,3 +165,70 @@ fn a_code_list_only_narrows_the_role_library_names() {
     };
     assert!(!ProcessPackage::accepts_code(&shell, [libc].into_iter()));
 }
+
+#[test]
+fn only_a_packaged_lock_can_supply_the_complete_graphics_library_set() {
+    use sophia_linux_peer::{ProcessPackage, SingleProcess};
+    use std::path::Path;
+
+    let file = || std::fs::File::open("/dev/null").unwrap();
+    let lock = SingleProcess::LockProvider {
+        directory: file(),
+        socket: file(),
+        config: None,
+    };
+    let libraries = [
+        "libm.so.6",
+        "librt.so.1",
+        "libgbm.so.1",
+        "libEGL.so.1",
+        "libGLESv2.so.2",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "libc.so.6",
+        "libdrm.so.2",
+        "libgcc_s.so.1",
+        "libGLdispatch.so.0",
+    ]
+    .map(|name| Path::new("/nix/store/a/lib").join(name));
+    let paths = || libraries.iter().map(|path| path.as_path());
+    assert_eq!(lock.libraries(), &["libc.so.6", "libm.so.6"]);
+    assert!(ProcessPackage::accepts_code(&lock, paths().rev()));
+    for skip in &libraries {
+        assert!(!ProcessPackage::accepts_code(
+            &lock,
+            paths().filter(|path| *path != skip)
+        ));
+    }
+    for extra in [
+        "/nix/store/b/lib/libdrm.so.2",
+        "/nix/store/b/lib/libX11.so.6",
+    ] {
+        assert!(!ProcessPackage::accepts_code(
+            &lock,
+            paths().chain([Path::new(extra)])
+        ));
+    }
+    for other in [
+        SingleProcess::WindowManager,
+        SingleProcess::MetadataBroker(file()),
+        SingleProcess::OutputAuthority(file()),
+        SingleProcess::Shell {
+            socket: file(),
+            reader: None,
+            config: None,
+        },
+        SingleProcess::System,
+        SingleProcess::Battery(Vec::new()),
+        SingleProcess::Network,
+        SingleProcess::Volume("/run/user/1000".into()),
+    ] {
+        assert!(!ProcessPackage::accepts_code(&other, paths()));
+    }
+    let libc = Path::new("/nix/store/a/lib/libc.so.6");
+    let libm = Path::new("/nix/store/a/lib/libm.so.6");
+    for subset in [&[libc][..], &[libm], &[libm, libc]] {
+        assert!(ProcessPackage::accepts_code(&lock, subset.iter().copied()));
+    }
+    assert!(!ProcessPackage::accepts_code(&lock, std::iter::empty()));
+}
