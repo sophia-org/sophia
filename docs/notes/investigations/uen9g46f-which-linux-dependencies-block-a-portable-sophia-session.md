@@ -1087,7 +1087,20 @@ The [earlier development kernel](#process-information-in-puredarwin) enforced
 the self, inherited and outside process cases. Both guests passed the file
 and stream controls. In the sandbox directories the review
 commit differs from the earlier `b188d649` only in copyright comments. No kernel was built from the new
-upstream revision. The x86_64 build and boot remain open.
+upstream revision.
+
+On 31 December, Apple Clang 21 on the ARM64 Mac compiled the same isolated
+sources for x86_64. The policy test, guest probe and sandbox command each
+linked against macOS libSystem. The Mach-O headers confirmed the architecture.
+None of those executables ran. The x86_64 PureDarwin image build, boot and
+enforcement tests remain open.
+
+The earlier Linux build checkout at `b2385bf5` had the same flake lock and
+corecrypto submodule revision as upstream `7d1df4d5`. A read-only check
+found the pinned nixpkgs paths and cached trees and hashes for iig-tools,
+kc-tools and xnu-loader. It did not establish that an offline image build
+would complete. The Mini holds the compiler commands, hashes and preflight
+results under `~/.local/state/sophia-mini/puredarwin/upstream-review.LGFiYqgK/intel`.
 
 ## System provider on Darwin
 
