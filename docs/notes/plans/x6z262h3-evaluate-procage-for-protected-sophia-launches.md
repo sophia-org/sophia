@@ -183,8 +183,8 @@ backend or silently start a host process.
    Cover the ordinary WM policy, checkpoint and live reload before defaulting
    to the new launcher.
 3. **Complete the login.** Qualify the [output authority](#compare-the-linux-output-authority)
-   and the [lock renderer](#compare-the-linux-lock-renderer), then shell
-   components and their readers.
+   and the [lock renderer](#compare-the-linux-lock-renderer), then [shell components](#check-the-direct-linux-shell-launch)
+   and their readers.
    Preserve Factotum, the PAM boundary, lock coverage, GPU grants and
    pixel lifetime. Reject mixed companion
    descriptors before consuming the channel and again at spawn. Run the
@@ -285,6 +285,51 @@ The [direct launch results](../investigations/uen9g46f-which-linux-dependencies-
 cover one private role. A host file that exists and a missing file
 must both give `ENOENT` outside the child's four files. Check effective
 and permitted capabilities are empty.
+
+## Check Linux application lifetime
+
+Run as an ordinary user on x86-64 Linux with user, PID, IPC, mount and
+network namespaces, procfs, pidfds and `close_range`. No display,
+application installation or elevated privileges are needed.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-linux-peer \
+    --test application_tree -- --ignored --skip fixture --test-threads=1
+```
+
+The parent launches the skipped fixture itself in a private namespace.
+Require eight passes. A detached helper must have a different session
+ID. Both the main process and the helper must be gone after retirement.
+Check ordinary exits separately from signals, and require a surviving
+sibling after cancellation. A missing kernel facility fails the trial.
+
+The [first run](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-application-descendants)
+covers process lifetime only. Keep the single-process profiles unchanged.
+No application may run through the trial in place of its admitted domain.
+
+### Check a direct X client and a helper
+
+On x86-64 Void with glibc, `dash`, `xprop` and their shared libraries
+installed, run the [private X cases](../../../crates/sophia-linux-peer/tests/support/application_x.rs)
+as an ordinary user. The monitor needs `open_tree` and `move_mount`.
+No X server is required. Both listeners and all Xauthority data belong
+to the test. Use one thread and an executable, private temporary directory.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-linux-peer \
+    --features experimental-linux-direct --test application_root
+cargo-slot sophia cargo test --locked --offline -p sophia-linux-peer \
+    --features experimental-linux-direct --test application_tree \
+    -- --ignored --skip fixture --test-threads=1
+```
+
+Require one root check and twelve tree checks. The direct and helper
+connections must carry different group cookies on the same display number
+in separate roots. Require both processes in the cancelled tree to go
+away while the other group remains usable. An X setup refusal is intentional.
+The [two runs](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#a-direct-x-client-and-a-helper)
+cover the setup request and retirement. Successful X setup, a window and
+Session policy admission remain separate checks.
 
 ## Compare the Linux metadata broker
 
@@ -425,6 +470,175 @@ Reject a changed listener or config, extra grants and GPU substitution.
 The [x13 trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-lock-renderer)
 uses a supplied lock object. Repeat with packaged Kleis, its libraries
 and fonts, and an attended lock and unlock before changing the default.
+
+## Check packaged Linux roles
+
+Use a disposable x86-64 guest without Bubblewrap. Give the WM, metadata
+broker, output authority and CPU lock provider separate lists named
+`<executable>.sophia-elf`. Follow the [shell list format](#check-the-packaged-linux-shell)
+for root ownership, program and loader digests, library paths and size
+limits. Omit fonts. The list can narrow the role's existing library set.
+It cannot add names or provide two files with the same basename.
+
+| Role | Permitted library names |
+| --- | --- |
+| WM | `libc.so.6`, `libm.so.6` |
+| Broker | `libc.so.6`, `libgcc_s.so.1` |
+| Output or CPU lock | `libc.so.6` |
+
+Set the ELF interpreter and runpath to the reviewed store paths at link
+time. Only the program and its loader may execute. A standalone program
+outside the store with no list keeps the fixed glibc profile. A malformed
+list must end the attempt. Providers and application trees have separate
+rules.
+
+Build the [test peer](../../../crates/sophia-runtime/tests/support/linux_role_peer.c)
+with `LIBDIR` defined as the quoted absolute directory of the store libc.
+Install it as `/usr/bin/role-test` with a list for that loader and libc.
+Place readable files at `/etc/hidden` and `$LIBDIR/unlisted` outside the
+child. Give copies of the program separate lists in the same guest.
+
+| Copy | Change from the valid list |
+| --- | --- |
+| `bad-loader` | Set only the loader digest to 64 zeros. |
+| `bad-font` | Add a real font entry with its correct digest. |
+| `bad-library` | Add `libpthread.so.0` with its correct digest. |
+
+Build the [Runtime test](../../../crates/sophia-runtime/tests/linux_packaged_roles.rs)
+with `cargo test --locked --offline -p sophia-runtime --features experimental-linux-lock --test linux_packaged_roles --no-run`.
+Run its executable as an ordinary user in the guest with
+`--include-ignored --test-threads=1`. Require three passes. The peer
+checks its files and channels. It does not speak 9P.
+
+For the [Session run](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#packaged-linux-roles),
+build the Session library tests with `native-session,experimental-linux-lock`.
+Give the broker and both C peers separate lists. For a WM outside the
+store, match the profile to its actual ELF interpreter.
+Use the [WM profile and action](#linux-wm-control), paired broker beside
+the test executable, [output client](#compare-the-linux-output-authority)
+and [lock client](#compare-the-linux-lock-renderer). Supply their test
+variables, a private `XDG_RUNTIME_DIR`, an ordinary `USER` and an executable
+`/usr/bin/false` for the refusal controls. Run these four tests together.
+
+```sh
+./session --ignored --test-threads=1 --nocapture \
+    native_broker_proves_identity_disclosure_and_reaping \
+    native_wm_recovers_with_the_session_broker_connected \
+    native_proof_peer_uses_direct_output_and_owner_settlement \
+    direct_lock_replaces_the_revoked_renderer_and_retains_its_sealed_frame
+```
+
+Require four passes and empty guest cgroups on exit. Check for omitted
+tests by name. Keep the installed login and physical display checks open.
+
+## Check the direct Linux shell launch
+
+The private x86-64 comparison requires `experimental-linux-shell` and
+`--wm-launch=native`. Other builds and the ordinary selection retain
+their existing launch path. It covers CPU pull components. A launcher
+gets its own 9P listener, the inherited launch relay and one pixel source.
+A top bar also gets its resolved config, thickness and any selected
+service reader. No endpoint directory, host library tree or GPU is granted.
+A refused launch uses the ordinary retry policy without changing backend.
+
+Run these on a stock x86-64 glibc host with unprivileged user namespaces,
+Landlock ABI 6 and the socket controls for byte-only 9P. Use a short
+private runtime directory. The first test actually installs the file
+and syscall restrictions. The other two check refusal and selection.
+
+```sh
+cargo-slot sophia cargo test --offline --locked -p sophia-linux-peer \
+    --features experimental-linux-direct --test direct_shell -- \
+    --exact producer_and_final_mount_checks --ignored --test-threads=1
+cargo-slot sophia cargo test --offline --locked -p sophia-runtime \
+    --features experimental-linux-shell --test linux_shell
+SOPHIA_T533_REQUIRE_PASSRIGHTS=1 cargo-slot sophia cargo test --offline --locked \
+    -p sophia-session --features experimental-linux-shell --lib linux_shell_request
+```
+
+For the positive launch use a fresh disposable guest. Keep the
+[cgroup setup](../../../tools/probes/t461/linux/pull/launcher_init.c)
+and the stock kernel from the [launcher fixture](../../../tools/probes/t461/linux/pull/launcher.sh).
+In a new image directory `$image`, build these three programs from the
+repository root with Bash on Linux.
+
+```sh
+p=tools/probes/t461/linux/pull
+sdk=vendor/c-desktop-sdk/source/src
+mkdir -p "$image/usr/bin"
+cc -O2 -static -DSOPHIA_DIRECT_SHELL_TEST "$p/launcher_init.c" -o "$image/init"
+cc -O2 -static "$p/intake.c" -o "$image/usr/bin/sophia-intake"
+cc -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -DSOPHIA_LAUNCHER_PULL -I"$sdk" crates/sophia-session/tests/support/linux_shell_peer.c \
+    "$sdk"/{nine_p,launch_auth,shell_files,shell_session,image_channel,image_producer}/*.c \
+    "$sdk"/native_session/launcher_pull.c "$sdk"/st1/producer.c -o "$image/usr/bin/shell-test"
+```
+
+Install the Session library test executable as `/owner` from
+`cargo-slot sophia cargo test --locked --offline -p sophia-session --lib --features experimental-linux-shell,native-pixel-popout,experimental-linux-services --no-run`.
+Include the loader and shared libraries, the usual library links and
+the empty mount points. Omit the wrapper, reroot helper and all desktop
+clients. Check the archive listing. Boot with the same kernel command
+line, no network, no drives and no host shares. Require one passed test,
+zero failures, intake use and empty leaves at shutdown. A successful boot
+with no matching test is a failure.
+
+The [guest record](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#direct-pull-launch-in-a-disposable-guest)
+covers launch and custody. Packaged images, fonts, actual presentation,
+a live reader and the complete login remain separate checks.
+
+### Check the packaged Linux shell
+
+Use a fresh copy of the direct shell guest for each run. Preserve the
+ordinary wrapped guest. The package experiment uses unmodified x86-64
+ELF programs and their reviewed files. Never run a supplied program to
+infer its dependencies. Never grant a library directory or the Nix store.
+
+Install each executable and its sibling `<executable>.sophia-runtime`
+as root in the image. Require root ownership of the containing directories
+and refuse group or world writes. Only the sticky store directory may
+allow its build group to add entries. Keep the store paths used by the
+loader, including aliases and their resolved files. Grant the aliases as
+individual files inside the child. The list belongs to the private
+launcher. It adds no public file or protocol value.
+
+```text
+program SHA256
+loader SHA256 /nix/store/OUTPUT/lib/ld-linux-x86-64.so.2
+library SHA256 /nix/store/OUTPUT/lib/libc.so.6
+font SHA256 /nix/store/OUTPUT/sans/Regular.ttf
+```
+
+Use one space between fields, lowercase SHA-256 of the final bytes,
+real store names and a final newline. The program comes first. List one
+interpreter, 1 to 96 libraries and at most 16 individual TrueType fonts.
+Omit the font lines for a producer that needs none. The list has a 64 KiB
+limit, each file a 128 MiB limit and all files together a 256 MiB limit.
+Only the producer and its interpreter may execute. A supplied list that
+fails validation ends the attempt. A program inside the store must have
+a list. Outside the store, a standalone program without one retains the
+fixed glibc profile. The private root contains no host library directory.
+
+Build `launcher_init.c` with one of these definitions in place of
+`SOPHIA_DIRECT_SHELL_TEST`. Use the same `/owner` and intake helper.
+
+| Definition | Supply in the image | Require |
+| --- | --- | --- |
+| `SOPHIA_DIRECT_SHELL_PAIR_TEST` | `/usr/bin/bar-test`, `/usr/bin/shell-test` and `/etc/panel.kdl` for a CPU panel with a 24-pixel top edge | Both clients connected on revision 19 with different direct PIDs in `p1` and `p2`, two successful logouts and empty groups |
+| `SOPHIA_DIRECT_MENU_TEST` | `/usr/bin/bemenu-sophia` with its own list and fonts | Two openings, then one more after replacement. Text must change after input. The initial and edited images must each repeat. Check the retained image after exit and both leaves after retirement. |
+| `SOPHIA_DIRECT_BAR_TEST` | Pair inputs with the system module and a seconds clock in the panel configuration | Two different panel images with a negotiated system reader. Its count returns to zero on logout. |
+| `SOPHIA_DIRECT_PAIRED_MENU_TEST` | The same panel and `/usr/bin/bemenu-sophia` with its list and fonts | Type in the active menu. Require a new panel image while the edited menu image remains held. Menu logout leaves the panel reader connected. |
+
+For the [list refusal test](../../../crates/sophia-runtime/tests/support/linux_package.rs),
+copy the packaged menu with its list to `/usr/bin/shell-test` and to
+three more names in the same image. In `bad-program.sophia-runtime`
+replace the program digest with 64 zeros. In `bad-font.sophia-runtime`
+replace only one font digest. Give `bad-mode.sophia-runtime` mode `0666`.
+As the unprivileged test user run the `sophia-runtime` library test binary
+built with `experimental-linux-shell` and arguments
+`linux::package::tests:: --include-ignored --test-threads=1`. Require
+three passes, including acceptance of the intact package. A cancellation
+seen only from Session does not establish which check failed.
 
 ## Compare Linux service providers
 

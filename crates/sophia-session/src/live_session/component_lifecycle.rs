@@ -138,6 +138,14 @@ pub(super) fn prepare(
                     #[cfg(not(feature = "experimental-native-frame-transaction"))]
                     return Err("SFT is not compiled into this Session".into());
                 }
+                #[cfg(all(
+                    feature = "experimental-linux-shell",
+                    target_os = "linux",
+                    target_arch = "x86_64"
+                ))]
+                if config.wm_launch == WmLaunch::Native {
+                    owner.select_direct_shell();
+                }
                 owner.set_capture_destination_reuse(config.shell_capture_destination_reuse);
                 Ok(owner)
             });

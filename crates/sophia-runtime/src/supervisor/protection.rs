@@ -14,6 +14,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
 mod backend;
+mod version;
+pub use version::bubblewrap_version;
+use version::{bubblewrap_version_prepared, parse_bubblewrap_version};
 #[cfg(all(
     target_os = "linux",
     any(
@@ -154,6 +157,12 @@ pub struct ProtectionDomainSpec {
     inherited_fds: BTreeSet<i32>,
     network: ProtectionNetworkAccess,
     bubblewrap: PathBuf,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-linux-shell"
+    ))]
+    shell: Option<super::linux_shell::Files>,
 }
 
 impl ProtectionDomainSpec {
@@ -217,6 +226,12 @@ impl ProtectionDomainSpec {
             inherited_fds: [0, 1, 2].into_iter().collect(),
             network: ProtectionNetworkAccess::Denied,
             bubblewrap: PathBuf::from(DEFAULT_BUBBLEWRAP_PATH),
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-linux-shell"
+            ))]
+            shell: None,
         }
     }
 
@@ -435,6 +450,21 @@ pub(crate) fn spawn_protected_with_io(
         return Err(ProtectionDomainLaunchError::Spawn(
             "launch channel has multiple companions".into(),
         ));
+    }
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-linux-shell"
+    ))]
+    if domain.backend == ProtectionBackendKind::LinuxShell {
+        return linux::shell(
+            process,
+            launch,
+            domain,
+            channel,
+            exec_gate,
+            stderr.is_some() || pipes.is_some(),
+        );
     }
     #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
     if matches!(
@@ -951,42 +981,6 @@ pub(super) fn parse_single_child_pid(value: &str) -> Option<u32> {
         return None;
     }
     Some(pid)
-}
-
-pub fn bubblewrap_version(path: impl AsRef<OsStr>) -> Result<String, ProtectionDomainLaunchError> {
-    bubblewrap_version_prepared(path.as_ref(), |_| {})
-}
-
-fn bubblewrap_version_prepared(
-    path: &OsStr,
-    prepare_host: fn(&mut Command),
-) -> Result<String, ProtectionDomainLaunchError> {
-    let mut command = Command::new(path);
-    command.arg("--version");
-    prepare_host(&mut command);
-    let output = command
-        .output()
-        .map_err(|error| ProtectionDomainLaunchError::Spawn(error.to_string()))?;
-    if !output.status.success() {
-        return Err(ProtectionDomainLaunchError::Spawn(
-            "bubblewrap --version failed".to_owned(),
-        ));
-    }
-    String::from_utf8(output.stdout)
-        .map(|value| value.trim().to_owned())
-        .map_err(|error| ProtectionDomainLaunchError::InvalidStatus(error.to_string()))
-}
-
-fn parse_bubblewrap_version(value: &str) -> Option<(u32, u32, u32)> {
-    let version = value.strip_prefix("bubblewrap ")?.trim();
-    let mut components = version.split('.');
-    let major = components.next()?.parse().ok()?;
-    let minor = components.next()?.parse().ok()?;
-    let patch = components.next()?.parse().ok()?;
-    if components.next().is_some() {
-        return None;
-    }
-    Some((major, minor, patch))
 }
 
 #[path = "../../tests/support/protection_store.rs"]

@@ -1,0 +1,80 @@
+//! Project one reserved Linux attempt before taking any launch channel.
+use super::super::component_session::component_launch_identity;
+use super::{ComponentConnectionKey, LaunchResult, Path, ShellComponentLaunch, ShellComponentRole};
+use crate::shell_component_processes::ShellComponentProcesses;
+use sophia_config::{ShellComponentEdge, ShellGpuMode};
+use sophia_runtime::{ShellContentAdmissionPolicy, linux_shell::ShellInputs};
+use std::num::NonZeroU16;
+
+#[derive(Debug)]
+pub(crate) struct ShellRequest<'a> {
+    pub key: ComponentConnectionKey,
+    pub executable: &'a Path,
+    pub inputs: ShellInputs<'a>,
+}
+
+impl ShellComponentLaunch {
+    pub(crate) fn linux_request<'a>(
+        &'a self,
+        owner: &'a ShellComponentProcesses,
+        key: ComponentConnectionKey,
+        policy: ShellContentAdmissionPolicy,
+    ) -> LaunchResult<ShellRequest<'a>> {
+        let selected = self.selection();
+        if selected.gpu != ShellGpuMode::Denied
+            || !matches!(
+                policy,
+                ShellContentAdmissionPolicy::Granted {
+                    discrete_input: true
+                }
+            )
+        {
+            return Err("the Linux pull profile requires CPU content and discrete input".into());
+        }
+        let shell = owner.connections().reserved_shell_socket(key, selected)?;
+        let (principal, role) = component_launch_identity(selected.role)
+            .ok_or("component has no shell launch identity")?;
+        let reader = owner.reserved_shell_reader(key, principal, role)?;
+        let wants_reader = !selected.services.is_empty();
+        if reader.is_some() != wants_reader
+            || selected
+                .service_actions
+                .iter()
+                .any(|name| !selected.services.contains(name))
+        {
+            return Err("shell service selection and reader disagree".into());
+        }
+        let inputs = match selected.role {
+            ShellComponentRole::Bar => {
+                if selected
+                    .reservation
+                    .is_some_and(|r| r.edge != ShellComponentEdge::Top)
+                {
+                    return Err("the pull panel requires the top edge".into());
+                }
+                let config = selected
+                    .config
+                    .as_deref()
+                    .ok_or("missing panel configuration")?;
+                let thickness = self
+                    .panel_thickness
+                    .and_then(NonZeroU16::new)
+                    .ok_or("missing positive panel thickness")?;
+                ShellInputs::bar(shell, config, thickness, reader)?
+            }
+            ShellComponentRole::ApplicationLauncher
+                if selected.reservation.is_none()
+                    && selected.config.is_none()
+                    && reader.is_none() =>
+            {
+                ShellInputs::launcher(shell)?
+            }
+            _ => return Err("unsupported Linux pull component grants".into()),
+        };
+        Ok(ShellRequest {
+            key,
+            executable: &selected.executable,
+            inputs,
+        })
+    }
+}

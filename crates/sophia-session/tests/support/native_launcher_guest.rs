@@ -33,7 +33,20 @@ const OUTPUT: HeadlessOutput = HeadlessOutput {
     scale: 1,
 };
 
+#[derive(Clone, Copy)]
+enum Launch {
+    Wrapped,
+    #[cfg(feature = "experimental-linux-shell")]
+    Direct,
+}
+
+#[cfg(feature = "experimental-linux-shell")]
+#[path = "native_pair_guest.rs"]
+mod paired;
+
 struct Desktop {
+    #[cfg(feature = "experimental-linux-shell")]
+    panel: Option<paired::Panel>,
     auth: factotum::Fixture,
     wake: sophia_wake::Wake,
     owner: ShellComponentProcesses,
@@ -55,7 +68,11 @@ struct Menu {
     end: Instant,
 }
 
-fn catalog(root: &Path, menu: &ShellComponentConfig) -> (ComponentCatalog, SessionLaunchQueue) {
+fn catalog(
+    root: &Path,
+    menu: &ShellComponentConfig,
+    launch: Launch,
+) -> (ComponentCatalog, SessionLaunchQueue) {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let write = |name: &str, text: &str| {
@@ -95,7 +112,13 @@ fn catalog(root: &Path, menu: &ShellComponentConfig) -> (ComponentCatalog, Sessi
             id.into(),
             SessionApplicationSpec {
                 id: id.into(),
-                executable: "/usr/bin/bwrap".into(),
+                // Only the catalog is exercised, never an application launch.
+                executable: match launch {
+                    Launch::Wrapped => "/usr/bin/bwrap",
+                    #[cfg(feature = "experimental-linux-shell")]
+                    Launch::Direct => "/owner",
+                }
+                .into(),
                 arguments: vec![],
                 placement_classification: None,
             },
@@ -115,7 +138,7 @@ fn catalog(root: &Path, menu: &ShellComponentConfig) -> (ComponentCatalog, Sessi
 }
 
 impl Desktop {
-    fn new() -> Self {
+    fn new(launch: Launch) -> Self {
         let root = std::env::temp_dir().join("native-launcher");
         std::fs::create_dir(&root).unwrap();
         let menu = ShellComponentConfig {
@@ -129,7 +152,7 @@ impl Desktop {
             services: Vec::new(),
             service_actions: Vec::new(),
         };
-        let (catalog, launches) = catalog(&root, &menu);
+        let (catalog, launches) = catalog(&root, &menu, launch);
         let auth = factotum::Fixture::new();
         let mut owner = ShellComponentProcesses::new().unwrap();
         owner
@@ -158,6 +181,8 @@ impl Desktop {
             )
             .unwrap();
         Self {
+            #[cfg(feature = "experimental-linux-shell")]
+            panel: None,
             auth,
             wake: sophia_wake::Wake::new().unwrap(),
             owner,
@@ -177,22 +202,25 @@ impl Desktop {
         }
     }
 
-    fn start(&mut self) -> Menu {
+    fn start(&mut self, backend: Launch) -> Menu {
         let launch = &self.launch;
-        let key = self
-            .owner
-            .start(
+        let policy = ShellContentAdmissionPolicy::Granted {
+            discrete_input: true,
+        };
+        let key = match backend {
+            Launch::Wrapped => self.owner.start(
                 self.slot,
                 |key, socket| {
                     let (spec, gpu) = launch.prepare(key, socket).map_err(|e| e.to_string())?;
                     assert!(gpu.is_none());
                     Ok(spec)
                 },
-                ShellContentAdmissionPolicy::Granted {
-                    discrete_input: true,
-                },
-            )
-            .unwrap();
+                policy,
+            ),
+            #[cfg(feature = "experimental-linux-shell")]
+            Launch::Direct => self.owner.start_linux_shell(self.slot, launch, policy),
+        }
+        .unwrap();
         Menu {
             key,
             content: None,
@@ -218,8 +246,14 @@ impl Desktop {
             self.wake.notifier(),
             Instant::now(),
         );
-        for (_, result) in visit.negotiations.into_iter().flatten() {
+        for (key, result) in visit.negotiations.into_iter().flatten() {
             let welcome = result.map_err(|e| format!("negotiation: {e}"))?;
+            #[cfg(feature = "experimental-linux-shell")]
+            if self.panel.as_ref().is_some_and(|panel| panel.key == key) {
+                assert_eq!(welcome.selected_revision, 19);
+                continue;
+            }
+            assert_eq!(key, menu.key);
             assert_eq!(
                 (welcome.selected_revision, welcome.capabilities),
                 (19, 0x1000_09a0)
@@ -235,6 +269,20 @@ impl Desktop {
         }
         if let Some((_, error)) = self.owner.turn_connected().into_iter().flatten().next() {
             return Err(format!("wire: {error}"));
+        }
+        #[cfg(feature = "experimental-linux-shell")]
+        if let Some(panel) = &mut self.panel
+            && self.owner.phase(panel.key).unwrap() == ComponentConnectionPhase::Connected
+        {
+            self.owner.draw_guest_panel(
+                panel.key,
+                (
+                    OUTPUT.size.width.try_into().unwrap(),
+                    OUTPUT.size.height.try_into().unwrap(),
+                ),
+                &mut panel.published,
+                &mut panel.digests,
+            );
         }
         let (catalog, display) = (&mut self.catalog, &mut self.display);
         catalog
@@ -475,15 +523,33 @@ fn leaf(name: &str, file: &str) -> String {
 #[test]
 #[ignore = "requires launcher.sh: Bemenu, a font, sophia-intake and a fresh /cg/lab in a guest"]
 fn guest_bemenu_opens_draws_and_exits() {
-    let mut desktop = Desktop::new();
+    exercise_menu(Launch::Wrapped);
+}
+
+#[cfg(feature = "experimental-linux-shell")]
+#[test]
+#[ignore = "requires packaged launcher in a fresh disposable guest without Bubblewrap"]
+fn direct_pull_menu_opens_draws_and_exits() {
+    exercise_menu(Launch::Direct);
+}
+
+fn exercise_menu(launch: Launch) {
+    let mut desktop = Desktop::new(launch);
     let mut expected = None;
     for (name, openings) in [("p1", 2), ("p2", 1)] {
-        let mut menu = desktop.start();
+        let mut menu = desktop.start(launch);
         let mut process = None;
         for opening in 1..=openings {
             desktop.show_two(&mut menu);
             let (wrapper, inner) = desktop.supervisor_pids(&menu);
-            assert_ne!(wrapper, inner);
+            match launch {
+                Launch::Wrapped => assert_ne!(wrapper, inner),
+                #[cfg(feature = "experimental-linux-shell")]
+                Launch::Direct => {
+                    assert_eq!(wrapper, inner);
+                    assert_eq!(leaf(name, "cgroup.procs").trim(), inner.to_string());
+                }
+            }
             assert_eq!(*process.get_or_insert((wrapper, inner)), (wrapper, inner));
             let members = leaf(name, "cgroup.procs");
             for pid in [wrapper, inner] {
@@ -522,6 +588,10 @@ fn guest_bemenu_opens_draws_and_exits() {
         // The wrapper may go first. Then PID 1 reaps the client.
         let inner = PathBuf::from(format!("/proc/{inner}"));
         let orphan = inner.exists();
+        #[cfg(feature = "experimental-linux-shell")]
+        if matches!(launch, Launch::Direct) {
+            assert!(!orphan, "direct child left behind");
+        }
         let limit = Instant::now() + Duration::from_secs(2);
         while inner.exists() {
             assert!(Instant::now() < limit, "the client outlives its wrapper");

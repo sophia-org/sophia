@@ -29,6 +29,13 @@ pub(super) struct ComponentAuthentication {
 
 /// A component's second endpoint. Losing it never ends the component.
 struct ServiceReader {
+    #[cfg(all(
+        any(test, feature = "experimental-linux-shell"),
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    socket: ReservedSocket,
     transport: ServiceFileTransport,
     endpoint: EndpointBudget,
 }
@@ -137,6 +144,45 @@ impl ComponentAuthentication {
 }
 
 impl ShellComponentProcesses {
+    /// Look up the reader on this attempt's own authentication record. A reader
+    /// never becomes another inherited launch companion.
+    #[cfg(all(
+        any(test, feature = "experimental-linux-shell"),
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn reserved_shell_reader(
+        &self,
+        key: ComponentConnectionKey,
+        principal: u64,
+        role: &str,
+    ) -> Result<Option<&ReservedSocket>, &'static str> {
+        let slot = self
+            .slots
+            .get(key.slot)
+            .filter(|slot| slot.key == Some(key) && !slot.retained())
+            .ok_or("shell attempt is not available")?;
+        let auth = slot
+            .authentication
+            .as_ref()
+            .ok_or("shell authentication is absent")?;
+        let recipe = &auth.recipe;
+        if recipe.policy.role != ProtectionDomainRole::MetadataShell
+            || recipe.policy.principal != principal
+            || recipe.policy.audience != principal
+            || recipe.uname != b"shell"
+            || recipe.aname != role.as_bytes()
+        {
+            return Err("shell launch identity does not match the component");
+        }
+        auth.services
+            .as_ref()
+            .map(|reader| reader.socket.checked(reader.transport.socket_path()))
+            .transpose()
+            .map_err(|_| "shell reader socket changed")
+    }
+
     pub(crate) fn authenticated_supervisor(
         &self,
         key: ComponentConnectionKey,
@@ -237,6 +283,14 @@ impl ShellComponentProcesses {
         )
         .map_err(|e| e.to_string())?;
         auth.services = Some(ServiceReader {
+            #[cfg(all(
+                any(test, feature = "experimental-linux-shell"),
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            socket: ReservedSocket::reader(transport.socket_path())
+                .map_err(|error| error.to_string())?,
             transport,
             endpoint,
         });

@@ -59,6 +59,12 @@ struct Ready {
 /// cannot dispose byte owners. The live scheduler supplies presentation state.
 pub struct ShellComponentSession {
     #[cfg(all(
+        feature = "experimental-linux-shell",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    direct_shell: bool,
+    #[cfg(all(
         feature = "experimental-panel-loan",
         target_os = "linux",
         target_pointer_width = "64",
@@ -369,6 +375,12 @@ impl ShellComponentSession {
                 target_has_atomic = "64"
             ))]
             sheet_start: sheet_launch::Startup::configured(selections, policy),
+            #[cfg(all(
+                feature = "experimental-linux-shell",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            direct_shell: false,
             processes,
             plans,
             launch_evidence: std::array::from_fn(|_| None),

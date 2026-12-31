@@ -212,6 +212,45 @@ impl ShellComponentProcesses {
         prepare: impl FnOnce(ComponentConnectionKey, &Path) -> Result<ProcessLaunchSpec, String>,
         policy: ShellContentAdmissionPolicy,
     ) -> Result<ComponentConnectionKey, String> {
+        self.start_with(slot, |owner, key| owner.prepare_named(key, prepare), policy)
+    }
+
+    #[cfg(all(
+        feature = "experimental-linux-shell",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn start_linux_shell(
+        &mut self,
+        slot: usize,
+        plan: &crate::live_session::metadata_shell::component_launch::ShellComponentLaunch,
+        policy: ShellContentAdmissionPolicy,
+    ) -> Result<ComponentConnectionKey, String> {
+        if self.native.is_none() {
+            return Err("direct shell needs protected pixel placement".into());
+        }
+        self.start_with(
+            slot,
+            |owner, key| {
+                let request = plan
+                    .linux_request(owner, key, policy)
+                    .map_err(|e| e.to_string())?;
+                if request.key != key {
+                    return Err("shell attempt changed".into());
+                }
+                ProcessLaunchSpec::linux_shell(request.executable, request.inputs)
+                    .map_err(|e| e.to_string())
+            },
+            policy,
+        )
+    }
+
+    fn start_with(
+        &mut self,
+        slot: usize,
+        prepare: impl FnOnce(&Self, ComponentConnectionKey) -> Result<ProcessLaunchSpec, String>,
+        policy: ShellContentAdmissionPolicy,
+    ) -> Result<ComponentConnectionKey, String> {
         if self.slots.get(slot).is_none_or(ProcessSlot::retained) {
             return Err("component process busy or unknown".into());
         }
@@ -285,7 +324,7 @@ impl ShellComponentProcesses {
             let cleanup = self.request_stop(key).err();
             return Err(format!("{error}; cleanup={cleanup:?}"));
         }
-        self.start_reserved(key, prepare, policy)
+        self.start_reserved(key, |owner, key| owner.prepare_named(key, prepare), policy)
     }
 
     fn reserve_start(&mut self, slot: usize) -> Result<ComponentConnectionKey, String> {
@@ -297,37 +336,52 @@ impl ShellComponentProcesses {
         Ok(key)
     }
 
+    // This path grants endpoint directories to the wrapped component.
+    // A direct launch uses only the pins in its typed request.
+    fn prepare_named(
+        &self,
+        key: ComponentConnectionKey,
+        prepare: impl FnOnce(ComponentConnectionKey, &Path) -> Result<ProcessLaunchSpec, String>,
+    ) -> Result<ProcessLaunchSpec, String> {
+        let slot = key.slot;
+        let path = self
+            .connections
+            .socket_path(slot)
+            .map_err(|e| e.to_string())?;
+        let mut spec = prepare(key, path)?;
+        if spec.protection_domain.is_none() {
+            return Err("component requires protected launch".into());
+        }
+        let wire = self
+            .connections
+            .transport_selection(slot)
+            .map_err(|e| e.to_string())?;
+        // Strip the retired variable and any supplied 9P endpoint. Only
+        // this owner's protected endpoint may reach the child.
+        spec.environment.retain(|(name, _)| {
+            name != "SOPHIA_SHELL_SOCKET"
+                && name != ShellTransportSelection::NineP2000L.socket_env()
+                && name != SOPHIA_SERVICE_9P_SOCKET_ENV
+        });
+        spec = spec.env(wire.socket_env(), path).process_group();
+        #[cfg(feature = "native-session")]
+        if let Some(authentication) = &self.slots[slot].authentication {
+            return authentication.offer_services(spec);
+        }
+        Ok(spec)
+    }
+
     fn start_reserved(
         &mut self,
         key: ComponentConnectionKey,
-        prepare: impl FnOnce(ComponentConnectionKey, &Path) -> Result<ProcessLaunchSpec, String>,
+        prepare: impl FnOnce(&Self, ComponentConnectionKey) -> Result<ProcessLaunchSpec, String>,
         policy: ShellContentAdmissionPolicy,
     ) -> Result<ComponentConnectionKey, String> {
         let slot = key.slot;
         let result = (|| {
-            let path = self
-                .connections
-                .socket_path(slot)
-                .map_err(|e| e.to_string())?;
-            let mut spec = prepare(key, path)?;
-            if spec.protection_domain.is_none() {
-                return Err("component requires protected launch".into());
-            }
-            let wire = self
-                .connections
-                .transport_selection(slot)
-                .map_err(|e| e.to_string())?;
-            // Strip the retired variable and any supplied 9P endpoint. Only
-            // this owner's protected endpoint may reach the child.
-            spec.environment.retain(|(name, _)| {
-                name != "SOPHIA_SHELL_SOCKET"
-                    && name != ShellTransportSelection::NineP2000L.socket_env()
-                    && name != SOPHIA_SERVICE_9P_SOCKET_ENV
-            });
-            spec = spec.env(wire.socket_env(), path).process_group();
+            let spec = prepare(self, key)?;
             #[cfg(feature = "native-session")]
             if let Some(authentication) = self.slots[slot].authentication.as_mut() {
-                let spec = authentication.offer_services(spec)?;
                 #[cfg(all(
                     target_os = "linux",
                     target_arch = "x86_64",
