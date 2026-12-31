@@ -71,13 +71,15 @@ or a number, or a place past the count is not zero.
 
 Each accepted record replaces the whole list. A count of 0 withdraws every
 name. A component may send one at any time after selection, also before its
-bar is presented. Session sends no reply.
+bar is presented. Session sends no reply beyond the ordinary receipt. A new
+connection starts with no list, and its first list is taken at once.
 
 **How often.** Session takes a new list at most once in
 `opening_list_interval_ms`. A record that arrives sooner waits, and a newer
-one replaces the one waiting. A record equal byte for byte to the list in
-force changes nothing and gives the list no new version. Each list that takes
-effect and differs has a new version, which is what the
+one replaces the one waiting. Two lists are equal when their counts and their
+entries are, whatever the transaction. A record equal to the list in force
+changes nothing, gives the list no new version and discards a record that is
+waiting. Each list that takes effect and differs has a new version, which is what the
 [admin files](sophia-admin-files-v2.md) check a caller's request against.
 
 ### The request
@@ -104,6 +106,12 @@ number. It then does what it would do for a click: it asks for its popout,
 or closes the one that is open. Session opens nothing, chooses no placement
 and passes no text. A client receives the same record whether a key or a
 caller asked.
+
+Session cancels an Opening that is not yet acknowledged when its deadline
+passes, when the session locks and when the bar's allocation ends. It sends
+`Action` of kind 3 with the same `event_id`, target 0 0 and the same
+`action_id`, and that record needs no acknowledgement. A repaint of the bar
+does not cancel an Opening, since it names no target.
 
 With `TARGET_POINTER`, an Opening neither needs nor changes hover.
 
@@ -136,8 +144,11 @@ launcher's counts as that one and comes first.
 
 Bit 6 of the word at offset 44 of a target row is `TAKES_KEYS`, whether or
 not `TARGET_POINTER` was selected. A commit is malformed when the flag is set
-on a target of the bar or of an overlay, or while `keys_granted` is denied.
-It combines freely with the pointer flags, except on a drag target.
+on a target of the bar or of an overlay, on a drag target, or when
+`keys_granted` in Limits is 0. Limits does not change, so a revocation never
+makes a commit malformed: the flag is then accepted and does nothing, and a
+click on that target gives an ordinary `Action`. It combines freely with the
+other pointer flags.
 
 ### How a lease starts
 
@@ -158,15 +169,27 @@ Session accepts the claim once, when all of these hold: the id is that of
 the association it holds, the request comes from the same component and
 connection, the Opening was acknowledged as consumed, no more than
 `opening_claim_ms` has passed since the acknowledgement, and the component
-made no other popout request in between. The lease then starts when that
-allocation is first presented with a key-taking target. Session sends
-`KeyLeaseBegin` with cause 2 and no target. Keys typed before then go to the
-application.
+asked to acquire or modify no other popout in between. Releasing the popout
+that was open before the Opening does not count, so a bar can close one
+popout and answer with another.
+
+The allocation must then be presented within `opening_claim_ms` of its
+grant. Its first presented picture decides. If that picture has a key-taking
+target and nothing else holds the keys, the lease starts and Session sends
+`KeyLeaseBegin` with cause 2 and no target. If it has none, if it is late,
+or if the launcher, the switcher, the reference sheet or a WM capture has
+the keys at that moment, the claim is gone and a later picture starts
+nothing. Keys typed before the lease go to the application.
 
 A claim that fails is not an error. The popout is judged as any other and
 gets no lease until a click. That covers a stale id, a used one, a caller's
-request and a late request. Session drops an unused association at a lock,
-when the popout closes and when the component is lost.
+request, a late request, and a component whose `keys_granted` is 0. A claim
+is used up when its request is refused.
+
+Session drops an unused association when the Opening is acknowledged as
+stale, is cancelled or misses its deadline, when a newer Opening is sent to
+the component whichever source asked, at a lock, when the claimed popout
+closes and when the component is lost.
 
 Cause 2 tells the component that a key asked. That is the one place where it
 can tell a key from a caller, and only when it holds the key grant.
@@ -201,9 +224,15 @@ acknowledgement, and repeats that fell due meanwhile are skipped.
 
 `KeyLeaseAck` names a lease and a sequence and settles every input up to it.
 A sequence at or below the highest acknowledged does nothing, and neither
-does an acknowledgement for a lease that has ended. One above the highest
-sent, or one that names a lease that never existed, ends the lease with
-reason 11. It does not end the connection.
+does an acknowledgement for a lease that has ended or one that arrives
+while no lease is held. While a lease is held, one above the highest sent,
+or one that names another lease that never existed, ends the lease with
+reason 11. It does not end the connection. When a lease ends, every input
+up to its `last_sequence` counts as acknowledged, so the next lease starts
+clean.
+
+The three events take their `event_id` from the counter that `Action` and
+the pointer records use.
 
 `KeyLeaseEnd` carries the reason and the highest sequence sent. Nothing of
 that lease follows it, and inputs still unacknowledged need no
@@ -217,6 +246,11 @@ credits, for `KeyLeaseBegin` and for the `KeyLeaseEnd` that will follow.
 Without them the click is delivered as an `Action` and no lease starts. Each
 input takes one credit, so a lease holds at most 34.
 
+Inputs never use the room that a click or a dismissal needs: Session keeps
+the credits for those apart. When 32 inputs are unacknowledged or no credit
+is free for an input, a repeat is skipped, and a real key ends the lease
+with reason 10.
+
 The deadline for an input is `action_ack_timeout_ms` from its issue. A
 repaint does not renew it.
 
@@ -226,10 +260,14 @@ A key goes through the protected chords and the profile's bindings first, as
 with no lease. Only a key that this path has finished with and not claimed
 reaches the lease, and nothing is replayed.
 
-A fresh press of bare Escape that no pending sequence or undecided hold
-takes closes the popout. Session sends `KeyLeaseEnd` with reason 2 and then
-the dismissal, the `Action` of kind 2 that an outside press gives. No input
-record carries Escape.
+While a lease is held, a fresh press of bare Escape that no pending sequence
+or undecided hold takes closes the popout. Without a lease Escape is routed
+as today. Session sends `KeyLeaseEnd` with reason 2 and then the dismissal,
+the `Action` of kind 2 that an outside press gives. With `TARGET_POINTER`
+the order is `KeyLeaseEnd`, the `PointerHover` that ends hover in the
+popout, then the `Action`. If the dismissal has no room for its `Action`,
+`KeyLeaseEnd` is still sent and Session withdraws the popout at the usual
+deadline, as for an outside press today. No input record carries Escape.
 
 ### How a lease ends
 
@@ -244,7 +282,7 @@ record carries Escape.
 | 7 | A presented picture has no key-taking target | stays |
 | 8 | The grant was revoked | stays |
 | 9 | An input passed its deadline | withdrawn by Session |
-| 10 | A key arrived with 32 inputs unacknowledged | withdrawn by Session |
+| 10 | A real key arrived with 32 inputs unacknowledged or with no credit free | withdrawn by Session |
 | 11 | A fault in the acknowledgements | stays |
 
 The lease ends when Session decides, not when the popout is gone. After

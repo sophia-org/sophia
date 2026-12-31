@@ -9,7 +9,7 @@ refuse	limits-openings-7	NAMED_OPENINGS, max_named_openings 7	-	client refuses t
 case	list-of-two	NAMED_OPENINGS	NamedOpenings(calendar=1, volume=2)	list in force, version 1; no reply
 case	list-empty	a list in force	NamedOpenings(count 0)	no names; a new version
 case	list-before-bar	nothing presented	NamedOpenings(calendar=1)	accepted; a request is not sent until the bar is presented
-case	list-identical	calendar=1 in force	the same record again	no change and no new version
+case	list-identical	calendar=1 in force	the same count and entries with another transaction	no change and no new version
 case	list-coalesced	a list taken less than the interval ago	two different records in the interval	the first waits, the second replaces it, one new version at the interval
 refuse	list-nine	-	count 9	malformed; connection ends
 refuse	list-name-33	-	a name of 33 bytes	malformed
@@ -33,7 +33,12 @@ case	locked	locked	key	nothing sent; nothing at unlock
 case	not-presented	bar connected, nothing presented	key	nothing sent
 case	second-while-pending	an Opening pending	key again	nothing sent
 case	ledger-full	max_pending_actions places taken	key	nothing sent
-case	no-ack	an Opening sent	no ActionAck by action_ack_timeout_ms	as a missed ack for an activation today; a caller reads indeterminate
+case	no-ack	an Opening sent	no ActionAck by action_ack_timeout_ms	Action(kind 3, the same event_id, target 0 0, the same action_id), no ack needed; a caller reads indeterminate
 case	popout-judged-ordinarily	Opening acknowledged, launcher opens before the popout request	AllocationRequest(role 2)	refused as any popout is while the launcher is open
 case	opening-with-pointer	TARGET_POINTER too, hover over A	key	Action(kind 5) with no PointerHover before it; hover state unchanged
 case	kind-4-without-pointer	NAMED_OPENINGS only	secondary button on a target	no Action of kind 4
+case	list-equal-discards-waiting	calendar=1 in force, a different record waiting	a record equal to the list in force	the waiting record is discarded; no new version
+case	list-first-at-once	a new connection	its first NamedOpenings	taken at once; Submitted as for any candidate record
+case	cancel-on-lock	an Opening unacknowledged	lock	Action(kind 3) for it; nothing at unlock
+case	cancel-on-allocation-end	an Opening unacknowledged	the bar's allocation ends	Action(kind 3) for it
+control	repaint-keeps-opening	an Opening unacknowledged	the bar commits a new picture	no cancel; the ack is still accepted

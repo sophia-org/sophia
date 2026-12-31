@@ -96,6 +96,11 @@ Session resolves the key. The WM does not see it and cannot delay it, as for
 the lock key. The component learns that an opening was requested. It does not
 learn which key, or whether a key or a caller asked.
 
+Clarified on 2026-12-31: one case tells it apart. A component that holds
+the key grant of [207bij6b](207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md)
+receives a key lease when a key asked and none when a caller did, so it
+learns that much. It still does not learn which key.
+
 ### 5. A caller on the control path
 
 The command catalog gains a third owner, `component`. Each advertised opening

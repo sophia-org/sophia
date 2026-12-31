@@ -35,9 +35,11 @@ body "Limits" revision=21 size=312 prefix="sophia-shell-r20 Limits" prefix-size=
 // nonzero and distinct and names are distinct. A name is a length-prefixed,
 // zero-padded text field as elsewhere (u16 length, reserved u16, then size
 // bytes), 1 to 32 bytes of [A-Za-z0-9_-]. Anything else is malformed.
-// Session sends no reply. It takes a list at most once in
-// Limits.opening_list_interval_ms; a newer waiting record replaces an older
-// one; a record byte-equal to the list in force changes nothing.
+// Session sends no reply beyond the ordinary receipt. It takes a list at
+// most once in Limits.opening_list_interval_ms, the first on a connection
+// at once; a newer waiting record replaces an older one. Lists are equal
+// when count and entries are. One equal to the list in force changes
+// nothing and discards a waiting record.
 candidate "NamedOpenings" kind=284
 body "NamedOpenings" size=416 {
     field "transaction" type="u64" offset=0 nonzero=#true
@@ -59,16 +61,18 @@ body "NamedOpenings" size=416 {
 // reason is 0. Requires ActionAck, which echoes the same three values.
 // Takes one place among max_pending_actions. At most one is pending.
 // With TARGET_POINTER also selected the range is 1 to 5; without it kind 4
-// is not valid.
+// is not valid. Action.kind 3 cancels an unacknowledged Opening with the
+// same event_id, target 0 0 and the same nonzero action_id, on its
+// deadline, a lock or the end of the bar's allocation; no ack.
 extend "Action" field="kind" value=5 requires="NAMED_OPENINGS"
 
 // ---------------------------------------------------------------------------
 // POPOUT_KEYS (t536). Exists only when the bit was selected.
 
 // Bit 6 of the u32 at offset 44 of a ContentTarget row. Valid only on a
-// target of a popout allocation (role 2) and while Limits.keys_granted is 1
-// and not revoked; otherwise the commit is malformed. Not with DRAG_X or
-// DRAG_Y. The allowed mask is 0x40 without TARGET_POINTER and 0x7f with it.
+// target of a popout allocation (role 2) and when Limits.keys_granted is 1;
+// otherwise the commit is malformed. Not with DRAG_X or DRAG_Y. After a
+// revocation the flag stays valid and has no effect. The allowed mask is 0x40 without TARGET_POINTER and 0x7f with it.
 flags "ContentTarget.pointer_flags" type="u32" offset=44 {
     flag "TAKES_KEYS" bit=6 mask=0x40
 }
@@ -77,7 +81,8 @@ flags "ContentTarget.pointer_flags" type="u32" offset=44 {
 // are unchanged. opening_event_id is the event_id of the Action of kind 5
 // that this request answers. It may be nonzero only with operation=1,
 // role=2 and both NAMED_OPENINGS and POPOUT_KEYS selected; elsewhere a
-// nonzero value is malformed. A value Session does not hold is not an error.
+// nonzero value is malformed. A value Session does not hold, or one from a
+// component with keys_granted 0, is not an error and gives nothing.
 body "AllocationRequest" revision=21 size=136 prefix="sophia-shell-files-v1 AllocationRequest" prefix-size=128 {
     field "opening_event_id" type="u64" offset=128
 }
@@ -129,7 +134,9 @@ body "KeyLeaseInput" size=320 {
 
 // reason 1 allocation ended, 2 dismissed, 3 Session opening, 4 locked,
 // 5 key capture, 6 focus changed, 7 no key-taking target, 8 revoked,
-// 9 input deadline, 10 32 unacknowledged, 11 acknowledgement fault.
+// 9 input deadline, 10 a real key with 32 unacknowledged or no credit,
+// 11 acknowledgement fault. When a lease ends, inputs up to last_sequence
+// count as acknowledged.
 // last_sequence is the highest KeyLeaseInput sequence sent on the
 // connection, 0 if none ever was. No acknowledgement. Its queue credit was
 // reserved when the lease began.
@@ -147,9 +154,9 @@ body "KeyLeaseEnd" size=56 {
 }
 
 // Settles every KeyLeaseInput up to and including sequence. At or below the
-// highest acknowledged, or for an ended lease: no effect. Above the highest
-// sent, or a lease that never existed: the lease ends with reason 11; the
-// connection stays. A wrong grant is fatal as for every record.
+// highest acknowledged, for an ended lease, or while no lease is held: no
+// effect. While one is held, above the highest sent or naming another lease
+// that never existed: the lease ends with reason 11; the connection stays. A wrong grant is fatal as for every record.
 candidate "KeyLeaseAck" kind=285
 body "KeyLeaseAck" size=40 {
     field "transaction" type="u64" offset=0 nonzero=#true

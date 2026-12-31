@@ -2,7 +2,7 @@
 case	flag-in-popout	keys_granted 1	commit a popout target with TAKES_KEYS	accepted
 refuse	flag-on-bar	keys_granted 1	TAKES_KEYS on a bar target	commit malformed
 refuse	flag-on-overlay	keys_granted 1, CONTENT_OVERLAY	TAKES_KEYS on an overlay target	commit malformed
-refuse	flag-without-grant	keys_granted 0	TAKES_KEYS on a popout target	commit malformed
+refuse	flag-without-grant	Limits.keys_granted 0	TAKES_KEYS on a popout target	commit malformed
 refuse	flag-with-drag	TARGET_POINTER, drag_granted 1	TAKES_KEYS with DRAG_X	commit malformed
 refuse	flag-without-bit	POPOUT_KEYS not selected	bit 6 set	commit malformed, as a reserved bit is today
 case	click-starts	popout presented with key target T	click T	Action(kind 1, T); KeyLeaseBegin(cause 1, T), before any ActionAck
@@ -16,7 +16,7 @@ case	unclaimed-modified-key	lease held	Alt+x with no binding	no record, and the 
 case	shortcut-first	lease held, a binding on Logo+Return	Logo+Return	the binding fires; no KeyLeaseInput
 case	sequence-completed	lease held, a two-key sequence bound	both keys	the binding fires; no input for either key
 case	sequence-abandoned	lease held, a two-key sequence bound	first key, then timeout	no input for the first key, then or later
-case	escape-closes	lease held	bare Escape	KeyLeaseEnd(reason 2); Action(kind 2); no KeyLeaseInput; the application receives no Escape press, repeat or release
+case	escape-closes	lease held, room for the dismissal	bare Escape	KeyLeaseEnd(reason 2); Action(kind 2); no KeyLeaseInput; the application receives no Escape press, repeat or release
 case	escape-bound	lease held, the profile binds bare Escape	bare Escape	the popout closes; the binding does not fire
 case	escape-aborts-sequence	lease held, a sequence pending	Escape	the sequence is aborted; lease and popout stay
 case	escape-after-abort	after escape-aborts-sequence	a second fresh Escape	the popout closes
@@ -46,7 +46,7 @@ case	repaint-without-target	lease held	the popout commits a picture with no key 
 case	click-other-target	lease held	click a target without TAKES_KEYS	Action(kind 1); the lease stays
 case	click-second-key-target	lease held from T	click key target U	Action(kind 1, U); no second KeyLeaseBegin
 case	lock	lease held, text queued	lock	KeyLeaseEnd(reason 4) before the cover; nothing delivered after unlock; a key held across the lock neither repeats nor arrives
-case	revoked	lease held, a key held	the grant is revoked	KeyLeaseEnd(reason 8); no repeat after it; the popout stays; a later commit with TAKES_KEYS is malformed
+case	revoked	lease held, a key held	the grant is revoked	KeyLeaseEnd(reason 8); no repeat after it; the popout stays; a later commit with TAKES_KEYS is accepted and a click on it gives only Action(kind 1)
 case	switcher	lease held	the switcher's chord, modifier held through the opening	KeyLeaseEnd(reason 5); the popout stays; the switcher works
 case	sheet-and-capture	lease held	the reference sheet opens; a WM capture that takes keys	KeyLeaseEnd(reason 5) in each
 case	focus-changed	lease held, focus follows the pointer	the pointer moves onto another window	KeyLeaseEnd(reason 6); the next key goes to that window
@@ -72,3 +72,20 @@ refuse	input-kind-12	-	a client decodes KeyLeaseInput(kind 12)	refused by the re
 refuse	input-text-on-accept	-	KeyLeaseInput(kind 17) with text	refused by the reader
 refuse	input-repeat-on-field	-	KeyLeaseInput(kind 18, repeat 1)	refused by the reader
 case	launcher-unchanged	launcher open at revision 21	type	NativeInput as today; no KeyLease record
+case	revoked-without-lease	no lease, a popout target with TAKES_KEYS presented	the grant is revoked, then the bar commits the same flag	accepted; the connection stays
+case	repeat-at-32	32 inputs unacknowledged, a held	a repeat falls due	skipped; the lease stays
+case	no-credit-for-input	lease held, no queue credit free for an input	a real key; a repeat	the key ends the lease with reason 10; a repeat is skipped
+case	inputs-leave-room	32 inputs unacknowledged	click a target; press outside	the Action for each is still sent
+case	ack-with-no-lease	no lease held	KeyLeaseAck(lease 9, 1)	no effect
+case	next-lease-clean	a lease ended with inputs 3 and 4 unacknowledged	a new lease; input 5; KeyLeaseAck(5)	accepted; one input was outstanding
+case	escape-no-room	lease held, no room for the dismissal Action	bare Escape	KeyLeaseEnd(reason 2); Session withdraws the popout at the usual deadline
+case	escape-with-pointer	TARGET_POINTER, hover inside the popout, lease held	bare Escape	KeyLeaseEnd(reason 2); PointerHover(none, reason 3); Action(kind 2)
+control	escape-without-lease	popout open, no lease	bare Escape	routed as today
+control	opening-presented-late	claim accepted, allocation granted	the first picture comes after opening_claim_ms	no lease, also for later pictures
+control	opening-second-picture	claim accepted, first picture has no key target	a second picture with one	no lease
+control	opening-during-capture	claim accepted	the popout is first presented while the switcher is open	no lease, also after the switcher closes
+case	opening-switches-popout	calendar popout open, key for volume, Opening acknowledged	release calendar, then AllocationRequest(role 2, opening_event_id) for volume	the claim holds; KeyLeaseBegin(cause 2) at first presentation
+control	opening-superseded	key-caused opening acknowledged	a caller's Opening for the same bar, then the first claim	no lease
+control	opening-ack-stale	key-caused Opening acknowledged with disposition 2	a request naming it	no lease
+control	opening-request-refused	claim made	the AllocationRequest is refused; a second request names the same id	no lease
+control	opening-without-grant	both bits, keys_granted 0	AllocationRequest(opening_event_id of a key-caused Opening)	accepted as an ordinary request; no lease
