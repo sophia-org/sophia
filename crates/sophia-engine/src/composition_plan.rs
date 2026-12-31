@@ -585,9 +585,19 @@ pub fn build_head_composition_plan(
         });
     }
 
+    // Only the window's own draw command covers earlier images. A layer
+    // used solely by a preview cannot hide anything in the main scene.
+    let commands = &snapshot.display_list.commands;
+    let cover = match layers.as_slice() {
+        [layer] if layer_scanout_verdict(layer, target.native_size).is_eligible() => commands
+            .iter()
+            .position(|cmd| matches!(cmd, CompositorDisplayCommand::Surface { surface } if *surface == layer.surface))
+            .unwrap_or(0),
+        _ => 0,
+    };
     let mut compositor = background_commands(projected_scene, target.native_size);
     let mut instance_sampled = false;
-    for command in &snapshot.display_list.commands {
+    for (index, command) in commands.iter().enumerate() {
         compositor.push(match command {
             CompositorDisplayCommand::Surface { surface } => {
                 HeadCompositorCommand::Surface { surface: *surface }
@@ -666,6 +676,9 @@ pub fn build_head_composition_plan(
                 ))
             }
             CompositorDisplayCommand::ContentImage(image) => {
+                if index < cover {
+                    continue;
+                }
                 let physical = HeadLogicalTransform {
                     source: image.output_size_px,
                     projected_scene,
