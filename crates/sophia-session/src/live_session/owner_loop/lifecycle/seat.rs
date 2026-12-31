@@ -53,6 +53,7 @@ if let Some(controller) = seat_controller.as_mut() {
                 revoke_floating_pointer_interaction!("virtual_terminal");
                 cursor_service.invalidate();
                 revoke_chrome_captures!("virtual_terminal");
+                launcher_capture.reset_keys(seat);
                 keyboard_focus_handoff = KeyboardFocusHandoffState::default();
                 deferred_physical_key_timings.clear();
                 crate::session_println!(
@@ -251,6 +252,7 @@ if let Some(controller) = seat_controller.as_mut() {
                     let revoked_input_leases = advance_application_epoch!()?;
                     revoke_floating_pointer_interaction!("seat_release");
                     revoke_chrome_captures!("seat_release");
+                    launcher_capture.reset_keys(seat);
                     keyboard_focus_handoff = KeyboardFocusHandoffState::default();
                     deferred_physical_key_timings.clear();
                     crate::session_println!(

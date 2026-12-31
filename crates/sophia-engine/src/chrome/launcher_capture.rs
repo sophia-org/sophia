@@ -34,6 +34,8 @@ pub struct LauncherCapture {
     targets: Vec<(u16, Rect)>,
     selected: u16,
     blocked: bool,
+    // An accepted opening with no focus has no authority to receive input.
+    waiting_for_focus: bool,
     swallowed: BTreeSet<(SeatId, DeviceId, bool, u32)>,
     pointer_press: Option<(u16, u64)>,
     wheel: i32,
@@ -47,6 +49,7 @@ impl LauncherCapture {
         blocked: bool,
     ) {
         self.native = None;
+        self.waiting_for_focus = false;
         if identity != self.identity {
             self.pointer_press = None;
             self.wheel = 0;
@@ -67,6 +70,49 @@ impl LauncherCapture {
     pub fn active(&self) -> bool {
         self.identity.is_some() || self.native.is_some()
     }
+    /// Suppress ordinary typing only. No text, pointer capture or focus lease
+    /// is created while the launcher is starting.
+    pub fn wait_for_native_focus(&mut self, waiting: bool) {
+        self.waiting_for_focus = waiting && !self.active();
+    }
+
+    pub fn blocks_application_keys(&self) -> bool {
+        self.waiting_for_focus || self.active()
+    }
+
+    pub fn owns_key(&self, seat: SeatId, device: DeviceId, keycode: u32) -> bool {
+        self.swallowed.contains(&(seat, device, false, keycode))
+    }
+
+    /// Called for a new press after the seat's shortcuts have had first refusal.
+    /// Use the same bounded release ledger on both sides of presentation.
+    pub fn withhold_key_before_focus(
+        &mut self,
+        seat: SeatId,
+        device: DeviceId,
+        keycode: u32,
+    ) -> Result<bool, &'static str> {
+        if !self.waiting_for_focus || crate::is_modifier_keycode(keycode) {
+            return Ok(false);
+        }
+        if self.swallowed.len() >= 1024 && !self.owns_key(seat, device, keycode) {
+            return Err("native launcher capture capacity exhausted");
+        }
+        self.swallowed.insert((seat, device, false, keycode));
+        Ok(true)
+    }
+
+    /// Another keyboard owner takes the releases. Pointer debts are separate.
+    pub fn reset_keys(&mut self, seat: SeatId) {
+        self.swallowed
+            .retain(|&(s, _, button, _)| button || s != seat);
+    }
+
+    pub fn remove_keyboard(&mut self, device: DeviceId) {
+        self.swallowed
+            .retain(|&(_, d, button, _)| button || d != device);
+    }
+
     pub fn route(
         &mut self,
         event: &InputEventPacket,

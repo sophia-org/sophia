@@ -14,8 +14,7 @@ macro_rules! drain_physical_input {
             }
         }
         if let Some(components) = shell_components.as_mut() {
-            component_service::synchronize_native_capture(components, &mut launcher_capture, &mut launcher_keyboard)?;
-            if launcher_capture.active() { key_repeat.cancel_all(); }
+            component_service::synchronize_native_capture(components, component_catalog, &mut launcher_capture, &mut launcher_keyboard, &mut key_repeat)?;
         }
         let emergency_exit = false;
         service_application_route_leases(route_lease_update_receiver, &mut application_route_leases, seat, started, frontend_service_sender)?;

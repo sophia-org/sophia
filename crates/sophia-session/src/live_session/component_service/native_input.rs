@@ -4,17 +4,36 @@ use sophia_config::ShellComponentRole;
 
 pub(in crate::live_session) fn synchronize_native_capture(
     components: &mut ShellComponentSession,
+    catalog: &component_catalog::ComponentCatalog,
     capture: &mut sophia_engine::LauncherCapture,
     keyboard: &mut sophia_engine::LauncherKeyboard,
+    repeat: &mut KeyRepeatState,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // The catalog owns the request even before a launcher connects. It
+    // settles at presentation, but the focus record may still need credit.
+    let mut waiting = catalog.opening_pending();
     let mut binding = None;
     for (key, role) in components.connected_roles().into_iter().flatten() {
         if role == ShellComponentRole::ApplicationLauncher {
-            binding =
-                components.with_service(key, |_, transport| transport.native_launcher_focus())?;
+            binding = components.with_service(key, |service, transport| {
+                let ShellComponentService::Launcher { content, .. } = service else {
+                    return None;
+                };
+                // Closing can outlast the keyboard, even when Closed has no credit.
+                let (opening, _) = transport.native_launcher_state()?;
+                if !content.holds_opening(opening.opening) {
+                    return None;
+                }
+                waiting = true;
+                transport.native_launcher_focus()
+            })?;
         }
     }
     keyboard.synchronize_native_focus(capture, binding);
+    capture.wait_for_native_focus(waiting);
+    if capture.blocks_application_keys() {
+        repeat.cancel_all();
+    }
     Ok(())
 }
 

@@ -12,6 +12,7 @@ if let Some(host) = services.as_ref().map(|services| services.host().clone()) {
             let _ = advance_application_epoch!()?;
             revoke_floating_pointer_interaction!("session_question");
             revoke_chrome_captures!("session_question");
+            launcher_capture.reset_keys(seat);
             keyboard_focus_handoff = KeyboardFocusHandoffState::default();
             deferred_physical_key_timings.clear();
             flush_all_client_keys!("session_question");

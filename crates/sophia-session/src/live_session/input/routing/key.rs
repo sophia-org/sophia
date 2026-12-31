@@ -7,6 +7,18 @@
                     keyboard_coverage.observe_key_at_device(event.device, keycode, pressed);
                     // Before this key, which the X frontend applies itself.
                     seat_layout = launcher.as_ref().map(|(_, keyboard)| keyboard.locked_layout());
+                    // A repeated down belongs to its original press. It must
+                    // neither compose into a new lease nor steal an application's release.
+                    let swallowed = launcher.as_ref().is_some_and(|(capture, _)|
+                        capture.owns_key(event.seat, event.device, keycode));
+                    if pressed && (swallowed || (launcher.as_ref().is_some_and(|(c, _)| c.blocks_application_keys())
+                        && focus.focused_surface(event.seat).is_some_and(|surface|
+                            client_keys.is_pressed(SessionClientPressedKey {
+                                surface, seat: event.seat, device: event.device, keycode,
+                            }))))
+                    {
+                        continue;
+                    }
                     let launcher_text=launcher.as_mut().map(|(capture,keyboard)|keyboard.observe(event.device,keycode,pressed,capture.active()));
                     if let Some((_, keyboard)) = launcher.as_ref() {
                         input_sender.keyboard(event.serial, keyboard.snapshot());
@@ -206,7 +218,11 @@
                             push_shortcut_outputs(key_event.decline(), &mut report);
                         }
                         if let Some(policy) = policy_presentation.as_mut() { policy.capture.revoke(); }
-                        key_repeat.cancel_seat(event.seat);discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
+                        // A late release or duplicate may belong to a previous opening.
+                        // It cannot cancel another keyboard's new repeat.
+                        if !swallowed { key_repeat.cancel_seat(event.seat); }
+                        discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind);
+                        continue;
                     }
                     if let Some(policy) = policy_presentation.as_mut() {
                         // An event that may lead to a chord the WM follows is
@@ -262,6 +278,14 @@
                         if pressed && key_repeat_map.evdev_key_repeats(keycode) {key_repeat.cancel_seat(event.seat);}
                         continue;
                     }
+                }
+                // A replayed focus handoff predates acceptance. Never put
+                // a new press for an opening into that queue.
+                if !control_plane_applied && pressed
+                    && let Some((capture, _)) = launcher.as_mut()
+                    && capture.withhold_key_before_focus(event.seat, event.device, keycode)?
+                {
+                    continue;
                 }
                 if !control_plane_applied
                     && !matches!(
@@ -413,7 +437,7 @@
                         report.ingress_saturation.ledger_discarded.saturating_add(1);
                     continue;
                 }
-                if pressed {
+                if pressed && !launcher.as_ref().is_some_and(|(capture, _)| capture.blocks_application_keys()) {
                     match key_repeat.arm(
                         KeyRepeatTarget {
                             surface: target_surface,

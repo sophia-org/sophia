@@ -28,62 +28,105 @@ pub(in crate::live_session) fn route_focused_overlay(
     focus: &InputFocusState,
     committed: &[CommittedSurfaceState],
 ) -> (PhysicalInputRouteReport, Vec<(SurfaceId, InputEventKind)>) {
-    let (sender, receiver) = sync_channel(8);
-    let (mut repeat, keymap) = test_key_repeat_parts();
-    let report = route_input_events_with_launcher(
-        events,
-        focus,
-        committed,
-        &[],
-        &Default::default(),
-        &Default::default(),
-        &sender,
-        &mut FrontendKeyMapper::new(),
-        &mut repeat,
-        &keymap,
-        &mut SessionClientKeyState::default(),
-        &mut EmergencyChordState::awaiting_arm(),
-        &mut VirtualTerminalChordState::default(),
-        &mut PhysicalKeyboardCoverage::default(),
-        None,
-        pointer,
-        true,
-        false,
-        false,
-        PhysicalInputRoutingMode::Full,
-        &mut 1,
-        10,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(OutputId::from_raw(1)),
-        7,
-        None,
-        None,
-        None,
-        Some((capture, keyboard)),
-        None,
-        &mut sophia_engine::RoutedInputCoalescer::new(),
-        true,
-        &mut None,
-        std::time::Duration::ZERO,
-        None,
-    )
-    .unwrap();
-    (
-        report,
-        receiver
-            .try_iter()
-            .map(|event| (event.request.target_surface, event.request.kind))
-            .collect(),
-    )
+    OverlayKeys::new().route(events, capture, keyboard, pointer, focus, committed)
+}
+
+/// Keep the application ledger and repeat clock across input turns.
+struct OverlayKeys {
+    repeat: KeyRepeatState,
+    keymap: FrontendKeyRepeat,
+    client: SessionClientKeyState,
+    modifiers: FrontendKeyMapper,
+    handoff: KeyboardFocusHandoffState,
+    shortcuts: Option<WmShortcutRouter>,
+    mode: PhysicalInputRoutingMode,
+    next: u64,
+}
+
+impl OverlayKeys {
+    fn new() -> Self {
+        let (repeat, keymap) = test_key_repeat_parts();
+        Self {
+            repeat,
+            keymap,
+            client: Default::default(),
+            modifiers: FrontendKeyMapper::new(),
+            handoff: Default::default(),
+            shortcuts: None,
+            mode: PhysicalInputRoutingMode::Full,
+            next: 1,
+        }
+    }
+
+    fn route(
+        &mut self,
+        events: Vec<InputEventPacket>,
+        capture: &mut LauncherCapture,
+        keyboard: &mut LauncherKeyboard,
+        pointer: &mut SessionPointerPlacement,
+        focus: &InputFocusState,
+        committed: &[CommittedSurfaceState],
+    ) -> (PhysicalInputRouteReport, Vec<(SurfaceId, InputEventKind)>) {
+        let (sender, receiver) = sync_channel(8);
+        let routes = committed
+            .first()
+            .map(|c| single_client_routes(c.surface, c.geometry))
+            .unwrap_or_default();
+        let report = route_input_events_with_launcher(
+            events,
+            focus,
+            committed,
+            &[],
+            &Default::default(),
+            &routes,
+            &sender,
+            &mut self.modifiers,
+            &mut self.repeat,
+            &self.keymap,
+            &mut self.client,
+            &mut EmergencyChordState::awaiting_arm(),
+            &mut VirtualTerminalChordState::default(),
+            &mut PhysicalKeyboardCoverage::default(),
+            self.shortcuts.as_mut(),
+            pointer,
+            true,
+            false,
+            false,
+            self.mode,
+            &mut self.next,
+            10,
+            None,
+            Some(&mut self.handoff),
+            None,
+            focus.focused_surface(SeatId::from_raw(1)),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(OutputId::from_raw(1)),
+            7,
+            None,
+            None,
+            None,
+            Some((capture, keyboard)),
+            None,
+            &mut sophia_engine::RoutedInputCoalescer::new(),
+            true,
+            &mut None,
+            std::time::Duration::ZERO,
+            None,
+        )
+        .unwrap();
+        (
+            report,
+            receiver
+                .try_iter()
+                .map(|event| (event.request.target_surface, event.request.kind))
+                .collect(),
+        )
+    }
 }
 
 #[test]
@@ -764,3 +807,6 @@ fn single_client_routes(surface: SurfaceId, geometry: Rect) -> AuthorityClientSu
     routes.observe(&batch).unwrap();
     routes
 }
+
+#[path = "launcher_opening_keys.rs"]
+pub(in crate::live_session) mod opening_keys;

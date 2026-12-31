@@ -11,7 +11,29 @@ impl ComponentCatalog {
         request.since -= age;
         if let Some(sent) = &mut request.sent {
             *sent -= age;
+            self.age_first_focus(age);
         }
+    }
+
+    pub(in crate::live_session) fn age_first_focus(&mut self, age: Duration) {
+        if let Some(focus) = self.first_focus.as_mut() {
+            focus.deadline -= age;
+        }
+    }
+
+    pub(in crate::live_session) fn accepted_at(&self) -> Instant {
+        self.open_request.as_ref().unwrap().since
+    }
+
+    /// Stop before the service would ask the absent native display for a
+    /// removal frame. The transport and its close obligations are real.
+    pub(in crate::live_session) fn check_first_focus_at(
+        &mut self,
+        content: &mut NativeLauncherContentService,
+        transport: &mut ShellTransportConnection<'_>,
+        now: Instant,
+    ) -> bool {
+        self.expire_first_focus(content, transport, now).unwrap()
     }
 
     pub(in crate::live_session) fn age_scan(&mut self, age: Duration) {

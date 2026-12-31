@@ -87,6 +87,7 @@ macro_rules! take_seat_for_lock {
                     }
                     revoke_floating_pointer_interaction!("session_lock");
                     revoke_chrome_captures!("session_lock");
+                    launcher_capture.reset_keys(seat);
                     // A pending click or Enter can outlive its capture and the cover.
                     if let Some(components) = shell_components.as_mut() {
                         components.revoke_pending_actions()?;
