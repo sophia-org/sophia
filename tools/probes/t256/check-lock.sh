@@ -31,24 +31,39 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -DSOPHIA_TEST_C_SDK \
     -o "$SOPHIA_TEST_LOCK_PEER"
 
 export TMPDIR="$private" XDG_RUNTIME_DIR="$private"
-cargo test --locked --offline -p sophia-runtime --features experimental-linux-lock \
-    --test linux_lock --test linux_packaged_roles
 
-# A misspelled Cargo filter would otherwise pass without testing either launcher.
+# Cargo can succeed with an empty selection. Require each named test.
+check_tests() {
+    if ! cargo test --locked --offline "$@" --format pretty --color never >"$private/result"; then
+        cat "$private/result"
+        exit 1
+    fi
+    cat "$private/result"
+}
+
+require_pass() {
+    for test in "$@"; do
+        grep -Fxq "test $test ... ok" "$private/result" || {
+            echo "Missing passing lock test: $test" >&2
+            exit 1
+        }
+    done
+}
+
+check_tests -p sophia-runtime --features experimental-linux-lock \
+    --test linux_lock --test linux_packaged_roles --
+require_pass lock_refuses_a_new_listener_at_the_reserved_path \
+    lock_config_must_stay_the_selected_ordinary_file \
+    lock_has_one_relay_and_no_unselected_authority \
+    a_code_list_only_narrows_the_role_library_names \
+    only_a_packaged_lock_can_supply_the_complete_graphics_library_set
+
 suite=live_session::lock_provider::tests::authentication::direct
-if ! cargo test --locked --offline -p sophia-session --lib \
+check_tests -p sophia-session --lib \
     --features native-session,experimental-linux-lock,experimental-linux-services \
     "${suite}::" -- --include-ignored --skip direct_cpu_renderer_replaces_its_worker \
-    --test-threads=1 --format pretty --color never >"$private/result"; then
-    cat "$private/result"
-    exit 1
-fi
-cat "$private/result"
-for test in direct_lock_never_silently_substitutes_a_cpu_grant_for_a_render_node \
-    direct_lock_replaces_the_revoked_renderer_and_retains_its_sealed_frame \
-    bubblewrap_control_replaces_the_revoked_renderer_and_retains_its_sealed_frame; do
-    grep -Fxq "test ${suite}::$test ... ok" "$private/result" || {
-        echo "Missing passing lock test: $test" >&2
-        exit 1
-    }
-done
+    --test-threads=1
+require_pass \
+    "${suite}::direct_lock_never_silently_substitutes_a_cpu_grant_for_a_render_node" \
+    "${suite}::direct_lock_replaces_the_revoked_renderer_and_retains_its_sealed_frame" \
+    "${suite}::bubblewrap_control_replaces_the_revoked_renderer_and_retains_its_sealed_frame"

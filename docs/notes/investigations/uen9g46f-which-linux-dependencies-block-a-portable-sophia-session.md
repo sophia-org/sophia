@@ -2243,3 +2243,27 @@ before connecting. The unoptimized build read the same file and reached
 the deliberately absent socket. This resembles the Hagia failure above.
 The cause remains open. These tests do not qualify the shipped renderer,
 animation, GPU access, display coverage, PAM or an attended unlock.
+
+## Stock CPU lock renderer
+
+2026-12-31. The Mini repeated the [worker check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-cpu-lock-worker)
+with the unmodified Kleis executable from the Nix build of `a122e3339`.
+The disposable Linux guest supplied a CPU configuration and a list of
+the loader and eleven libraries at their store paths. The executable
+had SHA-256 `645f5f421fe4ed79e76c3d164f0034be3f823f89e462dd21c759c2677a30e764`.
+
+The renderer failed before connecting at `0c1c13f53`. Changing only
+the Session binary in the 93-entry image to include the complete
+library alternative in `909596748` let both fresh boots pass. The
+renderer used two tasks, exited with status 1 on revocation and
+registered under a new PID for the second epoch. All 49,152 retained
+bytes matched. The C peer passed too. Each boot recorded five successful
+workload executions, no failures or lost events and empty groups at exit.
+All four [packaged role checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-packaged-linux-roles)
+passed in their own guest.
+
+Those boots used regular files. A third boot passed with six relative
+links reconstructed from the recorded destinations, including one
+between GCC outputs. The archive check matched all thirteen payload
+digests. The original link spelling and intermediate hops are unknown.
+These runs leave the installed login, PAM, GPU and physical lock untested.

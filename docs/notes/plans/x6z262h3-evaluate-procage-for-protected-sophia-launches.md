@@ -450,7 +450,7 @@ The direct launcher requires the glibc loader, libc and libm to have UID
 case the comparison stops before compiling the peer. Keep the workspace
 gate in its usual sandbox. Each launcher still confines its own child.
 
-Require three Linux lock tests and the packaged role list check in
+Require three Linux lock tests and both packaged role list checks in
 Runtime, then three Session tests. The other two packaged role tests
 need the [separate guest](#check-packaged-linux-roles).
 Check both launchers for
@@ -489,14 +489,23 @@ Use a disposable x86-64 guest without Bubblewrap. Give the WM, metadata
 broker, output authority and CPU lock provider separate lists named
 `<executable>.sophia-elf`. Follow the [shell list format](#check-the-packaged-linux-shell)
 for root ownership, program and loader digests, library paths and size
-limits. Omit fonts. The list can narrow the role's existing library set.
-It cannot add names or provide two files with the same basename.
+limits. Omit fonts. Supply a nonempty subset of the names in the role's
+row, or the complete CPU lock alternative below. Each basename may
+appear only once, even across different store outputs.
 
 | Role | Permitted library names |
 | --- | --- |
 | WM or CPU lock | `libc.so.6`, `libm.so.6` |
 | Broker | `libc.so.6`, `libgcc_s.so.1` |
 | Output | `libc.so.6` |
+
+A packaged CPU lock renderer can link graphics libraries even when
+drawing on the CPU. For that case supply both names in the CPU lock row
+and all nine of `librt.so.1`, `libgbm.so.1`, `libEGL.so.1`, `libGLESv2.so.2`,
+`libdl.so.2`, `libpthread.so.0`, `libdrm.so.2`, `libgcc_s.so.1` and
+`libGLdispatch.so.0`. Reject a partial extension, duplicate or extra
+library. This alternative grants no device access. Exercise the actual
+renderer in the [worker check](#check-the-cpu-lock-worker).
 
 Set the ELF interpreter and runpath to the reviewed store paths at link
 time. Only the program and its loader may execute. A standalone program
@@ -520,8 +529,9 @@ child. Give copies of the program separate lists in the same guest.
 Build the [Runtime test](../../../crates/sophia-runtime/tests/linux_packaged_roles.rs)
 with `cargo test --locked --offline -p sophia-runtime --features experimental-linux-lock --test linux_packaged_roles --no-run`.
 Run its executable as an ordinary user in the guest with
-`--include-ignored --test-threads=1`. Require three passes. The peer
-checks its files and channels. Only the lock peer may start a thread
+`--include-ignored --test-threads=1`. Require four passes. The two
+list checks cover the original subsets and the complete lock alternative.
+The peer checks its files and channels. Only the lock peer may start a thread
 and signal it through an initially empty, nonblocking, close-on-exec
 eventfd. Its worker must fail to fork or open an IPv4 socket. The
 peer also checks that a socket pair and other counter modes fail.
