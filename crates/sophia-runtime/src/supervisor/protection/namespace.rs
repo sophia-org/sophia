@@ -132,12 +132,9 @@ pub(super) fn bindings(
     if have_store {
         paths.push(ProtectionPath::read_only(store));
     }
-    if !(program.starts_with(usr)
+    let mut covered = program.starts_with(usr)
         || program.starts_with("/bin")
-        || have_store && program.starts_with(store))
-    {
-        paths.push(ProtectionPath::read_only(program));
-    }
+        || have_store && program.starts_with(store);
     for binding in &domain.paths {
         let target = &binding.destination;
         if have_store && paths_overlap(target, store) {
@@ -153,9 +150,23 @@ pub(super) fn bindings(
             }
             return Err(Error::InvalidBinding(target.clone()));
         }
+        // Some peers share one read-only directory with a changing nonce.
+        // The launcher pins the executable inside that directory separately.
+        if program.starts_with(target) {
+            if binding.access != ProtectionPathAccess::ReadOnly
+                || target != &binding.source
+                || (target != program && program.parent() != Some(target))
+            {
+                return Err(Error::InvalidBinding(target.clone()));
+            }
+            covered = true;
+        }
         if !paths.contains(binding) {
             paths.push(binding.clone());
         }
+    }
+    if !covered {
+        paths.push(ProtectionPath::read_only(program));
     }
     Ok(paths)
 }

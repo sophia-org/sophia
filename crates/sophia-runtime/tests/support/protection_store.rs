@@ -101,3 +101,27 @@ fn an_explicit_grant_cannot_shadow_a_system_executable() {
         Err(ProtectionDomainLaunchError::InvalidBinding(_))
     ));
 }
+
+#[test]
+fn only_the_exact_read_only_parent_can_cover_a_program() {
+    let program = "/work/bin/peer";
+    let directory = ProtectionPath::read_only("/work/bin");
+    let domain = shell_domain().path(directory.clone()).unwrap();
+    assert_eq!(
+        plan(&domain, program, false).unwrap(),
+        [ProtectionPath::read_only("/usr"), directory]
+    );
+    for path in [
+        ProtectionPath::read_only_at("/work/other", "/work/bin"),
+        ProtectionPath::read_write("/work/bin"),
+        ProtectionPath::read_only("/work"),
+        ProtectionPath::read_write(program),
+        ProtectionPath::read_only_at("/work/other", program),
+    ] {
+        let domain = shell_domain().path(path).unwrap();
+        assert!(matches!(
+            plan(&domain, program, false),
+            Err(ProtectionDomainLaunchError::InvalidBinding(_))
+        ));
+    }
+}

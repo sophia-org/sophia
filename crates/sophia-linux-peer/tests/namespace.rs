@@ -120,3 +120,40 @@ fn only_the_test_driver_keeps_mount_authority() {
     isolate(&mut command).unwrap();
     assert_eq!(command.status().unwrap().code(), Some(37));
 }
+
+#[test]
+#[ignore = "requires unprivileged Linux namespaces"]
+fn a_program_in_a_read_only_directory_stays_pinned() {
+    let dir = env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("sophia-peer-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let program = dir.join("client");
+    fs::copy(env::current_exe().unwrap(), &program).unwrap();
+    let launch = |writable| {
+        let mut command = Command::new(&program);
+        command.env_clear().args(["--exact", "child"]);
+        let mut root = Namespace::new("sophia-domain", Path::new("/")).unwrap();
+        root.desktop().unwrap();
+        root.bind(Path::new("/usr"), Path::new("/usr"), false)
+            .unwrap();
+        root.bind(&dir, &dir, writable).unwrap();
+        root.install(&mut command).map(|()| command)
+    };
+    assert!(launch(true).is_err());
+    assert!(launch(false).unwrap().status().unwrap().success());
+
+    let mut changed = launch(false).unwrap();
+    let old = dir.join("old");
+    fs::rename(&program, &old).unwrap();
+    fs::copy(&old, &program).unwrap();
+    assert_eq!(
+        changed.spawn().unwrap_err().raw_os_error(),
+        Some(libc::ESTALE)
+    );
+    fs::remove_file(&program).unwrap();
+    std::os::unix::fs::symlink(&old, &program).unwrap();
+    assert!(launch(false).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}

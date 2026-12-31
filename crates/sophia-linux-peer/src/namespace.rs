@@ -92,6 +92,8 @@ impl Namespace {
     /// Install after any provenance gate and descriptor handoff. The caller
     /// supplies a cleared environment and remains responsible for reaping.
     pub fn install(mut self, command: &mut Command) -> io::Result<()> {
+        self.root
+            .pin_covered_program(Path::new(command.get_program()))?;
         let filter = policy::filter();
         prepare(command);
         // SAFETY: all names, descriptors and buffers are retained by the

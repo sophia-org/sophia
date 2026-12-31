@@ -12,6 +12,7 @@ use std::ptr::null;
 
 pub(super) struct Root {
     pins: Vec<Pin>,
+    program: Option<Pin>,
     dirs: BTreeSet<CString>,
     lib64: &'static CStr,
     desktop: bool,
@@ -48,6 +49,7 @@ impl Root {
         let lib64 = lib64_target(std::fs::read_link("/lib64").ok().as_deref());
         Ok(Self {
             pins: Vec::new(),
+            program: None,
             dirs: [c"dev", c"etc", c"home", c"proc", c"run", c"tmp"]
                 .map(CStr::to_owned)
                 .into(),
@@ -176,6 +178,45 @@ impl Root {
         Ok(())
     }
 
+    /// Keep the selected file pinned when its read-only parent is also
+    /// granted. The ordinary binder still refuses every overlapping grant.
+    pub(super) fn pin_covered_program(&mut self, program: &Path) -> io::Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        let Some(parent) = program.parent() else {
+            return Ok(());
+        };
+        let Some(pin) = self.pins.iter().find(|pin| {
+            pin.directory
+                && parent
+                    .strip_prefix("/")
+                    .is_ok_and(|path| path.as_os_str().as_bytes() == pin.name.as_bytes())
+        }) else {
+            return Ok(());
+        };
+        if pin.attributes & libc::MOUNT_ATTR_RDONLY == 0
+            || pin.source.as_bytes() != parent.as_os_str().as_bytes()
+            || program.canonicalize()? != program
+        {
+            return Err(invalid());
+        }
+        let file = open(program)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(invalid());
+        }
+        self.program = Some(Pin {
+            _file: file,
+            source: string(program)?,
+            name: string(program.strip_prefix("/").map_err(|_| invalid())?)?,
+            directory: false,
+            recursive: false,
+            identity: (meta.dev(), meta.ino(), meta.rdev()),
+            attributes: pin.attributes,
+            tree: -1,
+        });
+        Ok(())
+    }
+
     // Called only after the namespace clone. Abort the child on any error.
     pub(super) unsafe fn install(&mut self) -> io::Result<()> {
         use libc::*;
@@ -189,7 +230,7 @@ impl Root {
                 MS_REC | MS_PRIVATE,
                 null(),
             ))?;
-            for pin in &mut self.pins {
+            for pin in self.pins.iter_mut().chain(&mut self.program) {
                 pin.detach()?;
             }
             check(mount(
@@ -240,6 +281,9 @@ impl Root {
             for pin in &self.pins {
                 pin.attach()?;
             }
+            if let Some(program) = &self.program {
+                program.attach_program()?;
+            }
             check(chroot(c".".as_ptr()))?;
             check(chdir(c"/".as_ptr()))
         }
@@ -247,6 +291,20 @@ impl Root {
 }
 
 impl Pin {
+    fn verify(&self, fd: i32) -> io::Result<()> {
+        use libc::*;
+        // SAFETY: fstat initializes the entire stat record on success.
+        unsafe {
+            let mut stat = std::mem::MaybeUninit::<stat>::uninit();
+            check(fstat(fd, stat.as_mut_ptr()))?;
+            let stat = stat.assume_init();
+            if (stat.st_dev, stat.st_ino, stat.st_rdev) != self.identity {
+                return Err(io::Error::from_raw_os_error(ESTALE));
+            }
+        }
+        Ok(())
+    }
+
     fn detach(&mut self) -> io::Result<()> {
         use libc::*;
         // SAFETY: descriptors remain live until exit or exec. The detached
@@ -257,12 +315,7 @@ impl Pin {
                 OPEN_TREE_CLONE | O_CLOEXEC as u32 | (AT_SYMLINK_NOFOLLOW | recursive) as u32;
             self.tree = syscall(SYS_open_tree, AT_FDCWD, self.source.as_ptr(), flags) as i32;
             check(self.tree)?;
-            let mut stat = std::mem::MaybeUninit::<stat>::uninit();
-            check(fstat(self.tree, stat.as_mut_ptr()))?;
-            let stat = stat.assume_init();
-            if (stat.st_dev, stat.st_ino, stat.st_rdev) != self.identity {
-                return Err(io::Error::from_raw_os_error(ESTALE));
-            }
+            self.verify(self.tree)?;
             // mount_attr v0. Only set restrictions, never clear host flags.
             let attr = [self.attributes, 0, 0, 0];
             check(syscall(
@@ -273,6 +326,29 @@ impl Pin {
                 attr.as_ptr(),
                 size_of_val(&attr),
             ) as i32)
+        }
+    }
+
+    // The parent mount is already attached. Use the existing file as a
+    // mount point without following its last link or creating a placeholder.
+    fn attach_program(&self) -> io::Result<()> {
+        use libc::*;
+        // SAFETY: name and tree are live, target is local to this child.
+        unsafe {
+            let target = open(self.name.as_ptr(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
+            check(target)?;
+            self.verify(target)?;
+            const EMPTY_SOURCE_AND_TARGET: u32 = 0x04 | 0x40;
+            check(syscall(
+                SYS_move_mount,
+                self.tree,
+                c"".as_ptr(),
+                target,
+                c"".as_ptr(),
+                EMPTY_SOURCE_AND_TARGET,
+            ) as i32)?;
+            check(close(target))?;
+            check(close(self.tree))
         }
     }
 
