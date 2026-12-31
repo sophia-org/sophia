@@ -21,6 +21,13 @@ mod limits;
 mod negotiation;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(all(
+    test,
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(crate) mod reserved_socket;
 #[cfg(all(test, t461_pull))]
 pub(crate) use panel::tests::progress::peers::draw_during_window_stall;
 #[cfg(all(
@@ -93,6 +100,13 @@ impl std::fmt::Display for ComponentConnectionError {
 impl std::error::Error for ComponentConnectionError {}
 
 struct Connection {
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pull_socket: Option<reserved_socket::SocketIdentity>,
     // The slot lasts through revocation and re-negotiation.
     #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
     panel_budget: sophia_runtime::private_transfer::PanelBudget,
@@ -354,6 +368,13 @@ impl ShellComponentConnections {
         let slot = self.connections.len();
         self.connections_have_dock |= role == ShellComponentRole::Dock;
         self.connections.push(Connection {
+            #[cfg(all(
+                test,
+                feature = "native-pixel-pull",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            pull_socket: None,
             #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
             panel_budget: self.panel_accounts.for_slot(),
             id: id.into(),
@@ -807,6 +828,15 @@ impl ShellComponentConnections {
             connection.sheet = sheet::Sheet::Ordinary;
         }
         let result = connection.transport.disconnect(&mut self.epochs);
+        #[cfg(all(
+            test,
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        {
+            connection.pull_socket = None;
+        }
         connection.attempt = Some((grant, ComponentConnectionPhase::Revoked));
         result?;
         images::service(connection, &mut self.epochs)?;

@@ -8,6 +8,49 @@
 use super::*;
 use std::time::{Duration, Instant};
 
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[test]
+fn linux_shell_request_follows_the_selected_plan_until_shutdown() {
+    use crate::launch_authentication::LaunchCoordinator;
+    use crate::live_session::c_sdk_fixture_process::Scratch;
+    use crate::live_session::metadata_shell::component_launch::linux::Component;
+    use crate::live_session::tests::lock_provider_factotum;
+
+    let root = Scratch::new();
+    let config = root.0.join("panel.kdl");
+    std::fs::write(&config, b"").unwrap();
+    let mut owner = session_with_config(&root.0, Some(config.clone()));
+    owner.enable_frame_transactions(false, false).unwrap();
+    let namespaces = lock_provider_factotum::namespaces();
+    let launches = LaunchCoordinator::new(Default::default(), namespaces.clone());
+    owner
+        .authenticate(&launches, &mut namespaces.lock().unwrap())
+        .unwrap();
+    let Some(key) = owner.processes.reserve_linux_shell_fixture(0) else {
+        return;
+    };
+    let request = owner.linux_request(key).unwrap();
+    assert_eq!(
+        request.executable,
+        Path::new("/nonexistent-sophia-component")
+    );
+    assert_eq!(request.shell.path, root.0.join("bar/t533.9p"));
+    assert_eq!(
+        request.component,
+        Component::Panel {
+            config: &config,
+            thickness: 28.try_into().unwrap(),
+            reader: None,
+        }
+    );
+    owner.request_shutdown().unwrap();
+    assert!(owner.linux_request(key).is_err());
+}
+
 fn session(root: &Path) -> ShellComponentSession {
     session_with_config(root, None)
 }

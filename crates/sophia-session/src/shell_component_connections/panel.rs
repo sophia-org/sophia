@@ -133,6 +133,33 @@ impl Trial {
 }
 
 impl ShellComponentConnections {
+    /// A reserved endpoint belongs to one component, including across retries.
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn reserved_shell_socket(
+        &self,
+        key: ComponentConnectionKey,
+        selected: &sophia_config::ShellComponentConfig,
+    ) -> Result<reserved_socket::ReservedSocket<'_>, ComponentConnectionError> {
+        self.require_phase(key, ComponentConnectionPhase::Reserved)?;
+        let connection = &self.connections[key.slot];
+        if connection.id != selected.id
+            || connection.role != selected.role
+            || connection.wire != selected.transport
+        {
+            return Err(ComponentConnectionError::InvalidSelection);
+        }
+        connection
+            .pull_socket
+            .ok_or(ComponentConnectionError::InvalidSelection)?
+            .checked(connection.transport.socket_path())
+            .map_err(|_| ComponentConnectionError::InvalidSelection)
+    }
+
     #[cfg(all(
         target_os = "linux",
         target_arch = "x86_64",
@@ -148,7 +175,24 @@ impl ShellComponentConnections {
         }
         c.transport
             .prepare_panel_listener()
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        // Record only the byte-only listener. The ordinary shell listener
+        // stays open for a future attempt and must never enter this request.
+        #[cfg(all(
+            test,
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        {
+            let identity = reserved_socket::SocketIdentity::capture(c.transport.socket_path())
+                .map_err(|error| {
+                    c.transport.cancel_panel_listener();
+                    error.to_string()
+                })?;
+            c.pull_socket = Some(identity);
+        }
+        Ok(())
     }
 
     #[cfg(all(
@@ -270,6 +314,15 @@ impl ShellComponentConnections {
             return;
         }
         self.connections[slot].transport.cancel_panel_listener();
+        #[cfg(all(
+            test,
+            feature = "native-pixel-pull",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        {
+            self.connections[slot].pull_socket = None;
+        }
     }
 
     pub(crate) fn select_trial(
