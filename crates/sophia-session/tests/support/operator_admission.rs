@@ -796,59 +796,46 @@ fn checkpoint_command(test: &str) -> std::process::Command {
 fn checkpoint_command_with_mounts(test: &str, mounts: &[&str]) -> std::process::Command {
     let mut sandbox = checkpoint_sandbox(test, mounts);
     sandbox
+        .arg("--")
         .arg(std::env::current_exe().unwrap())
         .args(["--ignored", test, "--nocapture"]);
     sandbox
 }
 
+/// The private namespace command of the test tools. A nested test finds it
+/// where its launcher put it.
+fn namespace(limit: &str) -> std::process::Command {
+    let runner = std::env::var_os("SOPHIA_XTASK").map_or_else(
+        || {
+            let test = std::env::current_exe().unwrap();
+            let build = test.parent().unwrap().parent().unwrap();
+            build.join("examples/sophia-test-namespace")
+        },
+        std::path::PathBuf::from,
+    );
+    assert!(runner.is_file(), "build {} first", runner.display());
+    let mut sandbox = std::process::Command::new("/usr/bin/timeout");
+    sandbox
+        .arg(limit)
+        .arg(&runner)
+        .arg("namespace")
+        .env_clear()
+        .env("SOPHIA_XTASK", runner);
+    sandbox
+}
+
 fn checkpoint_sandbox(test: &str, mounts: &[&str]) -> std::process::Command {
     // Only namespace root writes the disposable file. No host privileges,
-    // desktop devices, network or writable host path enter the child.
-    let mut sandbox = std::process::Command::new("/usr/bin/timeout");
-    sandbox.args([
-        if test.ends_with("::registered_session") {
-            "55s"
-        } else {
-            "25s"
-        },
-        "/usr/bin/bwrap",
-    ]);
-    if test == "operator_admission::checkpoint_child"
-        || test.ends_with("::signer::restart_owner")
-        || test.ends_with("::signer::exchange::exchange_child")
-        || test.ends_with("::presenter::launcher_child")
-        || test.ends_with("::presenter_local::launcher_child")
-        || test.ends_with("::presenter_local::session_child")
-        || test.ends_with("::presenter_local::restored_child")
-        || test.ends_with("::demo::restored_child")
-        || test.ends_with("::registered::registered_session")
-        || test.contains("::enrollment::")
-    {
-        // The disposable launcher maps its own namespace UID 0 once more
-        // for the writer or signers. Every layer that starts another needs SETFCAP.
-        sandbox.args(["--cap-add", "CAP_SETFCAP"]);
-    }
+    // desktop devices, network or writable host path enter the child. It
+    // may map its own uid 0 once more for the writer or signers.
+    let mut sandbox = namespace(if test.ends_with("::registered_session") {
+        "55s"
+    } else {
+        "25s"
+    });
     sandbox
-        .args([
-            "--die-with-parent",
-            "--unshare-all",
-            "--uid",
-            "0",
-            "--gid",
-            "0",
-            "--ro-bind",
-            "/",
-            "/",
-            "--clearenv",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--tmpfs",
-            "/tmp",
-            "--chdir",
-            "/tmp",
-        ])
+        .args(["--ro", "/", "/", "--proc", "/proc", "--dev", "/dev"])
+        .args(["--tmpfs", "/tmp", "--map-root", "--chdir", "/tmp"])
         .args(mounts);
     sandbox
 }

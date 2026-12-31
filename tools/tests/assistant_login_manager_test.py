@@ -5,6 +5,7 @@ The variant without the marker shows the repeated failure it prevents.
 The guard and supervisor are stand-ins. As in checkpoint.rs, theirs spends the
 receipt at startup and restores it only after a clean end."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 import unittest
@@ -76,14 +77,14 @@ class ManagerTest(unittest.TestCase):
 
     def logins(self, *steps, variant="desktop"):
         result = subprocess.run(
-            ["bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
-             "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+            [os.environ["SOPHIA_XTASK"], "namespace", "--tmpfs", "/", "--map-root",
+             "--ro", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
              "--symlink", "usr/bin", "/bin", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/opt",
-             "--dir", "/sys/class/input", "--dir", "/control", "--ro-bind", self.root, "/stand-in",
-             "--ro-bind", self.root / "passwd", "/etc/passwd",
-             "--ro-bind", self.root / variant, "/manager",
-             "--clearenv", "--setenv", "PATH", "/usr/bin", "--setenv", "BASE", BASES[variant],
-             "sh", "-c", RUNNER, "sh", *steps],
+             "--dir", "/sys/class/input", "--dir", "/control", "--ro", self.root, "/stand-in",
+             "--ro", self.root / "passwd", "/etc/passwd",
+             "--ro", self.root / variant, "/manager",
+             "--chdir", "/", "--", "sh", "-c", RUNNER, "sh", *steps],
+            env={"PATH": "/usr/bin", "BASE": BASES[variant]},
             capture_output=True, text=True, timeout=20)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         return result.stdout.splitlines()

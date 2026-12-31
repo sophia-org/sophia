@@ -32,15 +32,9 @@ fn isolated_signer_executable() {
     let binary = std::env::var("SOPHIA_ASSISTANT_SIGNER_PEER").unwrap();
     let result = checkpoint_command_with_mounts(
         &format!("{module}::launcher_child"),
-        &[
-            "--ro-bind",
-            &binary,
-            isolated::BINARY,
-            "--setenv",
-            "TEST_SIGNER",
-            "1",
-        ],
+        &["--ro", &binary, isolated::BINARY],
     )
+    .env("TEST_SIGNER", "1")
     .output()
     .unwrap();
     assert!(

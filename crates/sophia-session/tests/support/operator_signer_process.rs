@@ -9,10 +9,10 @@ pub(super) const BINARY: &str = "/tmp/signer";
 
 pub(super) fn spawn(provision: bool, stdin: OwnedFd) -> std::process::Child {
     let module = module_path!().split_once("::").unwrap().1;
-    let mounts = [if provision { "--bind" } else { "--ro-bind" }, STORE, STORE];
+    let mounts = [if provision { "--rw" } else { "--ro" }, STORE, STORE];
     let mut cmd = if !provision && std::env::var_os("TEST_SIGNER").is_some() {
         let mut sandbox = checkpoint_sandbox("signer", &mounts);
-        sandbox.args(["--ro-bind", BINARY, BINARY, "--chdir", STORE, BINARY]);
+        sandbox.args(["--ro", BINARY, BINARY, "--chdir", STORE, "--", BINARY]);
         sandbox
     } else {
         checkpoint_command_with_mounts(&format!("{module}::signer_child"), &mounts)
@@ -28,13 +28,14 @@ pub(super) fn provision() -> [u8; 32] {
         .create(STORE)
         .unwrap();
     if std::env::var_os("TEST_SIGNER").is_some() {
-        let mut cmd = checkpoint_sandbox("signer", &["--bind", STORE, STORE]);
+        let mut cmd = checkpoint_sandbox("signer", &["--rw", STORE, STORE]);
         cmd.args([
-            "--ro-bind",
+            "--ro",
             BINARY,
             BINARY,
             "--chdir",
             STORE,
+            "--",
             BINARY,
             "--provision",
         ]);

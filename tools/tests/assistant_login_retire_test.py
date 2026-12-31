@@ -150,12 +150,12 @@ print("done" if done else "refused")
 class RetireTest(unittest.TestCase):
     def run_case(self, case, move=True):
         result = subprocess.run(
-            ["bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
-             "--perms", "0755", "--tmpfs", "/", "--ro-bind", "/usr", "/usr",
+            [os.environ["SOPHIA_XTASK"], "namespace", "--tmpfs", "/", "--map-root", "--ro", "/usr", "/usr",
              "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
-             "--dev", "/dev", "--proc", "/proc", "--perms", "0755", "--dir", "/opt",
-             "--ro-bind", LOGIN, "/login", "--clearenv", "--setenv", "PATH", "/usr/bin",
+             "--dev", "/dev", "--proc", "/proc", "--dir", "/opt",
+             "--ro", LOGIN, "/login", "--chdir", "/", "--",
              sys.executable, "-ISB", "-c", RUNNER, case, "move" if move else "check"],
+            env={"PATH": "/usr/bin"},
             capture_output=True, text=True, timeout=20)
         self.assertEqual((result.returncode, result.stderr), (0, ""), case)
         return result.stdout

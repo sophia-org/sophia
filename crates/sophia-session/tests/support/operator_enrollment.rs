@@ -49,7 +49,7 @@ fn launch(root: &Path) -> io::Result<(Launch, Console, serde_json::Value)> {
     let launch = enrollment::launch(root, &console, |keys| {
         let mut command = child(
             "signer_child",
-            &["--ro-bind", keys.to_str().unwrap(), "/tmp/key"],
+            &["--ro", keys.to_str().unwrap(), "/tmp/key"],
         );
         sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut command);
         Ok(command)

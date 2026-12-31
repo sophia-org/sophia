@@ -522,39 +522,25 @@ session {{ application-catalog "probe"; }}
     # Only the private user namespace owns uid 0. Nested role sandboxes
     # need SETFCAP to map that uid. No host devices, home, PAM or network.
     limit = max(25, 10 * bridge.grants + 10) if bridge else 25
+    store = ["--ro", "/nix/store", "/nix/store"] if os.path.isdir("/nix/store") else []
     cmd = [
-        "timeout", "-k", "3s", f"{limit}s", "bwrap", "--die-with-parent", "--new-session",
-        "--unshare-user", "--unshare-all",
-        "--uid", "0", "--gid", "0", "--cap-add", "CAP_SETFCAP",
-        "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/nix/store", "/nix/store",
-        "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
+        "timeout", "-k", "3s", f"{limit}s", host, "namespace", "--tmpfs", "/",
+        "--ro", "/usr", "/usr", *store,
+        "--ro", "/etc/ld.so.cache", "/etc/ld.so.cache",
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         "--symlink", "usr/bin", "/bin", "--dev", "/dev", "--proc", "/proc",
         "--tmpfs", "/tmp", *custody, "--tmpfs", "/helper", "--tmpfs", "/etc/pam.d",
-        "--ro-bind", probe, "/probe", "--ro-bind", host, "/build/trial",
-        "--ro-bind", agent, "/build/operator-agent",
-        "--ro-bind", args.wm, "/build/wm",
+        "--ro", probe, "/probe", "--ro", host, "/build/trial",
+        "--ro", agent, "/build/operator-agent",
+        "--ro", args.wm, "/build/wm",
         # The X witness reads the expected stop from its own name.
-        "--ro-bind", workload, "/build/native-peer" if native else
+        "--ro", workload, "/build/native-peer" if native else
         ("/windows-input" if keys else "/windows-edit" if args.edit else
          f"/windows-{args.stop_during}" if args.stop_during else "/windows"),
-        "--ro-bind", build / "sophia", "/build/sophia",
-        "--ro-bind", build / "sophia-factotum", "/build/sophia-factotum",
-        "--ro-bind", build / "sophia-factotum-pam", "/build/pam",
-        "--chdir", "/tmp", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
-        "--setenv", "LANG", "C.UTF-8", "--setenv", "USER", "trial",
-        "--setenv", "SOPHIA_TRIAL_ACTIONS", json.dumps(args.action),
-        "--setenv", "TRIAL_EXPIRES", str(expires),
-        "--setenv", "BRIDGE_CLIENT", "1" if client else "",
-        "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
-        "--setenv", "SOPHIA_TRIAL_TWO_AGENTS", "1" if args.two_agents else "0",
-        "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",
-        "--setenv", "SOPHIA_TRIAL_STOP_DURING", args.stop_during or "",
-        "--setenv", "SOPHIA_TRIAL_EXPIRE", "1" if args.expire else "0",
-        "--setenv", "SOPHIA_TRIAL_DISPLAY_LOSS", args.display_loss or "",
-        "--setenv", "SOPHIA_TRIAL_TOGGLE", toggle or "",
-        "--setenv", "SOPHIA_TRIAL_CLIPBOARD", clipboard or "",
-        "--setenv", "SOPHIA_TRIAL_EDIT", "1" if args.edit else "",
+        "--ro", build / "sophia", "/build/sophia",
+        "--ro", build / "sophia-factotum", "/build/sophia-factotum",
+        "--ro", build / "sophia-factotum-pam", "/build/pam",
+        "--map-root", "--chdir", "/tmp", "--",
         "/bin/bash", "-ec", """
 umask 077
 export XDG_RUNTIME_DIR=/tmp/runtime HOME=/tmp/home XDG_CONFIG_HOME=/tmp/config
@@ -564,18 +550,35 @@ printf 'auth required pam_deny.so\naccount required pam_deny.so\n' >/etc/pam.d/s
 exec /build/trial launch
 """,
     ]
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "USER": "trial",
+        "SOPHIA_TRIAL_ACTIONS": json.dumps(args.action),
+        "TRIAL_EXPIRES": str(expires),
+        "BRIDGE_CLIENT": "1" if client else "",
+        "SOPHIA_TRIAL_RESTART": "1" if args.restart else "0",
+        "SOPHIA_TRIAL_TWO_AGENTS": "1" if args.two_agents else "0",
+        "SOPHIA_TRIAL_DISCONNECT": "1" if args.disconnect else "0",
+        "SOPHIA_TRIAL_STOP_DURING": args.stop_during or "",
+        "SOPHIA_TRIAL_EXPIRE": "1" if args.expire else "0",
+        "SOPHIA_TRIAL_DISPLAY_LOSS": args.display_loss or "",
+        "SOPHIA_TRIAL_TOGGLE": toggle or "",
+        "SOPHIA_TRIAL_CLIPBOARD": clipboard or "",
+        "SOPHIA_TRIAL_EDIT": "1" if args.edit else "",
+    }
     if bridge:
-        bridge.configure(cmd, probe)
+        bridge.configure(cmd, env, probe)
     if args.ssh_relay:
         # The SSH client and the remote PAM helper each resolve their own uid 0.
         (probe / "passwd").write_text("trial:x:0:0::/tmp:/bin/false\n")
         if remote:
             print("Disposable SSH desktop with simulated lock and PAM verdict |", DESKTOP_WARNING, flush=True)
             pos = cmd.index("--chdir")
-            cmd[pos:pos] = ["--ro-bind", remote_policy(probe), "/etc/pam.d/sophia-remote",
-                            "--ro-bind", probe / "passwd", "/etc/passwd"]
+            cmd[pos:pos] = ["--ro", remote_policy(probe), "/etc/pam.d/sophia-remote",
+                            "--ro", probe / "passwd", "/etc/passwd"]
         pos = cmd.index("--chdir")
-        cmd[pos:pos] = ["--ro-bind", args.ssh_relay, "/build/ssh-relay"]
+        cmd[pos:pos] = ["--ro", args.ssh_relay, "/build/ssh-relay"]
     for peer, target in ((args.command_peer, "command-peer"), (args.observe_peer, "observe-peer"),
                          (args.window_peer, "window-peer"), (args.frame_peer, "frame-peer"),
                          (args.desktop_peer, "desktop-peer"), (args.launch_peer, "launch-peer"),
@@ -584,11 +587,11 @@ exec /build/trial launch
         if peer:
             # Only the agent passes the authorized streams to the SDK peer.
             pos = cmd.index("--chdir")
-            cmd[pos:pos] = ["--ro-bind", peer, f"/build/{target}"]
+            cmd[pos:pos] = ["--ro", peer, f"/build/{target}"]
     if launch:
         # Session starts the registered proof itself, under the launch grant.
         pos = cmd.index("--chdir")
-        cmd[pos:pos] = ["--ro-bind", proof, "/launch-proof"]
+        cmd[pos:pos] = ["--ro", proof, "/launch-proof"]
     # Only the inherited, private test barrier can request an acknowledgement.
     # Application output never drives the owner console.
     stops = 1
@@ -596,7 +599,7 @@ exec /build/trial launch
     with owner, child, tempfile.TemporaryFile() as output:
         if bridge:
             bridge.log = output
-        with subprocess.Popen(cmd, stdin=child, stdout=output, stderr=subprocess.STDOUT) as process:
+        with subprocess.Popen(cmd, env=env, stdin=child, stdout=output, stderr=subprocess.STDOUT) as process:
             child.close()
             owner.settimeout(12)
             try:

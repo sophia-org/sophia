@@ -556,7 +556,8 @@ These checks catch launcher mistakes. The launcher supplies isolation.
 Keep the [test signer](../crates/sophia-session/examples/operator_agent.rs)
 and its public fixture seed out of personal installations.
 
-Both modes need Linux with bubblewrap and nested user namespaces.
+Both modes need Linux with nested user namespaces. The trial binary
+builds its private namespaces itself, as `sophia-operator-trial namespace`.
 The launcher creates a
 six-second Session with private filesystems, no host input devices,
 no network, XTEST disabled and both host listeners disabled. The
@@ -1760,7 +1761,8 @@ cargo build --offline --locked -p sophia-cli -p sophia-factotum -p sophia-factot
 python3 -IS tools/assistant_login/package.py "$kit" --wm "$wm" --profile "$profile" \
   --core "$core" --greetd "$daemon" --desktop-entry "$SOPHIA_DESKTOP_ENTRY" \
   --command focus-column-prev --inspection --while-unlocked --focus-agent --attended-check
-python3 -IS tools/assistant_login/check.py "$kit/login.zip"
+cargo build --offline --locked -p xtask
+SOPHIA_XTASK="$CARGO_TARGET_DIR/debug/xtask" python3 -IS tools/assistant_login/check.py "$kit/login.zip"
 python3 -IS tools/tests/assistant_login_guide_test.py
 ```
 
@@ -2421,7 +2423,7 @@ this path. Two current agents cannot share one launch policy tuple.
 This restriction alone cannot establish signer isolation.
 
 The [protected agent test](../crates/sophia-session/tests/support/operator_signer.rs)
-runs the same executable in two Bubblewrap domains. Each generates a
+runs the same executable in two private namespaces. Each generates a
 test key, reconstructs its fixed scope and signs only enrollment
 and admission. Session checks the private rendezvous peer against the
 supervised process and binds approval to that launch. The fixture
@@ -2659,7 +2661,7 @@ and thread throughout. Keep the release and its libraries immutable.
 1. After authentication and registration, open the protected files,
    directories and owner keyboard. Call `AssistantSupervisor::start`
    with the canonical signer executable and its dedicated root-owned
-   0700 store. Do this while Bubblewrap can still resolve the directory.
+   0700 store. The namespace mounts the open directory, not its path.
    The child gets the store read-only at `/key`, the signer, host
    `/usr/lib`, loader cache and a private control socket. It gets
    separate namespaces, no capabilities and no session environment.
@@ -2899,7 +2901,11 @@ cargo-slot greetd bash -ec '
     cargo-slot sophia python3 -IS tools/assistant_login/package.py "$1" \
         --greetd "$daemon" --wm "$2" --profile "$3" --command "$4"
 ' _ "$kit" "$wm" "$profile" "$action"
-python3 -IS tools/assistant_login/check.py "$kit/login.zip"
+cargo-slot sophia bash -ec '
+    cargo build --offline --locked -p xtask
+    SOPHIA_XTASK="$CARGO_TARGET_DIR/debug/xtask" \
+        python3 -IS tools/assistant_login/check.py "$1/login.zip"
+' _ "$kit"
 ```
 
 Use an uncontended greetd slot for the build and packaging. Verify both
@@ -2940,7 +2946,8 @@ cargo build --offline --locked -p sophia-cli --features sophia-cli/native-sessio
   -p sophia-factotum -p sophia-factotum-pam
 python3 -IS tools/assistant_login/package.py "$kit" --wm "$wm" \
   --profile "$profile" --command "$action"
-python3 -IS tools/assistant_login/check.py "$kit/login.zip"
+cargo build --offline --locked -p xtask
+SOPHIA_XTASK="$CARGO_TARGET_DIR/debug/xtask" python3 -IS tools/assistant_login/check.py "$kit/login.zip"
 ```
 
 The [package builder](../tools/assistant_login/package.py) needs a new
@@ -3110,7 +3117,7 @@ assigns it number 2. Require equality with the protected registration
 on every start. The number alone conveys no rights.
 
 Session starts the program as a supervised namespace client in its
-own domain with Session's configured Bubblewrap. The requester connects to
+own Linux namespaces. The requester connects to
 `/run/sophia-assistant/owner` over a private Unix stream. Session
 checks the peer UID and supervised PID and removes the rendezvous.
 The requester receives neither the signing key nor a control socket.

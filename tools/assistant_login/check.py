@@ -156,13 +156,13 @@ if __name__ == "__main__":
             wm = spec["wm"]
             assert kit.read("install.py") == Path(__file__).with_name("install.py").read_bytes()
         os.umask(0o022)
-        subprocess.run(["/usr/bin/bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
-                        "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
+        subprocess.run([os.environ["SOPHIA_XTASK"], "namespace", "--tmpfs", "/", "--map-root",
+                        "--ro", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
                         "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
-                        "--ro-bind", "/etc/passwd", "/etc/passwd", "--ro-bind", "/etc/group", "/etc/group",
+                        "--ro", "/etc/passwd", "/etc/passwd", "--ro", "/etc/group", "/etc/group",
                         "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/opt",
-                        "--dir", "/etc/sv", "--dir", "/var/service", "--ro-bind", wm, "/policy",
-                        *(["--ro-bind", spec["agent"], "/agent"] if "agent" in spec else []),
-                        "--ro-bind", package, "/kit", "--ro-bind", __file__, "/check.py",
-                        "--ro-bind", Path(__file__).with_name("install.py"), "/install.py", "--clearenv",
-                        "/usr/bin/python3", "-IS", "/check.py"], check=True)
+                        "--dir", "/etc/sv", "--dir", "/var/service", "--ro", wm, "/policy",
+                        *(["--ro", spec["agent"], "/agent"] if "agent" in spec else []),
+                        "--ro", package, "/kit", "--ro", __file__, "/check.py",
+                        "--ro", Path(__file__).with_name("install.py"), "/install.py", "--chdir", "/",
+                        "--", "/usr/bin/python3", "-IS", "/check.py"], env={}, check=True)

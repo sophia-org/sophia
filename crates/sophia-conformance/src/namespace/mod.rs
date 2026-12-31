@@ -8,7 +8,8 @@
 //!
 //! The command runs twice. The first run replaces itself with a monitor whose
 //! child is the second run: process 1 of new namespaces, with `CAP_SYS_ADMIN`
-//! there and nothing else. That one builds the root, drops the capability,
+//! there and, only when the caller already is uid 0, `CAP_SETFCAP` to map uid 0
+//! once more. That one builds the root, drops what the program was not given,
 //! starts the program and collects orphans until the program ends.
 //!
 //! The environment and descriptors pass through unchanged, so the caller
