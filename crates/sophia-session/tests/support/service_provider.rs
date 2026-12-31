@@ -87,12 +87,31 @@ fn running(provider: &ServiceProvider) -> bool {
 
 #[test]
 fn four_failed_launches_wait_longer_each_time_and_then_stop() {
-    let mut fixture = Fixture::new("retry", "/usr/bin/false");
+    check_retry_schedule(Fixture::new("retry", "/usr/bin/false"));
+}
+
+#[cfg(feature = "experimental-linux-services")]
+#[test]
+fn a_missing_native_image_keeps_the_private_transport_through_all_three_retries() {
+    let fixture = Fixture::with_launcher(
+        "native-missing-image",
+        "/missing/sophia-system",
+        ServiceName::System,
+        &Launcher::Native,
+    );
+    assert!(!fixture.provider.transport.named());
+    check_retry_schedule(fixture);
+}
+
+fn check_retry_schedule(mut fixture: Fixture) {
+    let named = fixture.provider.transport.named();
     for seconds in [1, 5, 30] {
         fixture.until("launched", |p| {
             !matches!(p.state, State::Due(_) | State::Stopped)
         });
         let delay = fixture.delay();
+        assert_eq!(fixture.provider.transport.named(), named);
+        assert!(fixture.provider.service.state().system.demand().is_none());
         let expected = Duration::from_secs(seconds);
         assert!(
             delay <= expected && delay > expected - Duration::from_millis(500),
@@ -108,6 +127,7 @@ fn four_failed_launches_wait_longer_each_time_and_then_stop() {
     for _ in 0..5 {
         fixture.turn();
         assert!(matches!(fixture.provider.state, State::Stopped));
+        assert_eq!(fixture.provider.transport.named(), named);
     }
 }
 

@@ -90,6 +90,23 @@ fn system_locks_restarts_and_withdraws_before_logout() {
 
 #[test]
 #[ignore = "requires the comparison host and SOPHIA_TEST_PROVIDERS"]
+fn a_wider_environment_prevents_an_otherwise_working_provider_from_starting() {
+    // Establish that this exact image can sign in before testing refusal.
+    let system = || fixture(ServiceName::System, &Launcher::Native);
+    let mut control = system();
+    control.until("system sign-in", |p| {
+        p.service.state().system.demand().is_some()
+    });
+    live(&control);
+    drop(control);
+
+    let mut wider = system();
+    wider.provider.spec = wider.provider.spec.clone().env("EXTRA", "refuse");
+    check_retry_schedule(wider);
+}
+
+#[test]
+#[ignore = "requires the comparison host and SOPHIA_TEST_PROVIDERS"]
 fn network_answers_with_the_host_route_socket() {
     compare(ServiceName::Network, |mut f| {
         let host = f.provider.service.clone();

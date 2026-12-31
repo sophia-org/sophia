@@ -113,6 +113,32 @@ fn four_native_providers_share_lock_and_keep_separate_authority() {
     }
     providers.set_locked(false, Instant::now());
     assert_eq!(collect(&mut providers, &mut auth), first);
+
+    // Restart Network without disturbing the other three launches.
+    let network = providers
+        .providers
+        .iter_mut()
+        .find(|p| p.name == ServiceName::Network)
+        .unwrap();
+    let State::Running { child, .. } = &mut network.state else {
+        panic!("network provider not running");
+    };
+    child.supervisor.request_termination().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while host.state().demand(ServiceId::Network).is_some() {
+        assert!(Instant::now() < deadline, "network grant still active");
+        auth.tick();
+        providers.poll(Instant::now(), &mut auth.coordinator, wake.notifier());
+    }
+    assert_eq!(host.state().network.current().1, Waiting);
+    let replacement = collect(&mut providers, &mut auth);
+    for (generation, name) in first {
+        if name == ServiceName::Network {
+            assert!(!replacement.contains_key(&generation));
+        } else {
+            assert_eq!(replacement.get(&generation), Some(&name));
+        }
+    }
     drop(providers);
     for id in names.map(service_id) {
         assert!(host.state().demand(id).is_none());
