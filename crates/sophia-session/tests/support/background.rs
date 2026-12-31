@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use sophia_config::Rgb8;
 use sophia_protocol::Size;
@@ -175,7 +177,7 @@ fn failed_reread_keeps_good_pixels_and_a_different_profile_setting_uses_its_fill
     let reload = Selection { profile: 2, ..BASE };
     owner.reconcile(&mut runtime, reload, &[A], |_| Some(&setting));
     assert!(!owner.outputs[&A.id].pending);
-    owner.refresh();
+    owner.reload(DesktopProfileReloadOutcome::Unchanged);
     owner.reconcile(&mut runtime, reload, &[A], |_| Some(&setting));
     assert!(owner.outputs[&A.id].pending);
     drain(&mut owner, &mut runtime, &wake);
@@ -222,7 +224,7 @@ fn a_third_generation_waits_for_retirement_then_loads_the_latest_file() {
     let retained = owner.outputs[&A.id].visible().clone();
     for red in [12, 13, 14] {
         folder.setting(A, red);
-        owner.refresh();
+        owner.reload(DesktopProfileReloadOutcome::Unchanged);
         owner.reconcile(&mut runtime, BASE, &[A], |_| Some(&setting));
         drain(&mut owner, &mut runtime, &wake);
         assert_eq!(owner.outputs[&A.id].pending, red != 12);
@@ -272,7 +274,7 @@ fn a_4k_reload_shows_the_fill_until_the_previous_scanout_releases_its_image() {
     drain(&mut owner, &mut runtime, &wake);
     let old = owner.outputs[&A.id].installed.clone().unwrap();
     assert_eq!(owner.files.used(), 33_177_600);
-    owner.refresh();
+    owner.reload(DesktopProfileReloadOutcome::Unchanged);
     owner.reconcile(&mut runtime, BASE, &[output], |_| Some(&setting));
     drain(&mut owner, &mut runtime, &wake);
     assert!(owner.outputs[&A.id].pending);
@@ -348,4 +350,105 @@ fn an_image_too_large_for_an_empty_account_stops_at_its_color() {
     assert!(owner.reading.is_none());
     assert_eq!(owner.budget.used(), 4);
     assert_eq!(owner.outputs[&A.id].visible().bytes(), &[10, 9, 8, 255]);
+}
+
+#[test]
+fn accepted_reloads_reread_a_replaced_file_even_with_another_profile_edit() {
+    use DesktopProfileReloadOutcome::{Applied, Declined, Deferred, RestartRequired, Unchanged};
+    let mut runtime = LiveProductionVisualRuntime::new(&[A], None).unwrap();
+    let mut owner = Backgrounds::new();
+    let folder = Folder::new();
+    let setting = folder.setting(A, 17);
+    let wake = Wake::new().unwrap();
+    owner.reconcile(&mut runtime, BASE, &[A], |_| Some(&setting));
+    drain(&mut owner, &mut runtime, &wake);
+    let mut state = BASE;
+    for (outcome, red) in [
+        (Declined, 18),
+        (Deferred, 19),
+        (Applied, 20),
+        (RestartRequired, 21),
+        (Unchanged, 22),
+    ] {
+        folder.setting(A, red);
+        owner.reload(outcome);
+        if outcome == Applied {
+            state.profile += 1;
+        }
+        if owner.selection != Some(state) {
+            owner.reconcile(&mut runtime, state, &[A], |_| Some(&setting));
+        }
+        drain(&mut owner, &mut runtime, &wake);
+        let wanted = if matches!(outcome, Declined | Deferred) {
+            17
+        } else {
+            red
+        };
+        assert_eq!(
+            owner.outputs[&A.id].visible().bytes()[2],
+            wanted,
+            "{outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn a_neighbor_returning_its_image_budget_makes_a_previously_refused_image_fit() {
+    use std::io::Write;
+    let large = HeadlessOutput {
+        size: Size {
+            width: 3840,
+            height: 2160,
+        },
+        ..A
+    };
+    let small = HeadlessOutput {
+        size: Size {
+            width: 2560,
+            height: 1440,
+        },
+        ..B
+    };
+    let outputs = [large, small];
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let mut owner = Backgrounds::new();
+    let folder = Folder::new();
+    let file_for = |output: HeadlessOutput| {
+        let path = folder.0.join(format!("{}.ppm", output.id.raw()));
+        let Size { width, height } = output.size;
+        let mut f = fs::File::create(&path).unwrap();
+        let header = format!("P6\n{width} {height}\n255\n");
+        f.write_all(header.as_bytes()).unwrap();
+        f.set_len(header.len() as u64 + (width * height * 3) as u64)
+            .unwrap();
+        DesktopWallpaper {
+            connector: None,
+            color: Rgb8 {
+                red: 1,
+                green: 2,
+                blue: 3,
+            },
+            image: Some(path),
+        }
+    };
+    let mut first = file_for(large);
+    let second = file_for(small);
+    let wake = Wake::new().unwrap();
+    owner.reconcile(&mut runtime, BASE, &outputs, |id| {
+        Some(if id == A.id { &first } else { &second })
+    });
+    drain(&mut owner, &mut runtime, &wake);
+    assert!(owner.outputs[&A.id].installed.is_some());
+    assert!(owner.outputs[&B.id].installed.is_none());
+    assert!(!owner.outputs[&B.id].pending);
+    first.image = None;
+    owner.reconcile(
+        &mut runtime,
+        Selection { profile: 2, ..BASE },
+        &outputs,
+        |id| Some(if id == A.id { &first } else { &second }),
+    );
+    drain(&mut owner, &mut runtime, &wake);
+    assert_eq!(owner.outputs[&B.id].visible().size(), small.size);
+    assert_eq!(owner.files.used(), 14_745_600);
 }

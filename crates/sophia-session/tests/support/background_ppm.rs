@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use sophia_engine::{BackgroundPixels, CompositorRgb8};
 use sophia_protocol::Size;

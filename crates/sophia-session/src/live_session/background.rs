@@ -2,7 +2,7 @@
 //! profile or topology. A worker reads one selected image at a time.
 mod ppm;
 
-use super::{LiveOutputTopologyOwner, PersistentXtermSessionConfig};
+use super::{DesktopProfileReloadOutcome, LiveOutputTopologyOwner, PersistentXtermSessionConfig};
 use sophia_backend_live::{
     LiveBackgroundImage, LiveBackgroundTarget, LiveProductionNativeScanout,
     LiveProductionVisualRuntime,
@@ -79,8 +79,15 @@ impl Backgrounds {
     }
 
     /// An explicit reload also refreshes a file replaced at the same path.
-    pub(super) fn refresh(&mut self) {
-        self.selection = None;
+    pub(super) fn reload(&mut self, outcome: DesktopProfileReloadOutcome) {
+        if matches!(
+            outcome,
+            DesktopProfileReloadOutcome::Unchanged
+                | DesktopProfileReloadOutcome::Applied
+                | DesktopProfileReloadOutcome::RestartRequired
+        ) {
+            self.selection = None;
+        }
     }
 
     /// Called before first paint and after stable owner turns. Do no device
@@ -155,7 +162,10 @@ impl Backgrounds {
             let next = if let Some(mut old) =
                 old.filter(|old| old.target.output() == target.output() && old.setting == *setting)
             {
-                old.pending |= (refresh_files && setting.image.is_some())
+                // A different output may have released enough room for an
+                // image previously refused by the shared budget.
+                old.pending |= ((refresh_files || old.installed.is_none())
+                    && setting.image.is_some())
                     || self
                         .reading
                         .as_ref()
@@ -371,6 +381,5 @@ fn choose<'a>(
         .or_else(|| settings.iter().find(|item| item.connector.is_none()))
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/background.rs"]
 mod tests;

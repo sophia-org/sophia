@@ -152,6 +152,5 @@ fn byte(bytes: &[u8], at: usize) -> Result<u8, &'static str> {
     })
 }
 
-#[cfg(test)]
 #[path = "../../../tests/support/background_ppm.rs"]
 mod tests;
