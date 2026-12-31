@@ -88,17 +88,20 @@ candidate "PointerAck" kind=283
 // state 1 Over: every identity field nonzero, reason=0. state 2 None: the
 // fields from output_id to action_id are all zero and reason says why.
 // sequence counts PointerHover records from 1, in the order sent.
-// Accounting, with "outstanding" meaning sent and not yet acknowledged:
-//   an ordinary change is sent only when none is outstanding; a newer value
-//     replaces the one waiting in Session;
-//   a required one, which makes the client's state current before a
-//     PointerPress, a PointerSteps or an Action of kind 1 or 4 that follows
-//     no press, is sent when at most one is outstanding;
-//   an end (state 2, reason 2 to 8) is reserved when a state 1 record is sent
-//     and is always sent.
-// So at most three are outstanding, and whenever a target was named its end
-// can follow. A repaint that keeps the target's id, generation and bounds
-// sends none.
+// The client's hover state is the last PointerHover it received and nothing
+// else. With "outstanding" meaning sent and not yet acknowledged:
+//   over after motion or a presented change is sent only when none is
+//     outstanding; a newer value replaces the one waiting in Session;
+//   over required before a PointerPress, a PointerSteps, an Action of kind 4
+//     or an Action of kind 1 with no press is sent when at most one is
+//     outstanding, else the input is refused before admission;
+//   a press on a HOVER target is admitted only when at most two are
+//     outstanding after that;
+//   over required before the PointerPressEnd of a release inside is sent
+//     from a place reserved at admission;
+//   none is always sent when the last one sent said over.
+// So at most five are outstanding. A repaint that keeps the target's id,
+// generation and bounds sends none.
 body "PointerHover" size=128 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
@@ -143,8 +146,9 @@ body "PointerPress" size=128 {
 }
 
 // outcome 1 released inside the target, 2 released outside it, 3 cancelled.
-// This record also sets the client's hover state: the pressed target after
-// outcome 1 if it has HOVER, none otherwise.
+// It does not change the client's hover state. Before outcome 1 on a HOVER
+// target Session sends the PointerHover that names it, if the last one sent
+// does not.
 // reason is 0 unless outcome=3. No acknowledgement. After outcome 1 on a
 // target that is not a drag target, one Action of kind 1 follows, and its
 // acknowledgement deadline starts at this record.
