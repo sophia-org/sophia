@@ -109,6 +109,7 @@ fn a_whole_commit_of_128_targets_reaches_the_store_at_20_alone() {
         files20
             .with_frame_commit(|input| {
                 let input = input.take().unwrap();
+                assert_eq!(input.target_flags, vec![0; count as usize]);
                 seen = Some((
                     input
                         .scene
@@ -127,6 +128,26 @@ fn a_whole_commit_of_128_targets_reaches_the_store_at_20_alone() {
         assert_eq!(large, Ok(()));
         // The connection's own limit decides, not the revision's ceiling.
         assert_eq!(small.is_ok(), count <= 64);
+    }
+    // Flags wait with their rows when the commit is deferred.
+    let bytes = commit(&granted, 2, 0);
+    let (Some(Inbound::FlaggedCommit(record, _)), _) =
+        files20.decode(&bytes, ShellFileKind::FrameCommit).unwrap()
+    else {
+        panic!("no flagged commit");
+    };
+    files20
+        .inbound
+        .push_back(Inbound::FlaggedCommit(record, vec![1, 2]));
+    for turn in 0..2 {
+        files20
+            .with_frame_commit(|input| {
+                let waiting = input.as_ref().unwrap();
+                assert_eq!(waiting.scene.targets.len(), 2, "turn {turn}");
+                assert_eq!(waiting.target_flags, [1, 2], "turn {turn}");
+                Ok(crate::ContentFrameAdmission::Deferred)
+            })
+            .unwrap();
     }
     // No permission is granted, so no flag may pass, even among plain rows.
     granted.hover_granted = true;

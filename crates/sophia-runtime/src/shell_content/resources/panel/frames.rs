@@ -157,7 +157,7 @@ impl<I: Input> PanelFrameLane<I> {
                     resources.panel_pair = Some(id.clone());
                     self.pair = Some(id.clone());
                 }
-                candidates.install_frame_scene(commit.scene);
+                candidates.install_frame_scene(commit.scene, commit.target_flags);
                 self.pending = Some((candidates.frame_copy_binding(key.output), job));
             }
         }

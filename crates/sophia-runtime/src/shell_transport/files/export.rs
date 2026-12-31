@@ -189,6 +189,9 @@ pub(in crate::shell_transport) use super::super::wire::{
 pub(in crate::shell_transport) enum Inbound {
     #[cfg(feature = "experimental-native-frame-transaction")]
     Frame(Box<ShellFrameRecord>),
+    /// A revision 20 commit, with one flags word for each of its targets.
+    #[cfg(feature = "experimental-target-pointer")]
+    FlaggedCommit(Box<ShellFrameRecord>, Vec<u32>),
     Negotiate(ShellV1ClientHello),
     ImageBegin(ShellImageMetadata),
     Content(TransactionId, Box<ShellContentRecord>),

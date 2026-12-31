@@ -1,22 +1,35 @@
 use super::*;
 
+#[cfg(feature = "experimental-native-frame-transaction")]
+impl Inbound {
+    pub(super) fn is_frame(&self) -> bool {
+        match self {
+            Self::Frame(_) => true,
+            #[cfg(feature = "experimental-target-pointer")]
+            Self::FlaggedCommit(..) => true,
+            _ => false,
+        }
+    }
+}
+
 impl ShellFiles {
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub(in crate::shell_transport) fn peek_frame_request(&self) -> Option<&ShellFrameRecord> {
         self.inbound.iter().find_map(|item| match item {
             Inbound::Frame(record) => Some(record.as_ref()),
+            #[cfg(feature = "experimental-target-pointer")]
+            Inbound::FlaggedCommit(record, _) => Some(record.as_ref()),
             _ => None,
         })
     }
 
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub(in crate::shell_transport) fn take_frame_request(&mut self) -> Option<ShellFrameRecord> {
-        let at = self
-            .inbound
-            .iter()
-            .position(|item| matches!(item, Inbound::Frame(_)))?;
+        let at = self.inbound.iter().position(Inbound::is_frame)?;
         match self.inbound.remove(at) {
             Some(Inbound::Frame(record)) => Some(*record),
+            #[cfg(feature = "experimental-target-pointer")]
+            Some(Inbound::FlaggedCommit(record, _)) => Some(*record),
             _ => unreachable!("selected the first SFT request"),
         }
     }
@@ -176,10 +189,14 @@ impl ShellFiles {
             return Err(Errno::EACCES);
         }
         let limits = self.content_limits.as_ref().ok_or(Errno::EACCES)?;
-        let commit = crate::panel_r20::decode_commit(limits, bytes).ok_or(Errno::EINVAL)?;
+        let (commit, flags) =
+            crate::panel_r20::decode_commit(limits, bytes).ok_or(Errno::EINVAL)?;
         if commit.image.is_some() {
             return Err(Errno::EACCES);
         }
-        Ok(Inbound::Frame(Box::new(ShellFrameRecord::Commit(commit))))
+        Ok(Inbound::FlaggedCommit(
+            Box::new(ShellFrameRecord::Commit(commit)),
+            flags,
+        ))
     }
 }

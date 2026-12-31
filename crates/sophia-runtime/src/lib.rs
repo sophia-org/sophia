@@ -51,6 +51,7 @@ mod output_file_transport;
 ))]
 pub mod owned_ring_protocol;
 mod panel_r20;
+pub use panel_r20::content_target_flags;
 #[cfg(target_os = "linux")]
 pub mod passphrase;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

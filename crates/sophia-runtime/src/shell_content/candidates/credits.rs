@@ -359,6 +359,7 @@ impl ContentCandidateStore {
                 surfaces: Vec::new(),
                 placements: Vec::new(),
                 targets: Vec::new(),
+                target_flags: Vec::new(),
             },
         );
         Ok(())
