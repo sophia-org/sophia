@@ -871,22 +871,28 @@ fn private_input() -> TrialResult<UnixStream> {
 /// Only the dedicated test binary calls this entry. The normal Session
 /// entry cannot install an operator host.
 pub fn run_operator_trial() -> TrialResult {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if matches!(args.as_slice(), [verb] if verb == "signer") {
+        // Its namespace has no /proc. It is the first process there, in its key store.
+        require(
+            rustix::process::geteuid().as_raw() == 0
+                && rustix::process::getpid().is_init()
+                && std::env::current_dir()? == std::path::Path::new("/key")
+                && enrollment::run(&args)?,
+            "expected a signer namespace",
+        )?;
+        return Ok(());
+    }
     // Both sandbox layers map exactly one uid. Refuse initial-namespace root.
     let map = std::fs::read_to_string("/proc/self/uid_map")?;
     let ids: Vec<_> = map.split_whitespace().collect();
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
     if matches!(args.as_slice(), [verb] if verb == "attended-seat") {
         return seat_check::run(private_input()?);
     }
-    let cwd = if matches!(args.as_slice(), [verb] if verb == "signer") {
-        "/key"
-    } else {
-        "/tmp"
-    };
     require(
         rustix::process::geteuid().as_raw() == 0
             && matches!(ids.as_slice(), ["0", _, "1"])
-            && std::env::current_dir()? == std::path::Path::new(cwd),
+            && std::env::current_dir()? == std::path::Path::new("/tmp"),
         "expected disposable launcher namespace",
     )?;
     if enrollment::run(&args)? {
