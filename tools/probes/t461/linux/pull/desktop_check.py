@@ -246,11 +246,12 @@ def verify(folder, mode):
 
 
 def guest_health(log):
-    # libinput calls a slow keyboard dispatch a "client bug". Record the
-    # delay and still reject any other fault, even on the same line.
+    # libinput calls a slow keyboard dispatch a "client bug".
+    # The console can interleave the libinput prefix with another process.
+    # Reject other faults even if they share the line with the warning.
     fault = re.compile("Kernel panic|init failed|panicked|BUG:|Oops:|out of memory", re.I)
     delayed = re.compile(
-        r"libinput error: event[0-9]+  - QEMU Virtio Keyboard: client bug: "
+        r"(?:libinput error: )?event[0-9]+  - QEMU Virtio Keyboard: client bug: "
         r"event processing lagging behind by [0-9]+ms, your system is too slow"
     )
     for line in log.splitlines():

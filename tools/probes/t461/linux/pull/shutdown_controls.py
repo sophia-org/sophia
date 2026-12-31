@@ -45,18 +45,19 @@ reject("duplicate stop", stop + "\n" + good)
 
 delay = ("libinput error: event1  - QEMU Virtio Keyboard: client bug: "
          "event processing lagging behind by 39ms, your system is too slow")
-report = StringIO()
-with redirect_stdout(report):
-    guest_health(good + delay + "\n")
-require(report.getvalue() == "input latency observation " + delay + "\n", "lost delay")
-for fault in ["Kernel panic", "init failed", "panicked", "BUG:", "Oops:", "out of memory"]:
-    for log in [delay + "\n" + fault, fault + "\n" + delay, delay + " " + fault,
-                fault + " " + delay, delay.replace("39ms", fault)]:
-        with redirect_stdout(StringIO()):
-            try:
-                guest_health(log)
-            except ValueError as error:
-                require(str(error) == "guest fault", "unexpected refusal")
-            else:
-                raise AssertionError(log)
-print("Recorded keyboard delay and rejected all 30 adjacent or interleaved faults")
+for delay in (delay, delay.removeprefix("libinput error: ")):
+    report = StringIO()
+    with redirect_stdout(report):
+        guest_health(good + delay + "\n")
+    require(report.getvalue() == "input latency observation " + delay + "\n", "lost delay")
+    for fault in ["Kernel panic", "init failed", "panicked", "BUG:", "Oops:", "out of memory"]:
+        for log in [delay + "\n" + fault, fault + "\n" + delay, delay + " " + fault,
+                    fault + " " + delay, delay.replace("39ms", fault)]:
+            with redirect_stdout(StringIO()):
+                try:
+                    guest_health(log)
+                except ValueError as error:
+                    require(str(error) == "guest fault", "unexpected refusal")
+                else:
+                    raise AssertionError(log)
+print("Recorded keyboard delay and rejected all 60 adjacent or interleaved faults")
