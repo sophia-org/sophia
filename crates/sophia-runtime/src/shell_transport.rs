@@ -551,6 +551,8 @@ impl ShellComponentTransport {
         if closed {
             self.peer_closed = true;
         }
+        #[cfg(feature = "experimental-target-pointer")]
+        self.apply_pointer_acks()?;
         Ok(())
     }
 

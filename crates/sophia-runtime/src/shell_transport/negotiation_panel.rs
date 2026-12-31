@@ -27,6 +27,8 @@ const LAUNCHER: u64 = sophia_protocol::SOPHIA_SHELL_CAPABILITY_APPLICATION_CATAL
 pub(super) const LAUNCHER_PULL: u64 = LAUNCHER | (1 << 28);
 const PULL_RETAINED: u64 = PULL | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
 pub(super) const PAIRED_BAR: u64 = PULL_RETAINED | (1 << 29);
+/// `TARGET_POINTER` of draft revision 20.
+const POINTER: u64 = 1 << 30;
 
 /// Draft revision 20 of the paired bar. Without an extension its mask is the
 /// one of revision 19.
@@ -40,13 +42,19 @@ pub(super) const R20_REVISION: u16 = 20;
 ))]
 const IMPLEMENTED: u64 = 0;
 
+/// The paired bar at revision 19 or 20, with or without pointer events.
+pub(super) fn paired_bar(caps: u64) -> bool {
+    caps == PAIRED_BAR
+        || (cfg!(feature = "experimental-target-pointer") && caps == PAIRED_BAR | POINTER)
+}
+
 pub(super) fn pull_profile(caps: u64) -> bool {
     cfg!(all(
         feature = "experimental-resident-transfer",
         target_arch = "x86_64",
         target_os = "linux"
     )) && (caps == PULL
-        || (cfg!(feature = "native-pixel-pull") && matches!(caps, LAUNCHER_PULL | PAIRED_BAR))
+        || (cfg!(feature = "native-pixel-pull") && (caps == LAUNCHER_PULL || paired_bar(caps)))
         || (cfg!(feature = "experimental-native-frame-transaction") && caps == PULL_RETAINED))
 }
 pub(super) fn transfer_revision(revision: u16) -> bool {
@@ -55,15 +63,15 @@ pub(super) fn transfer_revision(revision: u16) -> bool {
 pub(super) fn matches_revision(revision: u16, caps: u64) -> bool {
     transfer_profile(caps)
         && if revision == PULL_REVISION {
-            pull_profile(caps)
+            pull_profile(caps) && caps & POINTER == 0
         } else if revision == R20_REVISION {
-            cfg!(feature = "experimental-target-pointer") && caps == PAIRED_BAR
+            cfg!(feature = "experimental-target-pointer") && paired_bar(caps)
         } else {
             revision == REVISION && !pull_profile(caps)
         }
 }
 pub(super) fn retained_profile(caps: u64) -> bool {
-    transfer_profile(caps) && matches!(caps, RETAINED | PULL_RETAINED | PAIRED_BAR)
+    transfer_profile(caps) && (matches!(caps, RETAINED | PULL_RETAINED) || paired_bar(caps))
 }
 pub(super) fn transfer_profile(capabilities: u64) -> bool {
     pull_profile(capabilities)
@@ -423,7 +431,7 @@ impl ShellComponentTransport {
             return Err(ShellTransportError::MissingCapability);
         }
         #[cfg(feature = "native-pixel-pull")]
-        if welcome == PAIRED_BAR {
+        if paired_bar(welcome) {
             epochs
                 .active_candidates_mut(self.store_grant)
                 .ok_or(ShellTransportError::WrongContentGrant)?

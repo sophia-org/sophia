@@ -69,6 +69,10 @@ impl OutboundRecord {
                 .map(|bytes| bytes.len() - sophia_protocol::shell_files::SHELL_FILE_HEADER_BYTES)
                 .map_err(|_| ShellTransportError::WrongContentRecord);
         }
+        #[cfg(feature = "experimental-target-pointer")]
+        if let Some(body) = self.secondary_action() {
+            return body.map(|body| body.len());
+        }
         let Self::Content(transaction, record) = self else {
             return self.native().map(|(_, body)| body.len());
         };
@@ -97,10 +101,25 @@ impl OutboundRecord {
         Ok(body)
     }
 
+    #[cfg(feature = "experimental-target-pointer")]
+    fn secondary_action(&self) -> Option<Result<Vec<u8>, ShellTransportError>> {
+        let Self::Content(transaction, ShellContentRecord::Action(action)) = self else {
+            return None;
+        };
+        (action.kind == sophia_protocol::shell_r20::pointer::ACTION_SECONDARY).then(|| {
+            crate::panel_r20::encode_secondary_action(*transaction, action)
+                .ok_or(ShellTransportError::WrongContentRecord)
+        })
+    }
+
     /// The surviving native encoding: the file event or object kind, and its
     /// body. A record the file contract does not carry fails closed here; it
     /// never falls back to another wire's framing.
     pub(super) fn native(&self) -> Result<(ShellFileKind, Vec<u8>), ShellTransportError> {
+        #[cfg(feature = "experimental-target-pointer")]
+        if let Some(body) = self.secondary_action() {
+            return body.map(|body| (ShellFileKind::Action, body));
+        }
         let refused = |_| ShellTransportError::WrongContentRecord;
         match self {
             #[cfg(feature = "experimental-native-frame-transaction")]
