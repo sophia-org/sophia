@@ -1,5 +1,6 @@
 //! Real files, read by Session and seen in the state that readers share. What a
 //! reader is then told is covered in `sophia-runtime/tests/service_files`.
+#![cfg(test)]
 use super::*;
 use std::fs;
 use std::time::{Duration, Instant};

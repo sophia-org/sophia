@@ -142,6 +142,5 @@ fn read(path: &Path) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/service_content.rs"]
 mod tests;
