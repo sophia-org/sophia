@@ -60,7 +60,15 @@ repositories. Depends on t461.
 The current pixel path is private in name. Lom already uses it from the public
 Rust SDK as a source dependency. The C adapters are built only by special
 targets with socket-pair controls. On the Session side the path is a
-non-default Cargo feature and runs on Linux x86-64 only.
+non-default Cargo feature and runs on Linux x86-64 only. The Nix default
+package enables the pull feature; the popout is in a separate package.
+
+A read on 2026-12-30 found that the pull bar presents on exactly one output.
+The profile record names one output, the runtime joins one panel, and the
+client refuses to start with two. A panel on every output needs a contract
+change and is not part of this task. The same read found no independent C or
+Rust client that presents a bar and a popout against a live Session: the
+existing ones present a bar alone, or use a socket pair.
 
 Exit: the component pull profile is stated as supported or as replaced, with
 its revision and masks, the hosts it runs on and whether Session ships it by
