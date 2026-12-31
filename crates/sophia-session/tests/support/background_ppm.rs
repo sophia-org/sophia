@@ -1,4 +1,5 @@
 use super::*;
+use sophia_protocol::Size;
 use sophia_engine::{BackgroundPixels, CompositorRgb8};
 use sophia_runtime::image_budget::ImageBudget;
 use std::{
@@ -43,7 +44,7 @@ fn load_path(path: &Path, size: Size) -> Result<Vec<u8>, &'static str> {
     let charge = size.width as u64 * size.height as u64 * 4;
     let budget = ImageBudget::new(charge);
     let reservation = LiveBackgroundImage::reserve(&budget, size).unwrap();
-    let result = load(path, size, reservation);
+    let result = load(path, reservation);
     let color = CompositorRgb8 {
         red: 1,
         green: 2,
@@ -226,8 +227,8 @@ fn a_smaller_reservation_refuses_and_refunds() {
     let budget = ImageBudget::new(4);
     let reservation = LiveBackgroundImage::reserve(&budget, size(1, 1)).unwrap();
     assert_eq!(
-        load(&file, size(2, 1), reservation).err(),
-        Some("ppm-reservation")
+        load(&file, reservation).err(),
+        Some("ppm-size")
     );
     assert_eq!(budget.used(), 0);
 }

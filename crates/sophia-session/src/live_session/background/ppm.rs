@@ -1,7 +1,6 @@
 //! Reads one binary PPM (P6) file as the still background of one output.
 use rustix::fs::OFlags;
 use sophia_backend_live::{LiveBackgroundImage, LiveBackgroundReservation};
-use sophia_protocol::Size;
 use sophia_runtime::CpuPixelValidation;
 use std::{
     fs::OpenOptions,
@@ -15,13 +14,13 @@ const HEADER_MAX: usize = 4096;
 /// Whole RGB pixels. With the header this is at most 64 KiB of scratch.
 const CHUNK: usize = 60 * 1024;
 
-/// Runs on the bounded worker. `size` must be the size that was reserved.
+/// Runs on the bounded worker. The reservation supplies the only allowed size.
 /// An error drops the reservation, which refunds it.
 pub(super) fn load(
     path: &Path,
-    size: Size,
     reservation: LiveBackgroundReservation,
 ) -> Result<Arc<LiveBackgroundImage>, &'static str> {
+    let size = reservation.size();
     // NONBLOCK keeps a FIFO from holding the worker before the type check.
     let mut file = OpenOptions::new()
         .read(true)

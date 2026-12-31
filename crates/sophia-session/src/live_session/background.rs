@@ -245,7 +245,7 @@ impl Backgrounds {
                 .name("wallpaper".into())
                 .spawn(move || {
                     let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        ppm::load(&path, size, reservation)
+                        ppm::load(&path, reservation)
                     }))
                     .unwrap_or(Err("reader-stopped"));
                     if send.send(image).is_ok() {
