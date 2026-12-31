@@ -807,9 +807,16 @@ fn checkpoint_command_with_mounts(test: &str, mounts: &[&str]) -> std::process::
 fn namespace(limit: &str) -> std::process::Command {
     let runner = std::env::var_os("SOPHIA_XTASK").map_or_else(
         || {
+            // Cargo has two layouts below the profile directory: deps/TEST and
+            // build/PACKAGE/HASH/out/TEST. Examples are always beside them.
             let test = std::env::current_exe().unwrap();
-            let build = test.parent().unwrap().parent().unwrap();
-            build.join("examples/sophia-test-namespace")
+            let depth = match test.parent().unwrap().file_name().unwrap().to_str() {
+                Some("deps") => 2,
+                Some("out") => 5,
+                _ => panic!("set SOPHIA_XTASK for {}", test.display()),
+            };
+            let profile = test.ancestors().nth(depth).unwrap();
+            profile.join("examples/sophia-test-namespace")
         },
         std::path::PathBuf::from,
     );
