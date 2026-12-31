@@ -201,6 +201,13 @@ impl ShellComponentSession {
         }
     }
 
+    /// A launcher awaiting its first connection or a restart is still selected.
+    pub(in crate::live_session) fn has_launcher(&self) -> bool {
+        self.plans
+            .iter()
+            .any(|plan| plan.selection().role == ShellComponentRole::ApplicationLauncher)
+    }
+
     pub fn connected_roles(
         &self,
     ) -> [Option<(ComponentConnectionKey, ShellComponentRole)>; MAX_SHELL_COMPONENTS] {

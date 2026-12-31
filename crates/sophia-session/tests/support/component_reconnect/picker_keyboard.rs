@@ -4,14 +4,33 @@ use crate::live_session::tests::launcher_input_routing::opening_keys::{Desktop, 
 use sophia_engine::{LauncherInput, NativeLauncherCommand};
 
 #[test]
+fn a_bar_without_a_picker_never_takes_the_keyboard() {
+    let mut h = Harness::inventory(1, None);
+    let mut d = Desktop::new();
+    let down = key(1, 30, true);
+    let up = key(1, 30, false);
+    d.route(vec![down.clone()], &[down.kind]);
+    let accepted = h.catalog.request_open(&h.owner, output().id);
+    d.sync(&mut h.owner, &h.catalog);
+    d.pulse(Some(1));
+    d.route(vec![up.clone()], &[up.kind]);
+    let fresh = key(1, 31, true);
+    let release = key(1, 31, false);
+    d.route(
+        vec![fresh.clone(), release.clone()],
+        &[fresh.kind, release.kind],
+    );
+    assert!(!accepted && !h.catalog.opening_pending());
+}
+
+#[test]
 fn an_accepted_opening_withholds_the_first_letter() {
     let mut h = picker();
     let mut d = Desktop::new();
     let a = key(1, 30, true);
     let up = key(1, 30, false);
     d.route(vec![a.clone()], &[a.kind]);
-    d.pulse(Some(1));
-    assert!(h.catalog.queue_open(output().id));
+    assert!(h.catalog.request_open(&h.owner, output().id));
     d.sync(&mut h.owner, &h.catalog);
     d.pulse(None);
     // A client already owed a release keeps it. A new sequence is silent.

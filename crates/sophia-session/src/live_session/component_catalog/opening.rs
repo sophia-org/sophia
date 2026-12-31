@@ -73,6 +73,18 @@ impl ComponentCatalog {
         self.open_request.is_some()
     }
 
+    /// Only an opening that a selected component can answer may withhold keys.
+    pub(in crate::live_session) fn request_open(
+        &mut self,
+        components: &metadata_shell::component_session::ShellComponentSession,
+        output: OutputId,
+    ) -> bool {
+        if !components.has_launcher() {
+            return Self::refuse_open(output, "unavailable");
+        }
+        self.queue_open(output)
+    }
+
     pub(in crate::live_session) fn queue_open(&mut self, output: OutputId) -> bool {
         let refusal = if self.stopped {
             "stopped"
@@ -92,6 +104,10 @@ impl ComponentCatalog {
             self.open_request = Some(request);
             return true;
         };
+        Self::refuse_open(output, refusal)
+    }
+
+    fn refuse_open(output: OutputId, refusal: &'static str) -> bool {
         crate::session_println!(
             "sophia_native_launcher schema=1 status=open_refused output={} cause={refusal}",
             output.raw(),

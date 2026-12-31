@@ -280,8 +280,12 @@
             },
             &mut committed_session_actions,
         )?;
-        if session_requests.open_launcher && shell_components.is_some()
-            && component_catalog.queue_open(wm_session.as_ref().and_then(LiveWmSession::reference_output).unwrap_or(output.id))
+        if session_requests.open_launcher
+            && let Some(components) = shell_components.as_ref()
+            && component_catalog.request_open(
+                components,
+                wm_session.as_ref().and_then(LiveWmSession::reference_output).unwrap_or(output.id),
+            )
         {
             key_repeat.cancel_seat(seat);
         }
