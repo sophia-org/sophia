@@ -139,8 +139,10 @@ uncertain outcome. Nothing is replayed, and custody that is not settled is
 not released.
 
 The service ends a queued command as `timed-out` by itself when its
-deadline passes or the caller cancels, at any time before the claim and
-whatever the order below would have said. The order covers a request that
+deadline passes, at any time before the claim and whatever the order below
+would have said. A caller cancels only by losing its connection. Its queued
+request is then dropped, and no outcome is written, since nobody is left to
+read one. The order covers a request that
 Session comes to dispatch. The first row that applies gives the outcome.
 
 Session reserves the pending place and the queue credit for the request
