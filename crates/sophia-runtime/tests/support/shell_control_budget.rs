@@ -17,6 +17,10 @@ mod frame_negotiation;
 #[path = "shell_permit_replacement.rs"]
 mod permit_replacement;
 
+#[cfg(feature = "experimental-target-pointer")]
+#[path = "pointer_records.rs"]
+mod pointer_records;
+
 #[path = "shell_credited_wait.rs"]
 mod credited_wait;
 

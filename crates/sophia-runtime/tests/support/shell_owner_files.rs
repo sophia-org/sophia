@@ -27,6 +27,12 @@ impl Peer {
         Self::attach_revision(t, Some(ContentStoreProfile::Legacy), 13)
     }
 
+    /// The test host gives itself `TARGET_POINTER`; no welcome has it yet.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub fn attach_r20(t: &mut ShellComponentTransport) -> Self {
+        Self::attach_revision(t, Some(ContentStoreProfile::Legacy), 20)
+    }
+
     fn attach_revision(
         t: &mut ShellComponentTransport,
         profile: Option<ContentStoreProfile>,
@@ -74,7 +80,12 @@ impl Peer {
                 ))
                 .unwrap();
         }
-        if revision == 13 {
+        if revision == 20 {
+            // The export knows the base mask only.
+            export
+                .complete_negotiation_with_image_revision(limits, 0x3004_0783, revision)
+                .unwrap();
+        } else if revision == 13 {
             export
                 .complete_negotiation_with_image_revision(limits, t.capabilities, revision)
                 .unwrap();

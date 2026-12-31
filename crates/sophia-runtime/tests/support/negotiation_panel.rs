@@ -587,6 +587,66 @@ mod r20 {
     }
 
     #[test]
+    fn a_client_reads_the_whole_limits_file_after_the_handshake() {
+        use crate::raw_file_test_peer::Peer;
+        use sophia_protocol::shell_files::encode_shell_file_negotiate;
+        let Some((mut s, mut e)) = begin(1) else {
+            return;
+        };
+        s.begin_r20_negotiation(&e, 1, WAIT, POLICY).unwrap();
+        let path = s.socket_path().to_owned();
+        let client = std::thread::spawn(move || {
+            let mut peer = Peer::connect(&path);
+            peer.authenticate();
+            let header = ShellFileHeader {
+                kind: ShellFileKind::Negotiate,
+                connection_epoch: 1,
+                submission_id: 1,
+                sequence: 0,
+            };
+            let hello = encode_shell_file_negotiate(header, offer(20, 20, 0x3004_0781)).unwrap();
+            assert_eq!(peer.submit(&hello).0, 119);
+            let kinds = [peer.next_event(), peer.next_event()]
+                .map(|event| u16::from_le_bytes([event[6], event[7]]));
+            assert_eq!(
+                kinds,
+                [ShellFileKind::Submitted, ShellFileKind::Negotiated].map(|k| k as u16)
+            );
+            peer.open(7, b"limits", 0);
+            let mut bytes = Vec::new();
+            loop {
+                let part = peer.read(7, bytes.len() as u64);
+                if part.is_empty() {
+                    return bytes;
+                }
+                bytes.extend(part);
+            }
+        });
+        let until = std::time::Instant::now() + WAIT;
+        let mut welcome = None;
+        while !client.is_finished() {
+            assert!(std::time::Instant::now() < until, "handshake hung");
+            if welcome.is_some() {
+                s.service_owner_turn(&mut e).unwrap();
+            } else {
+                welcome = s.poll_negotiation(&mut e, 65536).unwrap();
+            }
+            std::thread::yield_now();
+        }
+        let bytes = client.join().unwrap();
+        let welcome = welcome.unwrap();
+        assert_eq!(
+            (welcome.selected_revision, welcome.capabilities),
+            (20, 0x3004_0783)
+        );
+        assert_eq!(
+            bytes,
+            crate::panel_r20::encode_limits(1, &raised(1)).unwrap()
+        );
+        s.disconnect(&mut e).unwrap();
+    }
+
+    #[test]
     fn one_past_either_ceiling_cannot_be_reserved() {
         for (targets, popout, ok) in [(128, 2048, true), (129, 2048, false), (128, 2049, false)] {
             let (mut s, mut e) = base();

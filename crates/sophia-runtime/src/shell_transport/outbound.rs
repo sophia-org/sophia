@@ -37,6 +37,9 @@ pub(super) enum OutboundRecord {
     NativeLauncher(TransactionId, ShellNativeLauncherRecord),
     CatalogAction(TransactionId, ShellCatalogActionRecord),
     IndicatorOutcome(TransactionId, ShellIndicatorActivationOutcome),
+    /// Its journal sequence is a placeholder until the journal takes it.
+    #[cfg(feature = "experimental-target-pointer")]
+    Pointer(sophia_protocol::shell_r20::pointer::PointerEvent),
 }
 
 /// A record whose encoding and wire bounds were checked before any owner
@@ -58,6 +61,13 @@ impl OutboundRecord {
         #[cfg(feature = "experimental-native-frame-transaction")]
         if let Self::Frame(record) = self {
             return frame::body_len(record);
+        }
+        #[cfg(feature = "experimental-target-pointer")]
+        if let Self::Pointer(event) = self {
+            return event
+                .encode()
+                .map(|bytes| bytes.len() - sophia_protocol::shell_files::SHELL_FILE_HEADER_BYTES)
+                .map_err(|_| ShellTransportError::WrongContentRecord);
         }
         let Self::Content(transaction, record) = self else {
             return self.native().map(|(_, body)| body.len());
@@ -129,6 +139,9 @@ impl OutboundRecord {
                 .map_err(refused)?;
                 Ok((ShellFileKind::IndicatorActivationOutcome, body))
             }
+            // Its kind is not one of `ShellFileKind`; the drain appends it whole.
+            #[cfg(feature = "experimental-target-pointer")]
+            Self::Pointer(_) => Err(ShellTransportError::WrongContentRecord),
         }
     }
 }

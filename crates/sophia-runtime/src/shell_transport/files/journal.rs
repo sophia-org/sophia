@@ -212,6 +212,21 @@ impl Journal {
         self.custody.prepare(bytes, limits)
     }
 
+    /// As a credited [`Self::append`]: it never spends a held reservation.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(in crate::shell_transport) fn append_pointer(
+        &mut self,
+        mut event: sophia_protocol::shell_r20::pointer::PointerEvent,
+    ) -> Result<u64, Errno> {
+        if event.grant.connection_epoch != self.custody.epoch() {
+            return Err(Errno::EINVAL);
+        }
+        event.journal_sequence = self.custody.next_sequence();
+        let bytes = event.encode().map_err(|_| Errno::EINVAL)?;
+        let limits = self.append_limits(true);
+        Ok(self.custody.prepare(bytes, limits)?.commit())
+    }
+
     /// Appends the record a reservation was held for, spending it. The
     /// encoded record must be exactly the held byte size; a mismatch keeps
     /// the reservation held and changes nothing. A record appended with
