@@ -438,3 +438,6 @@ fn a_real_shell_grant_cannot_submit_or_acknowledge_the_base_layer() {
     assert!(preflight(&frame).is_err());
     assert_eq!(list(&runtime, output.id), installed);
 }
+
+#[path = "background_topology.rs"]
+mod topology;

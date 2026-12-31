@@ -27,8 +27,12 @@ impl LiveProductionVisualRuntime {
         let mut frames = Vec::with_capacity(targets.len());
         // Do not stretch old pixels onto a changed output, or mutate the
         // live owner before the provisional topology succeeds.
-        let mut backgrounds = self.backgrounds.clone();
-        backgrounds.retain_outputs(&resolved.outputs);
+        let mut backgrounds = if self.native_suspended {
+            Backgrounds::default()
+        } else {
+            self.backgrounds.clone()
+        };
+        backgrounds.retain_provisional(&self.outputs, resolved);
         for viewport in &resolved.logical_viewports {
             // Topology first-frame accounting owns this generation. A WM
             // preview cannot replace it with an ordinary recovery generation.

@@ -125,6 +125,7 @@ impl LiveBackgroundTarget {
 #[derive(Clone)]
 struct Entry {
     output: HeadlessOutput,
+    heads: Option<Arc<NativeOutputHeads>>,
     revision: u64,
     image: Option<Arc<LiveBackgroundImage>>,
 }
@@ -139,6 +140,22 @@ impl Backgrounds {
     pub(super) fn retain_outputs(&mut self, outputs: &[HeadlessOutput]) {
         self.entries
             .retain(|_, entry| outputs.contains(&entry.output));
+    }
+
+    /// Filter the staged copy only. No headless or prior-owner entry can
+    /// vouch for the candidate, even when its connector numbers recur.
+    pub(super) fn retain_provisional(
+        &mut self,
+        current: &LiveProductionOutputRuntimeSet,
+        proposed: &LiveResolvedOutputTopology,
+    ) {
+        self.retain_outputs(&proposed.outputs);
+        self.entries.retain(|&output, entry| {
+            entry.heads.as_ref().is_some_and(|heads| {
+                current.native_heads(output) == Some(heads)
+                    && heads.matches_candidate(output, proposed)
+            })
+        });
     }
 
     pub(super) fn place(
@@ -210,6 +227,7 @@ impl LiveProductionVisualRuntime {
             output.id,
             Entry {
                 output,
+                heads: self.outputs.native_heads(output.id).cloned(),
                 revision,
                 image,
             },
