@@ -445,6 +445,7 @@ fn only_the_exact_offer_is_made_and_only_its_answer_is_taken() {
 fn a_panel_commits_128_targets_and_follows_the_pointer() {
     let (mut c, mut p) = open();
     assert_eq!(c.pointer_limits(), Some(&limits()));
+    assert!(crate::ContentLifecycle::with_pointer_limits(c.pointer_limits().unwrap()).is_ok());
     picture(&mut c);
     let key = ShellFrameStreamKey {
         grant: GRANT,

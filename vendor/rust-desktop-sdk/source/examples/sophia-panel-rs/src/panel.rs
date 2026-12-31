@@ -70,6 +70,7 @@ pub fn run(launch: Launch) -> Result<(), Error> {
         ShellContentRecord::Limits(limits) => limits,
         _ => return Err("Session did not start with its limits".into()),
     };
+    #[cfg(not(feature = "experimental-target-pointer"))]
     limits.validate().map_err(|e| format!("limits: {e:?}"))?;
     let facts = match receive(&mut connection)? {
         ShellContentRecord::OutputFacts(facts) => facts,
@@ -78,7 +79,12 @@ pub fn run(launch: Launch) -> Result<(), Error> {
     let [output] = facts.outputs.as_slice() else {
         return Err("this profile needs exactly one output".into());
     };
-    let mut lifecycle = ContentLifecycle::new(limits.clone()).map_err(|e| format!("{e:?}"))?;
+    #[cfg(not(feature = "experimental-target-pointer"))]
+    let lifecycle = ContentLifecycle::new(limits.clone());
+    #[cfg(feature = "experimental-target-pointer")]
+    let lifecycle =
+        ContentLifecycle::with_pointer_limits(connection.pointer_limits().ok_or("no limits")?);
+    let mut lifecycle = lifecycle.map_err(|e| format!("{e:?}"))?;
     lifecycle
         .dispatch(
             TransactionId::from_raw(1),

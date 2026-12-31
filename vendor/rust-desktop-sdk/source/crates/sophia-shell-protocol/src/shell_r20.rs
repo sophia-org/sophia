@@ -5,7 +5,7 @@ use crate::shell_files::{
     SHELL_FILE_HEADER_BYTES, ShellFileCodecError, ShellFileHeader, ShellFileNegotiated,
     ShellFilePayloadError, decode_shell_file_limits, encode_shell_file_limits,
 };
-use crate::{ContentLimits, ShellV1ClientHello};
+use crate::{ContentLimits, InvalidRecord, ShellV1ClientHello};
 
 pub mod commit;
 pub mod pointer;
@@ -26,7 +26,7 @@ const POPOUT: u32 = 2048;
 const POPOUT_R19: u32 = 1024;
 
 /// `base` may hold the two raised ceilings, which [`ContentLimits::validate`]
-/// refuses because it checks revision 19.
+/// refuses because it checks revision 19. Use [`Limits::validate`] instead.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Limits {
     pub base: ContentLimits,
@@ -68,6 +68,25 @@ pub fn accepts(offer: ShellV1ClientHello, reply: &ShellFileNegotiated) -> bool {
 }
 
 impl Limits {
+    /// Every revision 19 rule for `base`, except that the target and popout
+    /// ceilings are those of revision 20, and the rules of the added fields.
+    ///
+    /// # Errors
+    /// The same `InvalidRecord` as [`ContentLimits::validate`].
+    pub fn validate(&self) -> Result<(), InvalidRecord> {
+        self.check(EXTENSIONS)
+            .map_err(|_| InvalidRecord("content limits"))?;
+        self.base_r19().validate()
+    }
+
+    /// `base` with the two raised values cut to what revision 19 accepts.
+    fn base_r19(&self) -> ContentLimits {
+        let mut base = self.base.clone();
+        base.max_candidate_targets = base.max_candidate_targets.min(TARGETS_R19);
+        base.max_popout_extent_px = base.max_popout_extent_px.min(POPOUT_R19);
+        base
+    }
+
     /// The revision 20 fields and ceilings. The rest of `base` is checked by
     /// the revision 19 codec.
     fn check(&self, extensions: u64) -> Result<(), ShellFilePayloadError> {
@@ -109,10 +128,7 @@ impl Limits {
         extensions: u64,
     ) -> Result<Vec<u8>, ShellFilePayloadError> {
         self.check(extensions)?;
-        let mut base = self.base.clone();
-        base.max_candidate_targets = base.max_candidate_targets.min(TARGETS_R19);
-        base.max_popout_extent_px = base.max_popout_extent_px.min(POPOUT_R19);
-        let mut bytes = encode_shell_file_limits(header, base)?;
+        let mut bytes = encode_shell_file_limits(header, self.base_r19())?;
         put(&mut bytes, 0, LIMITS_BYTES as u32);
         put(&mut bytes, TARGETS_AT, self.base.max_candidate_targets);
         put(&mut bytes, POPOUT_AT, self.base.max_popout_extent_px);

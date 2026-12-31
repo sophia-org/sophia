@@ -9,7 +9,7 @@
 #[path = "../src/slider.rs"]
 mod slider;
 use slider::Slider;
-use sophia_shell_client::PointerInput;
+use sophia_shell_client::{ContentLifecycle, PointerInput};
 use sophia_shell_protocol::{shell_r20::pointer::*, *};
 
 const GRANT: ContentGrant = ContentGrant {
@@ -102,10 +102,13 @@ impl Run {
     }
 }
 
-#[test]
-fn wheel_and_drag_on_one_slider() {
-    let limits = shell_r20::Limits {
-        base: ContentLimits::prototype(GRANT),
+/// What Session offers: its target and popout ceilings are above revision 19.
+fn limits() -> shell_r20::Limits {
+    let mut base = ContentLimits::prototype(GRANT);
+    base.max_candidate_targets = 128;
+    base.max_popout_extent_px = 2048;
+    shell_r20::Limits {
+        base,
         hover_granted: false,
         press_granted: true,
         drag_granted: true,
@@ -115,10 +118,22 @@ fn wheel_and_drag_on_one_slider() {
         max_overlay_extent_px: 0,
         max_overlay_bytes: 0,
         overlay_lifetime_ms: 0,
-    };
+    }
+}
+
+/// The first guest run ended here, before the panel asked for its bar.
+#[test]
+fn the_panel_starts_with_the_limits_of_revision_20() {
+    let offered = limits();
+    assert!(ContentLifecycle::new(offered.base.clone()).is_err());
+    assert!(ContentLifecycle::with_pointer_limits(&offered).is_ok());
+}
+
+#[test]
+fn wheel_and_drag_on_one_slider() {
     let mut run = Run {
         slider: Slider::default(),
-        state: PointerState::new(&limits),
+        state: PointerState::new(&limits()),
         events: 0,
         sequences: [0; 3],
         lines: Vec::new(),

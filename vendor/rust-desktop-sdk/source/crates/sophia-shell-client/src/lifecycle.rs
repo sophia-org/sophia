@@ -70,7 +70,30 @@ impl ContentLifecycle {
         limits
             .validate()
             .map_err(|_| ContentLifecycleError::InvalidCandidate)?;
-        Ok(Self {
+        Ok(Self::with_checked(limits))
+    }
+
+    /// For [`ShellConnection::pointer_limits`](crate::ShellConnection::pointer_limits),
+    /// whose target and popout ceilings [`Self::new`] refuses.
+    ///
+    /// # Errors
+    /// `InvalidCandidate` if the limits break a revision 20 rule.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-target-pointer"
+    ))]
+    pub fn with_pointer_limits(
+        limits: &sophia_shell_protocol::shell_r20::Limits,
+    ) -> Result<Self, ContentLifecycleError> {
+        limits
+            .validate()
+            .map_err(|_| ContentLifecycleError::InvalidCandidate)?;
+        Ok(Self::with_checked(limits.base.clone()))
+    }
+
+    fn with_checked(limits: ContentLimits) -> Self {
+        Self {
             limits,
             pending: BTreeMap::new(),
             presented: BTreeMap::new(),
@@ -79,7 +102,7 @@ impl ContentLifecycle {
             candidate_high_water: 0,
             facts_generation: 0,
             outputs: Vec::new(),
-        })
+        }
     }
 
     /// Register the complete planned metadata when CandidateBegin is owned by

@@ -1,18 +1,29 @@
-tree 04afcf3f62c306ac1b3719d499f6bec9d6518abe
-parent 21c8bcecd52b758a5c51ccb7d35ee6382b46dfb5
-author Mason Austin Green <mason@greenm01.net> 1798749069 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798749069 -0500
+tree 24b859e412bc433bbd6a5b08a4a9721c8a45f2a2
+parent e3317360b687e8a7ea404b04e175810faad019c4
+author Mason Austin Green <mason@greenm01.net> 1798750522 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798750522 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaza7jhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGISVQD8DI4rKutK92Q1kwoiwyr2
- 9a4oiRZEgW/+R3bN68cvKxUBAPCtbPf3rR1XRDNgOexL5KRngM2nHhC881Gqmce8
- X0MK
- =3iRz
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazbBOhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLcigEAvh6msczhxiHq2awbYA5P
+ 1tDRiNW8MFSPppshOdFFraoA/3m78ikQ0aDqv4uPufCN2uGJZW7+GdLn3r2tK5BY
+ rXgF
+ =EHqg
  -----END PGP SIGNATURE-----
 
-Return the drawing when a launcher offer cannot be queued
+Start the revision 20 panel with the limits Session offers
 
-The offer is written before anything is spent, and a full pipeline gives
-the drawing back. A build that cannot share pixels refuses the shared
-launcher profile again.
+Session offers 128 targets and a 2048 pixel popout at revision 20. The
+trial panel checked them with ContentLimits::validate, and so did
+ContentLifecycle::new. Both stop at the revision 19 ceilings of 64 and 1024,
+so the panel ended with InvalidRecord("content limits") before it asked for
+its bar.
+
+shell_r20::Limits::validate applies every revision 19 rule except those two
+ceilings, and the rules of the added fields. ContentLifecycle takes the
+connection's pointer limits through with_pointer_limits, only with
+experimental-target-pointer. The revision 19 check, constructor and panel
+path are unchanged.
+
+The C SDK checks these limits only in its revision 20 codec and has no
+counterpart to ContentLifecycle, so it needs no change.

@@ -280,3 +280,32 @@ fn neither_revision_reads_the_others_record() {
         assert!(decode_shell_file_limits(&raised).is_err());
     }
 }
+
+/// `validate` takes the raised ceilings and nothing else that revision 19
+/// refuses. The revision 19 check stays as it was.
+#[test]
+fn validate_raises_two_ceilings_only() {
+    let offered = Limits::decode(&row(&GRANTED), BOTH).unwrap();
+    assert_eq!(offered.validate(), Ok(()));
+    assert!(offered.base.validate().is_err());
+    let edits: [fn(&mut Limits); 7] = [
+        |v| v.base.max_candidate_targets = 129,
+        |v| v.base.max_popout_extent_px = 2049,
+        |v| v.base.max_panel_extent = 513,
+        |v| v.base.max_width_px = 0,
+        |v| v.base.grant.connection_epoch = 0,
+        |v| v.drag_axis_steps = 15,
+        |v| v.max_overlays = 2,
+    ];
+    for (at, edit) in edits.into_iter().enumerate() {
+        let mut changed = offered.clone();
+        edit(&mut changed);
+        assert!(changed.validate().is_err(), "edit {at}");
+    }
+    for (targets, popout, accept) in [(64, 1024, true), (65, 1024, false), (64, 1025, false)] {
+        let mut old = base();
+        old.max_candidate_targets = targets;
+        old.max_popout_extent_px = popout;
+        assert_eq!(old.validate().is_ok(), accept);
+    }
+}
