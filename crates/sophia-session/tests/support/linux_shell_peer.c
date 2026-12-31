@@ -39,8 +39,7 @@ int main(int argc, char **argv)
     const char *channel = getenv("SOPHIA_LAUNCH_AUTH_FD");
     if (argc != 2 || strcmp(argv[1], "--serve") || !endpoint || !channel ||
         strcmp(endpoint, "/t533.9p") || getenv("SOPHIA_SERVICE_9P_SOCKET") ||
-        getenv("SOPHIA_SHELL_CONFIG") || getenv("SOPHIA_SHELL_BAR_THICKNESS") ||
-        signal(SIGTERM, done) == SIG_ERR)
+        getenv("SOPHIA_SHELL_CONFIG") || getenv("SOPHIA_SHELL_BAR_THICKNESS"))
         return 2;
     int relay_fd = atoi(channel);
     int source = sophia_launcher_source(getenv("SOPHIA_PIXEL_SOURCE_FD"), relay_fd);
@@ -72,6 +71,10 @@ int main(int argc, char **argv)
             return 9;
         usleep(1000);
     }
+    /* The owner waits for this handler before it tests either signal.
+     * A successful server negotiation can precede the client's last read. */
+    if (signal(SIGTERM, done) == SIG_ERR)
+        return 11;
     while (now() < deadline)
         usleep(10000);
     return 10;

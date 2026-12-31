@@ -80,6 +80,27 @@ fn direct_launcher_logs_out_then_a_fault_kills_its_replacement() {
                 .trim(),
             pid.to_string()
         );
+        // Only this SDK fixture installs its TERM handler after the final
+        // negotiation reply. Its unreaped PID stays in supervisor custody.
+        // Keep serving the wire until the child can no longer exit on EOF
+        // during that last dispatch. No extra inherited handle is needed.
+        let term = 1_u64 << (rustix::process::Signal::TERM.as_raw() - 1);
+        loop {
+            let status = fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+            let caught = status
+                .lines()
+                .find_map(|line| line.strip_prefix("SigCgt:"))
+                .unwrap();
+            if u64::from_str_radix(caught.trim(), 16).unwrap() & term != 0 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "SDK peer never installed its TERM handler"
+            );
+            assert!(owner.turn_connected().iter().all(Option::is_none));
+            std::thread::sleep(Duration::from_millis(1));
+        }
         if logout {
             owner.request_logout(key).unwrap();
         } else {
@@ -96,7 +117,8 @@ fn direct_launcher_logs_out_then_a_fault_kills_its_replacement() {
         } else {
             assert_eq!(
                 status.signal(),
-                Some(rustix::process::Signal::KILL.as_raw())
+                Some(rustix::process::Signal::KILL.as_raw()),
+                "fault: {status}"
             );
         }
         while owner.process_retained(key) {
