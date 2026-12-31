@@ -399,25 +399,59 @@ fn stale_or_absent_authentication_is_not_a_launch_grant() {
 }
 
 #[test]
-fn a_directory_missing_file_or_symlink_cannot_supply_panel_config() {
+fn panel_selection_refuses_a_directory_and_preserves_a_missing_file_error() {
+    let pair = Pair::new();
+    let prepare = |path| {
+        let mut config = pair.panel();
+        config.config = Some(path);
+        ShellComponentLaunch::new(config, Some(40), None, Path::new("/unused/bwrap"))
+            .err()
+            .expect("invalid configuration must fail before reservation")
+    };
+    let directory = prepare(pair.root.0.clone());
+    assert!(
+        directory.to_string().contains("not a regular file"),
+        "{directory}"
+    );
+    let missing = prepare(pair.root.0.join("missing.kdl"));
+    assert_eq!(
+        missing.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn the_resolved_config_cannot_be_replaced_by_a_directory_or_another_link() {
     let mut pair = Pair::new();
     let Some(bar) = pair.owner.reserve_linux_shell_fixture(0) else {
         return;
     };
-    let mut config = pair.panel();
-    config.config = Some(pair.root.0.clone());
-    // A profile may reject a directory before request construction.
-    if let Ok(selection) =
-        ShellComponentLaunch::new(config, Some(40), None, Path::new("/unused/bwrap"))
-    {
-        assert!(selection.linux_request(&pair.owner, bar, GRANTED).is_err());
-    }
-    let panel = plan(pair.panel());
     let path = pair.root.0.join("panel.kdl");
+    let alias = pair.root.0.join("selected.kdl");
+    let other = pair.root.0.join("other.kdl");
+    fs::write(&other, b"replacement").unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).unwrap();
+    symlink(&path, &alias).unwrap();
+    let mut config = pair.panel();
+    config.config = Some(alias.clone());
+    let panel = plan(config);
+
+    // The operator's link resolves once. Changing the alias cannot redirect
+    // the approved path to a second regular file.
+    fs::remove_file(&alias).unwrap();
+    symlink(&other, &alias).unwrap();
+    let request = panel.linux_request(&pair.owner, bar, GRANTED).unwrap();
+    assert_eq!(request.inputs.panel().unwrap().config(), path);
+
     fs::remove_file(&path).unwrap();
     assert!(panel.linux_request(&pair.owner, bar, GRANTED).is_err());
-    symlink("/dev/null", &path).unwrap();
+    fs::create_dir(&path).unwrap();
     assert!(panel.linux_request(&pair.owner, bar, GRANTED).is_err());
+    assert!(request.inputs.check_before_spawn().is_err());
+    fs::remove_dir(&path).unwrap();
+    symlink(&other, &path).unwrap();
+    assert!(panel.linux_request(&pair.owner, bar, GRANTED).is_err());
+    assert!(request.inputs.check_before_spawn().is_err());
 }
 
 #[test]
