@@ -338,8 +338,8 @@ def private_loader_cache():
 
 
 def preflight_versions(environment):
-    # audit_source_layout.sh currently swallows a missing rg in a conditional:
-    # the retained 52d20c5d run falsely reported eleven inline-test debts retired.
+    # In the retained 52d20c5d run, a missing rg made the audit falsely
+    # report eleven inline-test debts retired.
     # Refuse missing/non-executable helpers before paying for the full suite.
     commands = {
         'rustc': ['/work/toolchain/bin/rustc', '-Vv'],

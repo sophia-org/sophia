@@ -74,6 +74,12 @@ pub(super) struct LockProvider {
     failure_reported: bool,
 }
 
+pub(super) enum Launcher<'a> {
+    Bubblewrap(&'a Path),
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+    Direct,
+}
+
 impl LockProvider {
     /// Binds the provider's endpoint and starts its service, which live as
     /// long as the session. The process is launched by the first poll; a
@@ -81,7 +87,7 @@ impl LockProvider {
     pub(super) fn start(
         selection: &sophia_config::LockProviderConfig,
         directory: &Path,
-        bubblewrap: &Path,
+        launcher: Launcher<'_>,
         gpu_device: Option<sophia_backend_live::LiveRenderDeviceIdentitySnapshot>,
         lock: LockObject,
         limits: LockFileLimits,
@@ -99,19 +105,31 @@ impl LockProvider {
         transport.enable_isb_images(crate::session_lock_object::session_lock_image_policy(
             &limits,
         ))?;
-        let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])?
-            .bubblewrap_path(bubblewrap)
-            .path(ProtectionPath::read_only(directory))?;
-        let mut base = ProcessLaunchSpec::new(&selection.executable)
-            .env(
-                sophia_runtime::SOPHIA_LOCK_9P_SOCKET_ENV,
-                transport.socket_path(),
-            )
-            .process_group();
-        if let Some(config) = &selection.config {
-            domain = domain.path(ProtectionPath::read_only(config))?;
-            base = base.env(SOPHIA_LOCK_CONFIG_ENV, config);
-        }
+        let mut base = ProcessLaunchSpec::new(&selection.executable).process_group();
+        let domain = match launcher {
+            Launcher::Bubblewrap(bubblewrap) => {
+                let mut domain =
+                    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])?
+                        .bubblewrap_path(bubblewrap)
+                        .path(ProtectionPath::read_only(directory))?;
+                base = base.env(
+                    sophia_runtime::SOPHIA_LOCK_9P_SOCKET_ENV,
+                    transport.socket_path(),
+                );
+                if let Some(config) = &selection.config {
+                    domain = domain.path(ProtectionPath::read_only(config))?;
+                    base = base.env(SOPHIA_LOCK_CONFIG_ENV, config);
+                }
+                domain
+            }
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+            Launcher::Direct => {
+                if selection.gpu != ShellGpuMode::Denied {
+                    return Err("the direct lock provider requires CPU rendering".into());
+                }
+                ProtectionDomainSpec::linux_lock(&transport, selection.config.as_deref())?
+            }
+        };
         Self::with_service(
             transport,
             base.protection_domain(domain),
@@ -514,10 +532,17 @@ pub(super) fn start_session_lock_provider(
     let selection = config.lock_provider.as_ref().filter(|_| lockable)?;
     let lock = crate::session_lock_object::session_lock_object(phase, Some(snapshot));
     let limits = crate::session_lock_object::session_lock_file_limits(Some(snapshot));
+    let launcher = Launcher::Bubblewrap(&config.bubblewrap);
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-lock"))]
+    let launcher = if config.wm_launch == super::WmLaunch::Native {
+        Launcher::Direct
+    } else {
+        launcher
+    };
     match LockProvider::start(
         selection,
         &config.wm_socket_path.with_extension("lock"),
-        &config.bubblewrap,
+        launcher,
         render_device,
         lock,
         limits,

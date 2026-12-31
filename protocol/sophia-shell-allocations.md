@@ -21,6 +21,10 @@ vendored snapshots retain their historical contracts and evidence.
 | 15–17 | 24–26 | Earlier experiments and the GPU sheet | Keep these identifiers separate from Session transfers |
 | 18 | 27 (`SESSION_TRANSFER`, `0x08000000`) | [Session-owned shell transfers](../docs/sophia-shell-transfer-v1.md) | Exact bar profile, default off. No qualified host |
 | 18 | 18 with 27 | [Retained frame transactions](../docs/sophia-shell-transfer-frames-v1.md) | Separate exact test profile. No embedded image or owned ring |
+| 19 | 28 (`0x10000000`) | [Shell pixel intake](../docs/sophia-shell-pull-v1.md) | Four exact profiles. Only the two retained bar profiles also use bit 18 |
+| 19 | 29 (`0x20000000`) | Retained bar with one optional popout | Requires bits 18 and 28 in the exact paired bar profile |
+| 20 | 30 (`TARGET_POINTER`, `0x40000000`) | [Target-based pointer input](../docs/notes/decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md) (t535) | Reserved for the revision 20 bar |
+| 20 | 31 (`CONTENT_OVERLAY`, `0x80000000`) | [Input-transparent overlay](../docs/notes/decisions/k3v8qd2m-admit-an-input-transparent-overlay-and-raise-two-component-content-limits.md) (t537 stage 1) | Reserved for the revision 20 bar with surface role 4 |
 
 Revision 11 / bit 16 remains owned by draw even while t341 is deferred. Its
 DrawSettled event kind 54 also remains assigned to draw. Deferral does not make
@@ -73,6 +77,8 @@ These are explicit target rows for integration, not a `>=` rule:
 | 13 | Image revision 10, source kind 4, existing D4 layouts | Existing r11 assignment; optional explicit grant | Existing r12 assignment; optional explicit grant, separate from SFT's own predecessor field |
 | 14 | No mapping. Its pixel ring is that of the shared pixel memory contract, source kind 8, when bit 23 is granted | No mapping established | No mapping established |
 | 18 | No mapping. Session requests bytes into its own storage | Unavailable | Unavailable |
+| 19 | No mapping. Use the [exact pull profiles](sophia-shell-pull-v1.kdl) | Unavailable | Unavailable |
+| 20 | No mapping. Reserved for the [retained pull bar](#retained-pull-bar-2026-12-30) | Unavailable | Unavailable |
 | Unallocated later revision | No mapping established | No mapping established | No mapping established |
 
 No bit 15 means no owned-ring source, including on a draw-only connection.
@@ -221,11 +227,73 @@ only negotiation grants the bit. Its records, file and source kind are in the
 [byte contract](sophia-shared-pixel-memory-v1.kdl), which is frozen.
 
 Bits 21 and 22 may also be used at revision 14, for the bar only, with the same
-meaning, records and conditions as at revision 10. Bits 18, 19 and 20 stay
-limited to revision 13, so revision 14 has no frame transactions. Bits 15, 16
+meaning, records and conditions as at revision 10. Revision 14 excludes bits 18, 19
+and 20 and has no frame transactions. Bits 15, 16
 and 17 have no assignment at revision 14.
 
 A server that does not offer revision 14 refuses a client that requires it. A
 required bit 23 at another revision is refused, and so is a required bit at
 revision 14 that this ledger does not assign there. An unsolicited grant of bit
 23 is invalid.
+
+## Retained pull bar, 2026-12-30
+
+Revision 20 reserves one profile for a bar with one optional popout on one
+output. It uses the revision 19 paired bar as its base. All revision 19
+profiles keep their masks, layouts and limits. The launcher stays on its
+own profile. These reservations do not enable a revision 20 host or client.
+
+Both ends of the revision range must be 20. The client chooses either,
+both or neither of bits 30 and 31. Let `E` be the union of the chosen bits
+in the existing unsigned 64-bit mask. The request must equal
+`0x30040781 | E` and the reply must equal `0x30040783 | E`. Bit 1 is the
+work area reservation in the reply. There is no second mask.
+
+| Requested extensions | Required | Welcome |
+| --- | --- | --- |
+| None | `0x30040781` | `0x30040783` |
+| Pointer | `0x70040781` | `0x70040783` |
+| Overlay | `0xb0040781` | `0xb0040783` |
+| Pointer and overlay | `0xf0040781` | `0xf0040783` |
+
+An extension is optional to request. Once requested, it is required.
+Refuse a missing base bit, any other bit or an unsupported combination.
+The client refuses a different revision or any mismatch in the reply.
+Neither peer may silently drop an extension or fall back to revision 19.
+
+Selection establishes which records the peers understand. Session grants
+hover, press and drag separately, each subject to content input. Wheel
+steps require press. Overlay permission is independent of all three.
+All four permissions default to denied. A selected extension can have no
+permissions. Every revision 20 selection understands the higher ceilings
+of 2048 pixels per popout axis and 128 targets per scene. Session still
+sets the actual limits within its byte, coverage and residency budgets.
+
+Reserve allocation and surface role 4 for an overlay under bit 31.
+Roles 1, 2 and 3 retain their panel, popout and native meanings. An overlay
+takes no input or work area and requires a live grant. The profile keeps
+the existing image, frame and envelope revisions.
+
+### Pointer records
+
+Reserve these shell file identifiers for revision 20 with
+`TARGET_POINTER`. Each record still requires the relevant grant and
+target flags.
+
+| Direction | Kind | Record |
+| --- | --- | --- |
+| Event | 60 | `PointerHover` |
+| Event | 61 | `PointerPress` |
+| Event | 62 | `PointerPressEnd` |
+| Event | 63 | `PointerDrag` |
+| Event | 64 | `PointerSteps` |
+| Candidate | 283 | `PointerAck` |
+
+Within the existing `Action` event (37), reserve `Action.kind` 4 for
+secondary activation under the press grant. Its reply remains `ActionAck`
+(265). The panel's `ContentTarget.action_kind` stays 1. Without the new
+extension, the reserved records and action value are invalid.
+
+Keep the earlier assignments of `DrawSettled` (54), `WheelSteps` (59)
+and `IndicatorStep` (282). The target step event has its own identifier
+and gives no authority to activate a window manager indicator.

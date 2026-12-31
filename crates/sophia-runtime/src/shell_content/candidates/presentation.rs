@@ -212,7 +212,7 @@ impl ContentCandidateStore {
         self.reject_submitted(output, candidate_generation, ContentReason::RendererFailed)
     }
 
-    /// The session lock's cover was shown before this submission could be.
+    /// A session lock's cover or a popout's withdrawal overtook this submission.
     pub fn submission_cancelled_at(
         &mut self,
         output: ContentOutputId,

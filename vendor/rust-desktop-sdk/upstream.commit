@@ -1,16 +1,14 @@
-tree b4866336036994837809db5e9c075647ff893cb5
-parent df5a3ce8e8f3a37beb1dafc26425ea8cf3e38482
-author Mason Austin Green <mason@greenm01.net> 1798666841 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798667368 -0500
+tree 2ae9cd4a12ab28e8577680e796eda078c305db83
+parent afeec3edf75fd0a016f524b4caae1d5a39a13186
+author Mason Austin Green <mason@greenm01.net> 1798722451 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798722451 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazV8aRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGL0jgD/VrnFGblVa3Hh1v2nfCLp
- I79vujysGcVU2v6hgmgKTsEA/jhnVVBczHsN1bL9RuqMvPSmDOFClJwUMZTReWGn
- CMMD
- =Y76j
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazZTkxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGL8RAD/dDPDJsXS1jxk2nnLtN6v
+ r4htjuBSOMPfEJt3H/zXhbcBAOsArhN89WUyBDg6Zfj+oXWNSdO6MWJynsoQPPO6
+ gqAP
+ =+N87
  -----END PGP SIGNATURE-----
 
-Add the session and power services in contract revision 5 (t110)
-
-Sophia does not offer revision 5 yet.
+Pin the published shell revision 20 draft (t535, t537)

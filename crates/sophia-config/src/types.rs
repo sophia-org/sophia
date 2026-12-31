@@ -290,6 +290,8 @@ pub struct DesktopComponents {
     pub lock_provider: Option<crate::LockProviderConfig>,
     /// At most one for each service.
     pub service_providers: Vec<crate::ServiceProviderConfig>,
+    /// The file that components granted `theme` share.
+    pub theme: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

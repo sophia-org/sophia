@@ -13,6 +13,9 @@ extern "C" {
  * Every function returns zero on success and nonzero for bytes or values that
  * break the contract. A failure leaves the output unchanged. */
 #define SOPHIA_SERVICE_RECORD_BYTES 1024u
+/* Only a `theme` or `settings` record may be larger. */
+#define SOPHIA_SERVICE_CONTENTS_BYTES 65536u
+#define SOPHIA_SERVICE_CONTENTS_RECORD_BYTES 65600u
 #define SOPHIA_SERVICE_SNAPSHOT_BYTES 88u
 #define SOPHIA_SERVICE_BATTERY_SNAPSHOT_BYTES 64u
 #define SOPHIA_SERVICE_VOLUME_SNAPSHOT_BYTES 976u
@@ -23,8 +26,9 @@ extern "C" {
 /* A SessionAction or a PowerAction. */
 #define SOPHIA_SERVICE_START_BYTES 48u
 /* The newest revision. Battery needs revision 2, volume revision 3, network
- * revision 4, and session and power revision 5. */
-#define SOPHIA_SERVICE_REVISION 5u
+ * revision 4, session and power revision 5, and theme and settings revision
+ * 6. */
+#define SOPHIA_SERVICE_REVISION 6u
 /* The least time between two accepted `system`, `battery`, `network` or `power`
  * snapshots. */
 #define SOPHIA_SERVICE_INTERVAL_MS 1000u
@@ -72,7 +76,9 @@ enum sophia_service_id {
   SOPHIA_SERVICE_VOLUME = 3,
   SOPHIA_SERVICE_NETWORK = 4,
   SOPHIA_SERVICE_SESSION = 5, /* Session itself. It has no provider. */
-  SOPHIA_SERVICE_POWER = 6
+  SOPHIA_SERVICE_POWER = 6,
+  SOPHIA_SERVICE_THEME = 7,   /* Session itself. It has no provider. */
+  SOPHIA_SERVICE_SETTINGS = 8 /* The same. */
 };
 /* Session fixes the profile before launch. */
 enum sophia_service_profile {
@@ -211,6 +217,15 @@ struct sophia_service_choices {
   uint16_t state;
   uint32_t can_start; /* Zero unless available. */
 };
+/* One whole version of the session's theme file, or of the component's own
+ * settings file. Session does not check what the bytes say. Everything but
+ * `state` is zero unless it is available, and it is never unsupported. */
+struct sophia_service_contents {
+  uint16_t state;
+  uint32_t size;    /* Zero for an empty file, which is valid. */
+  uint64_t version; /* Grows whenever the bytes change. */
+  const unsigned char *bytes;
+};
 /* The two limits an owner may choose. The rest are fixed, and checked. */
 struct sophia_service_limits {
   uint32_t assembly_timeout_ms, ack_progress_timeout_ms;
@@ -259,6 +274,10 @@ int sophia_service_decode_session(const void *, size_t, uint64_t epoch,
 int sophia_service_decode_power(const void *, size_t, uint64_t epoch,
                                 uint64_t *generation, uint64_t *target,
                                 struct sophia_service_choices *);
+/* `service` is `theme` or `settings`. The bytes stay in the record. */
+int sophia_service_decode_contents(const void *, size_t, uint64_t epoch,
+                                   uint16_t service, uint64_t *generation,
+                                   struct sophia_service_contents *);
 int sophia_service_decode_event(const void *, size_t, uint64_t epoch,
                                 struct sophia_service_event *);
 /* Offers every revision up to SOPHIA_SERVICE_REVISION. */

@@ -2,14 +2,15 @@
 //! `service_session_test.c` runs the same scenarios.
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_service_client::protocol::{
-    Action, ActionOutcome, BatteryFacts, BatteryFlow, Change, Connection, Device, Direction,
-    Endpoint, NetworkFacts, PowerAction, PowerFacts, Profile, Service, SessionAction, SessionFacts,
-    State, SystemFacts, VolumeFacts, encode_action_outcome, encode_battery_snapshot,
-    encode_network_snapshot, encode_power_action, encode_power_snapshot, encode_session_action,
-    encode_snapshot, encode_volume_action, encode_volume_snapshot,
+    Action, ActionOutcome, BatteryFacts, BatteryFlow, Change, Connection, Contents, Device,
+    Direction, Endpoint, MAX_CONTENTS_BYTES, NetworkFacts, PowerAction, PowerFacts, Profile,
+    Service, SessionAction, SessionFacts, State, SystemFacts, VolumeFacts, encode_action_outcome,
+    encode_battery_snapshot, encode_network_snapshot, encode_power_action, encode_power_snapshot,
+    encode_session_action, encode_snapshot, encode_volume_action, encode_volume_snapshot,
 };
 use sophia_service_client::{
-    ActionStatus, Battery, Demand, Error, Network, Outcome, Perform, PerformPower, Session, System,
+    ActionStatus, Battery, Demand, Error, Network, Object, Outcome, Perform, PerformPower, Session,
+    System,
 };
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -17,7 +18,9 @@ use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 const PROVIDER: Profile = Profile::Provider(Service::System);
-const SERVICES: [&str; 6] = ["system", "battery", "volume", "network", "session", "power"];
+const SERVICES: [&str; 8] = [
+    "system", "battery", "volume", "network", "session", "power", "theme", "settings",
+];
 const START: u64 = 100;
 const DEADLINE: u64 = 10_000;
 
@@ -85,6 +88,8 @@ struct Peer {
     network: Result<Vec<u8>, u32>,
     session: Result<Vec<u8>, u32>,
     power: Result<Vec<u8>, u32>,
+    theme: Result<Vec<u8>, u32>,
+    settings: Result<Vec<u8>, u32>,
     pinned: Vec<u8>,
     /// Leaves reads of `system` unanswered.
     stalled: Option<(u16, usize, usize)>,
@@ -123,6 +128,8 @@ impl Peer {
             network: Err(11),
             session: Err(11),
             power: Err(11),
+            theme: Err(11),
+            settings: Err(11),
             pinned: vec![],
             stalled: None,
             stall: false,
@@ -197,6 +204,20 @@ impl Peer {
             self.session = object;
         }
         self.event(19, &words(&[kind.into(), generation, 490 + generation]));
+    }
+
+    /// A version of `size` bytes, each with the value of the version.
+    fn publish_contents(&mut self, service: Service, generation: u64, version: u8, size: usize) {
+        let mut body = words(&[generation, 1, size as u64, version.into()]);
+        body.resize(32 + size, version);
+        let kind = if service == Service::Theme { 8 } else { 9 };
+        let object = Ok(record(kind, 0, &body));
+        if service == Service::Theme {
+            self.theme = object;
+        } else {
+            self.settings = object;
+        }
+        self.event(19, &words(&[kind.into(), generation, 590 + generation]));
     }
 
     fn slice(&mut self, tag: u16, bytes: &[u8], offset: usize, count: usize) {
@@ -293,7 +314,9 @@ impl Peer {
                         "volume" => &self.volume,
                         "network" => &self.network,
                         "session" => &self.session,
-                        _ => &self.power,
+                        "power" => &self.power,
+                        "theme" => &self.theme,
+                        _ => &self.settings,
                     };
                     match object.clone() {
                         Ok(bytes) => self.pinned = bytes,
@@ -1078,4 +1101,61 @@ fn a_power_provider_performs_only_power_actions() {
     assert_eq!(rig.peer.submitted.len(), 3);
     rig.peer.event(33, &perform(2));
     assert_eq!(rig.settle(), Err(Error::Protocol));
+}
+
+#[test]
+fn a_reader_follows_the_theme_and_its_settings() {
+    const MOST: usize = MAX_CONTENTS_BYTES;
+    fn check(found: Option<Object<Contents<'_>>>, generation: u64, version: u8, size: usize) {
+        let bytes = vec![version; size];
+        let contents = Contents {
+            version: version.into(),
+            bytes: &bytes,
+        };
+        let state = State::Available(contents);
+        // Not `assert_eq`, which would print every byte.
+        assert!(found == Some(Object { generation, state }), "{generation}");
+    }
+    let mut rig = Rig::new(Profile::Reader, |peer| {
+        peer.answer.1 = [6, 0, 2, 0, 0, 0, 0, 0];
+    });
+    rig.settle().unwrap();
+    assert!(rig.session.theme().is_none());
+    rig.peer.publish_contents(Service::Theme, 1, 1, MOST);
+    rig.settle().unwrap();
+    check(rig.session.theme(), 1, 1, MOST);
+    assert_eq!(rig.peer.opens, 1);
+    rig.peer.publish_contents(Service::Settings, 1, 1, 0);
+    rig.settle().unwrap();
+    check(rig.session.settings(), 1, 1, 0);
+    check(rig.session.theme(), 1, 1, MOST);
+
+    // The last version stays while a slow owner sends the next one. Each reply
+    // may take almost three seconds.
+    rig.peer.stall = true;
+    rig.peer.publish_contents(Service::Theme, 2, 2, MOST);
+    rig.settle().unwrap();
+    rig.at(START + 2900).unwrap();
+    rig.peer.resume();
+    rig.peer.stall = true;
+    rig.settle().unwrap();
+    rig.at(START + 5800).unwrap();
+    check(rig.session.theme(), 1, 1, MOST);
+    rig.peer.resume();
+    rig.settle().unwrap();
+    check(rig.session.theme(), 2, 2, MOST);
+
+    // A lock can delay a version, but does not take the last one away.
+    rig.peer.theme = Err(11);
+    rig.peer.event(19, &words(&[8, 3, 593]));
+    rig.settle().unwrap();
+    check(rig.session.theme(), 2, 2, MOST);
+    rig.peer.publish_contents(Service::Theme, 4, 3, 5);
+    rig.settle().unwrap();
+    check(rig.session.theme(), 4, 3, 5);
+
+    // One byte past the limit ends the session.
+    rig.peer.publish_contents(Service::Theme, 5, 4, MOST + 1);
+    assert_eq!(rig.settle(), Err(Error::Protocol));
+    assert!(rig.session.settings().is_none());
 }

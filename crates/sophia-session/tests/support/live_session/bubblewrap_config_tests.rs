@@ -134,7 +134,7 @@ fn the_metadata_broker_and_lock_provider_launch_the_session_bubblewrap() {
             gpu: sophia_config::ShellGpuMode::Denied,
         },
         &directory,
-        &stand_in.path(),
+        lock_provider::Launcher::Bubblewrap(&stand_in.path()),
         None,
         crate::session_lock_object::session_lock_object(
             crate::session_lock::SessionLockPhase::Unlocked,

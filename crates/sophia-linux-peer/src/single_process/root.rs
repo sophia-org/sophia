@@ -5,7 +5,7 @@ use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -33,7 +33,9 @@ impl Mount {
             data: target.starts_with("proc")
                 || target.starts_with("sys")
                 || target == Path::new("pulse")
-                || target == Path::new("broker.sock"),
+                || target == Path::new("lock.kdl")
+                || target == Path::new("endpoints")
+                || metadata.file_type().is_socket(),
         })
     }
 
@@ -65,6 +67,7 @@ impl Mount {
 pub(super) struct Root {
     mounts: Vec<Mount>,
     dirs: std::collections::BTreeSet<CString>,
+    own_fds: bool,
     pub(super) readable: Vec<File>,
 }
 
@@ -72,37 +75,57 @@ impl Root {
     pub(super) fn new(
         program: &File,
         loader: &File,
-        libraries: &[File; 2],
+        libraries: &[File],
         profile: &SingleProcess,
     ) -> io::Result<Self> {
-        let wm = matches!(profile, SingleProcess::WindowManager);
+        if libraries.len() != profile.libraries().len() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let mut root = Self {
             mounts: vec![
                 Mount::new(program, Path::new(&profile.executable()[1..]))?,
                 Mount::new(loader, Path::new("lib64/ld-linux-x86-64.so.2"))?,
-                Mount::new(&libraries[0], Path::new("lib/libc.so.6"))?,
-                Mount::new(
-                    &libraries[1],
-                    Path::new(if wm {
-                        "lib/libm.so.6"
-                    } else {
-                        "lib/libgcc_s.so.1"
-                    }),
-                )?,
             ],
             dirs: Default::default(),
+            own_fds: matches!(profile, SingleProcess::LockProvider { .. }),
             readable: vec![],
         };
+        for (file, name) in libraries.iter().zip(profile.libraries()) {
+            root.mounts
+                .push(Mount::new(file, &Path::new("lib").join(name))?);
+        }
         match profile {
             SingleProcess::WindowManager | SingleProcess::Network => {}
-            SingleProcess::MetadataBroker(socket) => {
-                use std::os::unix::fs::FileTypeExt;
+            SingleProcess::MetadataBroker(socket) | SingleProcess::OutputAuthority(socket) => {
                 if !socket.metadata()?.file_type().is_socket() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
                 // Pin just the socket. The child cannot see its host directory.
+                let name = if matches!(profile, SingleProcess::OutputAuthority(_)) {
+                    "output.sock"
+                } else {
+                    "broker.sock"
+                };
+                root.mounts.push(Mount::new(socket, Path::new(name))?);
+            }
+            SingleProcess::LockProvider {
+                directory,
+                socket,
+                config,
+            } => {
+                // The image listener appears only after the role has negotiated.
+                // Hold the private directory and the original 9P socket separately.
                 root.mounts
-                    .push(Mount::new(socket, Path::new("broker.sock"))?);
+                    .push(Mount::new(directory, Path::new("endpoints"))?);
+                root.mounts
+                    .push(Mount::new(socket, Path::new("endpoints/lock.sock"))?);
+                if let Some(config) = config {
+                    root.mounts.push(Mount::new(config, Path::new("lock.kdl"))?);
+                    root.readable.push(config.try_clone()?);
+                }
+                for dir in [c"proc", c"proc/self", c"proc/self/fd"] {
+                    root.dirs.insert(dir.to_owned());
+                }
             }
             SingleProcess::System => {
                 for name in ["/proc/stat", "/proc/meminfo"] {
@@ -218,6 +241,31 @@ impl Root {
                 for (tree, mount) in trees.iter().zip(&self.mounts) {
                     bind(*tree, mount)?;
                 }
+                if self.own_fds {
+                    // The SDK connects through its own O_PATH descriptor. Resolve
+                    // self in this child, not the launcher. No other procfs tree
+                    // or sibling process is visible in the new root.
+                    let target = c"proc/self/fd".as_ptr();
+                    check(libc::mount(
+                        c"/proc/self/fd".as_ptr(),
+                        target,
+                        null(),
+                        libc::MS_BIND,
+                        null(),
+                    ))?;
+                    check(libc::mount(
+                        null(),
+                        target,
+                        null(),
+                        libc::MS_BIND
+                            | libc::MS_REMOUNT
+                            | libc::MS_RDONLY
+                            | libc::MS_NOSUID
+                            | libc::MS_NODEV
+                            | libc::MS_NOEXEC,
+                        null(),
+                    ))?;
+                }
                 check(libc::chroot(c".".as_ptr()))?;
                 check(libc::chdir(c"/".as_ptr()))?;
                 // Drop namespace capabilities before installing the remaining
@@ -261,7 +309,21 @@ fn bind(tree: i32, mount: &Mount) -> io::Result<()> {
     // SAFETY: private, empty tmpfs, fixed relative destinations and a live
     // descriptor. Bind the file itself, never the parent directory.
     unsafe {
-        if mount.directory {
+        if mount.target.as_c_str() == c"endpoints/lock.sock" {
+            // This target already exists inside the read-only endpoint mount.
+            // Never create a file there. move_mount does not follow symlinks.
+            let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+            check(libc::fstatat(
+                libc::AT_FDCWD,
+                target,
+                st.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            ))?;
+            let st = st.assume_init();
+            if (st.st_dev, st.st_ino) != (mount.device, mount.inode) {
+                return Err(io::Error::from_raw_os_error(libc::ESTALE));
+            }
+        } else if mount.directory {
             check(libc::mkdir(target, 0o700))?;
         } else {
             let fd = libc::open(target, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600);

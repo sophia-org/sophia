@@ -40,6 +40,8 @@ fn service_id(name: ServiceName) -> ServiceId {
         ServiceName::Volume => ServiceId::Volume,
         ServiceName::Network => ServiceId::Network,
         ServiceName::Session => ServiceId::Session,
+        ServiceName::Theme => ServiceId::Theme,
+        ServiceName::Settings => ServiceId::Settings,
     }
 }
 

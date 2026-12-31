@@ -236,7 +236,9 @@ pub(super) fn spawn(
                 | ServiceId::Volume
                 | ServiceId::Network
                 | ServiceId::Session
-                | ServiceId::Power,
+                | ServiceId::Power
+                | ServiceId::Theme
+                | ServiceId::Settings,
             ) => {
                 return Err(failed("guest cannot enforce this provider's policy"));
             }

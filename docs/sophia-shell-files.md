@@ -793,6 +793,15 @@ fixed before the peer connected.
   `AllocationLost` after withdrawal and refuses new popout requests while
   the cover is installed. Unlock restores the bar without its popout.
   A separately accepted image retains its ordinary retirement obligation.
+- An opening launcher withdraws every popout in the same way, without waiting
+  for its owner. Session refuses new popout requests until that launcher has
+  closed. The popout does not return when it closes.
+- While Session is withdrawing a popout, it rejects a complete candidate that
+  still shows it with `CandidateOutcome` kind 3, reason 11 (Cancelled). The
+  grant stays live.
+- A press outside a popout dismisses it wherever the press lands: on an
+  application, on another component, on the popout's own bar, or on another
+  output. The press is consumed and activates nothing else.
 - When unlock restores the same candidate, its original `Presented` epoch
   still identifies it. The client receives no second outcome. A fresh
   click can use that epoch without a repaint from the client. A press

@@ -137,6 +137,37 @@ acceptable, and whether programs started by a recipe may read the theme. The
 recommendation for the last is no. No code, layout or SDK should change before
 that.
 
+## Evidence from the finished service
+
+Run on 2026-12-30 in a QEMU guest on Linux 6.18.71, with Session from the signed
+commit `c5ebb270f`. Two trial programs built on the published Rust SDK `890dea090`
+ran as a bar and an edge component, each in its own sandbox, and printed what they
+received. Neither drew anything.
+
+| Edit in the guest | Bar | Edge |
+| --- | --- | --- |
+| None, first read | theme 1, its own settings 1 | theme 1, its own settings 1 |
+| Theme replaced by a rename | theme 2 | theme 2 |
+| Three replacements in a row | theme 3, the last one | theme 3, the last one |
+| Theme deleted | no change | no change |
+| Theme restored with new contents | theme 4 | theme 4 |
+| The bar's settings replaced | settings 2 | no change |
+
+Session launched each component once. Neither exited, and each printed the same
+start time throughout. The session log reported the missing file once and its
+return once. An earlier boot tested nothing, because the trial programs did not
+offer the capabilities that their roles require.
+
+This was one boot, on local files. It shows no physical desktop, no lock, no
+stalled component and no C client. Tests of the file exports cover the lock and
+the stall, and both SDKs read the same golden records.
+
+**A slow filesystem can stall Session.** It reads both files on its owner loop.
+Opening them without blocking protects against a pipe or a device, but not
+against a network or failing disk that is slow to answer. A file on such a disk
+would hold up the desktop while Session reads it. Use local files. Reading on
+another thread would remove the limit, and nothing has needed it yet.
+
 ## Validation and remaining work
 
 Tests the design needs:

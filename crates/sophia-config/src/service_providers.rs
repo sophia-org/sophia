@@ -26,8 +26,11 @@ pub enum ServiceName {
     Battery,
     Volume,
     Network,
-    /// Supplied by Session itself.
     Session,
+    /// The session's one theme file.
+    Theme,
+    /// The component's own `config` file.
+    Settings,
 }
 
 impl ServiceName {
@@ -38,7 +41,14 @@ impl ServiceName {
             Self::Volume => "volume",
             Self::Network => "network",
             Self::Session => "session",
+            Self::Theme => "theme",
+            Self::Settings => "settings",
         }
+    }
+
+    /// Session supplies these itself, and only to shell components.
+    pub const fn supplied_by_session(self) -> bool {
+        matches!(self, Self::Session | Self::Theme | Self::Settings)
     }
 }
 
@@ -69,6 +79,8 @@ fn service(value: Option<&str>) -> Result<ServiceName, DesktopProfileError> {
         Some("volume") => Ok(ServiceName::Volume),
         Some("network") => Ok(ServiceName::Network),
         Some("session") => Ok(ServiceName::Session),
+        Some("theme") => Ok(ServiceName::Theme),
+        Some("settings") => Ok(ServiceName::Settings),
         _ => Err(invalid("unknown service")),
     }
 }
@@ -79,8 +91,8 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ServiceProviderConfig, DesktopProf
     }
     let id = identity(node).ok_or_else(|| invalid(IDENTITY))?;
     let service = service(node.get(1).and_then(|value| value.as_string()))?;
-    if service == ServiceName::Session {
-        return Err(invalid("Session supplies the session service itself"));
+    if service.supplied_by_session() {
+        return Err(invalid("Session supplies this service itself"));
     }
     let executable = match node.children().map(|children| children.nodes()) {
         Some([child]) if child.name().value() == "executable" => {
@@ -131,14 +143,19 @@ pub(crate) fn validate_grants(components: &DesktopComponents) -> Result<(), Desk
             .iter()
             .any(|provider| provider.service == service)
     };
-    if components
-        .shell_components
-        .iter()
-        .flat_map(|component| &component.services)
-        .all(|service| *service == ServiceName::Session || provided(*service))
-    {
-        Ok(())
-    } else {
-        Err(invalid("a component reads a service with no provider"))
+    for component in &components.shell_components {
+        for service in &component.services {
+            match service {
+                ServiceName::Theme if components.theme.is_none() => {
+                    return Err(invalid("a component reads theme, but no theme is set"));
+                }
+                ServiceName::Settings if component.config.is_none() => {
+                    return Err(invalid("a component reads settings without a config"));
+                }
+                service if service.supplied_by_session() || provided(*service) => {}
+                _ => return Err(invalid("a component reads a service with no provider")),
+            }
+        }
     }
+    Ok(())
 }

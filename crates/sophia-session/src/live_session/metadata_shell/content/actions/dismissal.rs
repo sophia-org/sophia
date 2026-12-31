@@ -82,7 +82,7 @@ impl ContentActionLedger {
         Ok(notification_sent.then_some(event_id))
     }
 
-    /// A lock cover ends every popout now, including one already waiting for
+    /// A lock cover or an open launcher ends every popout now, including one already waiting for
     /// its owner. The invalidated allocation is the owner's notification.
     pub(in crate::live_session::metadata_shell) fn dismiss_covered(
         &mut self,
@@ -123,6 +123,26 @@ impl ContentActionLedger {
         }
     }
 
+    /// Why a complete frame may no longer be drawn. A popout withdrawn while the
+    /// frame was on its way is no failure. The loss of any other surface is.
+    pub(in crate::live_session::metadata_shell) fn lost_surface(
+        &self,
+        surfaces: &[sophia_protocol::ContentSurface],
+        allocations: &[sophia_runtime::ContentAllocationSnapshot],
+        now: u64,
+    ) -> Option<ContentReason> {
+        let lost = |id| !allocations.iter().any(|a| a.allocation == id);
+        if surfaces.iter().any(|s| s.role != 2 && lost(s.allocation)) {
+            return Some(ContentReason::RendererFailed);
+        }
+        surfaces
+            .iter()
+            .any(|s| {
+                s.role == 2 && (lost(s.allocation) || self.dismissal_expired(s.allocation, now))
+            })
+            .then_some(ContentReason::Cancelled)
+    }
+
     pub(in crate::live_session::metadata_shell) fn dismissal_expired(
         &self,
         allocation: sophia_protocol::ContentAllocationId,
@@ -135,6 +155,14 @@ impl ContentActionLedger {
 }
 
 impl super::super::LiveContentSession {
+    /// While a launcher is open this component may neither keep nor open a popout.
+    pub(in crate::live_session::metadata_shell) fn close_popouts_while(
+        &mut self,
+        launcher_open: bool,
+    ) {
+        self.launcher_open = launcher_open;
+    }
+
     pub(in crate::live_session::metadata_shell) fn issue_presented_dismissal(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,

@@ -9,6 +9,8 @@ enum {
   NETWORK = 5,
   SESSION = 6,
   POWER = 7,
+  THEME = 8,
+  SETTINGS = 9,
   ALL_FACTS = 15,
   VOLUME_FACTS = 7,
   ROWS = 48,
@@ -93,6 +95,13 @@ static const unsigned char *body(const void *bytes, size_t size, uint64_t epoch,
     break;
   case VOLUME:
     length = ROWS + 2 * HALF;
+    break;
+  case THEME:
+  case SETTINGS:
+    if (size < HEADER + 32 ||
+        get(p + HEADER + 16, 4) > SOPHIA_SERVICE_CONTENTS_BYTES)
+      return NULL;
+    length = 32 + (size_t)get(p + HEADER + 16, 4);
     break;
   default:
     return NULL;
@@ -399,6 +408,31 @@ int sophia_service_decode_power(const void *bytes, size_t size, uint64_t epoch,
                                 struct sophia_service_choices *out) {
   return decode_choices(bytes, size, epoch, POWER, generation, target, out);
 }
+int sophia_service_decode_contents(const void *bytes, size_t size,
+                                   uint64_t epoch, uint16_t service,
+                                   uint64_t *generation,
+                                   struct sophia_service_contents *out) {
+  struct sophia_service_contents f;
+  unsigned kind;
+  const unsigned char *p = body(bytes, size, epoch, &kind);
+  if (!p || !generation || !out || (kind != THEME && kind != SETTINGS) ||
+      service != kind - SYSTEM + SOPHIA_SERVICE_SYSTEM || !get(p, 8) ||
+      get(p + 10, 6) || get(p + 20, 4))
+    return -1;
+  f.state = (uint16_t)get(p + 8, 2);
+  f.size = (uint32_t)get(p + 16, 4);
+  f.version = get(p + 24, 8);
+  f.bytes = p + 32;
+  if (f.state != SOPHIA_SERVICE_AVAILABLE) {
+    if (f.state != SOPHIA_SERVICE_WAITING || f.size || f.version)
+      return -1;
+    f.bytes = NULL;
+  } else if (!f.version)
+    return -1;
+  *generation = get(p, 8);
+  *out = f;
+  return 0;
+}
 /* The oldest revision that has a provider of this service, or zero. */
 static unsigned provider_since(unsigned service) {
   if (service == SOPHIA_SERVICE_POWER)
@@ -453,7 +487,7 @@ int sophia_service_decode_event(const void *bytes, size_t size, uint64_t epoch,
   case SOPHIA_SERVICE_OBJECT_PUBLISHED:
     e.generation = get(p + 8, 8);
     e.qid_path = get(p + 16, 8);
-    if (get(p, 8) < SYSTEM || get(p, 8) > POWER || !e.generation ||
+    if (get(p, 8) < SYSTEM || get(p, 8) > SETTINGS || !e.generation ||
         !e.qid_path)
       return -1;
     /* Objects are numbered in the order of their services. */

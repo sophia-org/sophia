@@ -18,6 +18,22 @@ pub(in crate::live_session) fn synchronize_native_capture(
     Ok(())
 }
 
+/// Whether a launcher has been told to open and has not closed. No other
+/// component may hold a popout meanwhile.
+pub(super) fn launcher_open(
+    components: &mut ShellComponentSession,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let mut open = false;
+    for (key, role) in components.connected_roles().into_iter().flatten() {
+        if role == ShellComponentRole::ApplicationLauncher {
+            open |= components
+                .with_service(key, |_, transport| transport.native_launcher_state())?
+                .is_some();
+        }
+    }
+    Ok(open)
+}
+
 pub(in crate::live_session) fn dispatch_native_input(
     components: &mut ShellComponentSession,
     catalog: &mut component_catalog::ComponentCatalog,

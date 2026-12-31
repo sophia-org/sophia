@@ -39,7 +39,8 @@ pub use service_providers::{ServiceName, ServiceProviderConfig};
 pub use session_candidate::*;
 pub use shell_components::{
     MAX_SHELL_COMPONENTS, ShellComponentConfig, ShellComponentEdge, ShellComponentReservation,
-    ShellComponentRole, ShellTransportSelection, validate_shell_component_reservations,
+    ShellComponentRole, ShellTransportSelection, resolve_component_config,
+    validate_shell_component_reservations,
 };
 pub use shortcut_candidate::*;
 pub use types::*;

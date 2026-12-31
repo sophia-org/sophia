@@ -127,14 +127,11 @@ fn start(
         .canonicalize()
         .map_err(failed)?;
     let loader = image(&interpreter, 0)?;
-    let wm = matches!(profile, sophia_linux_peer::SingleProcess::WindowManager);
-    let libraries = [
-        image(&interpreter.with_file_name("libc.so.6"), 0)?,
-        image(
-            &interpreter.with_file_name(if wm { "libm.so.6" } else { "libgcc_s.so.1" }),
-            0,
-        )?,
-    ];
+    let libraries = profile
+        .libraries()
+        .iter()
+        .map(|name| image(&interpreter.with_file_name(name), 0))
+        .collect::<Result<Vec<_>, _>>()?;
     // These names resolve only after the private root has been installed.
     sophia_linux_peer::restrict_single_process_on_exec(
         &mut command,
@@ -182,7 +179,13 @@ impl ProtectionDomainSpec {
     }
 }
 
+#[cfg(feature = "experimental-linux-lock")]
+mod lock;
 #[cfg(feature = "experimental-linux-broker")]
-mod broker;
+mod named;
+#[cfg(feature = "experimental-linux-lock")]
+pub(super) use lock::lock;
 #[cfg(feature = "experimental-linux-broker")]
-pub(super) use broker::broker;
+pub(super) use named::broker;
+#[cfg(feature = "experimental-linux-output")]
+pub(super) use named::output;

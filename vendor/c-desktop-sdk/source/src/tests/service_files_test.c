@@ -30,7 +30,7 @@ static void load(void) {
     ++record_count;
   }
   fclose(f);
-  assert(record_count == 68); /* A new record needs a check here. */
+  assert(record_count == 76); /* A new record needs a check here. */
 }
 static const struct record *golden(const char *name) {
   size_t i;
@@ -47,6 +47,7 @@ static int accepted(const char *name, const void *bytes, size_t size) {
   struct sophia_service_volume_facts volume;
   struct sophia_service_network_facts network;
   struct sophia_service_choices choices;
+  struct sophia_service_contents contents;
   struct sophia_service_event event;
   uint64_t generation, target;
   if (!strcmp(name, "limits"))
@@ -71,6 +72,12 @@ static int accepted(const char *name, const void *bytes, size_t size) {
   if (!strncmp(name, "power_", 6) && strcmp(name, "power_published"))
     return !sophia_service_decode_power(bytes, size, EPOCH, &generation,
                                         &target, &choices);
+  if ((!strncmp(name, "theme_", 6) && strcmp(name, "theme_published")) ||
+      (!strncmp(name, "settings_", 9) && strcmp(name, "settings_published")))
+    return !sophia_service_decode_contents(
+        bytes, size, EPOCH,
+        *name == 't' ? SOPHIA_SERVICE_THEME : SOPHIA_SERVICE_SETTINGS,
+        &generation, &contents);
   return !sophia_service_decode_event(bytes, size, EPOCH, &event);
 }
 static struct sophia_service_facts full(void) {
@@ -213,8 +220,8 @@ static void golden_records_match(void) {
   assert(e.generation == 4 && !e.active);
 
   assert(!sophia_service_encode_negotiate(EPOCH, 11, out));
-  /* The same record, offering three revisions more. */
-  assert(out[34] == 5);
+  /* The same record, offering four revisions more. */
+  assert(out[34] == 6);
   out[34] = 2;
   assert(!memcmp(out, golden("negotiate_2")->bytes, 40));
   assert(!sophia_service_encode_submit(EPOCH, 11, 88, out));
@@ -244,7 +251,7 @@ static void changed_and_shortened_records_are_refused(void) {
     ++cases;
   }
   fclose(f);
-  assert(cases == 171);
+  assert(cases == 193);
   for (i = 0; i < record_count; ++i)
     for (size = 0; size < records[i].size; ++size)
       assert(!accepted(records[i].name, records[i].bytes, size));
@@ -603,6 +610,59 @@ static void session_and_power_records_match(void) {
   e = event("perform_power", SOPHIA_SERVICE_PERFORM_POWER);
   assert(e.action_id == 2 && e.power_action == SOPHIA_SERVICE_SHUT_DOWN);
 }
+static void contents_are(const char *name, uint16_t service, unsigned state,
+                         const char *bytes, size_t size) {
+  const struct record *r = golden(name);
+  struct sophia_service_contents got;
+  uint64_t generation;
+  int available = state == SOPHIA_SERVICE_AVAILABLE;
+  assert(!sophia_service_decode_contents(r->bytes, r->size, EPOCH, service,
+                                         &generation, &got));
+  assert(generation == 6 && got.state == state && got.size == size &&
+         got.version == (available ? 4 : 0) && !got.bytes == !available);
+  assert(!size || !memcmp(got.bytes, bytes, size));
+  /* It is not the other service's. */
+  assert(sophia_service_decode_contents(r->bytes, r->size, EPOCH,
+                                        (uint16_t)(15 - service), &generation,
+                                        &got));
+}
+static void theme_and_settings_records_match(void) {
+  static unsigned char record[SOPHIA_SERVICE_CONTENTS_RECORD_BYTES + 1];
+  static const char theme[] = "accent \"#7aa2f7\"\n";
+  struct sophia_service_contents got;
+  struct sophia_service_event e;
+  uint64_t generation;
+  size_t size = SOPHIA_SERVICE_CONTENTS_RECORD_BYTES;
+  contents_are("theme_available", SOPHIA_SERVICE_THEME,
+               SOPHIA_SERVICE_AVAILABLE, theme, sizeof theme - 1);
+  contents_are("theme_waiting", SOPHIA_SERVICE_THEME, SOPHIA_SERVICE_WAITING,
+               NULL, 0);
+  contents_are("settings_available", SOPHIA_SERVICE_SETTINGS,
+               SOPHIA_SERVICE_AVAILABLE, "\0\377\n", 3);
+  contents_are("settings_empty", SOPHIA_SERVICE_SETTINGS,
+               SOPHIA_SERVICE_AVAILABLE, NULL, 0);
+  contents_are("settings_waiting", SOPHIA_SERVICE_SETTINGS,
+               SOPHIA_SERVICE_WAITING, NULL, 0);
+  e = event("theme_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
+  assert(e.service == SOPHIA_SERVICE_THEME && e.qid_path == 96);
+  e = event("settings_published", SOPHIA_SERVICE_OBJECT_PUBLISHED);
+  assert(e.service == SOPHIA_SERVICE_SETTINGS && e.qid_path == 97);
+  e = event("negotiated_reader_6", SOPHIA_SERVICE_NEGOTIATED);
+  assert(e.revision == 6 && e.profile == SOPHIA_SERVICE_READER);
+
+  /* The largest contents, and one byte more with matching lengths. */
+  memcpy(record, golden("theme_available")->bytes, 64);
+  record[0] = 0x40, record[1] = 0, record[2] = 1;
+  record[48] = 0, record[50] = 1;
+  assert(!sophia_service_decode_contents(record, size, EPOCH,
+                                         SOPHIA_SERVICE_THEME, &generation,
+                                         &got));
+  assert(got.size == SOPHIA_SERVICE_CONTENTS_BYTES);
+  ++record[0], ++record[48];
+  assert(sophia_service_decode_contents(record, size + 1, EPOCH,
+                                        SOPHIA_SERVICE_THEME, &generation,
+                                        &got));
+}
 int main(void) {
   load();
   golden_records_match();
@@ -610,6 +670,7 @@ int main(void) {
   volume_records_match();
   network_records_match();
   session_and_power_records_match();
+  theme_and_settings_records_match();
   changed_and_shortened_records_are_refused();
   values_outside_the_contract_are_not_encoded();
   battery_values_outside_the_contract_are_not_encoded();

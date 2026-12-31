@@ -1,5 +1,25 @@
 # Extraction and contract provenance
 
+## Shell revision 20 draft, 2026-12-31
+
+Signed Sophia merge `61e376da4e080400ad97dfbb9ef6db52206ca037` supplies the
+draft for pointer input and overlays (t535 and t537). The copies in
+`spec/` match `docs/sophia-shell-r20.md`, `protocol/sophia-shell-r20.kdl`
+and all five `protocol/golden/sophia-shell-r20-*.tsv` tables byte for byte.
+`spec/SHA256SUMS` covers all seven files.
+
+This SDK does not implement revision 20. Earlier revisions are unchanged.
+
+## What closes a popout, 2026-12-30
+
+Signed Sophia commit `53264eb50ff4134e4dc3232277965366d8bffee3` supplies
+`spec/sophia-shell-files.md`. It states that an opening launcher withdraws
+every popout, that a press outside a popout dismisses it wherever the press
+lands, and that a frame still showing a withdrawn popout is cancelled (Sophia
+t538). The wire format is unchanged and no library source
+changes. The commit reaches Sophia's master by a merge, so its id is final. See
+`spec/SHA256SUMS` for the digest.
+
 ## Retained bar and popout, 2026-12-30
 
 Signed Sophia commit `f3e8ccccdc5ef6724623cae71d10a87b4e1f3397` supplies
@@ -49,9 +69,9 @@ and `protocol/golden/sophia-shell-transfer-v1.tsv`. The copies in `spec/`
 and `spec/golden/` are unchanged. The hashes are in `spec/SHA256SUMS`.
 The opt-in revision 18 peer checks the four single-target examples.
 
-## Host services files v1, revision 5, 2026-12-30
+## Host services files v1, revision 6, 2026-12-30
 
-Signed Sophia revision `77511dcdeae6be41a32af502b92b84db69d9db8c` supplies
+Signed Sophia revision `acdc847e0b223fcdd5f92edc00d0916cceebc2de` supplies
 `docs/sophia-service-files.md`, `protocol/sophia-service-files-v1.kdl` and
 `protocol/golden/sophia-service-files-v1.records`. The copies in `spec/` and
 `spec/golden/` are byte for byte the same, and `spec/SHA256SUMS` checks them.
