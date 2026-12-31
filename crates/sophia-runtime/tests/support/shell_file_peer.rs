@@ -383,12 +383,19 @@ impl Peer {
     }
 
     pub fn try_ack(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let record =
-            decode_shell_file_record_at_revision(bytes, ShellFileClass::Event, self.revision)
-                .unwrap();
+        // Revision 20 has events that the older decoder does not know.
+        let (connection_epoch, sequence) = if self.revision == 20 {
+            let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+            (word(8), word(24))
+        } else {
+            let record =
+                decode_shell_file_record_at_revision(bytes, ShellFileClass::Event, self.revision)
+                    .unwrap();
+            (record.header.connection_epoch, record.header.sequence)
+        };
         let ack = encode_shell_file_ack(ShellFileAck {
-            connection_epoch: record.header.connection_epoch,
-            sequence: record.header.sequence,
+            connection_epoch,
+            sequence,
         })
         .unwrap();
         let reply = self.rpc(

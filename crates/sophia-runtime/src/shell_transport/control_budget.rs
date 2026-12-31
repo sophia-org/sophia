@@ -135,7 +135,11 @@ impl ShellComponentTransport {
                 <= limits.max_output_queue_bytes as usize
     }
 
-    fn reserved_credits(&self, epochs: &crate::ContentEpochRegistry) -> usize {
+    pub(super) fn reserved_credits(&self, epochs: &crate::ContentEpochRegistry) -> usize {
+        #[cfg(feature = "experimental-target-pointer")]
+        let pointer = self.pointer.credits;
+        #[cfg(not(feature = "experimental-target-pointer"))]
+        let pointer = 0;
         epochs.control_occupancy(self.store_grant)
             + self.action_cancellations.len()
             + usize::from(self.indicator_response.is_some())
@@ -145,6 +149,7 @@ impl ShellComponentTransport {
             + self.tab_state.response_credits
             + self.reference_state.response_credits
             + self.launcher_state.response_credits
+            + pointer
     }
 
     /// Checks the post-transfer inventory of one admitted record without

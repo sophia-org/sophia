@@ -464,6 +464,17 @@ impl ShellFiles {
         Ok(sequence)
     }
 
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(in crate::shell_transport) fn append_pointer(
+        &mut self,
+        event: sophia_protocol::shell_r20::pointer::PointerEvent,
+    ) -> Result<u64, Errno> {
+        if !self.shell_r20 {
+            return Err(Errno::EACCES);
+        }
+        self.journal.append_pointer(event)
+    }
+
     /// Authoritative store settlement, including a cancel's own transaction.
     /// Synthetic replies to failed controls never enter this path.
     pub(in crate::shell_transport) fn append_resource_settlement(

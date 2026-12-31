@@ -1,0 +1,244 @@
+//! Pointer records from their credit to the client's journal.
+use super::*;
+use crate::{ContentPointerCount as Count, ContentPointerMessage as Message, ContentPointerPlace};
+use sophia_protocol::shell_r20::{TARGET_POINTER, pointer::*};
+
+const PLACE: ContentPointerPlace = ContentPointerPlace {
+    output: ContentOutputId {
+        id: 1,
+        generation: 2,
+    },
+    candidate_generation: 3,
+    presentation_epoch: 4,
+    interaction_generation: 5,
+    allocation: ContentAllocationId {
+        id: 6,
+        generation: 7,
+    },
+    target_id: 8,
+    target_generation: 9,
+    action_id: 10,
+};
+const OVER: Message = Message::Hover {
+    over: Some(PLACE),
+    reason: 0,
+};
+const NONE: Message = Message::Hover {
+    over: None,
+    reason: 1,
+};
+
+fn tx(raw: u64) -> TransactionId {
+    TransactionId::from_raw(raw)
+}
+
+fn fixture(records: u32) -> Fixture {
+    let mut fixture = Fixture::new(records);
+    fixture.transport.state.capabilities = 0x3004_0783 | TARGET_POINTER;
+    fixture
+}
+
+#[test]
+fn each_record_reaches_the_journal_in_order_with_its_own_sequence() {
+    let mut fixture = fixture(12);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &fixture.transport.content_epochs,
+    );
+    let mut peer = Peer::attach_r20(state);
+    let press_id = 40;
+    let messages = [
+        OVER,
+        Message::Press {
+            place: PLACE,
+            press_id,
+        },
+        Message::Drag {
+            press_id,
+            x: 1,
+            y: 0,
+            last: false,
+        },
+        NONE,
+        Message::Drag {
+            press_id,
+            x: 4096,
+            y: 0,
+            last: true,
+        },
+        Message::PressEnd {
+            press_id,
+            outcome: 2,
+            reason: 0,
+        },
+        Message::Steps {
+            place: PLACE,
+            vertical: -16,
+            horizontal: 1,
+        },
+    ];
+    assert!(state.reserve_pointer(epochs, messages.len(), false));
+    let sent: Vec<_> = (1..)
+        .zip(messages)
+        .map(|(id, message)| state.send_pointer(epochs, tx(id), id, message).unwrap())
+        .collect();
+    assert_eq!(
+        sent,
+        [Some(1), None, Some(1), Some(2), Some(2), None, Some(1)]
+    );
+    let progress = state.pointer_progress();
+    let count = |sent| Count { sent, acked: 0 };
+    assert_eq!(
+        (progress.hover, progress.drag, progress.steps),
+        (count(2), count(2), count(1))
+    );
+    assert!(Peer::drain(state));
+    let events = peer.read(state, messages.len());
+    let mut journal = 0;
+    for (id, bytes) in (1..).zip(&events) {
+        let event = PointerEvent::decode(bytes).unwrap();
+        assert_eq!((event.transaction, event.event_id), (tx(id), id));
+        assert_eq!(Some(event.grant), state.content_grant);
+        assert!(event.journal_sequence > journal);
+        journal = event.journal_sequence;
+    }
+    assert!(matches!(
+        PointerEvent::decode(&events[4]).unwrap().value,
+        PointerValue::Drag {
+            x: 4096,
+            last: true,
+            sequence: 2,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn room_is_held_whole_and_a_refusal_changes_nothing() {
+    // The most one press may owe: six of its own, a required over, and the
+    // standing none.
+    let mut fixture = fixture(8);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &fixture.transport.content_epochs,
+    );
+    let send = |state: &mut ShellComponentTransport, message| {
+        state.send_pointer(epochs, tx(1), 1, message)
+    };
+    assert!(send(state, OVER).is_err(), "no credit is held");
+    assert!(!state.reserve_pointer(epochs, 9, true));
+    assert_eq!((state.pointer.credits, state.pointer.action_places), (0, 0));
+    assert!(state.reserve_pointer(epochs, 8, true));
+    assert!(!state.reserve_pointer(epochs, 1, false));
+    assert!(!state.content_action_capacity_available(epochs));
+
+    // An invalid record spends no credit and no sequence.
+    let invalid = Message::Hover {
+        over: None,
+        reason: 0,
+    };
+    assert!(send(state, invalid).is_err());
+    assert_eq!(state.pointer.credits, 8);
+    assert_eq!(state.pointer_progress(), Default::default());
+
+    // Held credits work with every other credit taken, and a queued record
+    // still counts.
+    for sequence in 1..=8 {
+        assert_eq!(send(state, NONE).unwrap(), Some(sequence));
+        assert!(!state.reserve_pointer(epochs, 1, false));
+    }
+    assert!(send(state, NONE).is_err());
+    let _peer = Peer::attach_r20(state);
+    assert!(Peer::drain(state));
+    assert!(state.reserve_pointer(epochs, 8, false));
+
+    assert!(state.release_pointer(9, false).is_err());
+    assert!(state.release_pointer(8, true).is_ok());
+    assert!(
+        state.release_pointer(0, true).is_err(),
+        "one place was held"
+    );
+    assert_eq!((state.pointer.credits, state.pointer.action_places), (0, 0));
+}
+
+#[test]
+fn a_held_press_keeps_its_action_place_and_a_lost_peer_returns_everything() {
+    let mut fixture = fixture(12);
+    fixture
+        .transport
+        .state
+        .content_limits
+        .as_mut()
+        .unwrap()
+        .max_pending_actions = 1;
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &mut fixture.transport.content_epochs,
+    );
+    assert!(state.content_action_capacity_available(epochs));
+    assert!(state.reserve_pointer(epochs, 6, true));
+    assert!(!state.content_action_capacity_available(epochs));
+    assert!(
+        !state.reserve_pointer(epochs, 1, true),
+        "the only place is held"
+    );
+    assert_eq!(state.pointer.credits, 6);
+    state
+        .send_pointer(
+            epochs,
+            tx(1),
+            1,
+            Message::Press {
+                place: PLACE,
+                press_id: 1,
+            },
+        )
+        .unwrap();
+    state.disconnect(epochs).unwrap();
+    assert_eq!((state.pointer.credits, state.pointer.action_places), (0, 0));
+    assert_eq!(state.fifo_records(), 0);
+}
+
+#[test]
+fn without_the_capability_no_room_is_held_and_nothing_is_sent() {
+    let mut fixture = fixture(12);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &fixture.transport.content_epochs,
+    );
+    state.capabilities = 0x3004_0783;
+    assert!(!state.reserve_pointer(epochs, 1, false));
+    state.pointer.credits = 1;
+    assert!(matches!(
+        state.send_pointer(epochs, tx(1), 1, OVER),
+        Err(ShellTransportError::MissingCapability)
+    ));
+}
+
+#[test]
+fn a_full_journal_keeps_records_queued_and_charged() {
+    let mut fixture = fixture(12);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &fixture.transport.content_epochs,
+    );
+    let mut peer = Peer::attach_r20(state);
+    let mut id = 0;
+    let mut fill = |state: &mut ShellComponentTransport| {
+        id += 1;
+        assert!(state.reserve_pointer(epochs, 1, false));
+        state.send_pointer(epochs, tx(id), id, NONE).unwrap();
+    };
+    let mut queued = 0;
+    while Peer::drain(state) {
+        fill(state);
+        queued += 1;
+        assert!(queued < 1024, "the journal never filled");
+    }
+    assert_eq!(state.output.records(), 1);
+    let first = peer.read(state, 1).remove(0);
+    peer.ack(state, &first);
+    assert!(Peer::drain(state));
+    assert_eq!(state.output.records(), 0);
+    assert_eq!(state.pointer_progress().hover.sent, queued);
+}

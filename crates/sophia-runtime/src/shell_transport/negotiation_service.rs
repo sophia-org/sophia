@@ -267,6 +267,10 @@ impl ShellComponentTransport {
         self.tab_state = super::descriptor_state::DescriptorState::default();
         self.reference_state = super::reference::ReferenceState::default();
         self.launcher_state = super::launcher::LauncherState::default();
+        #[cfg(feature = "experimental-target-pointer")]
+        {
+            self.pointer = super::pointer::PointerState::default();
+        }
         self.capabilities = welcome.capabilities;
     }
 
