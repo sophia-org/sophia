@@ -787,10 +787,20 @@ previous state directory as `used.N`, and refuses to continue past a
 start that did not finish unless told `--after-unfinished`. `report`
 prints each start's case and the fixed marker names it reached.
 `remove` withdraws the service link and renames the installation.
-Nothing is deleted or reset, and tty7 is never touched. Run
-`tools/remote_login/seat-install-check.sh` to exercise all four as
-namespace root on private directories. That check does not start a
-login and shows nothing about a real seat.
+Nothing is deleted or reset, and tty7 is never touched.
+
+Set `SOPHIA_XTASK` to the absolute path of the built `xtask` when
+checking the four commands as namespace root in private directories.
+For example, run both steps in the same Cargo slot.
+
+```sh
+cargo-slot sophia bash -ec '
+  cargo build --locked --offline -p xtask
+  SOPHIA_XTASK="$CARGO_TARGET_DIR/debug/xtask" tools/remote_login/seat-install-check.sh
+'
+```
+
+The check starts no login and shows nothing about a real seat.
 
 ## Session lock in QEMU
 
