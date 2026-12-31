@@ -1692,3 +1692,42 @@ Unix socket pathname. An earlier run failed to bind the final case
 in a long temporary path. No display device, installed session or
 desktop configuration changed. Physical restoration and a login
 without Bubblewrap remain unproved.
+
+## Native Linux lock renderer
+
+2026-12-30. The x13 ran the [lock comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-linux-lock-renderer)
+twice in separate temporary directories. Both runs passed three Runtime
+and three Session tests each. The Mini cross-built the executables with
+Rust 1.96.1 and Zig's C compiler against the pinned C SDK. The C peer
+needed only libc. The runs used the launcher in `1b3e73c85`. After the
+runs the fixtures were made to set mode 0644 explicitly, the same mode
+the test host supplied with umask 022. That test setup change was
+compile-checked only.
+
+The same peer connected under Bubblewrap and as Session's direct child.
+The direct child's PID matched the admitted peer. Under Bubblewrap the
+PIDs differed. Both peers authenticated through Factotum, offered a
+sealed 4 by 4 BGRA image and waited for source release before requesting
+a frame. The supplied owner issued a permit and acknowledged the
+candidate. It retained all 64 bytes across revocation and replacement.
+The first process exited after Factotum loss while owner polling was
+paused. Its successor authenticated with a new registration and
+submitted the same bytes on connection epoch 2.
+
+The direct peer read the selected file and could not open it for writing.
+Attempts to read `/etc/passwd` and `/proc/self/status` failed, as did
+opening an IPv4 socket. The refusal checks covered a second channel, extra paths
+or environment, a changed configuration file, GPU selection and a
+different private listener at the same path. They checked the listener
+both before the first request and between selection and spawn.
+
+The first fixture tried to submit while the SDK was finishing the
+preceding request. It now services the outstanding request and retries
+only when the SDK returns `SOPHIA_9P_BUSY`. The new test observes exit on
+a pidfd. It leaves the older report-file test
+`isb_image_offer_crosses_through_the_normal_provider_owner` unchanged.
+Its intermittent timeout under load remains open.
+
+This was a headless test with a supplied lock object. No display, PAM
+conversation or installed login was exercised. Packaged Kleis, GPU
+grants, physical lock coverage and unlocking still need separate checks.

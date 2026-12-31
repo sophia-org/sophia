@@ -163,7 +163,8 @@ backend or silently start a host process.
    Cover the ordinary WM policy, checkpoint and live reload before defaulting
    to the new launcher.
 3. **Complete the login.** Qualify the [output authority](#compare-the-linux-output-authority)
-   and the lock provider, then shell components and their readers.
+   and the [lock renderer](#compare-the-linux-lock-renderer), then shell
+   components and their readers.
    Preserve Factotum, the PAM boundary, lock coverage, GPU grants and
    pixel lifetime. Reject mixed companion
    descriptors before consuming the channel and again at spawn. Run the
@@ -352,6 +353,58 @@ or an extra file grant must prevent launch.
 The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-output-authority)
 supplied the observations from the display. Repeat with the matched
 package and attended display before relying on physical restoration.
+
+## Compare the Linux lock renderer
+
+On a [direct WM host](#compare-the-direct-linux-wm), build the CLI with
+`experimental-linux-lock`. This also enables the output and broker trials.
+`--wm-launch=native` selects the direct launcher for the configured lock
+renderer. Other modes retain the configured Bubblewrap path. The direct
+trial accepts a CPU renderer linked only to x86-64 glibc. A requested
+render node fails the launch. Session keeps Engine's lock fill when the
+renderer is unavailable.
+
+Use the same C SDK peer for both launches. The renderer must open
+its configuration for reading and fail to open it for writing. The
+direct launcher mounts this file at `/lock.kdl`. Session creates the
+socket for sealed image offers beside the 9P listener after negotiation.
+The renderer uses its own `/proc/self/fd` to reach the image socket.
+It receives no password.
+
+Run this from the repository root on Linux with the pinned SDK sources,
+offline dependencies and Bubblewrap installed. Use a short path on a
+filesystem that permits execution.
+
+```sh
+(
+    set -eu
+    umask 022
+    private=$(mktemp -d /tmp/lk.XXXXXXXX)
+    trap 'rm -rf -- "$private"' EXIT
+    sdk=vendor/c-desktop-sdk/source/src
+    export SOPHIA_TEST_LOCK_PEER="$private/peer"
+    cc -std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -DSOPHIA_TEST_C_SDK \
+        -I"$sdk" crates/sophia-session/tests/support/lock_authentication_peer.c \
+        "$sdk"/nine_p/*.c "$sdk"/launch_auth/*.c "$sdk"/lock_files/*.c \
+        "$sdk"/image_channel/*.c "$sdk"/image_producer/*.c \
+        -o "$SOPHIA_TEST_LOCK_PEER"
+    export TMPDIR="$private" XDG_RUNTIME_DIR="$private"
+    cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+        --features experimental-linux-lock --test linux_lock
+    cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+        --features native-session,experimental-linux-lock,experimental-linux-services \
+        'lock_provider::tests::authentication::direct::' \
+        -- --include-ignored --test-threads=1
+)
+```
+
+Require three Runtime and three Session tests. Check both launchers for
+authenticated delivery, source release, a permitted frame, revocation
+without owner polling, a new registration and intact retained pixels.
+Reject a changed listener or config, extra grants and GPU substitution.
+The [x13 trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-lock-renderer)
+uses a supplied lock object. Repeat with packaged Kleis, its libraries
+and fonts, and an attended lock and unlock before changing the default.
 
 ## Compare Linux service providers
 
