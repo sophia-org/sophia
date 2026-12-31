@@ -1337,11 +1337,15 @@ the attempt fails. Qualify it with the
 `output "pci-0000:03:00.0/DP-2"`. Members of a mirror group share one
 logical output. Session keeps connector names private.
 
-The bar stays on that output for this launch, even if focus or the primary
-changes. Only that output reserves space. If the output disappears, the
-next launch selects again. When several outputs exist and placement is
-still unknown, Session waits up to five seconds before retrying the launch.
-The setting applies only to a pull bar. Other roles refuse it.
+Only the selected output reserves space. The bar stays there even if focus
+moves, the primary changes or a preferred connector returns. Losing the
+selected output ends that launch. The next launch selects again.
+
+A bar without a preference can use a sole output immediately. With a
+preference, Session waits for the committed layout even if only one output
+is available. If placement is still unknown after five seconds, the attempt
+ends and the usual restart delay applies. Only a bar accepts the setting.
+It affects the pull path alone.
 
 A bar can be allowed to show the application class of the focused window on
 each output:
