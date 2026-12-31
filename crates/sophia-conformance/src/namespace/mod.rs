@@ -17,7 +17,7 @@
 
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::Command;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -32,7 +32,7 @@ pub const USAGE: &str =
   --allow-mount also keeps CAP_SYS_ADMIN, over a mount namespace of its own";
 
 /// Neither the program's own failure nor a signal.
-const NOT_STARTED: u8 = 125;
+pub const NOT_STARTED: u8 = 125;
 
 #[derive(Debug, PartialEq)]
 pub enum Mount {
@@ -128,20 +128,14 @@ pub fn command() -> Result<Command, String> {
 }
 
 /// Runs `namespace` or its second half, and returns the status to exit with.
-pub fn run(half: &str, arguments: Vec<OsString>) -> ExitCode {
+/// On an error the program was never started: print it and exit with
+/// [`NOT_STARTED`].
+pub fn run(half: &str, arguments: Vec<OsString>) -> Result<u8, String> {
     #[cfg(target_os = "linux")]
-    let result = match half {
+    return match half {
         "namespace" => linux::enter(arguments),
         _ => linux::init(arguments),
     };
     #[cfg(not(target_os = "linux"))]
-    let result: Result<u8, String> =
-        parse(arguments).and(Err(format!("{half} needs Linux namespaces")));
-    match result {
-        Ok(status) => ExitCode::from(status),
-        Err(error) => {
-            eprintln!("xtask namespace: {error}");
-            ExitCode::from(NOT_STARTED)
-        }
-    }
+    parse(arguments).and(Err(format!("{half} needs Linux namespaces")))
 }

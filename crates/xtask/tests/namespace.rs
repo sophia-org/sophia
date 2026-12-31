@@ -174,6 +174,28 @@ mod kernel {
         says(&shell(&outer, inner), "covered\n");
     }
 
+    /// The kernel escapes such a name in the table that the runner reads.
+    #[test]
+    fn a_destination_may_hold_a_space_and_a_backslash() {
+        let output = command(SYSTEM)
+            .args([
+                "--ro",
+                "/usr",
+                r"/tmp/a b\040c",
+                "--chdir",
+                r"/tmp/a b\040c",
+            ])
+            .args([
+                "--",
+                "sh",
+                "-c",
+                "test -d bin && ! touch x && echo read-only",
+            ])
+            .output()
+            .unwrap();
+        says(&output, "read-only\n");
+    }
+
     /// A tool that maps uid 0 itself needs `--map-root` around it.
     #[test]
     fn namespaces_nest_with_and_without_uid_zero() {

@@ -39,7 +39,13 @@ fn main() -> std::process::ExitCode {
     if let Some(half @ ("namespace" | "namespace-init")) =
         raw.next().as_deref().and_then(|a| a.to_str())
     {
-        return sophia_conformance::namespace::run(half, raw.collect());
+        return match sophia_conformance::namespace::run(half, raw.collect()) {
+            Ok(status) => std::process::ExitCode::from(status),
+            Err(error) => {
+                eprintln!("xtask namespace: {error}");
+                std::process::ExitCode::from(sophia_conformance::namespace::NOT_STARTED)
+            }
+        };
     }
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
     match run(&arguments) {
