@@ -59,7 +59,9 @@
                 let launcher_active = launcher_active
                     || content.bar_input.as_ref().is_some_and(|bar| bar.launcher_presented());
                 let sheet = reference_capture.as_deref().is_some_and(|capture| capture.active());
-                if (closed || launcher_active || sheet)
+                // During focus handoff, retire the switcher or indicator press
+                // without activation. Content still gets its matching release below.
+                if (routing_mode != PhysicalInputRoutingMode::Full || launcher_active || sheet)
                     && release_covered_chrome(&event, chrome_captures.as_deref_mut(), descriptor_captures.as_deref_mut())?
                 {
                     report.chrome_captures_cancelled += 1;

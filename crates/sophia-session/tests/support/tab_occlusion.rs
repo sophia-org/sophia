@@ -9,6 +9,23 @@ fn click_partly_covered_tabs(
     PhysicalInputRouteReport,
     Vec<sophia_protocol::RoutedInputRequest>,
 ) {
+    route_tab_buttons(
+        x,
+        [(1, true), (2, false)],
+        PhysicalInputRoutingMode::Full,
+        &mut sophia_engine::PresentedChromeCaptureState::default(),
+    )
+}
+
+fn route_tab_buttons<const N: usize>(
+    x: f64,
+    buttons: [(u64, bool); N],
+    mode: PhysicalInputRoutingMode,
+    captures: &mut sophia_engine::PresentedChromeCaptureState,
+) -> (
+    PhysicalInputRouteReport,
+    Vec<sophia_protocol::RoutedInputRequest>,
+) {
     let mut layout = PersistentLiveLayout::default();
     let window = SurfaceId::new(201, 1);
     let layer = add_surface(&mut layout, window, admission(1, 4), 0);
@@ -52,7 +69,7 @@ fn click_partly_covered_tabs(
     }];
     let mut pointer = SessionPointerPlacement::default();
     let centre = pointer.center_on_primary_output(outputs[0].size);
-    let click = [(1, true), (2, false)].map(|(serial, pressed)| {
+    let click = buttons.map(|(serial, pressed)| {
         event(
             serial,
             InputEventKind::PointerButton {
@@ -85,7 +102,7 @@ fn click_partly_covered_tabs(
         true,
         false,
         false,
-        PhysicalInputRoutingMode::Full,
+        mode,
         &mut 1,
         10,
         None,
@@ -95,7 +112,7 @@ fn click_partly_covered_tabs(
         None,
         None,
         None,
-        Some(&mut sophia_engine::PresentedChromeCaptureState::default()),
+        Some(captures),
         None,
         Some(&release_sender),
         Some(scene.output),
@@ -148,4 +165,24 @@ fn a_click_on_the_exposed_part_of_a_covered_tab_goes_nowhere() {
     assert_eq!(report.descriptor_activations.len(), 1);
     assert_eq!(report.descriptor_activations[0].0.target_slot, 2);
     assert!(delivered.is_empty());
+}
+
+#[test]
+fn a_tab_release_during_focus_handoff_retires_the_press_without_activation() {
+    use PhysicalInputRoutingMode::{ControlPlaneOnly, Full};
+
+    let mut captures = sophia_engine::PresentedChromeCaptureState::default();
+    let (down, sent) = route_tab_buttons(200.0, [(1, true)], Full, &mut captures);
+    assert_eq!(down.chrome_captures_started, 1);
+    assert!(sent.is_empty());
+
+    let (up, sent) = route_tab_buttons(200.0, [(2, false)], ControlPlaneOnly, &mut captures);
+    assert!(up.descriptor_activations.is_empty());
+    assert!(sent.is_empty());
+    assert!(captures.capture(SeatId::from_raw(1)).is_none());
+
+    let (next, sent) = route_tab_buttons(200.0, [(3, true), (4, false)], Full, &mut captures);
+    assert_eq!(next.chrome_captures_started, 1);
+    assert_eq!(next.descriptor_activations.len(), 1);
+    assert!(sent.is_empty());
 }
