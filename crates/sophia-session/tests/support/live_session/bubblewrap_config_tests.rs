@@ -52,6 +52,10 @@ fn the_session_bubblewrap_is_the_default_or_an_explicit_executable() {
         config.bubblewrap,
         Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH)
     );
+    assert_eq!(
+        config.service_launcher,
+        service_provider::Launcher::Bubblewrap(config.bubblewrap)
+    );
     let stand_in = StandIn::new("parse");
     let plain = stand_in.directory.join("plain");
     std::fs::write(&plain, b"").unwrap();
@@ -71,6 +75,10 @@ fn the_session_bubblewrap_is_the_default_or_an_explicit_executable() {
     let config =
         isolated_session_config(&[format!("--bubblewrap={}", stand_in.path().display())]).unwrap();
     assert_eq!(config.bubblewrap, stand_in.path());
+    assert_eq!(
+        config.service_launcher,
+        service_provider::Launcher::Bubblewrap(stand_in.path())
+    );
 }
 
 #[test]
@@ -100,7 +108,11 @@ fn the_window_manager_domain_names_the_session_bubblewrap() {
 #[test]
 fn the_metadata_broker_and_lock_provider_launch_the_session_bubblewrap() {
     let stand_in = StandIn::new("roles");
-    let error = LiveMetadataBroker::start(&stand_in.path()).err().unwrap();
+    let config =
+        isolated_session_config(&[format!("--bubblewrap={}", stand_in.path().display())]).unwrap();
+    let error = LiveMetadataBroker::start_selected(&config, LiveMetadataBroker::start)
+        .err()
+        .unwrap();
     assert!(stand_in.ran(&error), "{error}");
 
     // The lock launch now finishes asynchronously. This marker is produced
@@ -154,7 +166,7 @@ fn the_metadata_broker_and_lock_provider_launch_the_session_bubblewrap() {
     assert_eq!(std::fs::read_to_string(marker).unwrap(), "lock-probe\n");
 }
 
-/// Every production protection domain in this crate names the session's
+/// Every production Bubblewrap domain in this crate names the session's
 /// Bubblewrap. A new domain that forgets it would silently run the default.
 /// The GPU content proof is a standalone proof command with no session, so it
 /// keeps the default and is listed by name.
@@ -199,7 +211,10 @@ fn every_session_protection_domain_names_the_session_bubblewrap() {
                 false
             ),
             ("live_session/remote_login/agent.rs".to_owned(), true),
-            ("live_session/service_provider.rs".to_owned(), true),
+            (
+                "live_session/service_provider/transport.rs".to_owned(),
+                true
+            ),
             ("live_session/wm/public_policy.rs".to_owned(), true),
             (
                 "live_session/wm/public_policy/output_service.rs".to_owned(),
@@ -208,10 +223,11 @@ fn every_session_protection_domain_names_the_session_bubblewrap() {
             ("namespace_launch/selection.rs".to_owned(), true),
         ]
     );
-    // run.rs forwards the choice to the broker, legacy shell, Assistant, remote agent
-    // and service provider.
+    // The broker reads the choice from the config. The service launcher holds
+    // the parsed choice. Three other callers receive the path in run.rs.
     for (file, forwards) in [
-        ("live_session/run.rs", 5),
+        ("live_session/run.rs", 3),
+        ("live_session/metadata_broker.rs", 1),
         ("live_session/component_lifecycle.rs", 1),
         ("live_session/lock_provider.rs", 1),
         ("live_session/wm/public_policy.rs", 1),
@@ -224,4 +240,6 @@ fn every_session_protection_domain_names_the_session_bubblewrap() {
             "{file}"
         );
     }
+    let run = std::fs::read_to_string(source.join("live_session/run.rs")).unwrap();
+    assert_eq!(run.matches("&config.service_launcher").count(), 1);
 }
