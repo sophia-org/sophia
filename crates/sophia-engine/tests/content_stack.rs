@@ -233,6 +233,56 @@ fn bar_with_popout() -> PresentedContentBinding {
 }
 
 #[test]
+fn a_stale_layer_that_misses_the_popout_cannot_dismiss_it() {
+    let mut stale = component(2, 300);
+    stale.authority_current = false;
+    let stack = [bar_with_popout(), stale];
+    let mut state = ContentCaptureState::default();
+    assert_eq!(pointer(&mut state, &stack, 140.0, true), Outcome::Consumed);
+    assert_eq!(pointer(&mut state, &[], 140.0, false), Outcome::Consumed);
+}
+
+#[test]
+fn a_popout_only_takes_the_outside_press_and_its_release_on_empty_space() {
+    let stack = [bar_with_popout()];
+    let mut state = ContentCaptureState::default();
+    let probe = |state: &mut ContentCaptureState, stack: &[PresentedContentBinding]| {
+        for kind in [
+            InputEventKind::PointerMotion,
+            InputEventKind::PointerAxis {
+                vertical_v120: 120,
+                horizontal_v120: 0,
+            },
+        ] {
+            for (x, expected) in [(250., Outcome::Pass), (140., Outcome::Consumed)] {
+                let result = resolve_content_pointer_stack(
+                    state,
+                    SeatId::from_raw(1),
+                    DeviceId::from_raw(1),
+                    kind,
+                    Some(Point {
+                        x: x - 500.,
+                        y: 90.,
+                    }),
+                    stack,
+                    None,
+                    false,
+                );
+                assert_eq!(result, expected, "{kind:?} at {x}");
+            }
+        }
+    };
+    probe(&mut state, &stack);
+    assert!(matches!(
+        pointer(&mut state, &stack, 250., true),
+        Outcome::OutsideDismiss(_)
+    ));
+    probe(&mut state, &stack);
+    assert_eq!(pointer(&mut state, &stack, 250., false), Outcome::Consumed);
+    probe(&mut state, &stack);
+}
+
+#[test]
 fn a_press_on_the_bar_itself_dismisses_its_popout_and_activates_nothing() {
     let bar = bar_with_popout();
     let popout = bar.popouts[0].allocation;

@@ -191,19 +191,22 @@ impl ContentCaptureState {
         device: DeviceId,
     ) -> Option<ContentPointerInput> {
         let held = self.captures.get(&seat).is_some_and(|c| c.device == device);
-        let hovered = self
-            .hovered
-            .get(&seat)
-            .is_some_and(|h| h.device == Some(device));
-        if (held || hovered) && self.awaiting_pointer.len() < MAX_CONTENT_CAPTURE_SEATS {
-            self.awaiting_pointer.insert(seat);
+        let source = self.pointer_sources.get_mut(&seat);
+        let owner = source.as_deref() == Some(&PointerSource::Device(device));
+        if (owner || held)
+            && let Some(source) = source
+        {
+            *source = PointerSource::Departed;
         }
         if held {
             return Some(self.cancel_content_pointer(seat));
         }
         let mut change = result(Disposition::Consumed);
-        change.discard_steps = self.wheels.get(&seat).is_some_and(|w| w.device == device);
-        if hovered {
+        change.discard_steps = self
+            .wheels
+            .get(&seat)
+            .is_some_and(|w| w.steps_from == Some(device));
+        if owner {
             change.hover.clear = self
                 .hovered
                 .remove(&seat)
@@ -266,6 +269,9 @@ impl ContentCaptureState {
         hit: &Hit<'_>,
         application_owned: bool,
     ) -> ContentPointerInput {
+        if kind == InputEventKind::PointerMotion && !self.quarantines_motion(device) {
+            self.observe_pointer_motion(seat, device);
+        }
         let mut input = if let Some(disposition) = self.route_existing_sequence(seat, device, kind)
         {
             // A dismissing release can be the last barrier to hover.
@@ -300,7 +306,28 @@ impl ContentCaptureState {
             } => Some(button),
             _ => None,
         };
-        if self.awaiting_dismissal(seat, hit) {
+        // Only a new press can take the position from a different mouse
+        // without motion. A wheel can supply the first input on a seat.
+        if down.is_some()
+            || matches!(kind, InputEventKind::PointerAxis { .. })
+                && !matches!(
+                    self.pointer_sources.get(&seat),
+                    Some(PointerSource::Device(_))
+                )
+        {
+            self.observe_pointer_motion(seat, device);
+        }
+        // A popout still lets applications receive motion and scrolling
+        // over uncovered pixels while withdrawal is pending.
+        if matches!(
+            kind,
+            InputEventKind::PointerMotion | InputEventKind::PointerAxis { .. }
+        ) && !hit.binding.is_some_and(|b| {
+            !b.authority_current || hit.position.is_some_and(|point| covers(b, point))
+        }) {
+            return result(Disposition::Pass);
+        }
+        if self.awaiting_dismissal(seat, hit) || hit.binding.is_some_and(|b| !b.authority_current) {
             if let Some(button) = down {
                 self.remember_suppressed(seat, device, button);
             }
@@ -436,32 +463,26 @@ impl ContentCaptureState {
         if !dismissing {
             self.dismissals.remove(&seat);
         }
-        // Retiring an output picture can leave the cursor's last position
-        // intact. It cannot stand in for a mouse that has gone away.
-        if packet.is_some() {
-            self.awaiting_pointer.remove(&seat);
-        }
         let held = self.captures.get(&seat);
         let on_target = hit.target.filter(|t| {
             !dismissing
-                && !self.awaiting_pointer.contains(&seat)
                 && t.continuity.is_some()
                 && held.is_none_or(|capture| content_target_continues(t, &capture.target))
         });
-        let hover = on_target.filter(|t| t.pointer.hover && (!hit.outside || held.is_some()));
+        // Loss of the position source blocks a fresh over. Another wheel
+        // may still own a count on the same uninterrupted track.
+        let hover = on_target.filter(|t| {
+            t.pointer.hover
+                && (!hit.outside || held.is_some())
+                && self.pointer_sources.get(&seat) != Some(&PointerSource::Departed)
+        });
         // A held target on its own bar survives the popout. Until release,
         // only motion or replacement can end that highlight.
         let blocking = transient.filter(|_| held.is_none());
         let tentative = matches!(input.event, Some(Event::Press { .. }));
         let dragging = (!tentative && held.is_some_and(|capture| capture.drag.is_some()))
             || matches!(input.event, Some(Event::End { drag: Some(_), .. }));
-        let source = packet
-            .map(|(device, _)| device)
-            .or_else(|| self.hovered.get(&seat).and_then(|h| h.device));
         input.hover = self.hover(seat, hover, hit.bindings, blocking, dismissing);
-        if let Some(h) = self.hovered.get_mut(&seat) {
-            h.device = source;
-        }
         // Release can itself be the first return to the held bar. Session
         // restores over for the inside release, then clears it after the end.
         if hit.outside

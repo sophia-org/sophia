@@ -2,11 +2,27 @@ use super::*;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Wheel {
-    pub(super) device: DeviceId,
+    // A fraction from another device cannot take ownership of the whole
+    // steps that may still be waiting in Session.
+    pub(super) steps_from: Option<DeviceId>,
+    fraction_from: DeviceId,
     pub(super) invalidated: bool,
     target: PresentedContentTarget,
     vertical: i32,
     horizontal: i32,
+}
+
+impl Wheel {
+    pub(super) fn remove_device(&mut self, device: DeviceId) -> bool {
+        if self.steps_from == Some(device) {
+            self.steps_from = None;
+        }
+        if self.fraction_from == device {
+            self.vertical = 0;
+            self.horizontal = 0;
+        }
+        self.steps_from.is_some() || self.vertical != 0 || self.horizontal != 0
+    }
 }
 
 fn steps(remainder: &mut i32, delta: i32) -> i16 {
@@ -47,14 +63,15 @@ impl ContentCaptureState {
             return;
         }
         let wheel = self.wheels.entry(seat).or_insert_with(|| Wheel {
-            device,
+            steps_from: None,
+            fraction_from: device,
             invalidated: false,
             target: target.clone(),
             vertical: 0,
             horizontal: 0,
         });
-        if device != wheel.device {
-            wheel.device = device;
+        if device != wheel.fraction_from {
+            wheel.fraction_from = device;
             wheel.vertical = 0;
             wheel.horizontal = 0;
         }
@@ -69,6 +86,10 @@ impl ContentCaptureState {
             0
         };
         if vertical != 0 || horizontal != 0 {
+            // Session has one unsent count. Never combine whole steps
+            // from devices whose removal has to settle them separately.
+            input.discard_steps |= wheel.steps_from.is_some_and(|old| old != device);
+            wheel.steps_from = Some(device);
             input.event = Some(ContentPointerEvent::Steps {
                 target: target.clone(),
                 vertical,

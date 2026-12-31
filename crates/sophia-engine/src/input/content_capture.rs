@@ -160,12 +160,20 @@ impl Default for GlobalQuarantine {
     }
 }
 
+/// A seat can have an initial position before its first packet. After a
+/// device leaves, its last position is unusable until fresh input arrives.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PointerSource {
+    Device(DeviceId),
+    Departed,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ContentCaptureState {
     captures: BTreeMap<SeatId, ContentCapture>,
     wheels: BTreeMap<SeatId, Wheel>,
     hovered: BTreeMap<SeatId, Hover>,
-    awaiting_pointer: BTreeSet<SeatId>,
+    pointer_sources: BTreeMap<SeatId, PointerSource>,
     dismissals: BTreeMap<SeatId, Dismissal>,
     suppressed: BTreeSet<(SeatId, DeviceId, u32)>,
     quarantined: BTreeMap<DeviceId, QuarantinedDevice>,
@@ -192,6 +200,23 @@ impl ContentCaptureState {
     /// same quarantine test the router applies to the motion itself.
     pub fn holds_motion(&self, seat: SeatId, device: DeviceId) -> bool {
         self.captures.contains_key(&seat) || self.quarantines_motion(device)
+    }
+
+    /// The target of the outstanding press, even when its continuity has
+    /// been revoked and the reducer still owes its end.
+    pub fn captured_content_target(&self, seat: SeatId) -> Option<&PresentedContentTarget> {
+        self.captures.get(&seat).map(|capture| &capture.target)
+    }
+
+    /// Record placed motion even when another route consumes it. This
+    /// neither resolves a target nor produces feedback under a cover.
+    pub fn observe_pointer_motion(&mut self, seat: SeatId, device: DeviceId) {
+        if self.pointer_sources.len() < MAX_CONTENT_CAPTURE_SEATS
+            || self.pointer_sources.contains_key(&seat)
+        {
+            self.pointer_sources
+                .insert(seat, PointerSource::Device(device));
+        }
     }
 
     pub fn revoke_targets(&mut self) {
@@ -240,20 +265,27 @@ impl ContentCaptureState {
     }
 
     pub fn remove_device(&mut self, device: DeviceId) {
+        // Covered routes come here directly after cancelling feedback.
+        for (seat, source) in &mut self.pointer_sources {
+            if *source == PointerSource::Device(device) {
+                *source = PointerSource::Departed;
+                self.hovered.remove(seat);
+            }
+        }
         self.captures.retain(|_, capture| capture.device != device);
         self.suppressed
             .retain(|(_, suppressed_device, _)| *suppressed_device != device);
         self.quarantined.remove(&device);
         // Losing this device settles its buttons. A dismissed popout may
         // still be visible and must stay inert until it is withdrawn.
-        self.wheels.retain(|_, wheel| wheel.device != device);
+        self.wheels.retain(|_, wheel| wheel.remove_device(device));
     }
 
     pub fn reset(&mut self) {
         self.captures.clear();
         self.wheels.clear();
         self.hovered.clear();
-        self.awaiting_pointer.clear();
+        self.pointer_sources.clear();
         self.dismissals.clear();
         self.suppressed.clear();
         self.quarantined.clear();

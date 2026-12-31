@@ -82,10 +82,20 @@ fn send(
     x: f64,
     kind: InputEventKind,
 ) -> ContentPointerInput {
+    send_from(s, DeviceId::from_raw(2), b, x, kind)
+}
+
+fn send_from(
+    s: &mut ContentCaptureState,
+    device: DeviceId,
+    b: &PresentedContentBinding,
+    x: f64,
+    kind: InputEventKind,
+) -> ContentPointerInput {
     resolve_content_pointer_input(
         s,
         seat(),
-        DeviceId::from_raw(2),
+        device,
         kind,
         point(x),
         std::slice::from_ref(b),
@@ -284,6 +294,70 @@ fn only_same_target_steps_survive_a_non_drag_hold() {
         })
     );
     assert_eq!(send(&mut s, &b, 180.0, wheel(60, 0)).event, None);
+}
+
+#[test]
+fn a_fraction_from_another_mouse_leaves_pending_steps_with_their_source() {
+    let b = popout(policy());
+    let a = DeviceId::from_raw(2);
+    let other = DeviceId::from_raw(3);
+    let mut s = ContentCaptureState::default();
+    // The first is on the wire and the second can still be waiting in Session.
+    for _ in 0..2 {
+        let step = send_from(&mut s, a, &b, 140.0, wheel(120, 0));
+        assert!(matches!(step.event, Some(Event::Steps { vertical: 1, .. })));
+        assert!(!step.discard_steps);
+    }
+    let half = send_from(&mut s, other, &b, 140.0, wheel(60, 0));
+    assert_eq!(half.event, None);
+    assert!(!half.discard_steps);
+
+    let mut reverse = s.clone();
+    assert!(s.departing_pointer_input(seat(), a).unwrap().discard_steps);
+    s.remove_device(a);
+    assert!(!refresh(&mut s, &b, 140.0).discard_steps);
+    let next = send_from(&mut s, other, &b, 140.0, wheel(60, 0));
+    assert!(matches!(next.event, Some(Event::Steps { vertical: 1, .. })));
+
+    assert!(reverse.departing_pointer_input(seat(), other).is_none());
+    reverse.remove_device(other);
+    assert!(!refresh(&mut reverse, &b, 140.0).discard_steps);
+    assert!(
+        reverse
+            .departing_pointer_input(seat(), a)
+            .unwrap()
+            .discard_steps
+    );
+    reverse.remove_device(a);
+    let fresh = send_from(&mut reverse, other, &b, 140.0, wheel(60, 0));
+    assert_eq!(fresh.event, None);
+}
+
+#[test]
+fn the_first_whole_step_from_a_new_wheel_starts_a_separate_count() {
+    let b = popout(policy());
+    let mut s = ContentCaptureState::default();
+    let a = DeviceId::from_raw(2);
+    let other = DeviceId::from_raw(3);
+    send_from(&mut s, a, &b, 140.0, wheel(120, 0));
+    let step = send_from(&mut s, other, &b, 140.0, wheel(0, -120));
+    assert!(step.discard_steps);
+    assert!(matches!(
+        step.event,
+        Some(Event::Steps {
+            vertical: 0,
+            horizontal: -1,
+            ..
+        })
+    ));
+    assert!(s.departing_pointer_input(seat(), a).is_none());
+    s.remove_device(a);
+    assert!(!refresh(&mut s, &b, 140.0).discard_steps);
+    assert!(
+        s.departing_pointer_input(seat(), other)
+            .unwrap()
+            .discard_steps
+    );
 }
 
 #[test]
