@@ -96,7 +96,12 @@ fn all(repo: &Path) -> Result<Vec<String>, String> {
             "1",
         ],
     )?;
-    workspace_tests(repo)?;
+    // Cargo may replace the running xtask while building workspace tests.
+    // Keep one executable outside the package outputs and the private /tmp
+    // mounts used by nested operator checks.
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let runner = CheckRunner::copy(&exe).map_err(|error| format!("copy test runner: {error}"))?;
+    workspace_tests(repo, &runner.0)?;
     crate::rust_desktop_sdk::run(repo)?;
     // `clippy.toml` sits at the workspace root, and clippy resolves it from
     // the crate being linted rather than walking up to find it, so a
@@ -131,9 +136,10 @@ fn all(repo: &Path) -> Result<Vec<String>, String> {
         "development_session_login_test.py",
         "development_seat_*_test.py",
     ] {
-        command(
+        command_with_runner(
             repo,
             "python3",
+            Some(&runner.0),
             &[
                 "-B",
                 "-m",
@@ -509,11 +515,22 @@ fn clippy(repo: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn command(repo: &Path, program: &str, arguments: &[&str]) -> Result<(), String> {
-    let xtask = std::env::current_exe().map_err(|error| error.to_string())?;
-    let status = Command::new(program)
+    command_with_runner(repo, program, None, arguments)
+}
+
+fn command_with_runner(
+    repo: &Path,
+    program: &str,
+    runner: Option<&Path>,
+    arguments: &[&str],
+) -> Result<(), String> {
+    let mut child = Command::new(program);
+    if let Some(path) = runner {
+        child.env("SOPHIA_XTASK", path);
+    }
+    let status = child
         .current_dir(repo)
         .args(arguments)
-        .env("SOPHIA_XTASK", xtask)
         .status()
         .map_err(|error| format!("could not run {program}: {error}"))?;
     if status.success() {
@@ -523,7 +540,33 @@ pub(crate) fn command(repo: &Path, program: &str, arguments: &[&str]) -> Result<
     }
 }
 
-fn workspace_tests(repo: &Path) -> Result<(), String> {
+struct CheckRunner(PathBuf);
+
+impl CheckRunner {
+    fn copy(exe: &Path) -> std::io::Result<Self> {
+        use std::os::unix::fs::DirBuilderExt;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(std::io::Error::other)?
+            .as_nanos();
+        let directory = exe.with_file_name(format!(".sophia-check-{}-{nonce}", std::process::id()));
+        std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
+        let runner = Self(directory.join("xtask"));
+        std::fs::copy(exe, &runner.0)?;
+        Ok(runner)
+    }
+}
+
+impl Drop for CheckRunner {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(directory) = self.0.parent() {
+            let _ = std::fs::remove_dir(directory);
+        }
+    }
+}
+
+fn workspace_tests(repo: &Path, runner: &Path) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -548,7 +591,6 @@ fn workspace_tests(repo: &Path) -> Result<(), String> {
     // Stdin is null whatever launched the gate: a test that hands its stdio
     // to a protected child must not pass or fail by the invoker's terminal or
     // socket (REVIEW-CODEX-17). Stdout and stderr stay the gate's log.
-    let runner = std::env::current_exe().map_err(|error| error.to_string())?;
     let result = Command::new("cargo")
         .current_dir(repo)
         .args(["test", "--offline", "--workspace", "--all-features"])
@@ -584,3 +626,6 @@ fn command_quiet(repo: &Path, program: &str, arguments: &[&str]) -> Result<(), S
 
 #[path = "../tests/support/source_layout.rs"]
 mod source_layout_tests;
+
+#[path = "../tests/support/check_runner.rs"]
+mod check_runner_tests;
