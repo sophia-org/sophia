@@ -127,6 +127,7 @@
         SOPHIA_INTAKE_PROGRAM = "${intake}/bin/sophia-intake";
       });
       pull = pullWith "native-pixel-pull";
+      popout = pullWith "native-pixel-popout";
 
       # Every workspace crate and feature, as the gate builds them.
       workspaceCommon = common // {
@@ -144,14 +145,15 @@
     in
     {
       packages.${system} = {
-        default = pull;
+        # Requires a bar that negotiates both retained surfaces. It refuses the
+        # bar-only profile, which only sophia-pull accepts.
+        default = popout;
         # Older desktop pins select this output explicitly. They lack the
         # matching clients and login limits required by the default package.
         inherit sophia;
         sophia-intake = intake;
         sophia-pull = pull;
-        # Requires a bar that negotiates both retained surfaces.
-        sophia-pull-popout = pullWith "native-pixel-popout";
+        sophia-pull-popout = popout;
         sophia-review = buildSophia " --features sophia-cli/experimental-native-frame-readback,sophia-session/experimental-panel-loan";
         sophia-readback = buildSophia " --features sophia-cli/experimental-native-frame-readback";
         # Sophia's scoped GPU stack, exported for inspection and host checks.
