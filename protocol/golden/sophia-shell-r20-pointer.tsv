@@ -83,7 +83,7 @@ case	d-hover-flag-removed-during-press	1 1 0	HOVER PRESS	over A and held, clear 
 case	d-hover-flag-removed	1 1 0	HOVER PRESS	over A, clear HOVER only	PointerHover(none, reason 2)
 case	d-other-flag-changed-while-hovered	1 1 0	HOVER PRESS	over A, no press held, clear PRESS only, acknowledge hover	none
 case	d-steps-dropped-on-flag-change	0 1 0	STEPS_VERTICAL	one step outstanding, two waiting, add STEPS_HORIZONTAL only, acknowledge first step	none
-case	e-release-restores-hover-before-final	1 1 1	HOVER PRESS DRAG_X	held drag on A with all records acknowledged, leave, reenter at x 20 and release inside without another ack	PointerHover(none, reason 1), PointerHover(over A), PointerDrag(x 20, final 1), PointerPressEnd(outcome 1)
+case	e-release-restores-hover-before-final	1 1 1	HOVER PRESS DRAG_X	held drag on A with all records acknowledged, leave, re-enter at x 20 and release inside within one drag interval of the previous value, without another ack	PointerHover(none, reason 1), PointerHover(over A), PointerDrag(x 20, final 1), PointerPressEnd(outcome 1)
 case	f-press-without-hover-at-three	1 1 0	HOVER PRESS on A B, PRESS on C	three hover records outstanding, last over B, move to C, press and release inside	PointerHover(none, reason 1), PointerPress(C), PointerPressEnd(outcome 1), Action(kind 1)
 control	f-press-with-hover-at-three	1 1 0	HOVER PRESS on A B	three hover records outstanding, last over B, press and release on B	none
 control	f-press-without-hover-needs-its-place	1 1 0	HOVER PRESS on A B, PRESS on C	three hover records outstanding, last over B, no action place, move to C, press and release	PointerHover(none, reason 1)
