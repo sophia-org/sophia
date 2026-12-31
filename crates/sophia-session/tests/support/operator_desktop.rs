@@ -258,10 +258,8 @@ impl OperatorHost for Trial {
         namespace: sophia_protocol::NamespaceId,
         registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
-        bubblewrap: &std::path::Path,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
-        let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?
-            .bubblewrap_path(bubblewrap);
+        let mut domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])?;
         let seat_trial = self.handoff.is_none();
         for peer in [
             "command-peer",
@@ -359,13 +357,12 @@ impl OperatorHost for Trial {
             self.writer = Some(writer::Writer::launch(
                 launches,
                 registry,
-                bubblewrap,
                 self.enrolled,
                 agent,
                 &self.events,
             )?);
         } else {
-            self.launch_clients(launches, registry, bubblewrap, agent)?;
+            self.launch_clients(launches, registry, agent)?;
         }
         self.wake = Some(wake);
         if relay && self.desktop == Some(DesktopAccess::InputAndFrames) {
@@ -881,7 +878,7 @@ pub fn run_operator_trial() -> TrialResult {
         return seat_check::run(private_input()?);
     }
     let cwd = if matches!(args.as_slice(), [verb] if verb == "signer") {
-        "/tmp/key"
+        "/key"
     } else {
         "/tmp"
     };
@@ -1327,9 +1324,9 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         &args,
         &mut stage,
         SessionEntry::Local(Some(Box::new(trial))),
-        |bubblewrap| {
+        || {
             // Only the normal CLI handles the metadata broker entry.
-            LiveMetadataBroker::start_executable(std::path::Path::new("/build/sophia"), bubblewrap)
+            LiveMetadataBroker::start_executable(std::path::Path::new("/build/sophia"))
         },
     );
     let outcome = worker.join().map_err(|_| "operator worker failed")?;

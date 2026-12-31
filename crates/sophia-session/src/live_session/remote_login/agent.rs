@@ -4,7 +4,7 @@ use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, WorkerAuthor
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
 };
-use std::{net::Shutdown, os::unix::net::UnixStream, path::Path};
+use std::{net::Shutdown, os::unix::net::UnixStream};
 
 pub(super) struct Agent {
     supervisor: ProcessSupervisor,
@@ -16,7 +16,6 @@ impl Agent {
     pub fn launch(
         launches: &mut LaunchCoordinator,
         pins: remote::registered::Agent,
-        bubblewrap: &Path,
     ) -> ResultBox<Self> {
         let role = ProtectionDomainRole::NamespaceClient;
         let policy = LaunchPolicy {
@@ -25,9 +24,7 @@ impl Agent {
             audience: pins.audience.get(),
             role,
         };
-        let domain = ProtectionDomainSpec::bubblewrap([role])?
-            .bubblewrap_path(bubblewrap)
-            .inherited_fds([])?;
+        let domain = ProtectionDomainSpec::linux_namespace([role])?.inherited_fds([])?;
         let (_, supervisor, worker, wire, _) = operator_launch::launch(
             launches,
             policy,

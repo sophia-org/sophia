@@ -131,7 +131,6 @@ impl Owner {
         lock_service: &SessionFactotum,
         wake: sophia_wake::Notifier,
         namespace: Option<u64>,
-        bubblewrap: &std::path::Path,
     ) -> ResultBox<Box<Self>> {
         let (verifier, pam, purpose) = if startup.resume() {
             let mut service = lock_service.clone();
@@ -146,7 +145,7 @@ impl Owner {
         let selection = startup.selection;
         let agent = match (selection.agent, namespace) {
             (Some(pins), Some(id)) if pins.namespace.get() == id => {
-                Some(Agent::launch(launches, pins, bubblewrap)?)
+                Some(Agent::launch(launches, pins)?)
             }
             (None, None) => None,
             _ => return Err(denied().into()),

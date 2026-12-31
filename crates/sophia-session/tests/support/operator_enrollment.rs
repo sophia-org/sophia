@@ -47,10 +47,12 @@ type Console = (UnixStream, UnixStream);
 fn launch(root: &Path) -> io::Result<(Launch, Console, serde_json::Value)> {
     let (console, mut owner) = UnixStream::pair()?;
     let launch = enrollment::launch(root, &console, |keys| {
-        child(
+        let mut command = child(
             "signer_child",
             &["--ro-bind", keys.to_str().unwrap(), "/tmp/key"],
-        )
+        );
+        sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut command);
+        Ok(command)
     })?;
     let mut size = [0; 4];
     owner.read_exact(&mut size)?;
@@ -197,7 +199,7 @@ fn session_child() {
             sophia_runtime::ProcessLaunchSpec::new("/usr/bin/sleep")
                 .arg("20")
                 .protection_domain(
-                    sophia_runtime::ProtectionDomainSpec::bubblewrap([
+                    sophia_runtime::ProtectionDomainSpec::linux_namespace([
                         sophia_runtime::ProtectionDomainRole::NamespaceClient,
                     ])
                     .unwrap(),

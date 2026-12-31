@@ -45,7 +45,6 @@ trait OperatorHost {
         namespace: sophia_protocol::NamespaceId,
         registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
-        bubblewrap: &std::path::Path,
     ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>>;
     #[cfg(feature = "operator-trial")]
     fn attach_x(&mut self, _broker: &sophia_x_authority::XServerFrontendRouteBroker) {}

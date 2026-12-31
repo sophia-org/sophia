@@ -105,7 +105,6 @@ impl AssistantSupervisor {
     /// Call once in the protected login process. The store is dedicated
     /// to one preselected signer and must remain stable through startup.
     pub fn start(signer: &Path, store: File) -> io::Result<Self> {
-        program::protected_executable(Path::new("/usr/bin/bwrap"))?;
         program::protected_executable(signer)?;
         Self::spawn(signer, store)
     }

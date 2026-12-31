@@ -90,7 +90,6 @@ fn remote_as_desktop() {
             &local,
             wake.notifier(),
             None,
-            std::path::Path::new("/usr/bin/bwrap"),
         )
         .unwrap(),
     );

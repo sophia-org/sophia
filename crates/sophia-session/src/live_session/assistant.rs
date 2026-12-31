@@ -85,14 +85,12 @@ impl OperatorHost for PersonalHost {
         namespace: sophia_protocol::NamespaceId,
         registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
-        bubblewrap: &std::path::Path,
     ) -> ResultBox<AuthenticatedSeat> {
         let (mut seat, mut agent) = Agent::connect(
             self.handoff.take().ok_or("missing private handoff")?,
             launches,
             namespace.raw(),
             wake,
-            bubblewrap,
         )?;
         if let Some(key) = self.request_key {
             seat.set_request_key(key)?;
@@ -175,7 +173,6 @@ impl Agent {
         launches: &mut LaunchCoordinator,
         namespace: u64,
         wake: sophia_wake::Notifier,
-        bubblewrap: &std::path::Path,
     ) -> ResultBox<(AuthenticatedSeat, Self)> {
         let program = handoff.take_program()?;
         let EnrollmentSource::Launch {
@@ -198,9 +195,7 @@ impl Agent {
             audience,
             role,
         };
-        let domain = ProtectionDomainSpec::bubblewrap([role])?
-            .bubblewrap_path(bubblewrap)
-            .inherited_fds([])?;
+        let domain = ProtectionDomainSpec::linux_namespace([role])?.inherited_fds([])?;
         let spec = ProcessLaunchSpec::new(&program.registration.program);
         let (_, supervisor, worker, wire, _) = operator_launch::launch(
             launches,

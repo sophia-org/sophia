@@ -115,7 +115,6 @@ pub(super) fn transfer(
             protected_pair(&store, &receipts)?;
             let path = std::env::current_exe()?.with_file_name("sophia-assistant-signer");
             program::protected_executable(&path)?;
-            program::protected_executable(std::path::Path::new("/usr/bin/bwrap"))?;
             Some(sandbox::SignerProcess::spawn(
                 &path,
                 &store,

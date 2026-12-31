@@ -4,11 +4,8 @@ use rustix::{
     net::{AddressFamily, SocketFlags, SocketType, socketpair},
     process,
 };
-use std::{
-    os::fd::AsRawFd,
-    path::Path,
-    process::{Command, Stdio},
-};
+use sophia_linux_peer::namespace::Namespace;
+use std::path::Path;
 
 pub(super) struct SignerProcess(pub(super) sophia_runtime::ProtectedChild);
 
@@ -28,47 +25,10 @@ impl SignerProcess {
             SocketFlags::CLOEXEC,
             None,
         )?;
-        let signer_store = store.try_clone()?;
-        let mut sandbox = Command::new("/usr/bin/bwrap");
-        sandbox
-            .env_clear()
-            .current_dir("/")
-            .stdin(input)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .args([
-                "--die-with-parent",
-                "--new-session",
-                "--unshare-all",
-                "--unshare-user",
-                "--uid",
-                "0",
-                "--gid",
-                "0",
-                "--cap-drop",
-                "ALL",
-                "--clearenv",
-                "--ro-bind",
-                "/usr/lib",
-                "/usr/lib",
-                "--symlink",
-                "usr/lib",
-                "/lib",
-                "--symlink",
-                "usr/lib",
-                "/lib64",
-                "--ro-bind",
-                "/etc/ld.so.cache",
-                "/etc/ld.so.cache",
-                "--ro-bind",
-            ])
-            .arg(signer)
-            .args(["/signer", "--ro-bind-fd"])
-            .arg(signer_store.as_raw_fd().to_string())
-            .args(["/key", "--chdir", "/key", "/signer"]);
-        sophia_linux_peer::inherit_one_fd_on_exec(&mut sandbox, signer_store.into())?;
-        let signer = sophia_runtime::ProtectedChild::hold(sandbox.args(mode).spawn()?)
-            .map_err(io::Error::other)?;
+        let mut command = Namespace::signer(signer, store.try_clone()?)?;
+        command.stdin(input).args(mode);
+        let signer =
+            sophia_runtime::ProtectedChild::hold(command.spawn()?).map_err(io::Error::other)?;
         Ok((Self(signer), control))
     }
 }

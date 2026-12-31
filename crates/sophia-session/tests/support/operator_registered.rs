@@ -497,7 +497,6 @@ fn session(status: Option<crate::diagnostics::assistant::Recorder>) {
         &mut f.coordinator,
         2,
         wake.notifier(),
-        std::path::Path::new("/usr/bin/bwrap"),
     )
     .unwrap();
     if let Some(status) = status {
