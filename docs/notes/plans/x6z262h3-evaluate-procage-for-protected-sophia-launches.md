@@ -86,6 +86,26 @@ separate from the physical desktop and the platform application adapter.
 
 ## Host checks
 
+### Contributing to PureDarwin
+
+On 31 December 2026 niltempus approved keeping the fork small. Prefer a
+stock interface when it enforces the required policy. Keep Sophia's role
+definitions, profile choices and launch conventions in Sophia. Preserve
+the refusal on a host that cannot enforce them.
+
+Consider one change at a time. Show what another PureDarwin application
+gains and how to test it without Sophia. The first candidate is
+[restricting process information queries](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#isolating-the-pidinfo-change).
+Keep the executable grant and signal semantics separate for design review.
+
+Follow [PureDarwin's contribution guide](https://github.com/PureDarwin/PureDarwin/blob/7d1df4d5c816a27a134705f5d4652578a153f25d/CONTRIBUTING.md).
+Check the tracker and discuss the use case and compatibility with a
+maintainer willing to own it before further kernel or library work.
+For shared code, build and boot x86_64 as well as checking ARM64. Keep
+the stock control and test the proposed change on its own.
+
+### Platform checks
+
 **PureDarwin.** [Issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
 is closed. Use the [full ARM64 image](../../puredarwin-vm.md#full-arm64-image)
 to check the shipped shared library. Keep the minimal disk as a control. The

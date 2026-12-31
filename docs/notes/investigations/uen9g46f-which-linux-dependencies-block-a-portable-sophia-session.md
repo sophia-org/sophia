@@ -1054,6 +1054,40 @@ find a maintainer to own the change and write their own issue and PR
 text. These branches contain AI-generated implementation and tests.
 They are for evaluation. No upstream submission has been made.
 
+### Isolating the PIDINFO change
+
+A search on 31 December 2026 found no matching PIDINFO proposal in the
+[tracker](https://puredarwin.org/tracker/),
+[proposals](https://puredarwin.org/tracker/proposals.html) or public issues.
+[Issue 350](https://github.com/PureDarwin/PureDarwin/issues/350)
+concerned image packaging. The full image already ships libsandbox.
+The launcher can use decimal ioctl values. This test needs neither a
+packaging change nor a hexadecimal parser.
+
+The [first patch](https://github.com/greenm01/PureDarwin/commit/4d50852a8027aa4a4fd78aeda87e4bced30e732e)
+lets a sandboxed program query its own process information while denying
+queries about other processes. Its compiler and guest tests need no Sophia
+role or Procage library. The trial applied that patch alone to the relevant sources
+from [upstream](https://github.com/PureDarwin/PureDarwin/tree/7d1df4d5c816a27a134705f5d4652578a153f25d).
+All eight files matched the review commit. The other seven patches were absent.
+
+On the ARM64 Mac all 13 policy cases passed. A separate comparison ran
+eight profiles through the stock and patched compilers in both strict
+and ordinary mode. The controls covered default allow and deny, two
+signal targets, literal read and write rules, a grouped expression and
+[the WM fixture](../../../tools/darwin/wm-check.sb).
+All 14 successful compilations produced identical bytes. Both ordinary
+compilers refused the grouped expression and the WM fixture with matching
+diagnostics.
+
+The [PIDINFO check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-process-information-in-puredarwin)
+from Sophia `d7aec6cc7` ran in two fresh ARM64 guests. The pinned stock kernel
+ran the version 6 control and refused version 7 before launching the child.
+The [earlier development kernel](#process-information-in-puredarwin) enforced
+the self, inherited and outside process cases. Both guests passed the file
+and stream controls. In the sandbox directories the review
+commit differs from the earlier `b188d649` only in copyright comments. No kernel was built from the new
+upstream revision. The x86_64 build and boot remain open.
 
 ## System provider on Darwin
 
