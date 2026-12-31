@@ -1848,6 +1848,69 @@ and fonts, an authenticated reader, actual frame delivery, restart,
 lock, unlock and a clean second login. The guest establishes none of
 those. This remains opt-in and the installed release is unchanged.
 
+### Packaged shell launch and menu images
+
+2026-12-31. The [packaged tests](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-packaged-linux-shell)
+at `63ac07311` used the same stock kernel in isolated QEMU guests on
+the Mini. The executable and library hashes for release
+`9151749b60886c305c21` matched the [inventory](#packaged-input-inventory).
+The guest contained the two programs, 41 distinct runtime objects for
+53 dependency names across both programs, and four DejaVu font files.
+Each child saw its own list. The launcher had no X socket. The guest
+used no Bubblewrap, host shares, network interface or disk. The Mini
+cross-built the Session test with Rust 1.96.1 and optimized `sha2` in the
+test profile. No production timeout changed.
+
+Three fresh boots ran the packaged panel and menu side by side. The
+panel used `examples/minimal/live-shell.kdl` from Lom `b8e22f185`.
+Both processes authenticated through the test Factotum and negotiated
+revision 19. The PID of each direct child matched the admitted peer and
+the sole process in its own leaf. The test served both wires while the
+second client connected and for another 250 ms. Both exited zero on
+logout and their leaves and intake drained. Earlier, a trial that stopped
+serving the first connection during startup lost the panel on shutdown.
+The pair did not receive a display or a services grant.
+
+In three separate boots, the supplied display exercised the launcher.
+Two openings in the first process and one in its replacement produced
+nine equal pairs of image digests. The first 16 hex digits changed from
+`fbe430aaba8aab47` to `0027a3574ccc1ccb` on input. Each retained image
+survived retirement. Neither logout nor forced retirement left an orphan.
+This covers admission and CPU rendering on a simulated display. The
+launcher ran alone for these draws. No KMS or physical scanout was tested.
+
+A negotiation alone missed a blank menu. The first rendering probe saw
+four colors and no text. Tracing the disposable guest showed that the
+font loader's `access` calls returned `EPERM`. Allowing that check in the
+private root for a producer with explicit fonts restored the glyphs and
+cleared the font diagnostics. The scanner could create and remove a
+directory on a private, nonexecutable tmpfs limited to 1 MiB and 128
+inodes. It could not create files. The panel used a local stream pair
+for cancellation. The kernel check rejected datagram pairs and verified
+that the deferred launch retained its file handles after the caller
+dropped its copies.
+
+A control boot passed 13 Session checks, three Runtime launch refusals,
+the kernel adapter check and three list checks. The loader accepted the
+intact menu and rejected wrong executable and font hashes and a writable
+list. A separate boot ran the application root check and all 12 private
+application tree tests with `dash` and `xprop` against synthetic endpoints.
+Neither a live application launch nor an installed desktop was involved.
+
+| Initramfs | SHA-256 |
+| --- | --- |
+| Pair | `778fb31398506c0092d088f74ddc93cc2b92be2b76c7c722d2d7e897d1abaa05` |
+| Menu | `b643aa669a3ba4b6b62b0876857132f7f717b5d499c99c086922161c4bd6dfbb` |
+| Controls | `e7d8bfe9ae5723a43b48308568fc368322fa1e864bbd118e8441355d759f0ec1` |
+| Application trials | `c75428ed6cbeb0a5c8be28de479d34250d3c7c41c6cc0094db8c7a480416b57a` |
+
+The preceding combined branch `f31a6fd2d` passed the full Linux check
+on Bean. It produced 1,020 passing test summaries including two focused
+runs. One child printed the known `service_peer.rs` reader revocation
+panic while its parent passed. Two GPU proofs remained unavailable.
+That check used Bubblewrap for the outer build environment and covered
+neither the subsequent package changes nor the ignored guest runs.
+
 ## Native Linux metadata broker
 
 2026-12-30. The [broker comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-linux-metadata-broker)
