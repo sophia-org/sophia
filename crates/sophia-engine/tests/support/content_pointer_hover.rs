@@ -47,6 +47,121 @@ fn still_pointer_follows_a_presented_popout_and_silent_repaint() {
 }
 
 #[test]
+fn motion_over_empty_space_still_owns_hover_when_the_target_appears() {
+    let b = popout(hover());
+    let mut s = ContentCaptureState::default();
+    let a = DeviceId::from_raw(2);
+    let other = DeviceId::from_raw(3);
+    let motion =
+        resolve_content_pointer_input(&mut s, seat(), a, Motion, point(140.0), &[], None, false);
+    assert_eq!(motion.disposition, Disposition::Pass);
+    assert_eq!(motion.hover, ContentHoverChange::default());
+
+    let mut gone_first = s.clone();
+    assert!(gone_first.departing_pointer_input(seat(), a).is_none());
+    gone_first.remove_device(a);
+    assert_eq!(
+        refresh(&mut gone_first, &b, 140.0).hover,
+        ContentHoverChange::default()
+    );
+
+    enter(&mut s, &b);
+    assert!(s.departing_pointer_input(seat(), other).is_none());
+    let gone = s.departing_pointer_input(seat(), a).unwrap();
+    assert_eq!(gone.hover.clear, Some((b.grant, Cause::Interrupted)));
+    s.remove_device(a);
+    assert_eq!(
+        refresh(&mut s, &b, 140.0).hover,
+        ContentHoverChange::default()
+    );
+    assert_eq!(s.content_hover(seat()), None);
+    let back = send_from(&mut s, other, &b, 140.0, Motion);
+    assert_eq!(back.hover.over.as_ref(), Some(&b.targets[1]));
+}
+
+#[test]
+fn removal_under_a_cover_needs_a_new_position_before_hover_returns() {
+    let b = popout(hover());
+    let mut s = ContentCaptureState::default();
+    let a = DeviceId::from_raw(2);
+    let other = DeviceId::from_raw(3);
+    send_from(&mut s, a, &b, 140.0, Motion);
+    assert!(s.cancel_content_pointer(seat()).hover.clear.is_some());
+    // Lock and question routes remove devices without delivering feedback.
+    s.remove_device(a);
+    assert_eq!(refresh(&mut s, &b, 140.0).hover.over, None);
+    s.observe_pointer_motion(SeatId::from_raw(9), other);
+    assert_eq!(refresh(&mut s, &b, 140.0).hover.over, None);
+    // The question places the pointer itself. Its motion stays silent.
+    s.observe_pointer_motion(seat(), other);
+    assert_eq!(s.content_hover(seat()), None);
+    enter(&mut s, &b);
+    assert!(
+        s.departing_pointer_input(seat(), other)
+            .unwrap()
+            .hover
+            .clear
+            .is_some()
+    );
+}
+
+#[test]
+fn a_suppressed_button_cannot_take_hover_from_the_capturing_device() {
+    let b = popout(hover());
+    let a = DeviceId::from_raw(2);
+    let other = DeviceId::from_raw(3);
+    let mut s = ContentCaptureState::default();
+    let down = send_from(&mut s, a, &b, 140.0, primary(true));
+    assert_eq!(down.disposition, Disposition::Captured);
+    let ignored = send_from(&mut s, other, &b, 140.0, primary(true));
+    assert_eq!(ignored.disposition, Disposition::Consumed);
+    assert_eq!(ignored.event, None);
+    assert_eq!(ignored.hover, ContentHoverChange::default());
+    assert_eq!(s.captured_content_target(seat()), Some(&b.targets[1]));
+    assert_eq!(s.captured_content_target(SeatId::from_raw(9)), None);
+    assert!(s.departing_pointer_input(seat(), other).is_none());
+    s.remove_device(other);
+    assert_eq!(
+        refresh(&mut s, &b, 140.0).hover,
+        ContentHoverChange::default()
+    );
+    assert_eq!(s.content_hover(seat()), Some(&b.targets[1]));
+    let up = send_from(&mut s, a, &b, 140.0, primary(false));
+    assert_eq!(up.disposition, Disposition::Activated(b.targets[1].clone()));
+    assert_eq!(s.captured_content_target(seat()), None);
+}
+
+#[test]
+fn removing_the_drag_owner_ends_the_original_capture_only_once() {
+    let b = popout(Policy {
+        hover: true,
+        ..drag()
+    });
+    let mut s = ContentCaptureState::default();
+    let a = DeviceId::from_raw(2);
+    let other = DeviceId::from_raw(3);
+    send_from(&mut s, a, &b, 140.0, primary(true));
+    send_from(&mut s, other, &b, 140.0, primary(true));
+    let gone = s.departing_pointer_input(seat(), a).unwrap();
+    assert_eq!(gone.hover.clear, Some((b.grant, Cause::Interrupted)));
+    assert_eq!(
+        gone.event,
+        Some(Event::End {
+            target: b.targets[1].clone(),
+            outcome: Outcome::Cancelled(Cause::Interrupted),
+            drag: Some(Value { x: 64, y: 0 }),
+        })
+    );
+    s.remove_device(a);
+    assert_eq!(s.captured_content_target(seat()), None);
+    assert!(s.departing_pointer_input(seat(), a).is_none());
+    let debt = send_from(&mut s, other, &b, 140.0, primary(false));
+    assert_eq!(debt.disposition, Disposition::Consumed);
+    assert_eq!(debt.event, None);
+    assert_eq!(refresh(&mut s, &b, 140.0).hover.over, None);
+}
+
+#[test]
 fn replacement_under_a_still_pointer_requires_a_clear_before_a_new_over() {
     for change in 0..6 {
         let b = popout(hover());

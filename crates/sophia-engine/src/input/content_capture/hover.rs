@@ -5,7 +5,6 @@ use crate::{ContentHoverChange, content_hover_continues};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Hover {
-    pub(super) device: Option<DeviceId>,
     pub(super) target: PresentedContentTarget,
     pub(super) invalidated: Option<ContentPointerCause>,
 }
@@ -76,7 +75,6 @@ impl ContentCaptureState {
                 self.hovered.insert(
                     seat,
                     Hover {
-                        device: None,
                         target: current.clone(),
                         invalidated: None,
                     },
