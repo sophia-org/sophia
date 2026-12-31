@@ -313,7 +313,7 @@ whose mask it offers.
 | Press across outputs | popout open on A, press on B's bar | A's popout is dismissed; B takes no activation from that press |
 | Named opening, focus moves | two, opening dispatched to A, focus moves to B | the opening stays valid on A and is not moved; its eligibility for a key lease is cleared, and an active lease ends |
 | Named opening, output lost | two, opening pending on A, A removed | the opening is cancelled and its claim invalidated; nothing is replayed on B |
-| Popout on another output | lease held from an opening on A, ordinary popout asked on B | B's popout is granted without a lease |
+| Popout on another output | key-requested opening on A acknowledged as consumed, no popout open yet; a popout is asked on B with that event id | B's popout opens under the ordinary rules with no key lease, and the claim cannot be used again; with a lease live on A, A is closed and settled before B is granted |
 | One output, then a second | multi-output selection, one output at launch | the set is reserved at launch; the second output gets a bar without a new launch |
 | No source for the first bar | multi-output selection, account already spent | the attempt is refused and its reservation released; no partial launch |
 | Legacy client, multi-output selection | profile selects the set, client offers a present mask | refused, no fallback |
