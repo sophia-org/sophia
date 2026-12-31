@@ -47,8 +47,9 @@ These rules bind every task here:
   about another component, an application or the desktop outside its surface.
   For [t542](#t542), the exception is limited to the window facts that the
   profile explicitly grants and the broker allows.
-- Lom is the existing consumer. A minimal independent probe is enough to prove
-  a contract. No task requires a new shell.
+- Independent clients can prove the contracts. Linux 0.1 also requires
+  the [Konche launcher](#t550) and bar in the selected desktop. Keep Lom
+  and Bemenu available for separate compatibility checks.
 
 t535, t536 and t537 extend what the [content contract](../../content-shell.md#input-and-dismissal)
 withholds on purpose. Each starts with a decision record that niltempus
@@ -106,6 +107,29 @@ default. Both SDKs build and install it by default. A C client and a Rust
 client each present a bar and one popout against a live Session in a
 disposable desktop, from the installed libraries alone, and pass through a
 lock, a dismissal and a logout. Sophia's pins follow.
+
+### t550
+
+**Ship the Konche application launcher.** Use the existing protected
+revision 19 launcher contract in both SDKs. Publish a supported C interface
+and matching Rust API for the shared pixel source, drawing, presentation,
+cancellation, close and reopen. Preserve the C client layout and the
+existing bar API. Check the allocation against discovery on every bind.
+A change of output, scale or topology needs a fresh protected launch.
+
+Build independent consumers against the installed C SDK and the published
+Rust revision. Exercise cancellation, late release, generation reuse,
+wrong grants, mismatched discovery and reopening while a loan is in flight.
+Compare the wire results. The release build must use public interfaces.
+
+**Exit.** Pin the reviewed pair in the desktop build. Start Konche as the
+application launcher alongside its bar with separate grants. Compare the
+two launchers for [early typing](#t548) before the switch. Verify catalog
+filtering, typing, Enter, click, Escape, focus return, lock, replacement
+and clean logout on the selected package. Refuse a stale Lom or Bemenu
+selection. Keep both alternatives out of the default closure. Retain
+[package verification](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
+and the installed checks as separate exits.
 
 ### t535
 

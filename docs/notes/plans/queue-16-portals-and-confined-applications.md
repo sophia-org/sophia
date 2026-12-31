@@ -59,7 +59,7 @@ one absent from the capture.
 
 Include each row when its software checks pass. Each row keeps its own dependencies
 and can close independently. Use separate logins for the Narthex reference
-profile in t018 and the Lom/Bemenu profile in t081.
+profile in t018 and the Konche profile in t081.
 
 | Row | What to verify on the installed release |
 | --- | --- |
@@ -70,7 +70,7 @@ profile in t018 and the Lom/Bemenu profile in t081.
 | [t056](queue-21-other-deferred-work.md#t056) | With VRR enabled on the Dell S3222DGM, verify that display refresh intervals follow the content. The current packaged profile requests VRR off. |
 | [t060](queue-11-parallel-production-readiness.md#t060) | Check menu placement against the pointer and complete one drag past a window edge. |
 | [t062](../investigations/744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md#grab-cycles-on-an-unidentified-surface-2026-12-23) | Identify Brave in that session, verify continued interaction after clicks and check for repeated grab rejections. Timing alone cannot identify the surface in the December 11 recording. |
-| t081 | Run the agent-driven Lom matrix and soak with the candidate and budgets specified for that task. |
+| t081 | Run the Konche desktop matrix and soak with the candidate and budgets specified for that task. |
 
 Discover the available grants before each workflow. A single-window
 grant ends when a second window appears. Record any unavailable step

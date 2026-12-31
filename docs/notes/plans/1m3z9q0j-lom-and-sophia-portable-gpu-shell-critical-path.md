@@ -3,7 +3,7 @@ id: 1m3z9q0j
 date: 2026-09-13
 kind: plan
 status: active
-tags: [plan, shell, gpu, lom, daily-driver]
+tags: [plan, shell, gpu, lom, konche, daily-driver]
 ---
 # Lom and Sophia portable GPU shell critical path
 
@@ -11,12 +11,13 @@ tags: [plan, shell, gpu, lom, daily-driver]
 
 ## Scope and exit
 
-Deliver the selected protected Lom panel/calendar and independent Bemenu
-launcher, with Hagia owning layout, workspace policy and window navigation.
-The [September 25 retargeting](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md)
-records niltempus's authorization to replace the earlier one-shell
-content/descriptor acceptance requirement. Preserve the integrated shell and
-Narthex as separate compatibility/reference paths, not simultaneous providers.
+For Linux 0.1, [niltempus selected Konche for the bar and launcher](../milestones/fscc1gbq-select-konche-for-the-niltempus-bar-and-launcher.md).
+Use separate protected connections. Hagia owns layout, workspace policy
+and window navigation. The [September target](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md)
+and the earlier Lom results below retain their original scope. Lom and
+Bemenu remain independent alternatives. Keep Narthex as a separate
+reference login.
+
 The selected desktop must work on supported stock Linux installations under the
 accepted
 [presentation/execution decision](../decisions/mn4mzcnf-separate-shell-presentation-from-gpu-execution-permission.md).
@@ -33,9 +34,13 @@ its exact source identity.
 The exit is a paired, exact-release daily-driver acceptance, with bounded
 protocol/storage obligations and honest direct-GPU availability limits. The
 operator still authorizes installation and attended runs separately. Offline
-validation uses the device-hidden wrapper, not merely cleared opt-in variables.
+validation uses the native namespace runner with devices hidden.
 
 ## Repository ownership and sequence
+
+The Lom column records the original pairing. The 0.1 package and
+installed checks require Konche. Each alternative retains its own release
+criteria and ownership.
 
 `sophia:tNNN` and `lom:tNNN` are repository-qualified identities. `depends:` in
 each todo.txt file refers to that repository; `peer:lom/tNNN` or
@@ -51,8 +56,8 @@ own scope and exits.
 | 2 | t098: exact presented targets, action dispatch and settlement | t004: view bindings, TEA action intake and acknowledgements | A real private protocol exchange activates only the exact presented pill |
 | 3 | t099: popout composition, precedence and dismissal | t005: calendar state and complete panel/popout candidates | Open, action, dismissal and parent-loss transitions settle coherently |
 | 4 | t100: output/epoch/recovery lifecycle | t006: per-output scheduling and reconnection | Fresh state after every transition; no stale action or retained obligation |
-| 5 | t101: separate component workflows and exact desktop package | t007: Lom package/configuration; Bemenu artifacts pinned separately | Lom/Bemenu preserve their negotiated controls and have separate verified rollback |
-| 6 | t081: two-component desktop evidence | t008: attended Lom matrix; t009: measured workload; t010: promotion | Exact installed component desktop earns each repository's scoped acceptance claim |
+| 5 | t101: signed Niltempus package with two Konche roles | t007: separate Lom package and configuration | Verify the selected clients, independent grants and rollback |
+| 6 | t081: installed Konche workflows, workload and recovery | t008 through t010: independent Lom tests and promotion | Attribute each result to the exact desktop tested |
 
 Steps 1 and 2 can develop independently using contained fixtures. Step 3 needs
 step 2; step 4 tests can begin earlier but must validate the combined path.
@@ -1035,8 +1040,9 @@ Frozen review and a new exact-source canonical run are pending for this successo
 
 ### t101
 
-From t108: on the installed release also show two outputs, a clean end, that a failed component does not disturb the
-others, and Provlita beside Lom and Bemenu.
+Retain the t108 checks on two outputs. Show a clean end, recovery from a
+failed component without disturbing the others, and Provlita alongside
+the two Konche roles.
 
 [Candidate 18350509 guest evidence](../investigations/4ub1pu74-admission-pressure-and-native-calendar-guest-checks-on-sophia-d9a0ab32e.md#descriptor-reference-t039-t101)
 
@@ -1075,18 +1081,19 @@ Daily application failures also require
 Deterministic process/storage checks and an installed application launch are
 separate evidence; neither recovers output discarded by an older release.
 
-Under the [authorized two-component target](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md),
-verify Lom's panel/calendar and Bemenu's launcher on separate protected
-connections and grants. Every negotiated workflow must have bounded service and
-terminal outcomes; content updates and reconnect must not fill an unserviced
-queue. Preserve catalog authority, exact presented activation/focus, stale-epoch
+Use the [public launcher API](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550).
+Verify the Konche bar and launcher on separate protected connections and
+grants. Bound each workflow through its terminal outcome. Service queues
+during content updates and reconnect. Preserve catalog authority, exact presented activation/focus, stale-epoch
 refusal and the surviving component's identity during peer replacement.
-Hagia retains window navigation and overview policy. A new combined descriptor
-launcher/switcher in Lom is no longer required by this exit.
+Hagia retains window navigation and overview policy.
 
-Package exact Sophia, Hagia, Lom and Bemenu source identities, dependency locks,
-binaries, profile and private KDL assets, including the Bemenu Sophia backend
-identity. Validate role selection and permissions separately for each component.
+Pin Sophia, both SDKs, Hagia, Konche and Quickshell. Record the dependency
+locks, binaries, profile, QML, plugins and font configuration. Verify each
+role independently. Check that the Niltempus package, reviewed clients,
+startup commands and fallback paths contain neither Lom nor Bemenu. A
+missing Konche role must be reported without silently selecting a different
+client. Keep the older release available for an explicit rollback.
 Distinguish requested `gpu "direct"`, actual launch evidence and granted
 content/input capabilities. Retain a known Narthex profile/artifact for rollback
 in a separate session; do not select it beside the two components. Preserve
@@ -1109,19 +1116,17 @@ The [installed capture session](../investigations/4ub1pu74-admission-pressure-an
 passed on both heads. Navigation, component recovery and a full soak
 remain open.
 
-Use the selected Sophia/Hagia/Lom/Bemenu package to prove actual native panel
-pixels/reservation on every admitted output, empty-focused-output styling,
-workspace activation, clock, calendar interaction/dismissal, Bemenu launching
-and focus restoration, Hagia window navigation/overview, and recovery. Observe
-separate component replacement without changing the survivor's grant or giving
-old pixels new input authority. Tie input to exact native retirement, not
-`Prepared`, renderer completion or a synthetic `Presented` record. Narthex is
-tested as a separate rollback; t018's descriptor-tab reference matrix remains
-separate. The former same-Lom descriptor requirement is superseded by the
-[recorded retargeting](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md).
+Use the signed Niltempus package with the Konche bar and launcher. Verify
+native panel pixels and reservation on every admitted output, styling for an
+empty focused output, workspace activation, clock, calendar interaction and
+dismissal, launcher filtering, launch and focus restoration, Hagia window
+navigation and overview, and recovery. Replace each component without
+changing the survivor's grant or giving old pixels new input authority.
+Tie input to exact native retirement. Test Narthex separately for rollback.
+Keep t018's descriptor-tab reference matrix separate.
 
-Lom t008 owns the release matrix. Lom t009 owns the measured workload
-and soak. This task retains Sophia's evidence and incident links.
+Sophia owns the release matrix, measured workload and soak for this
+desktop. Report the results and incident links here.
 Record source, installed
 binary hash, effective profile/grants, device/driver, topology, refresh and
 observation duration. Define workload and latency/resource acceptance budgets
@@ -1135,8 +1140,8 @@ One agent-driven run on the real machine can close the Sophia matrix
 and soak when captured results establish each required outcome on the
 exact installed signed release, including tested rollback. Keep all
 workload and resource budgets. Reopen the relevant task on failure.
-GPU or simulated-client evidence alone is insufficient. Lom t010 records
-promotion only after both repositories agree on evidence.
+GPU or simulated-client evidence alone is insufficient. Lom promotion
+remains a separate decision in its own repository.
 
 #### Component checks
 

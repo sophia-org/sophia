@@ -16,7 +16,7 @@ Candidates and deferred tasks require explicit promotion before implementation.
 - [Hagia WM migration to admitted 9P2000.L files](../plans/80blhke8-migrate-the-hagia-wm-role-to-admitted-9p2000-l-files.md) — direct-socket foundation, existing Session ownership, and paired independent Hagia acceptance.
 - [Daily-driver 9P desktop role migration](../plans/jlftaw00-migrate-desktop-roles-to-a-daily-driver-9p-control-bus.md) — WM acceptance, Lom/Bemenu/Provlita shell migration, output and administration, then per-role retirement of old IPC.
 - [Evaluate Procage for protected Sophia launches](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md)
-- [Lom and Sophia portable GPU shell critical path](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md)
+- [Portable shell and Linux desktop acceptance](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md) — Konche package and installed workflows for 0.1, with the original Lom work retained.
 - [Modular native shell components and independent launcher](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md) — existing component owners and t104–t108 contract, recovery and physical acceptance exits.
 - [Component contracts for a full native desktop shell](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md) — t534–t541: the pull path in both SDKs, pointer and text input for components, more surfaces, transients, shared theme, summoning and notices.
 - [Critical Path](../plans/queue-01-critical-path.md)

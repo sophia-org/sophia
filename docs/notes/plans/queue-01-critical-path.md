@@ -48,9 +48,9 @@ need both Escape and a second popout owner from
 
 [Retire the old pixel ring](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t492)
 only after the replacement serves every supported client and display
-configuration. Retain the [named component and rollback checks](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
+configuration. Verify the [selected components and rollback](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
 and [installed workflows](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081).
-A working Konche bar alone cannot settle the Lom and Bemenu checks.
+The signed package must start both Konche roles and recover each independently.
 
 On the release candidate, combine the [physical shell checks](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#held-for-release-acceptance),
 [terminal and browser grants](queue-16-portals-and-confined-applications.md#t045),
@@ -63,8 +63,13 @@ Report exactly which combinations passed on hardware.
 
 ### Desktop releases
 
-Niltempus can polish its bar, panels, shortcuts and launcher on its own
-schedule. Pin one tested desktop for the Sophia release. When an issue
+[Konche is the 0.1 default](../milestones/fscc1gbq-select-konche-for-the-niltempus-bar-and-launcher.md) for the
+Niltempus bar and application launcher. Ship the [public launcher SDK](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550)
+and verify the two roles together. Keep Lom and Bemenu available separately
+under sophia-org, outside the Niltempus package and its fallback paths.
+
+Niltempus can polish its panels and shortcuts on its own schedule. Pin
+one tested desktop for the Sophia release. When an issue
 reproduces across clients, test the shared behavior in Sophia. Review any
 change to grants, input routing or a public contract separately.
 
@@ -87,7 +92,10 @@ separately.
 ### Experimental platforms
 
 Publish the scope and reproducible results of each preview alongside 0.1.
-Neither port gates Linux. Keep unsupported operations unavailable.
+Konche is the intended Niltempus desktop on FreeBSD and PureDarwin too.
+Verify its bar and launcher on each port with the same role boundaries,
+then document available providers, denied operations and host requirements.
+Keep unsupported operations unavailable. Neither port gates Linux.
 
 - **FreeBSD amd64.** Report the [9P and peer tests](../investigations/q7vb2xfp-port-the-socket-peer-and-9p-adapters-to-freebsd.md).
   The next proof is a protected child under Capsicum, followed by a graphical

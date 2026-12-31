@@ -7,6 +7,8 @@ They do not revive work, close a current milestone, or change acceptance gates.
 
 ## Milestone records
 
+- 2026-12-31 [Select Konche for the Niltempus bar and launcher](../milestones/fscc1gbq-select-konche-for-the-niltempus-bar-and-launcher.md)
+
 - 2026-12-29 [Keep private snapshots and defer pixel performance qualification](../milestones/oqwiva5r-keep-private-snapshots-and-defer-pixel-performance-qualification.md)
 
 - 2026-12-20 [Shell software checks and deferred physical HDMI recovery](../milestones/ri9ra3bi-defer-physical-hdmi-recovery-after-shell-software-checks.md)
