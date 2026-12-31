@@ -60,7 +60,6 @@ control	still-pointer-reported-after-unlock-and-press-end	1 1 0	HOVER PRESS on A
 refuse	flag-without-bit	any	HOVER	TARGET_POINTER not selected	commit malformed
 refuse	hover-flag-denied	0 1 0	HOVER	hover_granted is 0	commit malformed
 refuse	drag-without-press	0 1 1	DRAG_X	no PRESS on the row	commit malformed
-refuse	steps-and-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	both on one row	commit malformed
 refuse	unknown-flag	1 1 1	bit 6	flag outside 0x3f	commit malformed
 refuse	press-flag-denied	1 0 0	PRESS	press_granted is 0	commit malformed
 refuse	steps-flag-denied	1 0 0	STEPS_VERTICAL	press_granted is 0	commit malformed
@@ -91,3 +90,13 @@ case	action-cancel-repeats-its-event	0 1 0	PRESS	cancel the pending activation o
 refuse	none-reason-0	1 0 0	HOVER	PointerHover(none, reason 0)	malformed record
 refuse	cancelled-0	0 1 0	PRESS	PointerPressEnd(outcome 3, reason 0)	malformed record
 refuse	cancelled-1	0 1 0	PRESS	PointerPressEnd(outcome 3, reason 1)	malformed record
+case	g-steps-and-drag-on-one-target	0 1 1	PRESS DRAG_X STEPS_VERTICAL	at x 10 wheel down one step, ack, press and release inside without moving	PointerSteps(1, 0), PointerPress, PointerDrag(x 10), PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), no Action
+case	g-outstanding-step-allows-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	one step outstanding, press at x 10, ack the step during capture, release inside	PointerPress, PointerDrag(x 10), PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), ack accepted
+case	g-waiting-steps-discarded-at-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	one step outstanding and two waiting, press at x 10, release inside, ack all	PointerPress, PointerDrag(x 10), PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), no PointerSteps
+case	g-wheel-dropped-during-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	drag at x 10, wheel three steps on the track during capture, release inside, ack all	PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), no replay
+case	g-fresh-steps-after-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	one step outstanding before a completed drag, wheel two new steps down, then ack the old step	nothing until the ack, then PointerSteps(2, 0)
+case	g-refused-drag-keeps-waiting-steps	0 1 1	PRESS DRAG_X STEPS_VERTICAL	an earlier drag value unacknowledged, one step outstanding and two down waiting, press refused, ack the step	PointerSteps(2, 0)
+refuse	g-without-press-grant	0 0 1	PRESS DRAG_X STEPS_VERTICAL	press_granted is 0	commit malformed
+refuse	g-without-drag-grant	0 1 0	PRESS DRAG_X STEPS_VERTICAL	drag_granted is 0	commit malformed
+refuse	g-without-press	0 1 1	DRAG_X STEPS_VERTICAL	no PRESS on the row	commit malformed
+refuse	g-without-bit	none	PRESS DRAG_X STEPS_VERTICAL	TARGET_POINTER not selected	commit malformed

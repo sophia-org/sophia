@@ -98,8 +98,9 @@ scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 re
 //   HOVER needs hover_granted. PRESS and both STEPS flags need press_granted.
 //   Both DRAG flags need drag_granted and PRESS.
 //   A row with a DRAG flag is a drag target: it receives no Action of any
-//   kind, 4 included, and its action_id stays nonzero and unused. A row sets
-//   STEPS or DRAG, not both.
+//   kind, 4 included, and its action_id stays nonzero and unused. A row may
+//   set both STEPS and DRAG, with PRESS and both permissions. The declared
+//   wheel axes are independent of the drag axes.
 flags "ContentTarget.pointer_flags" type="u32" offset=44 allowed=0x0000003f {
     flag "HOVER" bit=0
     flag "PRESS" bit=1
@@ -253,7 +254,10 @@ body "PointerDrag" size=64 {
 // after an unlock.
 // WheelSteps, kind 59, and IndicatorStep, kind 282, keep their meaning for
 // indicators at revisions 10 and 14.
-// While pressed, discard steps on other targets without queuing them.
+// During a non-drag press discard steps on other targets.
+// An admitted drag discards pending steps and all wheel input until the
+// end. Refusal preserves the count. A sent step remains outstanding and
+// cannot block the drag. After the end only fresh steps may accumulate.
 // Discard any count for a target whose pointer_flags change.
 body "PointerSteps" size=128 {
     field "transaction" type="u64" offset=0 nonzero=#true
