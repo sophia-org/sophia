@@ -728,6 +728,14 @@ headers and ordinary libraries with the golden records and a socket pair.
 [Ownership and test limits](../src/st1/README.md#private-bar-and-popout-control)
 describe what still needs a live Session.
 
+## Shell revision 21 and admin version 2 drafts
+
+The [shell draft](../spec/sophia-shell-r21.md) describes named openings
+and keyboard input in a popout. The [admin draft](../spec/sophia-admin-files-v2.md)
+describes requests for a named opening. Their layouts and golden tables
+are included for review. This SDK implements neither draft. It does not
+offer shell revision 21 or issue admin version 2 commands.
+
 ## Shell revision 20, not supported
 
 The [revision 20 draft](../spec/sophia-shell-r20.md), its

@@ -1,0 +1,175 @@
+// Draft. No host offers revision 21. Not a qualified contract.
+// sophia-shell-allocations.md owns the revision, bits and kinds. Text:
+// docs/sophia-shell-r21.md. Untagged integers are little-endian.
+// Everything in sophia-shell-r20.kdl holds at revision 21 unless changed here.
+
+// Every row is an exact pair. minimum_revision = maximum_revision = 21.
+// E is any set of the four bits: required = 0x30040781 | E, welcome =
+// 0x30040783 | E, sixteen rows. The mask is the existing u64.
+profile "sophia-shell-r21" revision=21 base="sophia-shell-r20" {
+    extension "TARGET_POINTER" bit=30 mask=0x40000000
+    extension "CONTENT_OVERLAY" bit=31 mask=0x80000000
+    extension "NAMED_OPENINGS" bit=32 mask=0x100000000
+    extension "POPOUT_KEYS" bit=33 mask=0x200000000
+    select-any base-required=0x30040781 base-welcome=0x30040783 extensions-mask=0x3c0000000 rows=16
+}
+
+// The first 296 bytes are the revision 20 Limits with its rules.
+body "Limits" revision=21 size=312 prefix="sophia-shell-r20 Limits" prefix-size=296 {
+    // 0 unless NAMED_OPENINGS was selected, and 8 then. A bound, not a grant.
+    field "max_named_openings" type="u16" offset=296 zero-or-value=8
+    // 0 unless POPOUT_KEYS was selected. The key grant; denied by default.
+    field "keys_granted" type="u16" offset=298 max=1
+    // 0 unless both bits were selected and keys_granted is 1. One monotonic
+    // window from a consumed Opening to the first presented picture of the
+    // popout that claims it; nothing renews it.
+    field "opening_claim_ms" type="u32" offset=300 zero-or-min=100 max=5000
+    // 0 unless NAMED_OPENINGS was selected.
+    field "opening_list_interval_ms" type="u32" offset=304 zero-or-min=250 max=10000
+    field "reserved" type="u32" offset=308 value=0
+}
+
+// For all sixteen selections, the empty one included.
+// At revision 21 the body is 136 bytes. The first 128
+// are unchanged. opening_event_id is the event_id of the Action of kind 5
+// that this request answers. It may be nonzero only with operation=1,
+// role=2 and both NAMED_OPENINGS and POPOUT_KEYS selected; elsewhere a
+// nonzero value is malformed. A value Session does not hold, or one from a
+// component with keys_granted 0, is not an error and gives nothing.
+body "AllocationRequest" revision=21 size=136 prefix="sophia-shell-files-v1 AllocationRequest" prefix-size=128 {
+    field "opening_event_id" type="u64" offset=128
+}
+
+// ---------------------------------------------------------------------------
+// NAMED_OPENINGS (t540). Exists only when the bit was selected.
+
+// Replaces the component's whole list. count 0 withdraws every name. Entries
+// from count on are all zero. Among the first count entries numbers are
+// nonzero and distinct and names are distinct. A name is a length-prefixed,
+// zero-padded text field as elsewhere (u16 length, reserved u16, then size
+// bytes), 1 to 32 bytes of [A-Za-z0-9_-]. Anything else is malformed.
+// Session sends no reply beyond the ordinary receipt. It takes a list at
+// most once in Limits.opening_list_interval_ms, the first on a connection
+// at once; a newer waiting record replaces an older one. Lists are equal
+// when they hold the same set of (name, number) pairs, in any order. One equal to the list in force changes
+// nothing and discards a waiting record.
+// Numbers: an entry whose name and number were both in the previously
+// accepted record, in force or not, survives. Every other entry's number
+// must exceed the highest number the connection ever sent, also one sent
+// in a record that was replaced while waiting. Otherwise malformed.
+candidate "NamedOpenings" kind=284
+body "NamedOpenings" size=416 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "count" type="u16" offset=24 max=8
+    field "reserved" type="u16" offset=26 value=0
+    field "reserved_tail" type="u32" offset=28 value=0
+    array "entries" offset=32 count=8 stride=48 {
+        field "number" type="u64" offset=0
+        field "name" type="text" offset=8 size=32
+        field "reserved" type="u32" offset=44 value=0
+    }
+}
+
+// Action.kind 5 Opening: output, candidate, presentation, interaction and
+// allocation are the bar's live ones, all nonzero. target_id and
+// target_generation are 0, action_id is the entry's number and nonzero,
+// reason is 0. Requires ActionAck, which echoes the same three values.
+// Takes one place among max_pending_actions. At most one is pending.
+// With TARGET_POINTER also selected the range is 1 to 5; without it kind 4
+// is not valid. Action.kind 3 cancels an unacknowledged Opening with the
+// same event_id, target 0 0 and the same nonzero action_id, on its
+// deadline, a lock or the end of the bar's allocation; no ack. Its queue
+// credit is reserved with the Opening. A repaint alone cancels nothing.
+extend "Action" field="kind" value=5 requires="NAMED_OPENINGS"
+
+// ---------------------------------------------------------------------------
+// POPOUT_KEYS (t536). Exists only when the bit was selected.
+
+// Bit 6 of the u32 at offset 44 of a ContentTarget row. Valid only on a
+// target of a popout allocation (role 2) and when Limits.keys_granted is 1;
+// otherwise the commit is malformed. Not with DRAG_X or DRAG_Y. After a
+// revocation the flag stays valid and has no effect, also in a commit
+// already sent, and no new lease starts on the connection. The allowed mask is 0x40 without TARGET_POINTER and 0x7f with it.
+flags "ContentTarget.pointer_flags" type="u32" offset=44 {
+    flag "TAKES_KEYS" bit=6 mask=0x40
+}
+
+// A lease from a click names the key-taking target in target_id and
+// target_generation. A lease that starts at presentation has 0 0. No field
+// says which source asked for an opening. lease rises within the connection
+// and never wraps. No acknowledgement.
+event "KeyLeaseBegin" kind=65
+body "KeyLeaseBegin" size=112 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "output_id" type="u64" offset=24 nonzero=#true
+    field "output_generation" type="u64" offset=32 nonzero=#true
+    field "allocation_id" type="u64" offset=40 nonzero=#true
+    field "allocation_generation" type="u64" offset=48 nonzero=#true
+    field "candidate_generation" type="u64" offset=56 nonzero=#true
+    field "presentation_epoch" type="u64" offset=64 nonzero=#true
+    field "lease" type="u64" offset=72 nonzero=#true
+    field "event_id" type="u64" offset=80 nonzero=#true
+    field "target_id" type="u64" offset=88
+    field "target_generation" type="u64" offset=96
+    field "reserved" type="u64" offset=104 value=0
+}
+
+// kind: 1 Text, 2 Left, 3 Right, 4 Home, 5 End, 6 Backspace, 7 Delete,
+// 8 Previous, 9 Next, 10 PagePrevious, 11 PageNext, 14 DeleteToStart,
+// 15 DeleteToEnd, 16 DeleteWord, 17 Accept, 18 FieldNext, 19 FieldPrevious.
+// 1 to 17 are NativeInput's numbers. 12 and 13 are not sent and a reader
+// refuses them. text is nonempty for kind 1 and empty otherwise, with
+// NativeInput's text rule. repeat is 0 for kinds 17 to 19. sequence counts
+// from 1 within the connection, across leases. At most 32 are
+// unacknowledged, and at most one of those has repeat=1.
+event "KeyLeaseInput" kind=66
+body "KeyLeaseInput" size=320 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "lease" type="u64" offset=24 nonzero=#true
+    field "event_id" type="u64" offset=32 nonzero=#true
+    field "sequence" type="u64" offset=40 nonzero=#true
+    field "issued_mono_usec" type="u64" offset=48 nonzero=#true
+    field "kind" type="u16" offset=56 min=1 max=19
+    field "repeat" type="u16" offset=58 max=1
+    field "text" type="text" offset=60 size=256
+}
+
+// reason 1 allocation ended, 2 dismissed, 3 Session opening, 4 locked,
+// 5 key capture, 6 focus changed, 7 no key-taking target, 8 revoked,
+// 9 input deadline, 10 a real key with 32 unacknowledged or no credit,
+// 11 acknowledgement fault. When a lease ends, inputs up to last_sequence
+// count as acknowledged.
+// last_sequence is the highest KeyLeaseInput sequence sent on the
+// connection, 0 if none ever was. No acknowledgement. Its queue credit was
+// reserved when the lease began.
+event "KeyLeaseEnd" kind=67
+body "KeyLeaseEnd" size=56 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "lease" type="u64" offset=24 nonzero=#true
+    field "event_id" type="u64" offset=32 nonzero=#true
+    field "reason" type="u16" offset=40 min=1 max=11
+    field "reserved" type="u16" offset=42 value=0
+    field "reserved_tail" type="u32" offset=44 value=0
+    field "last_sequence" type="u64" offset=48
+}
+
+// Settles every KeyLeaseInput up to and including sequence. At or below the
+// highest acknowledged, for an ended lease, or while no lease is held: no
+// effect. While one is held, above the highest sent or naming another lease
+// that never existed: the lease ends with reason 11; the connection stays. A wrong grant is fatal as for every record.
+candidate "KeyLeaseAck" kind=285
+body "KeyLeaseAck" size=40 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "lease" type="u64" offset=24 nonzero=#true
+    field "sequence" type="u64" offset=32 nonzero=#true
+}

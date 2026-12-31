@@ -126,6 +126,14 @@ With default features disabled, enable `panel-pull` explicitly to use
 this adapter. The older `experimental-panel-pull` feature also enables the
 ST1 fixture. Neither feature grants the client a role or a source.
 
+## Shell revision 21 and admin version 2 drafts
+
+The [shell draft](../spec/sophia-shell-r21.md) describes named openings
+and keyboard input in a popout. The [admin draft](../spec/sophia-admin-files-v2.md)
+describes requests for a named opening. Their layouts and golden tables
+are included for review. This SDK implements neither draft. It does not
+offer shell revision 21 or issue admin version 2 commands.
+
 ## Shell revision 20, not supported
 
 The [revision 20 draft](../spec/sophia-shell-r20.md), its

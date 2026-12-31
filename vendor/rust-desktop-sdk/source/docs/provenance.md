@@ -1,5 +1,13 @@
 # Provenance
 
+## Shell revision 21 and admin version 2 drafts, 2026-12-31
+
+Signed Sophia merge `96e7473d7959bc4d8a76eae2d900ab0457aab4c3` supplies the
+drafts for named openings and key input in a popout (t540 and t536).
+The two Markdown documents, two KDL layouts and three golden tables
+in `spec/` match Sophia's copies byte for byte. Their digests are in
+`spec/SHA256SUMS`. The library and the earlier contract copies are unchanged.
+
 ## Shell revision 20 draft, 2026-12-31
 
 Signed Sophia merge `61e376da4e080400ad97dfbb9ef6db52206ca037` supplies the
