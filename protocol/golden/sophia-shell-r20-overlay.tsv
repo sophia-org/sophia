@@ -51,7 +51,7 @@ case	cleanup-one-child	only a popout was shown, locked	bar-only commit cancelled
 case	cleanup-expired-credit	bar-only commit cancelled at receipt time 0 with a credit of 250 ms	the credit expires at 250 ms	the stream closes; no open before 1000 ms; then one open and one commit with its new credit
 case	cleanup-quiet-unlock	bar-only commit cancelled at receipt time 0, unlock at 400 ms	no motion, no new data	one attempt at 1000 ms; Presented; the retirements follow
 case	cleanup-lost-grant	bar-only commit cancelled at receipt time 0	the grant is revoked or the bar's allocation ends at 500 ms	no attempt and no open at 1000 ms
-case	cleanup-refused-before-admission	both withdrawn	bar-only commit gets FrameRefused	no terminal outcome and no credit follow; nothing is retired; this timer does not start
+case	cleanup-refused-before-admission	both withdrawn	bar-only commit gets FrameRefused	no terminal outcome follows; the credit is neither spent nor renewed; nothing is retired; this timer does not start
 case	both-withdrawn-render-failure	both shown and both withdrawn by a lock, now unlocked	bar-only commit fails in the renderer	CandidateOutcome kind 3 reason 9; nothing is retired; the same retry is accepted
 case	both-withdrawn-loan-held	both shown and both withdrawn by a lock, now unlocked, a loan for either still held	bar-only commit, then the copy finishes	the commit is accepted without waiting; ResourceStatus 4 and SP1R reason 11; the copy is never shown
 case	both-withdrawn-unused-picture	both shown and both withdrawn by a lock, now unlocked, and an accepted popout picture never presented	the sequence above, then ResourceRetire for the unused picture	three ResourceReleased, each once

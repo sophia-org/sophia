@@ -305,7 +305,7 @@ predecessors in the accounts of both peers, and neither is shown. The client
 tries again with a new candidate generation and new transaction ids, and may
 name either picture. An admitted commit owes a terminal outcome, and the client
 waits for it first. A `FrameRefused` before admission is not an outcome: no
-terminal follows, and it returns no credit.
+terminal follows, and it neither spends nor renews the credit.
 
 **A loan still held.** An offer or a copy for either allocation settles as
 cancelled, with `ResourceStatus` 4 and then `SP1R`, both with reason 11. It
