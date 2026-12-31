@@ -211,6 +211,55 @@ impl ContentCaptureState {
         self.captures.get(&seat).map(|capture| &capture.target)
     }
 
+    /// Whether content must see this release even while focus is changing.
+    /// Global quarantine retains a count per button across devices.
+    pub fn owes_content_release(&self, seat: SeatId, device: DeviceId, button: u32) -> bool {
+        if self
+            .captures
+            .get(&seat)
+            .is_some_and(|c| c.device == device && c.button == button)
+            || self.suppressed.contains(&(seat, device, button))
+        {
+            return true;
+        }
+        let code = button as usize;
+        if let Some(global) = &self.global_quarantine {
+            return global
+                .pressed
+                .get(code)
+                .map_or(global.clears_only_on_reset, |count| *count != 0);
+        }
+        self.quarantined.get(&device).is_some_and(|state| {
+            if button > MAX_TRACKED_BUTTON_CODE {
+                return state.clears_only_on_removal;
+            }
+            state.pressed[code / 64] & (1_u64 << (code % 64)) != 0
+        })
+    }
+
+    /// After cancelling content on takeover, consume input until the visible
+    /// launcher gains focus. A new press still owes its release if the cover
+    /// goes away first. No hit testing or feedback happens here.
+    pub fn consume_covered_pointer(
+        &mut self,
+        seat: SeatId,
+        device: DeviceId,
+        kind: InputEventKind,
+    ) {
+        let blocked = self.quarantines_motion(device);
+        let taken = self.route_existing_sequence(seat, device, kind);
+        if blocked {
+            self.quarantine_position(seat);
+        } else if taken.is_none()
+            && let InputEventKind::PointerButton {
+                button,
+                pressed: true,
+            } = kind
+        {
+            self.remember_suppressed(seat, device, button);
+        }
+    }
+
     /// Record placed motion even when another route consumes it. This
     /// neither resolves a target nor produces feedback under a cover.
     pub fn observe_pointer_motion(&mut self, seat: SeatId, device: DeviceId) {
