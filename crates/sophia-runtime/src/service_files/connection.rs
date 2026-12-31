@@ -33,13 +33,17 @@ impl ServiceConnection {
     pub(super) fn adopt(
         stream: UnixStream,
         access: &ServiceAccess,
+        component: Option<u64>,
         limits: ServiceFileLimits,
         service: HostServices,
         launch: &mut dyn FileAuthenticationFactory,
         deadline: Instant,
         now: Instant,
     ) -> io::Result<Self> {
-        let files = ServiceFileExport::new(access, limits, service).map_err(failed)?;
+        let mut files = ServiceFileExport::new(access, limits, service).map_err(failed)?;
+        if let Some(component) = component {
+            files.set_component(component);
+        }
         let limits =
             Limits::new(65_536, 512, 16, 32, 131_072, 1).map_err(|_| failed(Errno::EINVAL))?;
         let mut server = Server::new(AuthenticatedFiles::pending(files), limits)?;
@@ -140,6 +144,8 @@ impl ServiceGrant {
         let connection = ServiceConnection::adopt(
             stream,
             &self.access(),
+            // A recipe may use no action, so nothing needs to know its program.
+            None,
             ServiceFileLimits::default(),
             self.host.clone(),
             launch.as_mut(),

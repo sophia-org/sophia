@@ -1,10 +1,16 @@
 //! Linux x86-64 LP64. Deny every syscall outside the private client profile.
+use super::SingleProcess;
 use linux_raw_sys::{landlock::*, ptrace::AUDIT_ARCH_X86_64};
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-pub(super) fn filesystem(program: &File, loader: &File, libraries: &[File]) -> io::Result<OwnedFd> {
+pub(super) fn filesystem(
+    program: &File,
+    loader: &File,
+    libraries: &[File],
+    inputs: &[File],
+) -> io::Result<OwnedFd> {
     // ABI 6 includes truncate, device ioctls and the two scopes. Require
     // all of them even on hosts that could enforce only a subset.
     let attr = landlock_ruleset_attr {
@@ -80,7 +86,47 @@ pub(super) fn filesystem(program: &File, loader: &File, libraries: &[File]) -> i
     for library in libraries {
         add(library, LANDLOCK_ACCESS_FS_READ_FILE)?;
     }
+    for input in inputs {
+        // A PulseAudio directory is for socket connection only.
+        if !input.metadata()?.is_dir() {
+            add(input, LANDLOCK_ACCESS_FS_READ_FILE)?;
+        }
+    }
     Ok(rules)
+}
+
+// The directory only exists after the private root has been built. Grant
+// enumeration on that synthetic tree, never on the host's sysfs.
+pub(super) fn battery_directory(rules: i32) -> io::Result<()> {
+    // SAFETY: fixed path in the private root. The fd is live for the rule
+    // addition and closed before returning from the child hook.
+    unsafe {
+        let fd = libc::open(
+            c"/sys/class/power_supply".as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        );
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let path = landlock_path_beneath_attr {
+            allowed_access: u64::from(LANDLOCK_ACCESS_FS_READ_DIR),
+            parent_fd: fd,
+        };
+        let rc = libc::syscall(
+            libc::SYS_landlock_add_rule,
+            rules,
+            landlock_rule_type::LANDLOCK_RULE_PATH_BENEATH as u32,
+            &path,
+            0,
+        );
+        let result = if rc == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        };
+        libc::close(fd);
+        result
+    }
 }
 
 fn instruction(code: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
@@ -92,7 +138,7 @@ fn instruction(code: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
     }
 }
 
-pub(super) fn syscalls() -> Vec<libc::sock_filter> {
+pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
     use libc::*;
     const LOAD: u32 = BPF_LD | BPF_W | BPF_ABS;
     const EQUAL: u32 = BPF_JMP | BPF_JEQ | BPF_K;
@@ -105,8 +151,8 @@ pub(super) fn syscalls() -> Vec<libc::sock_filter> {
         instruction(LOAD, std::mem::offset_of!(seccomp_data, nr) as u32, 0, 0),
     ];
     // The loader needs openat and execve. Landlock limits the inodes.
-    // No socket creation, descriptor passing, fork, threads or signalling
-    // another process. The inherited streams need only ordinary byte I/O.
+    // The common profile allows byte I/O on inherited streams. The broker
+    // and sound provider can also connect to a local stream in their root.
     for call in [
         SYS_execve,
         SYS_close,
@@ -149,20 +195,87 @@ pub(super) fn syscalls() -> Vec<libc::sock_filter> {
         code.push(instruction(EQUAL, call as u32, 0, 1));
         code.push(instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0));
     }
-    // Restrict open flags as well. O_PATH does not imply a Landlock read.
-    // Arguments on this ABI have their low word first.
     let args = std::mem::offset_of!(seccomp_data, args) as u32;
+    let mut extra = Vec::new();
+    let mut open_flags = O_CLOEXEC;
+    let mut ioctls = vec![FIOCLEX as u32];
+    if !matches!(profile, SingleProcess::WindowManager) {
+        extra.extend([SYS_getpeername, SYS_newfstatat, SYS_statx]);
+        ioctls.push(FIONBIO as u32);
+        // The 9P client clears both timeouts before polling. The sound
+        // client sets them for requests. Refuse every other socket option.
+        code.extend([
+            instruction(EQUAL, SYS_setsockopt as u32, 0, 7),
+            instruction(LOAD, args + 8, 0, 0),
+            instruction(EQUAL, SOL_SOCKET as u32, 0, 3),
+            instruction(LOAD, args + 16, 0, 0),
+            instruction(EQUAL, SO_RCVTIMEO as u32, 2, 0),
+            instruction(EQUAL, SO_SNDTIMEO as u32, 1, 0),
+            instruction(BPF_RET | BPF_K, DENY, 0, 0),
+            instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+        ]);
+    }
+    match profile {
+        SingleProcess::WindowManager | SingleProcess::System => {}
+        SingleProcess::Battery(_) => {
+            extra.push(SYS_getdents64);
+            open_flags |= O_DIRECTORY | O_NONBLOCK;
+        }
+        SingleProcess::Network => {
+            extra.push(SYS_getsockopt);
+            ioctls.extend([SIOCGIWNAME as u32, SIOCETHTOOL as u32]);
+        }
+        SingleProcess::Volume(_) | SingleProcess::MetadataBroker(_) => {
+            let mut kind = SOCK_STREAM | SOCK_CLOEXEC;
+            if matches!(profile, SingleProcess::MetadataBroker(_)) {
+                // The 9P client connects nonblocking and checks SO_ERROR
+                // if the connection completes asynchronously.
+                kind |= SOCK_NONBLOCK;
+                code.extend([
+                    instruction(EQUAL, SYS_getsockopt as u32, 0, 6),
+                    instruction(LOAD, args + 8, 0, 0),
+                    instruction(EQUAL, SOL_SOCKET as u32, 0, 2),
+                    instruction(LOAD, args + 16, 0, 0),
+                    instruction(EQUAL, SO_ERROR as u32, 1, 0),
+                    instruction(BPF_RET | BPF_K, DENY, 0, 0),
+                    instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+                ]);
+            }
+            // Only local stream sockets, in an isolated network namespace
+            // and a private root with just the selected endpoint grant.
+            code.extend([
+                instruction(EQUAL, SYS_socket as u32, 0, 8),
+                instruction(LOAD, args, 0, 0),
+                instruction(EQUAL, AF_UNIX as u32, 0, 5),
+                instruction(LOAD, args + 8, 0, 0),
+                instruction(EQUAL, kind as u32, 0, 3),
+                instruction(LOAD, args + 16, 0, 0),
+                instruction(EQUAL, 0, 0, 1),
+                instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+                instruction(BPF_RET | BPF_K, DENY, 0, 0),
+            ]);
+            extra.push(SYS_connect);
+        }
+    }
+    for call in extra {
+        code.push(instruction(EQUAL, call as u32, 0, 1));
+        code.push(instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0));
+    }
+    // Restrict open flags as well. O_PATH does not imply a Landlock read.
     code.extend([
         instruction(EQUAL, SYS_openat as u32, 0, 4),
         instruction(LOAD, args + 16, 0, 0),
-        instruction(BPF_JMP | BPF_JSET | BPF_K, !(O_CLOEXEC as u32), 0, 1),
+        instruction(BPF_JMP | BPF_JSET | BPF_K, !(open_flags as u32), 0, 1),
         instruction(BPF_RET | BPF_K, DENY, 0, 0),
         instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
-        // Some clients set FD_CLOEXEC with ioctl rather than fcntl.
-        instruction(EQUAL, SYS_ioctl as u32, 0, 4),
+        instruction(EQUAL, SYS_ioctl as u32, 0, (2 + 2 * ioctls.len()) as u8),
         instruction(LOAD, args + 8, 0, 0),
-        instruction(EQUAL, FIOCLEX as u32, 0, 1),
-        instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+    ]);
+    for op in ioctls {
+        code.push(instruction(EQUAL, op, 0, 1));
+        code.push(instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0));
+    }
+    code.extend([
         instruction(BPF_RET | BPF_K, DENY, 0, 0),
         instruction(EQUAL, SYS_fcntl as u32, 1, 0),
         instruction(BPF_RET | BPF_K, DENY, 0, 0),

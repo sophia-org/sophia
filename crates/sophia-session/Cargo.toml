@@ -127,6 +127,8 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
+experimental-linux-services = ["sophia-runtime/experimental-linux-services"]
+experimental-linux-broker = ["experimental-linux-wm", "sophia-runtime/experimental-linux-broker"]
 experimental-linux-wm = ["sophia-runtime/experimental-linux-wm"]
 native-pixel-popout = ["native-pixel-pull"]
 native-pixel-pull = ["experimental-resident-transfer", "experimental-native-frame-transaction", "sophia-9p-authority/native-pixel-pull", "sophia-runtime/native-pixel-pull"]

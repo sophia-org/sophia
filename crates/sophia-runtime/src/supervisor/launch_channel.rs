@@ -12,7 +12,6 @@ use std::{
 /// Names the inherited descriptor, not an authority claim. Session retains the
 /// registration and generation; neither comes from this environment variable.
 pub const LAUNCH_AUTH_FD_ENV: &str = "SOPHIA_LAUNCH_AUTH_FD";
-#[cfg(all(target_os = "macos", feature = "procage-headless"))]
 pub const SERVICE_FD_ENV: &str = "SOPHIA_SERVICE_9P_FD";
 pub const GRANT_ISSUER_FD_ENV: &str = "SOPHIA_GRANT_ISSUER_FD";
 /// Names the socket of a [`HostNetwork`] in its provider's environment.
@@ -37,6 +36,8 @@ pub struct LaunchChannel {
     pub(super) child: UnixStream,
     pub(super) issuer: Option<OwnedFd>,
     pub(super) host_network: Option<OwnedFd>,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+    pub(super) provider: Option<ProviderChild>,
     #[cfg(any(
         all(target_os = "macos", feature = "procage-headless"),
         all(
@@ -75,9 +76,12 @@ impl Eq for LaunchReservation {}
 
 impl LaunchChannel {
     /// The issuer, a private role stream, a pixel source and the host's network
-    /// socket share one slot.
+    /// socket share one slot. A native provider owns one typed handoff.
+    /// Its network socket is never an independent second companion.
     pub(crate) fn companion_count(&self) -> usize {
         let count = usize::from(self.issuer.is_some()) + usize::from(self.host_network.is_some());
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+        let count = count + usize::from(self.provider.is_some());
         #[cfg(any(
             all(target_os = "macos", feature = "procage-headless"),
             all(
@@ -118,6 +122,8 @@ impl LaunchChannel {
                 child,
                 issuer: None,
                 host_network: None,
+                #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+                provider: None,
                 #[cfg(any(
                     all(target_os = "macos", feature = "procage-headless"),
                     all(
@@ -267,5 +273,72 @@ fn above_stdio(stream: OwnedFd) -> io::Result<OwnedFd> {
         Ok(rustix::io::fcntl_dupfd_cloexec(&stream, 3)?)
     } else {
         Ok(stream)
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+use sophia_protocol::service_files::ServiceId;
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+#[derive(Debug)]
+pub(super) struct ProviderChild {
+    pub(super) service: ServiceId,
+    pub(super) stream: UnixStream,
+    pub(super) network: Option<OwnedFd>,
+}
+
+/// The owner cannot be constructed from an arbitrary connected socket.
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+pub struct ProviderStream {
+    stream: UnixStream,
+    reservation: LaunchReservation,
+    service: ServiceId,
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+impl LaunchChannel {
+    pub fn for_provider(mut self, service: ServiceId) -> io::Result<(Self, ProviderStream)> {
+        if self.companion_count() != 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let network = match service {
+            ServiceId::Network => Some(HostNetwork::open()?.0),
+            ServiceId::System | ServiceId::Battery | ServiceId::Volume => None,
+            _ => return Err(io::ErrorKind::Unsupported.into()),
+        };
+        let (stream, child) = launch_stream_pair()?;
+        let owner = ProviderStream {
+            stream,
+            reservation: self.reservation(),
+            service,
+        };
+        self.provider = Some(ProviderChild {
+            service,
+            stream: child,
+            network,
+        });
+        Ok((self, owner))
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+impl ProviderStream {
+    pub(crate) fn admit(
+        self,
+        service: ServiceId,
+        supervisor: &mut super::ProcessSupervisor,
+    ) -> io::Result<UnixStream> {
+        use super::{ProtectionBackendKind, ProtectionDomainRole};
+        if self.service != service
+            || !supervisor
+                .protection_evidence()
+                .is_some_and(|e| e.backend == ProtectionBackendKind::LinuxProvider(service))
+            || !supervisor
+                .has_live_launch(&self.reservation, ProtectionDomainRole::ServiceProvider)
+                .map_err(io::Error::other)?
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(self.stream)
     }
 }

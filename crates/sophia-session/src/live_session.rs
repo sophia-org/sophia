@@ -143,11 +143,13 @@ mod lock_provider;
 mod locked_commands;
 mod native_retirement;
 mod native_session_evidence;
+mod open_question;
 mod output_realization;
 mod output_replacement;
 mod output_startup_activation;
 mod owner_wake;
 mod present_clock;
+mod service_content;
 mod service_provider;
 mod service_wait_components;
 mod supervisor_exit_wait;
@@ -251,6 +253,17 @@ impl NonBlockingInputPoller for SessionPhysicalInput {
 }
 
 impl SessionPhysicalInput {
+    /// The devices that no program made, as far as the host can tell.
+    fn hardware(&self) -> BTreeSet<DeviceId> {
+        let Self::Threaded(poller) = self;
+        let hardware = sophia_protocol::DeviceOrigin::Hardware;
+        let devices = poller.device_inventory().into_iter();
+        devices
+            .filter(|record| record.origin == hardware)
+            .map(|record| record.device)
+            .collect()
+    }
+
     fn stats(&self) -> sophia_backend_live::ThreadedNativeInputStats {
         match self {
             Self::Threaded(poller) => poller.stats(),

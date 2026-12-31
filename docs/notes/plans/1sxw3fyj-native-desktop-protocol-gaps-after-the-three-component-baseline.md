@@ -223,9 +223,32 @@ to let a granted bar lock, log out, restart and shut down. Session asks before a
 but the lock. The decision holds the stages.
 
 Stage 1 is written: contract revision 5, its layout, 17 more golden records, the
-codec and both SDKs. Session still selects revision 4 at most and refuses to open
-either service, so no bar can see or use them. Stage 2 comes next: Session's
-own `session` facts, its question, and the lock and log out actions.
+codec and both SDKs. Stage 2 is written: Session serves revision 5 and its own
+`session` facts, asks before a log out, and carries out both actions. It still
+refuses `power`. The question reuses the notice layer, which proves that every
+screen shows it. Unit tests cover each refusal and answer.
+
+Guest runs on 2026-12-30 used the ordinary Session build and a throwaway bar,
+at `e5274e0a4`, whose code is the published code. They showed:
+
+- a question on a real bar request, drawn over the bar
+- a cancel by Escape, by a click and by the 30-second limit, each reported to the
+  bar as `refused`, and a second request one second later refused as busy
+- no answer from a `uinput` keyboard, from held keys, or from moving the pointer
+- one lock from the bar, opened again with the password
+- one log out confirmed by keyboard and one by mouse, each a clean Session exit
+
+**Not shown in a guest:** a lock that starts while the question is open. Nothing
+there can start one, because the question takes the keys. Only a unit test covers
+it, so stage 2's exit is not fully met.
+
+QEMU's virtio keyboard and mouse report the virtual bus, so they can only cancel.
+The runs used the emulated PS/2 devices to confirm.
+
+[Service files](../../sophia-service-files.md) still says that Session does not
+serve `session`. Both SDKs pin that text, so the correction and the rules about
+hardware devices and release go in with the next SDK revision. Until then,
+[Configuration](../../configuration.md) describes what Session does.
 
 ## Ordering and shared acceptance
 

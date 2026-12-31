@@ -12,9 +12,11 @@ enum {
   VOLUME,
   NETWORK,
   SESSION,
-  POWER
+  POWER,
+  THEME,
+  SETTINGS
 };
-enum { SERVICES = 6 };
+enum { SERVICES = 8 };
 /* What the candidate being sent is. */
 enum { OFFER, SNAPSHOT, ACTION, ANSWER };
 /* RECEIPT waits for the receipt and for its acknowledgement to be accepted. */
@@ -31,7 +33,8 @@ enum { IDLE, WALK, OPEN, READ, WRITE, COMMIT, RECEIPT, CLUNK };
 static const char *const names[] = {"api",    "limits",      "events",
                                     "ack",    "submit",      "transaction",
                                     "system", "battery",     "volume",
-                                    "network", "session",     "power"};
+                                    "network", "session",     "power",
+                                    "theme",  "settings"};
 
 static uint64_t after(const struct sophia_service_session *s, uint64_t delay) {
   return s->now > NEVER - delay ? NEVER : s->now + delay;
@@ -94,15 +97,31 @@ static struct sophia_service_progress *
 progress_of(struct sophia_service_session *s) {
   return &s->progress[s->file - SYSTEM];
 }
-static int behind(const struct sophia_service_progress *p) {
-  return p->announced > p->fetched;
+/* The buffer of a service that has contents, or NULL for another file. */
+static const struct sophia_service_lent *
+lent_to(const struct sophia_service_session *s, unsigned file) {
+  return file >= THEME ? &s->lent[file - THEME] : NULL;
+}
+/* Whether service `i` has a newer object that the caller can store. */
+static int behind(const struct sophia_service_session *s, unsigned i) {
+  const struct sophia_service_lent *lent = lent_to(s, SYSTEM + i);
+  return s->progress[i].announced > s->progress[i].fetched &&
+         (!lent || lent->buffer);
+}
+/* Where the current read goes. Contents fill the half that is not in use. */
+static unsigned char *reading(struct sophia_service_session *s,
+                              size_t *limit) {
+  const struct sophia_service_lent *lent = lent_to(s, s->file);
+  *limit = lent ? SOPHIA_SERVICE_CONTENTS_RECORD_BYTES
+                : SOPHIA_SERVICE_RECORD_BYTES;
+  return lent ? lent->buffer + (lent->half ? 0 : *limit) : s->buffer;
 }
 /* Begins the next read that is due. Returns whether there was one. */
 static int read_next(struct sophia_service_session *s) {
   unsigned i;
   for (i = 0; i < SERVICES; ++i) {
     struct sophia_service_progress *p = &s->progress[i];
-    if (behind(p) && (p->retry_at == NEVER || s->now >= p->retry_at)) {
+    if (behind(s, i) && (p->retry_at == NEVER || s->now >= p->retry_at)) {
       p->expected = p->announced;
       p->retry_at = NEVER;
       begin(s, SYSTEM + i);
@@ -113,6 +132,7 @@ static int read_next(struct sophia_service_session *s) {
 }
 static int drive_work(struct sophia_service_session *s) {
   unsigned char control[24];
+  size_t limit;
   int e;
   if (s->active)
     return 0;
@@ -137,9 +157,9 @@ static int drive_work(struct sophia_service_session *s) {
     break;
   case READ:
     /* One byte past the limit shows a file that is too long. */
+    reading(s, &limit);
     e = sophia_9p_read(s->wire, s->fid, s->length,
-                       bounded(sizeof s->buffer - s->length, s->iounit),
-                       &s->tag);
+                       bounded(limit + 1 - s->length, s->iounit), &s->tag);
     break;
   case WRITE:
     e = sophia_9p_write(s->wire, s->fid, s->written, s->buffer + s->written,
@@ -321,7 +341,9 @@ static int opened(struct sophia_service_session *s, uint32_t iounit) {
 }
 static int finish_read(struct sophia_service_session *s) {
   struct sophia_service_limits limits;
+  struct sophia_service_lent *lent;
   uint64_t generation;
+  size_t limit;
   int e;
   switch (s->file) {
   case API:
@@ -331,7 +353,12 @@ static int finish_read(struct sophia_service_session *s) {
     e = sophia_service_decode_limits(s->buffer, s->length, s->epoch, &limits);
     break;
   default:
-    e = s->file == SYSTEM
+    lent = s->file >= THEME ? &s->lent[s->file - THEME] : NULL;
+    e = lent ? sophia_service_decode_contents(
+                   reading(s, &limit), s->length, s->epoch,
+                   (uint16_t)(s->file - SYSTEM + SOPHIA_SERVICE_SYSTEM),
+                   &generation, &lent->value)
+        : s->file == SYSTEM
             ? sophia_service_decode_system(s->buffer, s->length, s->epoch,
                                            &generation, &s->system)
         : s->file == BATTERY
@@ -358,6 +385,8 @@ static int finish_read(struct sophia_service_session *s) {
     if (!e) {
       progress_of(s)->fetched = generation;
       progress_of(s)->has = 1;
+      if (lent)
+        lent->half = !lent->half;
     }
   }
   if (e)
@@ -408,12 +437,16 @@ static int commit_refused(struct sophia_service_session *s, uint32_t error) {
 /* Takes the reply to the current step of the current file. */
 static int progress(struct sophia_service_session *s,
                     const struct sophia_9p_reply *r) {
+  unsigned char *into;
+  size_t limit;
   if (r->type == 7) {
     if (s->step == COMMIT)
       return commit_refused(s, r->error);
     if (s->step == OPEN && s->file >= SYSTEM && r->error == SOPHIA_9P_EAGAIN) {
       struct sophia_service_progress *p = progress_of(s);
-      p->has = 0;
+      /* A lock hides facts, but not the look that a client already has. */
+      if (s->file < THEME)
+        p->has = 0;
       /* One announced since then ends the wait at once. */
       if (p->announced == p->expected)
         p->retry_at = after(s, LOCKED_RETRY_MS);
@@ -433,14 +466,16 @@ static int progress(struct sophia_service_session *s,
       break;
     return opened(s, r->iounit);
   case READ:
-    if (r->type != 117 || r->count > sizeof s->buffer - s->length)
+    into = reading(s, &limit);
+    if (r->type != 117 || r->count > limit - s->length)
       break;
     if (!r->count)
       return finish_read(s);
-    memcpy(s->buffer + s->length, r->data, r->count);
+    memcpy(into + s->length, r->data, r->count);
     s->length += r->count;
-    if (s->length > SOPHIA_SERVICE_RECORD_BYTES)
-      break;
+    /* Contents take many replies, so each one has the time limit. */
+    if (s->file >= THEME)
+      s->due = after(s, SOPHIA_SERVICE_SILENCE_MS);
     return 0;
   case WRITE:
     if (r->type != 119 || !r->count || r->count > s->length - s->written)
@@ -593,7 +628,7 @@ int sophia_service_next_wake(const struct sophia_service_session *s,
     return 0;
   at = least(expiry(s), s->retry_at);
   for (i = 0; i < SERVICES; ++i)
-    if (behind(&s->progress[i]))
+    if (behind(s, i))
       at = least(at, s->progress[i].retry_at);
   if (at == NEVER)
     return 0;
@@ -671,6 +706,42 @@ int sophia_service_power_choices(const struct sophia_service_session *s,
   *generation = s->progress[5].fetched;
   *target = s->power_target;
   *out = s->power;
+  return 1;
+}
+int sophia_service_lend(struct sophia_service_session *s, uint16_t service,
+                        unsigned char *buffer, size_t size) {
+  size_t wire;
+  unsigned i;
+  int e;
+  if (!s || !buffer || size < SOPHIA_SERVICE_LENT_BYTES ||
+      (service != SOPHIA_SERVICE_THEME && service != SOPHIA_SERVICE_SETTINGS))
+    return SOPHIA_SERVICE_INVALID;
+  if (s->error)
+    return s->error;
+  i = service - SOPHIA_SERVICE_THEME;
+  wire = sophia_9p_storage_bytes(s->wire->offered, s->wire->capacity);
+  if (s->profile != SOPHIA_SERVICE_READER || s->lent[i].buffer ||
+      !disjoint(buffer, size, s, sizeof *s) ||
+      !disjoint(buffer, size, s->wire, sizeof *s->wire) ||
+      !disjoint(buffer, size, s->wire->storage, wire) ||
+      (s->lent[!i].buffer && !disjoint(buffer, size, s->lent[!i].buffer,
+                                       SOPHIA_SERVICE_LENT_BYTES)))
+    return SOPHIA_SERVICE_INVALID;
+  s->lent[i].buffer = buffer;
+  /* The service may have been announced already. */
+  e = drive(s);
+  return e ? fail(s, e) : 0;
+}
+int sophia_service_contents(const struct sophia_service_session *s,
+                            uint16_t service, uint64_t *generation,
+                            struct sophia_service_contents *out) {
+  if (!s || !generation || !out || s->error ||
+      (service != SOPHIA_SERVICE_THEME &&
+       service != SOPHIA_SERVICE_SETTINGS) ||
+      !s->progress[service - 1].has)
+    return 0;
+  *generation = s->progress[service - 1].fetched;
+  *out = s->lent[service - SOPHIA_SERVICE_THEME].value;
   return 1;
 }
 /* Whether a candidate for `service` may be sent now. */

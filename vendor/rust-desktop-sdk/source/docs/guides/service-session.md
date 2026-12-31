@@ -1,7 +1,8 @@
 # Host services session
 
 This session reads host facts, or supplies them. The services are `system`, for
-processor and memory use, `battery`, `volume`, `network`, `session` and `power`.
+processor and memory use, `battery`, `volume`, `network`, `session`, `power`,
+`theme` and `settings`.
 Sophia fixes which of the two a program may do before it starts.
 
 ## Connect
@@ -96,8 +97,8 @@ reports.
 
 ## Lock, log out, restart and shut down
 
-This needs revision 5 and the `service-actions` grant. **Sophia does not offer
-revision 5 yet**, so today both calls below give nothing.
+This needs revision 5 and the `service-actions` grant. **Sophia does not serve
+`power` yet**, so today its call below gives nothing.
 
 `session_choices` and `power_choices` say what could start now, with
 the target generation that an action must name.
@@ -119,6 +120,24 @@ password, and refreshes it at least every ten seconds. If it cannot ask the
 host, it sends `State::Waiting`. `perform_power` gives it an action that the
 person has already confirmed. It starts that action and no other, at most once,
 and calls `answer` within two seconds.
+
+## Theme and settings
+
+This needs revision 6. **Sophia does not offer revision 6 yet**, so today there is
+nothing to read. `theme` is one file for the whole session. `settings` is the
+component's own file, which no other component can read.
+
+`theme` and `settings` on the session give the newest whole version. The bytes
+are borrowed, so parse or copy them before the next `dispatch`.
+
+- Session does not check the bytes. Treat them as input that can be wrong. If you
+  cannot use a version, keep the last one that you could.
+- Compare the version number to see whether the contents changed. An empty file
+  is a valid version.
+- `State::Waiting` means that there has been no usable file. Use your own default.
+- Other components can show another version for a while. Do not wait for them.
+- A lock does not take the value away. A change made during a lock arrives after
+  it.
 
 ## After an error
 

@@ -14,7 +14,6 @@ use std::{
 };
 
 pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
-    super::run_required_protection_probe()?;
     let path = PathBuf::from(
         std::env::var_os(sophia_runtime::broker_files::SOPHIA_BROKER_9P_SOCKET_ENV)
             .ok_or("metadata broker requires SOPHIA_BROKER_9P_SOCKET")?,

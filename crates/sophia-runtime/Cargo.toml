@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
+experimental-linux-services = ["sophia-linux-peer/experimental-linux-direct"]
+experimental-linux-broker = ["experimental-linux-wm"]
 experimental-linux-wm = ["sophia-linux-peer/experimental-linux-wm"]
 experimental-private-wm-test = ["experimental-procage-wm", "test-support"]
 procage-headless = ["dep:procage"]

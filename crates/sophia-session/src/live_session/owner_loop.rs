@@ -432,6 +432,10 @@ fn run_session_loop_inner(
         .as_deref()
         .map(sophia_config::ConfigWatcher::spawn)
         .transpose()?;
+    let mut content_files = services.as_ref().map(|services| {
+        let components = &config.session_profile.candidate().components;
+        service_content::ServiceContentFiles::start(components, services.host().clone())
+    });
     let mut config_reload_pending = false;
     let deadline = config.max_runtime.map(|duration| started + duration);
     let initialize_empty_runtime =

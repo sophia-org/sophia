@@ -13,9 +13,22 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
-#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-mod linux_wm;
+#[cfg(all(
+    target_os = "linux",
+    any(
+        feature = "experimental-linux-wm",
+        feature = "experimental-linux-services"
+    )
+))]
+mod linux;
 mod owned_filesystem;
+#[cfg(target_os = "linux")]
+pub mod power_supply;
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "test-support", feature = "experimental-linux-wm")
+))]
+mod private_role;
 use owned_filesystem::OwnedProtectionFilesystem;
 pub use owned_filesystem::{ProtectionFilesystemEntry, ProtectionFilesystemManifest};
 
@@ -148,15 +161,6 @@ impl ProtectionDomainSpec {
         let roles = roles.into_iter().collect::<BTreeSet<_>>();
         validate_role_composition(&roles)?;
         Ok(Self::new(ProtectionBackendKind::Bubblewrap, roles))
-    }
-
-    /// Opt-in, direct Linux WM. The executable is its only path grant.
-    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-    pub fn linux_wm_probe() -> Self {
-        Self::new(
-            ProtectionBackendKind::LinuxWmProbe,
-            BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
-        )
     }
 
     /// Experimental single-process WM. Grant the candidate and checkpoint
@@ -343,6 +347,13 @@ pub enum ProtectionBackendKind {
     Bubblewrap,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     LinuxWmProbe,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
+    LinuxMetadataBroker {
+        device: u64,
+        inode: u64,
+    },
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+    LinuxProvider(sophia_protocol::service_files::ServiceId),
     #[cfg(all(target_os = "macos", feature = "procage-headless"))]
     ProcageProvider(sophia_protocol::service_files::ServiceId),
     #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
@@ -440,6 +451,7 @@ pub(crate) fn spawn_protected_with_io(
             || key == LAUNCH_AUTH_FD_ENV
             || key == "SOPHIA_PIXEL_SOURCE_FD"
             || key == "PROBE_ROLE_FD"
+            || key == crate::supervisor::SERVICE_FD_ENV
             || key == SERVICE_HOST_FD_ENV
     }) {
         return Err(ProtectionDomainLaunchError::ReservedEnvironment);
@@ -451,6 +463,28 @@ pub(crate) fn spawn_protected_with_io(
         return Err(ProtectionDomainLaunchError::Spawn(
             "launch channel has multiple companions".into(),
         ));
+    }
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
+    if matches!(
+        domain.backend,
+        ProtectionBackendKind::LinuxMetadataBroker { .. }
+    ) {
+        let extra = channel.is_some() || stderr.is_some() || pipes.is_some() || exec_gate.is_some();
+        return linux::broker(process, launch, domain, extra);
+    }
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+    if matches!(domain.backend, ProtectionBackendKind::LinuxProvider(_))
+        || channel
+            .as_ref()
+            .is_some_and(|channel| channel.provider.is_some())
+    {
+        return linux::provider(
+            process,
+            launch,
+            domain,
+            channel,
+            stderr.is_some() || pipes.is_some() || exec_gate.is_some(),
+        );
     }
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     if domain.backend == ProtectionBackendKind::LinuxWmProbe
@@ -513,45 +547,22 @@ pub(crate) fn spawn_protected_with_io(
             any(feature = "test-support", feature = "experimental-linux-wm")
         ))]
         let extra = if let Some(stream) = channel.role_stream {
-            // Only the private WM control can use the second slot. It cannot
-            // combine the stream with an issuer, a socket or a host resource.
-            let mut expected = ProtectionDomainSpec::new(
-                domain.backend,
-                BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
-            )
-            .path(ProtectionPath::read_only(&launch.program))
-            .map_err(|_| {
-                ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into())
-            })?;
-            // Session selects the trusted wrapper for every Bubblewrap
-            // domain. A direct launch must retain the unused default.
-            if domain.backend == ProtectionBackendKind::Bubblewrap {
-                expected.bubblewrap = domain.bubblewrap.clone();
-            }
-            if process != SupervisedProcessKind::WindowManager
-                || domain != &expected
-                || extra.is_some()
-                || !launch.args.is_empty()
-                || !launch.environment.is_empty()
-                || !launch.removed_environment.is_empty()
-                || launch.working_directory.is_some()
-                || !launch.process_group
-                || stderr.is_some()
-                || pipes.is_some()
-                || exec_gate.is_some()
-            {
-                return Err(ProtectionDomainLaunchError::Spawn(
-                    "expected only the private WM executable and streams".into(),
-                ));
-            }
+            private_role::validate_private_wm(
+                process,
+                launch,
+                domain,
+                extra.is_some() || stderr.is_some() || pipes.is_some() || exec_gate.is_some(),
+            )?;
             #[cfg(feature = "experimental-linux-wm")]
             if domain.backend == ProtectionBackendKind::LinuxWmProbe {
-                return linux_wm::spawn(
+                return linux::spawn(
                     Path::new(&launch.program),
                     channel.child,
                     stream,
                     channel.reservation,
                     domain,
+                    sophia_linux_peer::SingleProcess::WindowManager,
+                    None,
                 );
             }
             configured = configured.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());

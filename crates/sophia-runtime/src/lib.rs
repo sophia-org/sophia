@@ -67,6 +67,7 @@ pub mod provision;
 mod role_endpoint;
 mod service_actions;
 pub mod service_files;
+pub mod service_session;
 pub mod service_state;
 mod session;
 mod shared_pixels;

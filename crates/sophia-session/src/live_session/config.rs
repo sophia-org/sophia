@@ -194,8 +194,9 @@ struct PersistentXtermSessionConfig {
     /// The lock's renderer, if the operator selected one. A lock never
     /// depends on it: without it, or while it is down, the cover is a fill.
     lock_provider: Option<sophia_config::LockProviderConfig>,
-    /// The provider of `system`, the only service there is.
+    /// The host service providers selected by the desktop profile.
     service_providers: Vec<sophia_config::ServiceProviderConfig>,
+    service_launcher: service_provider::Launcher,
     shell_config: Option<std::path::PathBuf>,
     shell_panel_thickness: Option<u16>,
     shell_content_enabled: bool,
@@ -334,6 +335,14 @@ fn resolve_desktop_cursor(
 }
 
 impl PersistentXtermSessionConfig {
+    /// Session supplies some services itself, so no provider stands for them.
+    fn grants_session_service(&self) -> bool {
+        let components = &self.session_profile.candidate().components.shell_components;
+        components.iter().any(|component| {
+            component.services.iter().any(|service| service.supplied_by_session())
+        })
+    }
+
     /// Re-resolves the cursor after the core config changed.
     ///
     /// The desktop profile still wins per key, so a core edit to a theme the

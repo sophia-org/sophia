@@ -309,6 +309,13 @@ pub fn prepare_desktop_session_candidate(
                 }
                 providers.push(provider);
             }
+            "theme" => {
+                if prepared.components.theme.is_some() {
+                    return Err(schema_error("at most one theme"));
+                }
+                let path = component_arguments(&node, 1)?.remove(0);
+                prepared.components.theme = Some(path.into());
+            }
             "control" => {
                 if node.entries().len() != 1 || node.children().is_some() || node.ty().is_some() {
                     return Err(schema_error("control requires one access mode"));

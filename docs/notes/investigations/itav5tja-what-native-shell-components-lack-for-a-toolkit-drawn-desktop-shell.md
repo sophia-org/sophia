@@ -85,6 +85,14 @@ coordinates need separately admitted extensions, and that such an extension
 feed. t535 and t536 therefore begin with a decision about how much a component
 may learn about the pointer and the keyboard inside its own presented surface.
 
+Correction, 2026-12-30: this understated what is already written.
+[Target-resolved input](../../target-resolved-input.md#event-classes-pacing-and-failure)
+specifies normalized values for drags, local coordinates under a separate
+capability, and hover and pressed looks that Engine selects. It lists
+continuous shell targets as open. So the direction exists and none of it is
+delivered to a component. The [plan](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+carries the corrected scope.
+
 **Confinement.** A component runs with no network, an empty home, a cleared
 environment and no session bus. Bubblewrap applies no system-call filter, so
 programs in `/usr/bin` start, but they run inside the same domain and fail on

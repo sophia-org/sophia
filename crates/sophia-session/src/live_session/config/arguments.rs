@@ -897,6 +897,7 @@ impl PersistentXtermSessionConfig {
             startup_ready_timeout,
             applications,
             session_application_overrides,
+            service_launcher: service_provider::Launcher::parse(args, &bubblewrap)?,
             service_providers: session_profile.candidate().components.service_providers.clone(),
             control_access: session_profile.candidate().control,
             control_transport,

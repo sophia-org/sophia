@@ -11,6 +11,10 @@ code, and accepting a design does not qualify a release.
 
 | Record | Status | Scope |
 | --- | --- | --- |
+| [Overlay and component content limits](../decisions/k3v8qd2m-admit-an-input-transparent-overlay-and-raise-two-component-content-limits.md) | Accepted 2026-12-30 | Stage 1 of t537. A short-lived surface that takes no input, popouts up to 2048 pixels on an axis and 128 targets. No code yet. |
+| [Interactive transients](../decisions/p7n4xw9c-let-one-component-at-a-time-hold-interactive-transients.md) | Accepted 2026-12-30 | The t538 rule. One component at a time holds popouts or the launcher, and Engine closes them. No code yet. |
+| [Pointer input by target](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md) | Accepted 2026-12-30, conditional on the hover measurement | The t535 choice. A component learns which of its targets the pointer is on, a press, a normalized drag and scroll steps, under three grants and with no coordinates. |
+| [Shared theme and component settings](../decisions/x755bnfr-serve-a-shared-theme-and-component-settings-through-the-services-role.md) | Accepted 2026-12-30 | The t539 choice. Session serves a theme and each component's settings as objects in the services role. |
 | [Late shell candidates](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md) | Proposed 2026-12-18 | Reject one candidate naming an exact unused expired permit under a future revision. Existing revisions still revoke the component. |
 | [Shell content capabilities](../decisions/6ndjwffd-content-capability-design-for-sophia_shell_v1.md) | Proposed 2026-09-12 | [Content surfaces](../../sophia-shell-files.md) have bounded grants and a candidate lifecycle. The accepted GPU decision below separates device permission from presentation. |
 | [Native frame transactions](../decisions/dwm37bn6-submit-native-frames-as-bounded-transactions-over-the-existing-shell-transport.md) | Proposed 2026-11-04 | [SFT](../../native-frame-transactions.md) is implemented for opt-in workloads. Measurements apply to the tested configuration. |

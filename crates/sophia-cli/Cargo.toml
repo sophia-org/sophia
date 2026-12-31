@@ -1,5 +1,6 @@
 [package]
 name = "sophia-cli"
+default-run = "sophia"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -9,6 +10,11 @@ rust-version.workspace = true
 [[bin]]
 name = "sophia"
 path = "src/main.rs"
+
+[[bin]]
+name = "sophia-metadata-broker"
+path = "src/metadata_broker.rs"
+required-features = ["experimental-linux-broker"]
 
 [dependencies]
 sophia-9p = { path = "../sophia-9p" }
@@ -39,6 +45,8 @@ sophia-sysv-shm = { path = "../sophia-sysv-shm" }
 sophia-9p-authority = { path = "../sophia-9p-authority" }
 
 [features]
+experimental-linux-services = ["native-session", "sophia-session/experimental-linux-services"]
+experimental-linux-broker = ["experimental-linux-wm", "sophia-session/experimental-linux-broker"]
 experimental-linux-wm = ["native-session", "sophia-session/experimental-linux-wm"]
 native-pixel-popout = ["native-pixel-pull", "sophia-session/native-pixel-popout"]
 native-pixel-pull = ["native-session-base", "sophia-session/native-pixel-pull"]

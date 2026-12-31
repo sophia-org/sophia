@@ -55,8 +55,8 @@ separate from the physical desktop and the platform application adapter.
    in its own repository.
 2. **FreeBSD.** Test a descriptor-based Capsicum launch in the disposable
    VM on Crunch. Keep the physical installation detached.
-3. **Linux.** Retain Bubblewrap until all protected roles qualify on the
-   installed system. Verify recovery and rollback before removing it.
+3. **Linux.** Follow the [Bubblewrap retirement plan](#retire-bubblewrap-on-linux)
+   alongside the ports. Verify recovery and rollback on the installed system.
 4. **macOS.** Defer AppKit until after the two native ports. Run Sophia
    as an application in the existing session.
 
@@ -134,6 +134,72 @@ informs the trial. Test executable loading and the two inherited streams
 first. Check access denials and child lifetime before considering an adapter.
 The trial does not depend on a Procage port.
 
+## Retire Bubblewrap on Linux
+
+At `7021d8126` the dependency is a host executable, often named by
+absolute path. Removing a package entry would leave those calls in place.
+The [containment decision](../decisions/avnxhod5-give-components-a-9p-namespace-and-enforce-isolation-on-the-host.md)
+lets this work proceed independently of the Darwin and BSD ports.
+Session grants resources over 9P. Sophia's Linux launcher enforces the
+host restrictions on a stock kernel. Linux needs no Procage step.
+
+Keep one policy for each role. Use Bubblewrap for comparison until
+that role passes the same positive and negative checks. A failure on
+the selected backend must stop that attempt. Preserve retry limits,
+launch identity, cancellation and reaping. Never retry under a different
+backend or silently start a host process.
+
+1. **Qualify the shared launcher.** Run the [WM](#compare-the-direct-linux-wm)
+   and [provider](#compare-linux-service-providers) comparisons on the
+   same build. Check the four providers together, an empty provider
+   list and a failed launch. Run the full checks on the merged candidate
+   before publishing. Keep both choices explicit and the default intact.
+2. **Start a WM without Bubblewrap.** Even a native WM triggers
+   [broker startup](../../../crates/sophia-session/src/live_session/run.rs).
+   The [direct broker trial](#compare-the-linux-metadata-broker)
+   covers this path for one private pair. Preserve kernel UID and PID
+   admission and the dedicated socket when qualifying packaged images.
+   Pin the loader and required libraries. Grant no whole store.
+   Cover the ordinary WM policy, checkpoint and live reload before defaulting
+   to the new launcher.
+3. **Complete the login.** Move output and lock providers, then shell
+   components and their readers. Preserve Factotum, the PAM boundary,
+   lock coverage, GPU grants and pixel lifetime. Reject mixed companion
+   descriptors before consuming the channel and again at spawn. Run the
+   packaged panel and launcher together. Check restart, wrong and right
+   passwords, logout and recovery with no surviving child.
+4. **Confine application trees.** Start this work alongside the broker.
+   The single-process launcher forbids fork. Applications need helpers.
+   Cover [Session launch](../../../crates/sophia-session/src/namespace_launch/selection.rs)
+   and the [caller-owned command](../../../crates/sophia-runtime/src/supervisor/confined_x_application.rs).
+   Account for every descendant through parent exit, cancellation and
+   logout. Test X credentials and group sockets, files, fonts, portal
+   and network grants, and denials across namespaces. Keep explicit
+   host launch a separate choice.
+5. **Remove the other callers.** Cover operator enrollment and admission,
+   assistant and remote login, including their hard-coded executable
+   checks. Migrate the disposable development seat, conformance tests,
+   performance tools and CI. Check release inputs in the desktop
+   repository separately.
+6. **Prove removal on a clean image.** Prepare this test early. The
+   [image builder](../../../tools/build_qemu_session_initramfs.sh) copies
+   and hashes Bubblewrap. The [guest](../../../tools/qemu_guest_init.sh)
+   and [verifier](../../../tools/verify_qemu_session_lock_provider.py)
+   require a Bubblewrap smoke test. Give the native image an equivalent
+   launch and denial check. Verify the image and its runtime closure
+   contain no `bwrap`, and check that nothing tries to execute it.
+   An empty `PATH` misses absolute paths. Run the packaged login, services,
+   applications, lock, logout and a second login. Repeat on the installed
+   desktop and rehearse rollback to the previous matched release.
+
+Switch the default only after those checks pass. Then delete the old
+backend, selection flags, probes and package requirements together
+with their obsolete fixtures. Keep the denial tests. Run `cargo test`
+and `cargo xtask check` from a clean checkout without Bubblewrap. Run
+the dedicated launch checks too. Check for tests skipped because
+the executable is missing. Review remaining `bwrap` and `bubblewrap`
+references on master. Historical evidence can stay.
+
 ## Linux WM control
 
 Use a disposable checkout and a trusted private test executable. Supply a
@@ -167,7 +233,7 @@ private handoff.
 
 Use the same profile, action and trusted executable as the control.
 The direct path requires an ordinary user on x86-64 Linux, unprivileged
-user and mount namespaces, procfs, detached file mounts, pidfds,
+user, mount and network namespaces, procfs, detached file mounts, pidfds,
 Landlock ABI 6 or later and seccomp filters. It resolves the glibc
 interpreter at `/lib64/ld-linux-x86-64.so.2` and expects root-owned
 `libc.so.6` and `libm.so.6` beside the resolved file. It supports no
@@ -197,6 +263,154 @@ The [direct launch results](../investigations/uen9g46f-which-linux-dependencies-
 cover one private role. A host file that exists and a missing file
 must both give `ENOENT` outside the child's four files. Check effective
 and permitted capabilities are empty.
+
+## Compare the Linux metadata broker
+
+Build both binaries with `sophia-cli/experimental-linux-broker`.
+Keep `sophia-metadata-broker` next to `sophia`. Only this build with
+`--wm-launch=native` selects the direct broker. A missing helper or
+failed launch ends startup. Ordinary and private Bubblewrap launches
+still run the broker command inside the Session executable. The
+provider choice remains independent.
+
+The helper runs the same [broker loop](../../../crates/sophia-cli/src/commands/runtime/brokers/files.rs).
+It needs the [direct WM host](#compare-the-direct-linux-wm) with
+`libgcc_s.so.1` in place of `libm.so.6`. Session grants one private
+socket, mounted read-only at `/broker.sock`. It checks the socket
+identity at launch and the child connects from its own PID. Keep
+[admission and disclosure](../../sophia-broker-files.md#endpoint-and-authority)
+unchanged. No launch channel or extra descriptor accompanies this role.
+
+Use a disposable directory with execution allowed. Build the paired
+images and the Session test executable on the same revision.
+
+```sh
+cargo-slot sophia cargo build --locked --offline -p sophia-cli \
+    --features experimental-linux-broker --bins
+cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+    --features experimental-linux-broker --test broker_service
+cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+    --features native-session,experimental-linux-broker --no-run
+```
+
+Copy both binaries and the test executable printed by Cargo into the
+disposable directory. Name the test executable `session`. Supply the
+[private profile and action](#linux-wm-control) and run there.
+
+```sh
+export SOPHIA_TEST_BUBBLEWRAP=/usr/bin/bwrap
+export SOPHIA_TEST_EXECUTABLE="$PWD/sophia"
+export SOPHIA_TEST_NATIVE_BROKER="$PWD/sophia-metadata-broker"
+./session live_broker_files:: --ignored --test-threads=1
+./session native_linux_matches_bubblewrap --ignored --test-threads=1
+```
+
+Require both WM launches to recover the same frame. The native pair
+must keep the same broker through WM replacement, then admit a surface,
+apply its metadata and retire its grants. Check that supervisor shutdown,
+driver closure and owner drop all reap the child. The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-metadata-broker)
+uses a synthetic scene. Test installed startup, packaged loading and
+live policy reload separately before changing the default.
+
+## Compare Linux service providers
+
+Use the same four trusted x86-64 glibc programs from
+[sophia-services](https://github.com/sophia-org/sophia-services)
+in each run. Keep the [WM host requirements](#compare-the-direct-linux-wm).
+Providers need the interpreter, `libc.so.6` and `libgcc_s.so.1`.
+The loader must find these in the private root. A program with another
+dependency or a Nix store interpreter needs separate qualification.
+
+Build `sophia-cli` with `experimental-linux-services` to try
+`session run --service-launch=native` in a disposable Session. The
+choice covers all configured providers. Omitting the option or choosing
+`--service-launch=bubblewrap` selects the named endpoint. The WM choice
+is independent. A profile without providers needs no provider launcher.
+A failed launch uses the usual three retry delays and stays on the
+selected backend. Restore the ordinary choice by restarting Session
+without the option.
+
+Session gives each native provider a launch channel and a connected
+9P stream. The service, supervisor and live reservation must match
+before the export accepts the stream. Factotum still authenticates it.
+The child gets a private network namespace. Only Network also gets a
+host socket, opened afresh with its stream. One provider handoff takes
+the entire companion slot. A WM stream, pixel source, issuer or separate
+host socket cannot share it.
+
+| Provider | Extra access inside the private root |
+| --- | --- |
+| System | Read `/proc/stat` and `/proc/meminfo`. |
+| Battery | List a synthetic `/sys/class/power_supply` and read the same individual files Session selected for Bubblewrap. The directory exists even when empty. |
+| Network | Query the host through the inherited route socket. It can reveal addresses and routes. Never log them. |
+| Volume | Connect through the sound server directory at `/pulse`. The host socket carries more authority than a volume slider. Grant it only to the trusted provider. |
+
+Set `SOPHIA_TEST_PROVIDERS` to an absolute directory containing
+`sophia-system`, `sophia-battery`, `sophia-network` and `sophia-volume`.
+Use a fresh runtime directory so that no test reaches a live sound server.
+Run the child probe and the real providers as an ordinary user.
+
+```sh
+(
+    set -eu
+    : "${SOPHIA_TEST_PROVIDERS:?select the provider directory}"
+    export SOPHIA_TEST_PROVIDERS
+    XDG_RUNTIME_DIR=$(mktemp -d)
+    export XDG_RUNTIME_DIR
+    trap 'rmdir "$XDG_RUNTIME_DIR"' EXIT
+    cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+        --features experimental-linux-services,experimental-linux-wm \
+        --test linux_providers -- --include-ignored --test-threads=1
+    cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+        --features native-session,experimental-linux-services \
+        service_provider::tests:: -- --test-threads=1
+    cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+        --features native-session,experimental-linux-services \
+        service_provider::tests::native -- --ignored --test-threads=1
+)
+```
+
+Require the same publication, lock withdrawal, restart and recovery
+on both launchers. The sound fixture accepts a connection and leaves
+the request unanswered. Check for `Waiting`. Repeat with a disposable
+audio server before accepting actions. A host without a battery only
+tests the empty view. Repeat with a battery and charger before accepting
+physical readings. Keep the installed login on its existing settings.
+
+### Test all four providers and volume actions
+
+Use a machine with a system battery and the matched
+`sophia-services` checkout. Set `SOPHIA_SERVICES` to its absolute path
+and `SOPHIA_TEST_PROVIDERS` as above. Run each check with its own
+simulated sound server. The four-provider check uses an in-process
+reader and gives Session a nonexistent Bubblewrap path. The two action
+checks use the same SDK reader under Bubblewrap and vary the provider.
+
+```sh
+(
+    set -eu
+    sound="${SOPHIA_SERVICES:?select the checkout}/checks/with-simulated-sound"
+    export SOPHIA_VOLUME_PROVIDER="${SOPHIA_TEST_PROVIDERS:?select the binaries}/sophia-volume"
+    export SOPHIA_TEST_PROVIDERS GIO_USE_VFS=local
+    unset SIMULATED_SOUND SIMULATED_SOUND_DIR
+    cargo-slot sophia "$sound" cargo test --locked --offline \
+        -p sophia-session --lib --features native-session,experimental-linux-services \
+        service_provider::tests::joined:: -- --ignored --test-threads=1
+    for action in the_volume_provider the_native_volume_provider; do
+        cargo-slot sophia "$sound" cargo test --locked --offline \
+            -p sophia-launch-authentication --test service_connection \
+            --features experimental-linux-services -- --ignored --exact \
+            "${action}_obeys_a_reader_from_its_sandbox"
+    done
+)
+```
+
+Require one parent test per invocation. Check withdrawal before the
+first poll after lock, continued withdrawal under traffic, and recovery
+under the same four launch generations. Stop Network and require a fresh
+launch for that provider alone. Verify level, mute and default device
+by readback. The [x13 results](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#battery-and-simulated-sound-on-the-x13)
+cover the provider owner and the two action paths.
 
 ## Try the private WM in a normal Linux Session
 

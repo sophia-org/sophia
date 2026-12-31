@@ -691,6 +691,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         service_core_config_reload!();
+        if let Some(files) = content_files.as_mut() { files.poll(); }
         service_session_controls!();
         // Deadlines and acknowledgments belong to the session, not to DRM.
         // Service them before any seat wait or renderer replacement can continue.

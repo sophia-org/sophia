@@ -527,7 +527,69 @@ fn records() -> Vec<(&'static str, &'static str, Vec<u8>)> {
                 action: PowerAction::ShutDown,
             }),
         ),
+        // Revision 6.
+        (
+            "theme_available",
+            "Theme",
+            content(ServiceId::Theme, contents(b"accent \"#7aa2f7\"\n")),
+        ),
+        ("theme_waiting", "Theme", content(ServiceId::Theme, Waiting)),
+        // Not text: the bytes are the operator's, whatever they are.
+        (
+            "settings_available",
+            "Settings",
+            content(ServiceId::Settings, contents(&[0, 0xff, 10])),
+        ),
+        (
+            "settings_empty",
+            "Settings",
+            content(ServiceId::Settings, contents(b"")),
+        ),
+        (
+            "settings_waiting",
+            "Settings",
+            content(ServiceId::Settings, Waiting),
+        ),
+        (
+            "theme_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Theme,
+                generation: 6,
+                qid_path: 96,
+            }),
+        ),
+        (
+            "settings_published",
+            "ObjectPublished",
+            event(ServiceFileEvent::ObjectPublished {
+                service: ServiceId::Settings,
+                generation: 6,
+                qid_path: 97,
+            }),
+        ),
+        (
+            "negotiated_reader_6",
+            "Negotiated",
+            negotiated(6, ServiceProfile::Reader),
+        ),
     ]
+}
+
+fn contents(bytes: &[u8]) -> ServiceState<ServiceContent<'_>> {
+    ServiceState::Available(ServiceContent { version: 4, bytes })
+}
+
+fn content(service: ServiceId, state: ServiceState<ServiceContent<'_>>) -> Vec<u8> {
+    encode_service_file_content(
+        EPOCH,
+        ServiceFileContent {
+            service,
+            generation: 6,
+            state,
+        },
+    )
+    .unwrap()
 }
 
 /// Decodes a record of the named block and encodes the result again.
@@ -538,6 +600,10 @@ fn reencode(block: &str, bytes: &[u8]) -> Option<Vec<u8>> {
         "Limits" | "System" | "Battery" | "Volume" | "Network" | "Session" | "Power" => {
             let (header, value) = decode_service_file_object(bytes).ok()?;
             encode_service_file_object(header.connection_epoch, value).ok()
+        }
+        "Theme" | "Settings" => {
+            let (header, value) = decode_service_file_content(bytes).ok()?;
+            encode_service_file_content(header.connection_epoch, value).ok()
         }
         "Negotiate" | "SystemSnapshot" | "BatterySnapshot" | "VolumeSnapshot" | "VolumeAction"
         | "ActionOutcome" | "NetworkSnapshot" | "PowerSnapshot" | "SessionAction"
@@ -607,7 +673,14 @@ fn codec_matches_every_declared_kind_and_size() {
         }
         let (header, body) = decode_service_file_record(&bytes).unwrap();
         assert_eq!(schema.kinds[block].1, header.kind as u16, "{name}");
-        assert_eq!(schema.size(block), body.len(), "{name}");
+        let mut size = schema.size(block);
+        if matches!(block, "Theme" | "Settings") {
+            let [(row, count)] = &schema.tail(block)[..] else {
+                panic!("{block} has one row");
+            };
+            size += schema.size(row) * get(body, 16, schema.field(block, count)) as usize;
+        }
+        assert_eq!(size, body.len(), "{name}");
         seen.insert(block);
     }
     assert_eq!(
@@ -771,6 +844,14 @@ fn contradictory_facts_are_refused() {
         ("negotiated_power_provider", body + 4, 5), // a provider of session
         ("session_available", body + 8, 2),         // waiting, with an action
         ("power_available", body + 8, 3),           // unsupported, with an action
+        ("theme_available", body + 8, 2),           // waiting, with contents
+        ("theme_available", body + 24, 0),          // contents without a version
+        ("theme_waiting", body + 8, 1),             // available, without a version
+        ("theme_waiting", body + 24, 1),            // waiting, with a version
+        ("settings_empty", body + 8, 2),            // waiting, with a version
+        ("settings_available", body + 16, 2),       // a byte after the contents
+        ("settings_available", body + 16, 4),       // a byte short
+        ("theme_available", 6, 7),                  // contents in another object
     ] {
         let (block, mut changed) = bytes(name);
         if (name, at) == ("system_available", body + 24) {
@@ -778,5 +859,47 @@ fn contradictory_facts_are_refused() {
         }
         changed[at] = value;
         assert_eq!(reencode(block, &changed), None, "{name} at {at}");
+    }
+}
+
+#[test]
+fn contents_have_one_size_limit_and_no_provider() {
+    let full = vec![7; SERVICE_FILE_MAX_CONTENT_BYTES + 1];
+    let encode = |service, state| {
+        encode_service_file_content(
+            EPOCH,
+            ServiceFileContent {
+                service,
+                generation: 1,
+                state,
+            },
+        )
+    };
+    let largest = encode(ServiceId::Theme, contents(&full[1..])).unwrap();
+    let schema = Schema::parse(SCHEMA);
+    assert_eq!(largest.len(), SERVICE_FILE_MAX_CONTENT_RECORD_BYTES);
+    assert_eq!(
+        integer(&schema.root, "max-record-bytes"),
+        Some(largest.len() as i128)
+    );
+    assert_eq!(reencode("Theme", &largest).as_ref(), Some(&largest));
+    assert!(encode(ServiceId::Theme, contents(&full)).is_err());
+    // One byte more, consistently labelled by a peer that has no such limit.
+    let mut longer = largest;
+    longer.push(7);
+    let total = longer.len() as u32;
+    longer[..4].copy_from_slice(&total.to_le_bytes());
+    longer[SERVICE_FILE_HEADER_BYTES + 16..][..4]
+        .copy_from_slice(&(SERVICE_FILE_MAX_CONTENT_BYTES as u32 + 1).to_le_bytes());
+    assert_eq!(reencode("Theme", &longer), None);
+
+    assert!(encode(ServiceId::Settings, ServiceState::Unsupported).is_err());
+    assert!(encode(ServiceId::System, ServiceState::Waiting).is_err());
+    for service in [ServiceId::Session, ServiceId::Theme, ServiceId::Settings] {
+        let event = ServiceFileEvent::Negotiated {
+            revision: SERVICE_FILE_REVISION,
+            profile: ServiceProfile::Provider(service),
+        };
+        assert!(encode_service_file_event(EPOCH, SEQUENCE, event).is_err());
     }
 }

@@ -44,7 +44,9 @@ These rules bind every task here:
 
 t535, t536 and t537 extend what the [content contract](../../content-shell.md#input-and-dismissal)
 withholds on purpose. Each starts with a decision record that niltempus
-accepts before any wire or code changes.
+accepts before any wire or code changes. For input the direction is already
+written in [target-resolved input](../../target-resolved-input.md), so t535
+chooses among specified parts and is not a new design.
 
 This plan allocates no revision, capability bit or record number.
 
@@ -55,36 +57,75 @@ This plan allocates no revision, capability bit or record number.
 **The pull path in both SDKs.** Owner: the shell role contract and the two SDK
 repositories. Depends on t461.
 
-The current pixel path is private in name, and its C adapters are built only by
-special targets with socket-pair controls. A new client has nothing installed
-to link against.
+The current pixel path is private in name. Lom already uses it from the public
+Rust SDK as a source dependency. The C adapters are built only by special
+targets with socket-pair controls. On the Session side the path is a
+non-default Cargo feature and runs on Linux x86-64 only.
 
 Exit: the component pull profile is stated as supported or as replaced, with
-its revision and masks. Both SDKs build and install it by default. A C client
-and a Rust client each present a bar and one popout against a live Session in a
-disposable desktop, from the installed libraries alone. Sophia's pins follow.
+its revision and masks, the hosts it runs on and whether Session ships it by
+default. Both SDKs build and install it by default. A C client and a Rust
+client each present a bar and one popout against a live Session in a
+disposable desktop, from the installed libraries alone, and pass through a
+lock, a dismissal and a logout. Sophia's pins follow.
 
 ### t535
 
 **Pointer input on a component's own surface.** Owner: Engine input and Session
-admission. Related: t040, which stays the task for wheel steps on indicators.
+admission.
 
 A component receives one coordinate-free action when the primary button is
 released inside a declared target. It cannot highlight what the pointer is
 over, tell a press from a release, see another button or follow a drag. Lom
 documents the lack of hover styling.
 
-Decide first how much of the pointer a component may see inside its own
-presented surface: enter and leave for each target, position within a target,
-press and release with the button and modifiers, capture until release, and
-scroll. The decision must keep presented-target selection, rate and precision
-bounds, and revocation. It must say what stays undisclosed, including anything
-outside the component's surface.
+The proposed record is [s41omo34](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md).
 
-Exit: an accepted decision, then a negotiated contract with its grant. Tests
-cover denial, a stale target, a moved or withdrawn surface during a drag, lock
-during capture, and a flood that does not delay another component. A client in
-each SDK shows hover and a drag in a disposable desktop.
+This is not a blank decision. [Target-resolved input](../../target-resolved-input.md#event-classes-pacing-and-failure)
+already specifies three parts and lists continuous shell targets as open:
+
+- a drag carries a value normalized to its target, with one stream for each
+  seat, one replaceable pending value and reserved room for the final value;
+- local coordinates need a separate revocable capability naming region,
+  precision and rate;
+- hover and pressed feedback is chosen by Engine among looks committed in
+  advance, and the client is not told.
+
+The decision is which parts to activate and which to amend. The third does not
+fit the pull profile as written, which allows one placement for a surface. The
+record must choose between amending that profile and telling the client about
+enter and leave so that it draws its own feedback. The reviewer who knows the
+pull path leans to enter and leave with a normalized drag and no raw
+coordinates in a first version. A pull commit carries one changed picture
+after a full repaint, so client-drawn hover needs a latency measurement before
+anyone promises it.
+
+The record must also settle:
+
+- whether hover, press and modifiers are separate grants, since modifiers
+  disclose keyboard state while an application has focus;
+- one owner for scroll. t040 is deferred and covers wheel steps on indicators;
+- what may change in a repaint during a drag without ending the capture.
+  Capture survives only while target identity, generation, action, bounds,
+  allocation and scale are equal, so a slider's track is the target, not its
+  thumb;
+- enter and leave when a surface appears, moves or leaves under a still
+  pointer, bound to presentation and not to submission;
+- cursor shape over a component, touch, and two seats, even if only to exclude
+  them.
+
+Motion cannot share the action journal, which is capped and expires on a
+one-second acknowledgement. Other buttons are suppressed during a capture
+today, so press and release for them is new Engine state.
+
+Exit: an accepted decision, then a negotiated contract with its grants. Every
+hover and press has an ordered end on leave, cancel, withdrawal, lock, output
+loss and device removal. Tests cover denial, a stale target, a moved or
+withdrawn surface during a drag, a flood that does not delay another
+component, and a lock taken while a target is hovered and while it is pressed,
+after which nothing looks active at unlock. A client in each SDK shows hover
+and a drag in a disposable desktop, with the measured delay from motion to
+picture.
 
 ### t536
 
@@ -111,35 +152,69 @@ of text in a popout.
 **More and larger component surfaces.** Owner: Session admission and Engine
 presentation. t109 closed with the edge provider and has no successor.
 
-A bar may have one popout. Each component has one 4 MiB source, which a
-launcher or cover for a large output may not fit. There is one component for
-each of four roles, and no role for a transient overlay such as a volume
-display.
+Under the pull profile a bar may have one popout, and a component has one
+4 MiB source. The [shell files](../../sophia-shell-files.md) allow less for an
+accepted image when all four roles are selected. A popout is refused above
+1,024 pixels and the bar and its popout share 64 targets, limits that already
+restrict Lom. There is one component for each of four roles, and no role for a
+transient overlay such as a volume display.
 
-Decide first which of these to lift and how they are bounded: popouts for
-roles other than the bar, more than one target for a component, a source sized
-to its granted targets, and a transient overlay that takes no input and no
-reservation. Quotas, placement and the rule that a component cannot cover
-secure UI stay with Session and Engine.
+The work has two stages, in one task.
 
-Exit: an accepted decision, then the admission and presentation changes. Tests
-cover each new bound at its limit and one past it, output loss, and a refused
-grant that leaves the component's other surfaces working.
+**Stage 1: an overlay and the existing limits.** A transient overlay takes no
+input and no reservation. Engine must pass input through it. Today any
+allocation takes the presses under it, and an open popout takes the next press
+anywhere on its output and hides the application cursor across it. The
+decision says whether an overlay can open without the bar, who ends it when
+its owner hangs, and whether the pixel and target limits rise.
+
+**Stage 2: more popouts and sources.** Popouts for roles other than the bar,
+more than one target for a component, and a source sized to its targets. This
+stage waits for t538. A binding with a popout matches its whole output, so
+with two owners the upper one would take presses meant for the lower. The
+source is fixed and sealed before launch and each possible target reserves two
+destinations within a 64 MiB account, so a larger source means a maximum
+declared at launch or a relaunch. The 4 MiB figure is written into the funding
+and reservation code as well as the contract. More targets would still share
+one loan and one changed picture for each commit unless the record changes
+that.
+
+Quotas, placement and the rule that a component cannot cover secure UI stay
+with Session and Engine.
+
+Exit: an accepted decision for each stage, then the admission and presentation
+changes. Stage 1 tests: a click through an overlay reaches the application and
+its cursor still shows, an overlay never appears over a lock cover and is not
+replayed at unlock, and each pixel and target limit holds at its bound and
+refuses one past it. Stage 2 tests: a second popout refused while the first
+keeps working, output loss, and a refused grant that leaves the component's
+other surfaces working.
 
 ### t538
 
-**Transients across components.** Owner: Engine input and presentation.
-Depends on t537.
+**Transients across components.** Owner: Engine input and presentation. Needed
+before stage 2 of t537, or in the same change.
 
-An outside press dismisses a bar popout and a lock withdraws it. Nothing found
-closes it when the launcher opens or when the user presses Escape, and one
-reader inferred from `content_binding_at_point` that a press on a component
-stacked above the bar leaves the popout open. That inference is untested.
+An outside press dismisses a bar popout and a lock withdraws it. A press
+inside a launcher, dock or edge stacked above the bar does not.
+`content_binding_at_point` searches from the top, stops at the first match and
+checks only that binding for a popout. This is read from the code and no test
+covers it. Nothing found in Session closes a popout when the launcher opens.
 
 Exit: a stated rule for which transient surfaces may be open together and what
 closes each, held by Engine. Components exchange no messages. Tests cover a
-launcher opened over a popout, a press on another component, Escape once t536
-allows it, and a popout whose owner has stopped answering.
+launcher opened over a popout, a press on another component, a press on the
+bar itself while its popout is open, a press on another output, two popout
+owners, Escape once t536 allows it, a popout whose owner has stopped
+answering, and a withdrawal deferred by a busy renderer while the component
+still runs.
+
+A second finding from reading: while the launcher holds focus, pointer routing
+considers only the launcher's surface, so an open popout stays up and no press
+dismisses it. The first three gaps need no wire change, so this task can start
+before t537. Proposed records, both on branch `t537/component-surfaces` at
+`a4e15797a` and not yet on master: `p7n4xw9c` for this rule and `k3v8qd2m` for
+stage 1 of t537.
 
 ### t539
 
@@ -148,13 +223,33 @@ configuration.
 
 Each component may read one `config` path. Its home is empty. Components that
 should look alike have no common file to read, and a change cannot reach them
-while they run.
+while they run. On Linux a bound file is expected to keep its old content
+after an atomic replacement, which is not tested. Lom's first need here is
+reload: a config file replaced by an editor is not seen today.
 
-Exit: the desktop profile can grant several components the same read-only
-theme source. A component learns of a new version without a relaunch. The
-contract says whether components switch together or one after another, and a
-test shows the stated behavior with two components. No write access and no
-path outside the grant is added.
+The [investigation](../investigations/eipak3w6-how-shell-components-can-share-a-theme-and-follow-its-changes.md)
+of 2026-12-30 recommends that Session read one file named by the operator and
+serve its bytes, unparsed, as a `theme` object in the
+[services role](../../sophia-service-files.md). That reuses the reader grant
+and version announcements, needs no file grant on macOS and leaves the shell
+layout alone. It needs a new service revision and a size limit of its own,
+since a service record is 1,024 bytes today. The note is on branch
+`t539/theme-source` at `a1820b09d` and is not yet on master.
+
+This starts with a decision record, like t535 to t537. niltempus decides the
+size limit, whether components may switch one after another, and whether
+programs started by a recipe may read the theme. The record must compare the
+recommendation with a read-only directory grant, and say what it does for a
+component's own settings, which the theme object does not carry. It must also
+settle the difference the investigation found between the launch code, which
+accepts a directory for `config`, and the contract, which allows a file.
+
+Exit: an accepted decision, then the desktop profile can grant several
+components the same read-only theme source. A component learns of a new
+version without a relaunch. The contract says whether components switch
+together or one after another, and a test shows the stated behavior with two
+components. A bad or missing file keeps the last good version. No write access
+and no path outside the grant is added.
 
 ### t540
 
@@ -188,6 +283,14 @@ learns about the sender, and what happens with no presenter. History and
 do-not-disturb stay client features unless a contract is needed for them.
 
 ## Connections
+
+A review on 2026-12-30 by the agent that built Lom's pull client corrected
+t534, t535, t537 and t538. It gave this order of need for Lom, as its reading
+of Lom's accepted steps: the reload half of t539, then t535, then stage 1 of
+t537, then t538 and t540. It found no accepted Lom step that needs t536. It
+also named three wants that sit outside this plan: the focused label (t043),
+the session actions already decided under t110, and a stable output name for a
+different bar on each screen.
 
 The [services role](../../sophia-service-files.md) supplies host facts and is
 tracked under t110. Bluetooth, brightness, media and a tray follow there and

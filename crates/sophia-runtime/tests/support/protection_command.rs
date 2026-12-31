@@ -373,3 +373,46 @@ fn the_host_network_shares_a_launch_with_neither_a_panel_nor_a_wm() {
         }
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+#[test]
+fn a_native_provider_reserves_the_entire_handoff_and_its_environment() {
+    use sophia_protocol::service_files::ServiceId;
+    let domain = ProtectionDomainSpec::linux_provider(ServiceId::Network).unwrap();
+    for reserved in [
+        None,
+        Some(SERVICE_FD_ENV),
+        Some(SERVICE_HOST_FD_ENV),
+        Some("SOPHIA_PIXEL_SOURCE_FD"),
+    ] {
+        let (_, channel) = LaunchChannel::reserve(1).unwrap();
+        let (mut channel, _stream) = channel.for_provider(ServiceId::Network).unwrap();
+        assert_eq!(channel.companion_count(), 1);
+        // An invalid internal request still fails before either owner can spawn.
+        channel.issuer = Some(std::fs::File::open("/dev/null").unwrap().into());
+        assert_eq!(channel.companion_count(), 2);
+        let mut launch = ProcessLaunchSpec::new("/usr/bin/true").process_group();
+        if let Some(name) = reserved {
+            launch = launch.env(name, "9");
+        }
+        let result = spawn_protected_with_io(
+            SupervisedProcessKind::ServiceProvider,
+            &launch,
+            &domain,
+            Some(channel),
+            None,
+            None,
+            None,
+        );
+        if reserved.is_some() {
+            assert!(matches!(
+                result,
+                Err(ProtectionDomainLaunchError::ReservedEnvironment)
+            ));
+        } else {
+            assert!(
+                matches!(result, Err(ProtectionDomainLaunchError::Spawn(ref reason)) if reason == "launch channel has multiple companions")
+            );
+        }
+    }
+}

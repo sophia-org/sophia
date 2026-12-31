@@ -520,14 +520,15 @@ fn run_session(
     wait_for_x_server_socket(&config.socket_path, &mut server)?;
     verify_confined_group_sockets(&group_layout, &group_sockets, &mut server)?;
     let services = match config.service_providers.as_slice() {
-        [] => None,
+        // Session supplies some itself, so a bar may need no provider.
+        [] if !config.grants_session_service() => None,
         _ if config.factotum.is_none() => {
             return Err("service providers require Factotum launch authentication".into());
         }
         selections => Some(service_provider::ServiceProviders::prepare(
             selections,
             &config.wm_socket_path,
-            &config.bubblewrap,
+            &config.service_launcher,
             private_namespace,
             || authenticated_launches.endpoint(),
         )?),
@@ -553,7 +554,7 @@ fn run_session(
     let mut metadata_broker = config
         .wm_process
         .is_some()
-        .then(|| start_broker(&config.bubblewrap))
+        .then(|| LiveMetadataBroker::start_selected(&config, start_broker))
         .transpose()?;
     let mut component_catalog = component_catalog::ComponentCatalog::default();
     let mut session_launches = SessionLaunchQueue::default();

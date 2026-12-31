@@ -750,6 +750,7 @@ fn validate_setting(
             "shell-component",
             "lock-provider",
             "service-provider",
+            "theme",
             "application-catalog",
         ]
         .contains(&name),

@@ -1,6 +1,7 @@
 //! Custody for one admitted service connection, provider or reader. The
 //! protected endpoint admits the connection and Session fixes its profile
 //! before launch. The rules are those of `docs/sophia-service-files.md`.
+use std::collections::BTreeMap;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -13,27 +14,43 @@ use sophia_protocol::service_files::*;
 use crate::file_qids::FileQids;
 use crate::journal_reads::JournalReads;
 use crate::service_actions::VolumeActions;
+use crate::service_session::{SessionService, Submitter};
 use crate::service_state::{GrantedService, ServiceDemand, ServiceHealth};
 
 mod connection;
+mod content;
 mod filesystem;
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+mod inherited;
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+pub use inherited::InheritedProvider;
 #[cfg(target_os = "linux")]
 mod transport;
 pub use connection::{ServiceGrant, ServiceReader};
+pub use content::Contents;
 pub use filesystem::{ServiceFileAttachment, ServiceFileHandle, ServiceFileNode};
 #[cfg(target_os = "linux")]
 pub use transport::{ServiceFileTransport, ServiceTurn};
 
-/// The newest revision that Session serves. Revision 5 has records only: no
-/// owner here can lock, log out or reach a `power` provider yet, so no client is
-/// offered it.
-const SERVED_REVISION: u16 = 4;
+/// No owner here can reach a `power` provider yet. `settings` belong to one
+/// component, so only a host made for one can serve them.
+fn served(access: &ServiceAccess, host: &HostServices) -> bool {
+    let provided = match access {
+        ServiceAccess::Provider(service) => service.has_provider(),
+        ServiceAccess::Reader { .. } => true,
+    };
+    let services = access.services();
+    provided
+        && !services.contains(&ServiceId::Power)
+        && (host.1.is_some() || !services.contains(&ServiceId::Settings))
+}
 
 /// Every host service, shared by the providers, the readers and Session. A
 /// change made through one connection is visible to every other at once; its
 /// owner then calls `advance` on each export so that it is announced.
+/// The second part is the component whose `settings` it can read.
 #[derive(Clone)]
-pub struct HostServices(Arc<Shared>);
+pub struct HostServices(Arc<Shared>, Option<Arc<str>>);
 
 /// The state of each service. One without a provider only ever waits.
 pub struct HostState {
@@ -43,6 +60,13 @@ pub struct HostState {
     volume: GrantedService<VolumeFacts>,
     /// Told of every change to `volume`.
     actions: VolumeActions,
+    /// Supplied by Session, so it has no provider, demand or silence limit.
+    pub session: SessionService,
+    theme: Contents,
+    /// By the identity of the component that each belongs to.
+    settings: BTreeMap<Arc<str>, Contents>,
+    /// A lock holds back new contents but withdraws none.
+    locked: bool,
 }
 
 /// Applies the same call to one service, whatever its facts are. A service that
@@ -66,18 +90,23 @@ macro_rules! service {
                 let $service = &mut $state.network;
                 $call
             }
-            ServiceId::Session | ServiceId::Power => $unserved,
+            ServiceId::Session | ServiceId::Power | ServiceId::Theme | ServiceId::Settings => {
+                $unserved
+            }
         }
     };
 }
 
 impl HostState {
-    /// A lock withdraws every fact in this call.
+    /// A lock withdraws every fact in this call. `theme` and `settings` are the
+    /// operator's own files, so they stay.
     pub fn set_locked(&mut self, locked: bool, now: Instant) {
         self.system.set_locked(locked, now);
         self.battery.set_locked(locked, now);
         self.volume.set_locked(locked, now);
         self.network.set_locked(locked, now);
+        self.session.set_locked(locked, now);
+        self.locked = locked;
         if locked {
             self.actions.locked();
         }
@@ -156,18 +185,23 @@ struct Shared {
 
 impl HostServices {
     pub fn new(locked: bool) -> Self {
-        Self(Arc::new(Shared {
+        let shared = Shared {
             state: Mutex::new(HostState {
                 system: GrantedService::new(ServiceId::System, locked),
                 battery: GrantedService::new(ServiceId::Battery, locked),
                 volume: GrantedService::new(ServiceId::Volume, locked),
                 network: GrantedService::new(ServiceId::Network, locked),
                 actions: VolumeActions::new(),
+                session: SessionService::new(locked),
+                theme: Contents::default(),
+                settings: BTreeMap::new(),
+                locked,
             }),
             qids: FileQids::default(),
             epochs: FileQids::default(),
             recipe_readers: AtomicUsize::new(0),
-        }))
+        };
+        Self(Arc::new(shared), None)
     }
 
     /// Every operation on the state completes or changes nothing, so a panic
@@ -193,6 +227,14 @@ struct Object {
     revision: u64,
     generation: u64,
     bytes: Vec<u8>,
+    /// What follows `bytes` in the record. Only `theme` and `settings` have any.
+    contents: Arc<[u8]>,
+}
+
+impl Object {
+    fn size(&self) -> usize {
+        self.bytes.len() + self.contents.len()
+    }
 }
 
 /// What this connection has been told about one service. A provider has one, for
@@ -233,8 +275,11 @@ impl ServiceAccess {
         }
     }
 
-    fn may_act(&self, service: ServiceId) -> bool {
-        matches!(self, Self::Reader { actions, .. } if actions.contains(&service))
+    fn actions(&self) -> &[ServiceId] {
+        match self {
+            Self::Provider(_) => &[],
+            Self::Reader { actions, .. } => actions,
+        }
     }
 }
 
@@ -255,8 +300,10 @@ enum Phase {
 pub struct ServiceFileExport {
     epoch: u64,
     profile: ServiceProfile,
-    /// Whether this reader may use the actions of `volume`.
-    may_act: bool,
+    /// The services whose actions this reader may use.
+    acts: Vec<ServiceId>,
+    /// The same for every connection of one component.
+    component: u64,
     /// The last `Perform` that a waiting read was woken for.
     woken_for: u64,
     service: HostServices,
@@ -285,11 +332,7 @@ impl ServiceFileExport {
         limits: ServiceFileLimits,
         service: HostServices,
     ) -> Result<Self, Errno> {
-        if access
-            .services()
-            .iter()
-            .any(|service| service.revision() > SERVED_REVISION)
-        {
+        if !served(access, &service) {
             return Err(Errno::EINVAL);
         }
         let profile = access.profile();
@@ -303,7 +346,8 @@ impl ServiceFileExport {
         Ok(Self {
             epoch,
             profile,
-            may_act: access.may_act(ServiceId::Volume),
+            acts: access.actions().to_vec(),
+            component: epoch,
             woken_for: 0,
             base: service.0.qids.allocate(filesystem::NODES)?,
             service,
@@ -336,8 +380,18 @@ impl ServiceFileExport {
         })
     }
 
+    /// Session refuses a component's next question for a while after one was
+    /// cancelled. A new connection does not end that wait.
+    pub fn set_component(&mut self, component: u64) {
+        self.component = component;
+    }
+
     pub fn negotiated(&self) -> bool {
         self.selected().is_some()
+    }
+
+    fn may_act(&self, service: ServiceId) -> bool {
+        self.acts.contains(&service) && self.speaks(service)
     }
 
     fn selected(&self) -> Option<u16> {
@@ -374,6 +428,7 @@ impl ServiceFileExport {
                         service.count_reader(told.service, false, now);
                     }
                     service.actions.reader_ended(self.epoch);
+                    service.session.reader_ended(self.epoch);
                 }
             }
         }
@@ -408,7 +463,10 @@ impl ServiceFileExport {
         journalled |= match self.profile {
             ServiceProfile::Provider(ServiceId::Volume) => self.wake_for_action(),
             ServiceProfile::Provider(_) => false,
-            ServiceProfile::Reader => self.report_action(now)?,
+            ServiceProfile::Reader => {
+                self.report_action(ServiceId::Volume, now)?
+                    | self.report_action(ServiceId::Session, now)?
+            }
         };
         Ok(journalled)
     }
@@ -456,9 +514,13 @@ impl ServiceFileExport {
     }
 
     /// Tell this reader how its action ended, once its journal has room.
-    fn report_action(&mut self, now: Instant) -> Result<bool, Errno> {
+    fn report_action(&mut self, service: ServiceId, now: Instant) -> Result<bool, Errno> {
         let mut state = self.service.state();
-        let Some((submission_id, outcome)) = state.actions.result(self.epoch) else {
+        let result = match service {
+            ServiceId::Session => state.session.result(self.epoch),
+            _ => state.actions.result(self.epoch),
+        };
+        let Some((submission_id, outcome)) = result else {
             return Ok(false);
         };
         let result = ServiceFileEvent::ActionResult {
@@ -471,7 +533,10 @@ impl ServiceFileExport {
             Err(Errno::EAGAIN) => return Ok(false),
             Err(error) => return Err(error),
         };
-        state.actions.told(self.epoch);
+        match service {
+            ServiceId::Session => state.session.told(self.epoch),
+            _ => state.actions.told(self.epoch),
+        }
         drop(state);
         self.start_ack_clock(now);
         Ok(true)
@@ -542,11 +607,15 @@ impl ServiceFileExport {
 
     /// The newest object of one service, or `None` while a lock hides it.
     fn newest(&mut self, index: usize) -> Result<Option<Arc<Object>>, Errno> {
+        let service = self.told[index].service;
+        if matches!(service, ServiceId::Theme | ServiceId::Settings) {
+            return self.newest_contents(index);
+        }
         let last = self.told[index].object.as_ref();
         let generation = last.map_or(0, |object| object.generation) + 1;
         let (revision, object) = {
             let state = self.service.state();
-            match self.told[index].service {
+            match service {
                 ServiceId::System if state.system.published() => {
                     let (revision, state) = state.system.current();
                     (revision, ServiceFileObject::System { generation, state })
@@ -568,6 +637,15 @@ impl ServiceFileExport {
                     let (revision, state) = state.network.current();
                     (revision, ServiceFileObject::Network { generation, state })
                 }
+                ServiceId::Session if state.session.published() => {
+                    let (revision, session) = state.session.current();
+                    let object = ServiceFileObject::Session {
+                        generation,
+                        target_generation: revision,
+                        state: session,
+                    };
+                    (revision, object)
+                }
                 _ => return Ok(None),
             }
         };
@@ -575,14 +653,27 @@ impl ServiceFileExport {
             return Ok(Some(object.clone()));
         }
         let bytes = encode_service_file_object(self.epoch, object).map_err(|_| Errno::EIO)?;
+        self.keep(index, revision, generation, bytes, Arc::default())
+            .map(Some)
+    }
+
+    fn keep(
+        &mut self,
+        index: usize,
+        revision: u64,
+        generation: u64,
+        bytes: Vec<u8>,
+        contents: Arc<[u8]>,
+    ) -> Result<Arc<Object>, Errno> {
         let object = Arc::new(Object {
             qid: self.service.0.qids.allocate(1)?,
             revision,
             generation,
             bytes,
+            contents,
         });
         self.told[index].object = Some(object.clone());
-        Ok(Some(object))
+        Ok(object)
     }
 
     fn event(&self, index: u64, event: ServiceFileEvent) -> Result<Vec<u8>, Errno> {
@@ -655,7 +746,7 @@ impl ServiceFileExport {
                     ServiceProfile::Provider(service) => service.revision(),
                     ServiceProfile::Reader => 1,
                 };
-                let revision = maximum_revision.min(SERVED_REVISION);
+                let revision = maximum_revision.min(SERVICE_FILE_REVISION);
                 let supported = revision >= minimum_revision.max(oldest);
                 self.negotiate(supported.then_some(revision), submitted, now)?;
             }
@@ -663,7 +754,7 @@ impl ServiceFileExport {
                 target_generation,
                 action,
             } => {
-                if !self.may_act || !self.speaks(ServiceId::Volume) {
+                if !self.may_act(ServiceId::Volume) {
                     return Err(Errno::EACCES);
                 }
                 // Reserve the receipt first: a refusal must change neither.
@@ -686,8 +777,26 @@ impl ServiceFileExport {
                 self.service.state().actions.answer(action_id, outcome)?;
                 receipt.commit();
             }
+            ServiceFileCandidate::SessionAction {
+                target_generation,
+                action,
+            } => {
+                if !self.may_act(ServiceId::Session) {
+                    return Err(Errno::EACCES);
+                }
+                let receipt = self.journal.prepare(submitted, ROOM)?;
+                let from = Submitter {
+                    connection: self.epoch,
+                    submission: submit.submission_id,
+                    component: self.component,
+                };
+                self.service
+                    .state()
+                    .session
+                    .submit(from, target_generation, action, now)?;
+                receipt.commit();
+            }
             ServiceFileCandidate::PowerSnapshot { .. }
-            | ServiceFileCandidate::SessionAction { .. }
             | ServiceFileCandidate::PowerAction { .. } => return Err(Errno::EACCES),
             snapshot => {
                 let service = match snapshot {

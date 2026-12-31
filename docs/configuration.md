@@ -1225,6 +1225,46 @@ The services are `system`, `battery`, `volume` and `network`. Each has its own p
 a component may name several. [Service files](sophia-service-files.md#configuration)
 lists the errors that refuse a profile. Sophia ships no provider.
 
+Session also supplies `session` itself, with no provider. A bar that names it in
+both `services` and `service-actions` can lock the session or ask to log out.
+Naming `power` is still a configuration error, because nothing serves it yet.
+Only shell components may name `session`.
+
+Session also supplies `theme` and `settings`, which let components follow a file
+without a relaunch:
+
+```kdl
+session {
+    theme "/absolute/path/to/theme"
+    shell-component "panel" "bar" {
+        executable "/absolute/path/to/bar-client"
+        config "/absolute/path/to/panel/settings"
+        services "theme" "settings"
+    }
+}
+```
+
+Every component that names `theme` gets the same file. `settings` gives a
+component its own `config` file and nobody else's. Sophia doesn't read either
+format, so check which one your components expect. Each file may hold up to
+65,536 bytes.
+
+On Linux a saved change arrives by itself. On other hosts, and after you edit a
+file that the path only links to, run `reload-profile`. If a file goes missing or
+can't be used, components keep the last good version and the session log says why
+in a `sophia_service_content` line. While the screen is locked, a change waits
+for the unlock.
+
+Keep both files on a local disk. Session reads them itself, so a slow network disk
+can freeze the desktop while it answers.
+
+Session asks before it logs out. The question appears above everything else, and
+an answer counts only while every screen shows it. A key or button answers when
+it is released, and only if it was pressed after the question opened. **Only a
+device that the host reports as hardware can choose or confirm.** A virtual
+device, or one of unknown origin, can only cancel. That includes the virtio
+keyboard and mouse of a virtual machine, where the log out shortcut still works.
+
 Reading `volume` shows a component the names of your sound devices, and a name
 can include a person's, such as "Alex's headphones". Changing the volume needs a
 second permission:

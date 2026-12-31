@@ -27,6 +27,11 @@ pub(super) fn grant(
         .ok_or("a volume provider needs a protection domain")?
         .path(ProtectionPath::read_only(directory))
         .map_err(|error| error.to_string())?;
+    #[cfg(feature = "experimental-linux-services")]
+    if domain.native_provider().is_some() {
+        // The native launcher sets the private socket path in its own root.
+        return Ok(Some(spec.protection_domain(domain)));
+    }
     let mut server = std::ffi::OsString::from("unix:");
     server.push(&socket);
     Ok(Some(

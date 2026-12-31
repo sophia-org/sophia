@@ -9,14 +9,233 @@ tags: [investigation, rendering, portability]
 
 ## Current resumption
 
-Start with the [packaged pressure tests](#packaged-pressure-tests).
-
-Use the [native clients](#native-release-clients-on-crunch) and
-the [protected guest results](#protected-launches-and-mixed-settlement-on-crunch)
-for the next [t461](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
-checks. Keep the [stream refusal](#one-writer-with-default-socket-settings)
+The [protected login on Crunch](#protected-login-on-crunch) qualified
+the [matched release](#matched-release-on-crunch) on 2026-12-30.
+The result covers the installed Linux profile on that host. The [task plan](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t461)
+defines the exit. Keep the [stream refusal](#one-writer-with-default-socket-settings)
 and [kernel experiment](#protected-copy-slots-in-a-linux-guest) as
-historical evidence. No host has qualified the private profile.
+historical evidence.
+
+## Matched release on Crunch
+
+The Crunch release on 2026-12-30 was
+`niltempus-9151749b60886c305c21`. The package pins Sophia
+`089e79ad21308311f00298ea0669d73dd8039780`, Lom `b8e22f185`,
+Bemenu `a2bc2ed97`, Focus `32202f621` and the C and Rust SDKs
+`0a3bbc2` and `df5a3ce`. The public integration at `3fddbd2cf`
+also includes the newer services contract, the operator tests
+and the component plans. The operator uses the measured SDK pair.
+The deployment checks compare all 91 sealed files, the five client
+digests and the login configuration against the previous installation
+after accounting for the release path.
+
+| Artifact | SHA256 |
+| --- | --- |
+| Package inventory | `7382d9339be500153a12c453a6e5745a1d07071a85a6770e1f1f6d9c9aa197e6` |
+| Session executable | `2ded7c145f413ca3492dd921c3e441f0db4fe1e1680274d732b9f643f1dcc2d0` |
+| Intake executable | `29fe3f33af079ba765fcbe5c5456021913a94ac48dca42b22d451e2e6d9b9993` |
+| Sorted store closure list | `70466c76d06d5db668b7cf595e2510321ba305373d547cd9007254731670b532` |
+
+### Protected login on Crunch
+
+The operator installed the measured release after voluntarily ending
+the old session. The former desktop stayed installed and pinned for
+rollback. A fresh login on tty7 ran the checked Session executable
+on stock Linux 6.18.71_1. The profile kept its original settings and
+used one output. The executable digest, release inventory, service,
+launch limits, seat and observed process groups were checked separately
+from the disposable tests.
+
+Lom and Bemenu negotiated revision 19 at epochs 1 and 2 with no GPU
+grant. The operator confirmed the calendar and launcher worked.
+Session recorded 340 by 280 popout events and three launcher
+presentations 64, 54 and 68 ms after their respective requests.
+These are Session timestamps. They exclude keyboard delivery and do
+not measure physical scanout latency.
+
+The initial sample showed no native application processes. With the
+operator's temporary permission, the installed agent started the three
+applications by registered name. They ran together under the protected
+launcher. Only the focused test window received Space. Each Colour
+window changed all 981,948 pixels of its 946 by 1,038 content area.
+After Focus returned from offscreen it changed 11,949 pixels inside
+its window. The comparisons used Session's screen capture, excluded
+the bar and kept only counts and bounds. They establish a visible
+change in the composed image. They do not test the function keys.
+
+| Live sample | Distinct writable sources | Locked read-only destinations | Helpers | Locked and pinned KiB each |
+| --- | ---: | ---: | ---: | ---: |
+| Bar and launcher | 2 | 6 | 2 | 24,576 |
+| Both plus three applications | 5 | 12 | 5 | 47,592 |
+| Rust Colour closed | 4 | 10 | 4 | 39,920 |
+| Rust Colour opened again | 5 | 12 | 5 | 47,592 |
+| Test windows closed | 2 | 6 | 2 | 24,576 |
+
+The replacement used a fresh process, helper and leaf, changed the
+same number of pixels and left the previous leaf empty. All four native
+leaves ended empty without a limit event. The original two shell
+processes and helpers remained. Access ended and the operator's other
+windows stayed open. The local measurement inventory is
+`physical/snapshot.sha256` under the qualification directory below,
+SHA256 `67cddfc57148191e703aa65c8d5fb3cde24543022e4259d7eec69ebd6263cd33`.
+
+### Scope of the Linux storage result
+
+Use the live measurements together with the
+[protected tests](#protected-launches-and-mixed-settlement-on-crunch),
+[pressure checks](#packaged-pressure-tests) and the
+[paired shell tests](7f77hzg1-which-shell-transfers-a-private-session-can-settle.md).
+Each observation covers a different part of the host boundary.
+
+* **SIZE_FIXED.** The [receiver](../../../crates/sophia-linux-peer/src/resident_pixels/linux/intake.rs)
+  seals each extent. The [helper](../../../tools/probes/t461/linux/pull/intake.c)
+  checks size, distinct files and seals before work. The two shell
+  sources each had 4 MiB. Each native source had 3,927,792 bytes.
+  None shared a backing identity with a Session destination.
+* **PAGES_FIXED.** The receiver locks and
+  [registers](../../../crates/sophia-linux-peer/src/resident_pixels/linux/pins.rs)
+  the entire destination. Every sampled destination was fully resident,
+  locked and excluded from forks and dumps. The measured locked and
+  pinned totals matched at each sample.
+* **READ_CANNOT_FAULT.** Display mappings were read-only. Only the
+  isolated helper writes a selected spare and removes access before
+  reporting completion. Fault and retained-reader tests covered a
+  stalled or lost helper, source mutation and replacement. No live
+  measurement read a helper's private address space or a client file.
+* **PEER_CANNOT_BLOCK.** One outstanding loan, bounded copy and
+  retirement deadlines and separate launch budgets isolate producer
+  work from display reads. The sibling-window tests checked progress
+  during a stalled read. The pressure tests checked refusal, continued
+  service and recovery. They give no worst-case scheduling guarantee.
+
+The source account keeps its debit when the last writer is uncertain.
+Neither an empty leaf nor a return to the initial mapping count proves
+the last alias disappeared. The result is limited to the protected
+userspace path. It does not qualify the historical queue experiments,
+a kernel module, untested hosts or a different release.
+
+### What a clean logout must show
+
+In the earlier guests both protected shell components reported failure
+after the frontend stopped. Session closed their wires and killed their
+inner processes. On normal logout, `13542720d` revokes service, sends
+the pinned clients SIGTERM and gives them two seconds to exit. Faults
+still take the immediate stop path. Check the actual exit of each client
+between frontend shutdown and shell quiescence. Keep nonzero exits,
+signal deaths and timeouts visible.
+
+That change alone hid another problem. In six runs with four native
+windows, the shell pair exited successfully but the guest subreaper
+collected five other children per run. Those were the application
+processes and the metadata broker. Killing the wrappers first lost
+their waits. An empty group after cleanup did not identify who had
+reaped the processes.
+
+With `fac86bad9`, the supervisor stops the pinned application or broker
+first and leaves Bubblewrap to collect its child. After the owner loop,
+Session gives pending application retirements one shared three-second
+deadline. A timeout records a failure and keeps the reservation.
+The [packaged test](../../../tools/probes/t461/README.md#proving-recovery-on-a-packaged-desktop)
+separates Session's descendants from the harness, reports any children
+it has to reap, and checks the login group independently.
+
+### When the lock wins the race
+
+A submitted bar update can wait behind an unrelated flip. If a lock
+cover reaches the output before that update enters the repaint queue,
+Lom still needs a result while the display is locked. Waiting for unlock
+can exceed the client's five-second deadline.
+
+In `089e79ad2` the renderer reports the displaced update when the cover
+actually reaches the output. Session matches the grant, output generation
+and candidate and returns one cancellation. It retains the last shown
+bar and its receipt without restoring the dismissed popout. If the
+repaint was already queued and shown, the ordinary presentation stands.
+The [Session regression](../../../crates/sophia-session/tests/support/component_reconnect/lock.rs)
+checks both orders with simulated display completions and verifies the
+receipt again after unlock.
+
+### Bar, popouts and launcher in the assembled desktop
+
+Two separate boots used the package's executables and registered store
+closure, the stock Void 6.18.71_1 kernel, a virtual seat and guest
+configuration. The real login uses the user's existing top bar and
+clock. Only the guest ran the extra modules. The harness launched
+Session directly. A separate fixed-entry login test checked the split
+groups, missing delegation, migration and disposal with a stub seat.
+
+* The first guest opened ten calendars and ten control centers. It
+  handled two month changes, eighteen outside dismissals and two locks
+  with a popout open. Each lock lasted at least thirteen seconds before
+  the fixture supplied input. After each unlock, the original bar drew
+  again and the original launcher reopened. Bemenu presented three
+  openings in one process. The same two helpers appeared at each sample.
+* The second guest used virtual audio devices and test providers.
+  During sixty external volume changes the receiver accepted sixty
+  popout updates and sixty-six bar updates. The output completed 126
+  presentations during the interval. Pixel comparisons covered levels,
+  mute, both directions of a device switch and three distinct clock
+  readings. A further lock dismissed the volume popout. This run leaves
+  the [earlier missed device switch](7f77hzg1-which-shell-transfers-a-private-session-can-settle.md#volume-and-clock-updates)
+  unexplained.
+* Both guests recorded Lom stopping on a signal, Bemenu returning
+  zero, both shell exit records arriving before quiescence and no
+  residual tasks. The virtual audio pollers joined before their
+  daemons stopped.
+
+### Replaying the packaged pressure workload
+
+Only two of the first six consoles passed every check. Four observations illustrate
+why a final zero exit code does not settle every question.
+
+* The second boot reported 39 ms of keyboard dispatch lag. The original
+  case-insensitive kernel fault check matched libinput's words
+  `client bug`. Replaying the original bytes with `361eaa36d` reported
+  the delay and passed the remaining checks. Thirty controls put a
+  real fault on either side of the message or inside it. All failed
+  as intended. A fresh Session-pressure boot passed the original test.
+* In the third boot Hagia printed `remote=116` immediately before a
+  shell exit on the same serial line. Both success strings appear,
+  but the test requires two distinct records. Keep that failure.
+* In the fifth boot C offered frame 9. The allocation publisher stopped,
+  the client reported acceptance and the console recorded no matching
+  return. The last recorded release was frame 8. No later reuse appeared.
+  Neither process exit nor an empty cgroup establishes a release. Count
+  the frame as unsettled. The log does not distinguish a lost reply from
+  a client stopped before it could print the reply.
+* In the sixth boot a focus cancellation cleared the first mark. The
+  application acquired a second lease and processed Space, then drew
+  and released a picture with one mark. The test required two. Keep
+  the original refusal even though the process remained alive.
+
+The unchanged checker passed five of six boots on the second series.
+The remaining boot printed a 21 ms keyboard delay with its prefix on
+a different line. The serial console again joined the window manager
+diagnostic to a shell exit. Keep that run unverified. The same
+startup-pressure scenario passed the first series. Every scenario
+therefore has an independent pass, but neither six-boot series passed
+in full. The console also carries Hagia's `remote=116` and occasional
+client disconnects during teardown. Keep these separate from shell exits.
+
+Even when an offscreen retry settles after the publisher stops, that is
+no evidence of a visible recovery. A separate boot returned the original
+C window to the viewport at (9, 33), changed its colour by keyboard and
+matched the return of generation 10 and a subsequent software retirement
+on that surface before shutdown. The client identities stayed stable.
+The retirement event does not identify the exact frame.
+
+Three standalone runs passed the original checks for Session pressure,
+return to view and startup under Session pressure. Across the two
+series and the standalone tests, ten of fifteen boots passed every
+check. These ten recorded twenty admission refusals followed by
+recovery, stable helpers, both shell exits and no adopted descendants.
+The two separate shell guests also passed. The inventory of all
+seventeen runs, checks, software and input digests is
+`source461/mini-operator/paired-port/qualify/qualified4/qualification.sha256`
+on Crunch, SHA256
+`7152890f5e052ea251edca5ede30b3c2276b3ea1a588420d6d54b69c2f4ccb7f`.
+Use the original consoles and results for both series. The independent
+delay classification changes no deployment decision or recorded verdict.
 
 ## Packaged pressure tests
 
@@ -203,8 +422,7 @@ The protected build selects the new file for both roles. Capacity stays
 fixed at the initial window allocation, up to 4 MiB. A changed output,
 scale or topology needs a new launcher binding. The desktop login tests
 used a fixed stub. The [combined guest](#combined-desktop-and-return-to-view)
-now covers helper and display-owner pressure. The protected login is
-still open. The owner [retired the revision 10 comparison](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30).
+now covers helper and display-owner pressure. The [fresh login](#protected-login-on-crunch) followed those tests. The owner [retired the revision 10 comparison](../decisions/dp4cerio-give-session-exclusive-control-of-display-storage.md#acceptance-of-the-native-release-2026-12-30).
 
 ## Protected launches and mixed settlement on Crunch
 

@@ -1242,7 +1242,7 @@ kernel policy or WSL distribution changed.
 | Debian 13.8 | `6.12.122+deb13-amd64` | 2.41 | 6 | 0.12.0 |
 | Arch | `7.3.11-arch1-2` | 2.44 | 11 | 0.13.1 |
 
-The [direct launcher](../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs)
+The [direct launcher](../../../crates/sophia-runtime/src/supervisor/protection/linux.rs)
 resolved the interpreter under `/usr/lib` on Void and Arch, and under
 `/usr/lib/x86_64-linux-gnu` on Debian. The original Bubblewrap command
 hid Debian's interpreter symlink. It now uses `usr/lib64` when the
@@ -1333,7 +1333,7 @@ proves that a client exited voluntarily.
 
 2026-12-30. The native launcher rejected the installed WM because
 root owned it. Sophia `153c5e9f0` accepts the caller or root as the
-owner of the <a href="../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs">WM image</a>.
+owner of the <a href="../../../crates/sophia-runtime/src/supervisor/protection/linux.rs">WM image</a>.
 The caller still runs unprivileged. The interpreter and libraries
 must belong to root. The file type, mode, capability and inode
 checks still apply. A regression test reproduced the refusal with
@@ -1537,7 +1537,7 @@ predate this correction.
 
 ### Current resumption
 
-The experimental switch affects the WM only. Other roles still use
+The `--wm-launch` switch affects the WM only. Other roles still use
 their existing launchers. The user and build must remain trusted.
 The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
 now include all three launchers through greetd on the x13. Both private
@@ -1548,3 +1548,116 @@ PAM configuration, so the check moved to native Void without relaxing
 Factotum. Keep Bubblewrap as the default and preserve the stock
 PureDarwin refusal. Coordinate the inherited descriptor with the pixel
 source owner before integration. Never combine the two handoffs.
+
+## Linux service providers on inherited streams
+
+2026-12-30. The [provider comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-linux-service-providers)
+passed on Bean with the private Sophia build `6f4b469c5` on
+`d003aa549`. The host ran x86-64 Void under WSL2,
+`6.18.33.2-microsoft-standard-WSL2`, glibc 2.41 and Bubblewrap 0.13.1.
+Each pair used one stripped debug image built from
+[sophia-services at 8ae67d6](https://github.com/sophia-org/sophia-services/tree/8ae67d66485089f6367241c9dcbb119f4b95aa06).
+The test used Session's provider owner and Factotum. It did not start
+a graphical desktop.
+
+| Provider | Result with each launcher |
+| --- | --- |
+| System | Waited for demand, supplied processor count and memory, withdrew the reading at lock, resumed on unlock and published on a fresh launch after termination. Logout withdrew the grant before stream closure. |
+| Battery | Reported `Unsupported` for an empty power supply directory. This host had no battery to read. |
+| Network | Published a reading with the host route socket and withdrew it when the last reader left. |
+| Volume | Connected to a disposable Unix listener and reported `Waiting` when the listener gave no reply. No audio settings changed. |
+
+The first direct run passed the process probes. Only Volume negotiated
+with the real client. The 9P client clears the read and write timeouts
+before polling. The second run allowed just those two socket options
+for all providers. All four negotiated. The child probe checked that
+`SO_PASSCRED` was still denied.
+
+Each direct child had a different network namespace from its parent,
+three standard descriptors, a launch stream and a 9P stream. Only
+Network had a sixth descriptor, a route socket. The probe checked the
+files and directory it could open, refused Internet sockets and fork,
+and checked refusal of a stream from a different reservation even when
+the generation and service matched. It also checked the wrong service
+and an ended launch.
+
+Bean left battery and sound checks to the x13. Installed Session
+startup and rollback remain open. These results cover neither a Nix
+closure nor another distribution's provider images.
+
+### Battery and simulated sound on the x13
+
+2026-12-30. The [four-provider and action checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-all-four-providers-and-volume-actions)
+passed on the x13 at `12a0a8375` with the same provider sources
+(`8ae67d6`). The Mini cross-built the Linux test binaries with Rust
+1.96.1. The x13 ran them as an ordinary user on x86-64 Void,
+`6.18.71_1`, with Bubblewrap 0.13.1 installed. All 22 parent tests passed.
+They covered nine Session provider cases, five service connections,
+four individual comparisons, one launch refusal with a working image,
+one run of all four providers and two volume action checks.
+
+One Session provider owner, one Factotum and one in-process reader
+ran all four native providers. The configured Bubblewrap executable
+and named endpoint were absent. Each child had the expected Linux
+backend and a distinct launch generation. System reported memory,
+Battery reported charge from the laptop, Network published a reading
+and Volume found a default device. Lock withdrew all four immediately.
+Demand stayed inactive and the readings stayed absent through sixteen
+more turns. Unlock restored all four readings under their original
+generations. Stopping Network withdrew its grant. Its replacement
+published under a fresh generation. The other three kept theirs.
+Dropping the owner retired all four grants.
+
+The System image signed in normally. Adding one unapproved environment
+entry to its launch prevented sign-in. The private transport stayed
+selected through the 1, 5 and 30 second retry delays. The fourth
+failure stopped the provider. The fixture advanced its clock to check
+the delays. A missing program followed the same schedule.
+
+Each volume action test had a fresh private PipeWire server with
+simulated devices. The SDK reader ran under Bubblewrap in both tests.
+With each provider launcher it set the level to 33 percent, muted the
+output and changed the default device. The reader saw both the receipts
+and the new values. The runs used no physical audio device. They did
+not start a desktop, test a packaged closure or establish that the
+system can do without Bubblewrap.
+
+## Native Linux metadata broker
+
+2026-12-30. The [broker comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-linux-metadata-broker)
+passed on the x13 with Sophia `0fcec2036` on `3fddbd2cf`. The Mini
+cross-built the Linux binaries with Rust 1.96.1. The x13 ran them in
+a temporary directory as an ordinary user with the installed private
+WM and profile from release `niltempus-1d8cf31a1169207de2b7`. The
+helper required the glibc loader, libc and libgcc_s. Session itself
+also linked the seat, input and graphics libraries.
+
+The first broker timed out before admission. Its filter allowed only
+the blocking socket used by Volume. The 9P client opens a nonblocking
+Unix stream and uses `SO_ERROR` to check a pending connection. Giving
+the broker that exact socket type and option fixed startup. Volume
+kept its blocking socket rule.
+
+Session selected the native broker with `--wm-launch=native` and
+`/usr/bin/false` as its Bubblewrap path. The native WM changed focus,
+retired and recovered the committed frame on a fresh launch. The
+same broker then handled disclosure, rejected a different client,
+revoked an obsolete action and retired the surface. The native WM
+and Bubblewrap control produced the same frames in a separate run.
+
+The native broker's kernel peer PID matched the direct child.
+Owner drop, termination and closure of the driver all left no child
+to wait for. The Bubblewrap test that closes the driver deliberately
+printed `UnexpectedEof` on the child side. The owner detected the
+exit and reaped it. The independent shutdown test stopped the wrapper
+and verified that both broker and namespace client ended first.
+
+The Linux tests also refused a replaced socket, an unrelated peer,
+a missing role, an extra channel, extra paths, arguments and caller
+environment. The WM and provider probes and all fifteen Session
+provider checks passed. On macOS the ten custody and filesystem tests
+passed. The listener and its kernel credential tests are Linux-only.
+
+The scene was synthetic. No login or physical display changed. This
+run did not qualify a Nix-built broker, WM profile reload or a desktop
+without Bubblewrap installed.

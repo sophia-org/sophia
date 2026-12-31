@@ -14,18 +14,32 @@ struct Fixture {
 
 impl Fixture {
     fn new(label: &str, program: &str) -> Self {
+        Self::with_launcher(
+            label,
+            program,
+            ServiceName::System,
+            &Launcher::Bubblewrap(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH.into()),
+        )
+    }
+
+    fn with_launcher(
+        label: &str,
+        program: &str,
+        service: ServiceName,
+        launcher: &Launcher,
+    ) -> Self {
         let auth = factotum::Fixture::new();
         let directory =
             std::env::temp_dir().join(format!("service-{label}-{}", std::process::id()));
         let provider = ServiceProvider::prepare(
             &sophia_config::ServiceProviderConfig {
                 id: "facts".into(),
-                service: sophia_config::ServiceName::System,
+                service,
                 executable: program.into(),
             },
             HostServices::new(false),
             &directory,
-            Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
+            launcher,
             sophia_protocol::NamespaceId::from_raw(2),
             auth.coordinator.endpoint(),
         )
@@ -73,12 +87,31 @@ fn running(provider: &ServiceProvider) -> bool {
 
 #[test]
 fn four_failed_launches_wait_longer_each_time_and_then_stop() {
-    let mut fixture = Fixture::new("retry", "/usr/bin/false");
+    check_retry_schedule(Fixture::new("retry", "/usr/bin/false"));
+}
+
+#[cfg(feature = "experimental-linux-services")]
+#[test]
+fn a_missing_native_image_keeps_the_private_transport_through_all_three_retries() {
+    let fixture = Fixture::with_launcher(
+        "native-missing-image",
+        "/missing/sophia-system",
+        ServiceName::System,
+        &Launcher::Native,
+    );
+    assert!(!fixture.provider.transport.named());
+    check_retry_schedule(fixture);
+}
+
+fn check_retry_schedule(mut fixture: Fixture) {
+    let named = fixture.provider.transport.named();
     for seconds in [1, 5, 30] {
         fixture.until("launched", |p| {
             !matches!(p.state, State::Due(_) | State::Stopped)
         });
         let delay = fixture.delay();
+        assert_eq!(fixture.provider.transport.named(), named);
+        assert!(fixture.provider.service.state().system.demand().is_none());
         let expected = Duration::from_secs(seconds);
         assert!(
             delay <= expected && delay > expected - Duration::from_millis(500),
@@ -94,6 +127,7 @@ fn four_failed_launches_wait_longer_each_time_and_then_stop() {
     for _ in 0..5 {
         fixture.turn();
         assert!(matches!(fixture.provider.state, State::Stopped));
+        assert_eq!(fixture.provider.transport.named(), named);
     }
 }
 
@@ -221,7 +255,7 @@ fn each_configured_service_has_its_own_provider_and_retries() {
             selection(ServiceName::Battery, "/usr/bin/sleep"),
         ],
         &base,
-        Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
+        &Launcher::Bubblewrap(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH.into()),
         || {
             raw += 1;
             Ok(sophia_protocol::NamespaceId::from_raw(raw))
@@ -289,3 +323,47 @@ fn only_a_network_provider_is_given_the_host_network_socket() {
         }
     }
 }
+
+#[test]
+fn select_one_service_launcher_and_require_none_for_an_empty_list() {
+    let path = Path::new("/missing/bwrap");
+    let choice = |args: &[&str]| {
+        Launcher::parse(
+            &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            path,
+        )
+    };
+    let default = choice(&[]).unwrap();
+    assert_eq!(default, Launcher::Bubblewrap(path.into()));
+    assert_eq!(choice(&["--service-launch=bubblewrap"]).unwrap(), default);
+    assert!(choice(&["--service-launch"]).is_err());
+    assert!(choice(&["--service-launch=other"]).is_err());
+    assert!(choice(&["--service-launch=bubblewrap", "--service-launch=native"]).is_err());
+    let native = choice(&["--service-launch=native"]);
+    assert_eq!(
+        native.is_ok(),
+        cfg!(feature = "experimental-linux-services")
+    );
+    for launcher in [
+        default,
+        native.unwrap_or_else(|_| Launcher::Bubblewrap(path.into())),
+    ] {
+        let empty = ServiceProviders::prepare(
+            &[],
+            path,
+            &launcher,
+            || panic!("namespace"),
+            || panic!("endpoint"),
+        )
+        .unwrap();
+        assert!(empty.providers.is_empty());
+    }
+}
+
+#[cfg(feature = "experimental-linux-services")]
+#[path = "service_provider_native.rs"]
+mod native;
+
+#[cfg(feature = "experimental-linux-services")]
+#[path = "service_provider_joined.rs"]
+mod joined;
