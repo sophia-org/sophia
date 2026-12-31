@@ -52,6 +52,20 @@ Before writing a harness, driver or probe, read
   own evidence. Do not start a second ledger.
 - Agree on file ownership before editing beside another agent.
 
+## Branches and worktrees
+
+- Reuse the current checkout and branch when safe. Check `git status -sb`,
+  `git worktree list` and branch ownership before creating anything. Keep
+  related fixes, review revisions and test runs on the same branch.
+- Create a branch only when independent work needs its own history. For
+  read-only comparisons, prefer `git show` or `git diff`. If a test needs
+  a separate checkout, prefer a detached worktree.
+- Keep temporary worktrees, clones and build directories outside `~/dev`.
+  Use a private scratch directory such as `~/.local/state/sophia/`.
+- Clean up your own temporary worktrees once they are clean and their work
+  is preserved. Delete only your own fully merged scratch branches. Never
+  force removal or clean up another agent's work.
+
 ## Checks
 
 ```sh
