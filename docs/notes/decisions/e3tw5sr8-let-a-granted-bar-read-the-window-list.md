@@ -13,16 +13,25 @@ A bar that draws its own pixels cannot show which windows are open. A
 taskbar, a window list and the title of the focused window all need that.
 Source and contract references are to `d7aec6cc7`.
 
-**The list exists, for one role only.** The
-[descriptor profile](../../sophia-shell-descriptors.md) publishes a `Tabs`
-object: groups by output, each with a selected entry and a focused flag, and
-entries of 196 bytes with a slot, a generation, a trust level, an attention
-level, an optional label of at most 128 bytes and one action token. No raw
-application identity is disclosed, and the action token is scoped to its
-issuer and its recipient. Session assigns the `descriptor` role before
-negotiation. The profile selects a sole component for it, and it cannot be
-mixed with independently owned content components. On an ordinary content
-bar the descriptor bit is inert.
+**No feed lists the windows.** The
+[descriptor profile](../../sophia-shell-descriptors.md) has two nearby
+things, and neither is a window list.
+
+- `Tabs` holds the tab groups that the WM put in its projection. A window
+  the WM did not group is not in it, and a WM that sends no groups gives an
+  empty object. Groups also follow rules that a list must not: an output with
+  a fullscreen window has none, and a minimized member is refused. Its flow
+  runs from Session to the shell and back as a candidate that Engine draws.
+  Its owner holds one snapshot, one candidate and one activation for one
+  connection, so it cannot serve a second reader as it is.
+- The switcher asks for a candidate over every surface that policy manages
+  in the layout, with the broker's label, trust, attention and action token
+  for each. That is the set of windows a taskbar wants. It is built on
+  request for the descriptor role and is not published as an object.
+
+Both use one entry layout of 196 bytes. Session assigns the `descriptor`
+role before negotiation, to a sole component that cannot be mixed with
+content components. On an ordinary content bar the descriptor bit is inert.
 
 **What is disclosed is the broker's choice.** The
 [metadata broker](../../sophia-broker-files.md) holds a rule for each window:
@@ -53,13 +62,19 @@ component and can be revoked without ending the component's surfaces.
 In this stage it applies to the retained bar. A dock or an edge provider can
 receive the same grant once it has a content profile of its own.
 
-### 2. The existing object, unchanged
+### 2. A new read-only object from the switcher's source
 
-The bar reads the same `Tabs` object that the descriptor role reads, with
-the same rows, bounds and validation. No second window record is defined.
-It is an optional extension of a later shell revision, and the
+Session publishes a `Windows` object to a granted bar. Its rows come from
+the same source as the switcher's candidate: the policy-managed surfaces in
+the layout and the broker's entry for each. A row reuses the descriptor
+entry's fields and adds the output, a focused flag and a minimized flag. The
+slots, the recipient epoch and the labels are this bar's own. The object is
+read-only. The bar submits no candidate for it and holds no credit for it.
+
+It is an optional extension of a later shell revision. The
 [allocation ledger](../../../protocol/sophia-shell-allocations.md) assigns
-its bit. Limits states the grant.
+the bit, the object kind and the request below. Limits states the grant and
+the bounds, which are this object's own and not those of tab groups.
 
 ### 3. The narrower of two limits decides each label
 
@@ -73,25 +88,46 @@ its bit. Limits states the grant.
 | `title` | `ClassOnly` | The class |
 | `title` | `Full` | The broker's text |
 
-The third row follows the focused-label rule, which treats `Full` text as
-a possible title. An entry with an absent label is still listed, so the bar
-can draw a place for the window and the user can activate it. The bar
-therefore learns how many windows each output has. An absent label does not
-say why.
+This is the selection that the focused label already makes, and the same
+code decides it. The label carries no mark that says whether it is a class
+or a title, so Session reads the window's current rule beside it at each
+publication.
 
-### 4. One action
+The broker's files have no separate class under a `Full` rule. A bar granted
+`class` therefore shows no text for any window whose rule is `Full`. A user
+whose broker discloses titles gets an unlabelled bar unless the bar is
+granted `title`.
 
-An entry's token activates that window, as it does for the descriptor role.
-The WM decides what activation means. The bar cannot close, move or resize a
-window through this feed, and it learns no outcome beyond the existing
-disposition.
+A label that the shell text rule refuses is dropped, so that a window title
+can never end the bar's connection. An entry with an absent label is still
+listed, so the bar can draw a place for the window and the user can raise
+it. An absent label does not say why.
+
+**What a bar learns without any label.** How many windows each output has,
+which is focused and which are minimized, and the trust and attention level
+of each. The grant is what permits that, at `class` as at `title`.
+
+### 4. One request, tied to a click
+
+Today nothing lets a bar send an entry's token. The bar gets a new request,
+on the pattern of indicator activation. It names a row's token and the
+`event_id` of a fresh `Action` on one of the bar's own targets, so that a
+bar cannot raise a window without a click from the user. Session resolves
+the token with the broker and asks the WM to focus, as the switcher does.
+
+The WM decides what that means. The bar cannot close, move or resize a
+window, and it learns only whether the request was taken or was stale.
 
 ### 5. The focused window
 
-The group's selected entry and focused flag tell the bar which window has
-focus on each output. With the grant at `class` or `title`, that gives
-what t043 asks for, on the retained bar. This record proposes that t043 is
-met by it for revisions 19 and later, and stays as written for revision 10.
+The focused flag follows each output's committed focus and is not set for a
+window that cannot take input, as the focused label does today. With that,
+the object gives the retained bar what t043 asks for.
+
+Two rules of the existing focused label differ from this record and have to
+be settled in the contract: it defaults to class once granted, and it treats
+withdrawal as the end of the connection. This record proposes a default of
+`none` and revocation that leaves the surfaces alone.
 
 ### 6. Limits of this decision
 
@@ -108,8 +144,11 @@ met by it for revisions 19 and later, and stays as written for revision 10.
   and a second connection would still have to pass its data to the bar.
 - **Add titles to the indicators.** Rejected. The indicator contract excludes
   identity so that every status bar does not gain the right to read it.
-- **Define a new window record for bars.** Rejected. Two shapes for one fact
-  would drift, and the existing one already has redaction and scoped actions.
+- **Serve the bar the `Tabs` object.** Rejected after review. It lists the
+  WM's tab groups and not the windows, loses windows that are fullscreen or
+  minimized, and its owner serves one connection.
+- **A wholly new entry layout.** Rejected. The descriptor entry already has
+  redaction, trust, attention and a scoped token, and both SDKs decode it.
 - **Grant the class to every bar.** Rejected. Which applications are open is
   private, and a third-party bar should have to be told it may know.
 
@@ -120,13 +159,18 @@ profile says it may.
 
 **B. Whether titles can be granted at all.** Recommended: yes, as a setting
 the profile must name. A title can hold a document name, a site or a
-recipient. Without the option a taskbar shows only application classes.
+recipient. Without it a taskbar shows application classes at best, and no
+text at all for a window whose broker rule is `Full`.
 
 **C. Windows whose label is withheld.** Recommended: listed without a label.
 The other course hides them, and then a window can exist that the bar cannot
 show or raise.
 
-**D. t043.** Recommended: count it as met by this feed on the retained bar.
+**D. t043.** Recommended: count it as met by this object on the retained
+bar, once the focused flag is defined as above.
+
+**E. A click for every activation.** Recommended: yes. A bar may raise a
+window only in answer to a click on itself.
 
 ## Consequences
 
@@ -137,17 +181,24 @@ Tests required before this is complete:
 - a window whose rule changes from `Full` to `None` loses its label in the
   next object, and the bar keeps no newer text;
 - revocation while the bar shows a list, and no object after it;
-- an activation token from an older object, from another connection and
-  after revocation, each refused;
-- the selected entry and the focused flag follow a focus change;
-- the bounds: 2048 entries and 1024 groups;
+- a request with a token from an older object, from another connection,
+  after revocation and with no fresh click, each refused;
+- a fullscreen window, a minimized one and one in no tab group are listed;
+- a title that the text rule refuses is dropped and the connection stays;
+- the focused flag follows a focus change and is absent for a window that
+  cannot take input;
+- the object's own bounds;
 - a bar in each SDK draws a list and raises a window.
 
-Not determined: whether the `Tabs` owner in Session can serve a content
-role without change, which was read from the contracts and not from the
-source; how the snapshot is charged to a bar's budget; how often the object
-is republished while titles change; what an activation does under each WM;
-and where icons come from.
+Not determined: whether minimized windows and windows on other workspaces
+stay in the layout's layers, which decides whether any window is hidden and
+must be settled before the contract promises that none is; the object's
+bounds and how its snapshot is charged to a bar; how often it is
+republished while titles change; what focusing does under each WM; and
+where icons come from.
+
+Reviewed once against the source on 2026-12-31. The first draft proposed the
+`Tabs` object and was wrong about what it holds. Nothing was run.
 
 ## Connections
 
