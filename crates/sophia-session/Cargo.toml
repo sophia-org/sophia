@@ -86,6 +86,7 @@ sophia-9p-authority = { path = "../sophia-9p-authority" }
 sophia-backend-live = { path = "../sophia-backend-live", optional = true, default-features = false }
 sophia-broker = { path = "../sophia-broker" }
 sophia-config = { path = "../sophia-config" }
+sophia-conformance = { path = "../sophia-conformance", optional = true }
 sophia-engine = { path = "../sophia-engine" }
 sophia-input-authority = { path = "../sophia-input-authority" }
 sophia-factotum-pam = { path = "../sophia-factotum-pam" }
@@ -138,7 +139,7 @@ native-pixel-pull = ["experimental-resident-transfer", "experimental-native-fram
 assistant-login = ["native-session"]
 remote-login = ["native-session", "dep:zeroize"]
 assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]
-operator-trial = ["assistant-signer", "sophia-backend-live/test-support"]
+operator-trial = ["assistant-signer", "dep:sophia-conformance", "sophia-backend-live/test-support"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport", "sophia-launch-authentication?/portal-transport"]
 observer-transport = ["sophia-runtime/observer-transport", "sophia-launch-authentication?/observer-transport"]
 panel-control-ring = ["sophia-runtime/panel-control-ring"]
@@ -181,6 +182,10 @@ sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/so
 name = "sophia-desktop-peer"
 path = "examples/desktop_peer.rs"
 required-features = ["operator-trial"]
+
+[[example]]
+name = "sophia-test-namespace"
+path = "examples/test_namespace.rs"
 
 [[test]]
 name = "indicator_projection_allocations"

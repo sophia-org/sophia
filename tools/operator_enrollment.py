@@ -122,8 +122,8 @@ class Client:
     @property
     def binds(self):
         """In place of the launcher's empty /custody."""
-        return ["--bind", str(self.path), "/custody",
-                "--ro-bind", str(self.path / "keys"), "/custody/keys"]
+        return ["--rw", str(self.path), "/custody",
+                "--ro", str(self.path / "keys"), "/custody/keys"]
 
     def read_state(self, console):
         """The launcher's first record, before any review."""
@@ -170,16 +170,16 @@ def client(root, name):
 def _run(trial, custody, *verb):
     """One launcher verb in a private namespace that sees only this client."""
     trial = Path(trial).resolve(strict=True)
+    store = ["--ro", "/nix/store", "/nix/store"] if os.path.isdir("/nix/store") else []
     ours, child = socket.socketpair()
     with ours, child:
         return subprocess.run(
-            ["timeout", "-k", "3s", "20s", "bwrap", "--die-with-parent", "--unshare-user", "--unshare-all",
-             "--uid", "0", "--gid", "0", "--ro-bind", "/usr", "/usr", "--ro-bind-try", "/nix/store", "/nix/store",
-             "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
+            ["/usr/bin/timeout", "-k", "3s", "20s", trial, "namespace", "--tmpfs", "/", "--ro", "/usr", "/usr", *store,
+             "--ro", "/etc/ld.so.cache", "/etc/ld.so.cache",
              "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/bin",
-             "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--bind", custody, "/custody",
-             "--ro-bind", trial, "/build/trial", "--chdir", "/tmp", "--clearenv", "/build/trial", *verb],
-            stdin=child, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+             "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--rw", custody, "/custody",
+             "--ro", trial, "/build/trial", "--map-root", "--chdir", "/tmp", "--", "/build/trial", *verb],
+            env={}, stdin=child, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
 
 
 def enroll(root, name, trial, days):

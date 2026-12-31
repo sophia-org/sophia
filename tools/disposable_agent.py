@@ -147,20 +147,19 @@ class Request:
             require(0 < len(self.intent) <= 4096)
             self.expected = hashlib.sha256(self.intent).hexdigest()
 
-    def configure(self, cmd, probe):
+    def configure(self, cmd, env, probe):
         path = probe / "intent"
         path.write_bytes(self.intent)
         pos = cmd.index("--chdir")
-        cmd[pos:pos] = ["--ro-bind", path, "/build/intent"]
-        pos = cmd.index("/bin/bash")
+        cmd[pos:pos] = ["--ro", path, "/build/intent"]
         capture = "capture" in self.allowed if self.preview else bool(self.followup)
-        cmd[pos:pos] = ["--setenv", "SOPHIA_BRIDGE", "input" if self.preview else self.mode,
-                        "--setenv", "BRIDGE_INSPECT", "1" if self.preview else "",
-                        "--setenv", "BRIDGE_GRANTS", str(self.grants),
-                        "--setenv", "BRIDGE_COUNT", str(self.count) if self.count else "",
-                        "--setenv", "BRIDGE_EXPECT", "" if self.application else self.expected,
-                        "--setenv", "BRIDGE_CAPTURE", "1" if capture else "",
-                        "--setenv", "BRIDGE_APPLICATION", "1" if self.application else ""]
+        env.update(SOPHIA_BRIDGE="input" if self.preview else self.mode,
+                   BRIDGE_INSPECT="1" if self.preview else "",
+                   BRIDGE_GRANTS=str(self.grants),
+                   BRIDGE_COUNT=str(self.count) if self.count else "",
+                   BRIDGE_EXPECT="" if self.application else self.expected,
+                   BRIDGE_CAPTURE="1" if capture else "",
+                   BRIDGE_APPLICATION="1" if self.application else "")
 
     def launched(self, wire):
         key = read_exact(wire, 32)

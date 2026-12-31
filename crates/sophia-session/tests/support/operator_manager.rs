@@ -59,26 +59,16 @@ fn login_parent() {
     }
     let name = module_path!().split_once("::").unwrap().1;
     let parent = name.strip_suffix("::manager").unwrap();
-    let seat = checkpoint_command_with_mounts(
-        &format!("{parent}::registered_session"),
-        &[
-            "--setenv",
-            "TEST_MANAGER_LOSS",
-            "1",
-            "--setenv",
-            "TEST_SKIP_ENROLLMENT",
-            &std::env::var("TEST_SKIP_ENROLLMENT").unwrap(),
-            "--setenv",
-            "TEST_BUTTON",
-            &std::env::var("TEST_BUTTON").unwrap(),
-            "--setenv",
-            "TEST_ACTION",
-            &std::env::var("TEST_ACTION").unwrap(),
-            "--setenv",
-            "TEST_FOCUS",
-            &std::env::var("TEST_FOCUS").unwrap(),
-        ],
-    );
+    let mut seat = checkpoint_command(&format!("{parent}::registered_session"));
+    seat.env("TEST_MANAGER_LOSS", "1");
+    for name in [
+        "TEST_SKIP_ENROLLMENT",
+        "TEST_BUTTON",
+        "TEST_ACTION",
+        "TEST_FOCUS",
+    ] {
+        seat.env(name, std::env::var(name).unwrap());
+    }
     AssistantLogin::with_test_seat(io::stdin().as_fd().try_clone_to_owned().unwrap(), seat)
         .unwrap();
 }

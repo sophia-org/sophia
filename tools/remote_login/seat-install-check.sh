@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Exercise the installer as namespace root on private directories. No host change.
+# SOPHIA_XTASK names a built xtask, by absolute path.
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 if [[ ${1:-} != --private ]]; then
-    exec bwrap --die-with-parent --unshare-all --uid 0 --gid 0 --ro-bind / / --proc /proc --dev /dev \
-        --tmpfs /tmp --ro-bind "$here" "$here" --tmpfs /opt --tmpfs /etc/sv --tmpfs "$(realpath /var/service)" \
-        -- bash "$here/seat-install-check.sh" --private
+    exec "${SOPHIA_XTASK:?name a built xtask}" namespace --ro / / --proc /proc --dev /dev \
+        --tmpfs /tmp --ro "$here" "$here" --tmpfs /opt --tmpfs /etc/sv --tmpfs "$(realpath /var/service)" \
+        --map-root --chdir / -- bash "$here/seat-install-check.sh" --private
 fi
 run() { /usr/bin/python3 -IS "$here/seat-install.py" "$@"; }
 refuse() { if run "$@" >/dev/null 2>&1; then echo "accepted: $*" >&2; exit 1; fi; }

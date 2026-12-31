@@ -509,9 +509,11 @@ fn clippy(repo: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn command(repo: &Path, program: &str, arguments: &[&str]) -> Result<(), String> {
+    let xtask = std::env::current_exe().map_err(|error| error.to_string())?;
     let status = Command::new(program)
         .current_dir(repo)
         .args(arguments)
+        .env("SOPHIA_XTASK", xtask)
         .status()
         .map_err(|error| format!("could not run {program}: {error}"))?;
     if status.success() {

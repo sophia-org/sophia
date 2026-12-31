@@ -113,7 +113,8 @@ impl Namespace {
 
 /// Re-execute a trusted test driver as namespace init. The driver still
 /// has to construct its filesystem and drop its last namespace capabilities
-/// before running any workload: SYS_ADMIN, and SETFCAP when it is UID 0. Never use this for desktop roles.
+/// before running any workload: SYS_ADMIN, and SETFCAP when it is UID 0.
+/// Never use this for desktop roles.
 pub fn isolate(command: &mut Command) -> io::Result<()> {
     if command.get_program() != std::env::current_exe()?.as_os_str() {
         return Err(io::ErrorKind::InvalidInput.into());

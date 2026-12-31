@@ -7,9 +7,11 @@ cd "$(dirname "$0")/../.."
 test "$(id -u)" -ne 0
 if [[ $# == 0 || ( $# == 1 && $1 =~ ^--(vt|seat|heads)$ ) ]]; then
     unset DISPLAY WAYLAND_DISPLAY SSH_AUTH_SOCK XAUTHORITY DBUS_SESSION_BUS_ADDRESS
-    exec timeout -k 5s 900s bwrap --die-with-parent --unshare-all --ro-bind / / \
-        --proc /proc --dev /dev --dev-bind /dev/kvm /dev/kvm --tmpfs /tmp --tmpfs /run \
-        --bind "$CARGO_TARGET_DIR" "$CARGO_TARGET_DIR" --chdir "$PWD" \
+    cargo build --offline --locked -p xtask
+    target=$(realpath "$CARGO_TARGET_DIR")
+    exec timeout -k 5s 900s "$target/debug/xtask" namespace --ro / / \
+        --proc /proc --dev /dev --rw /dev/kvm /dev/kvm --tmpfs /tmp --tmpfs /run \
+        --rw "$target" "$target" --chdir "$(pwd -P)" \
         -- bash tools/remote_login/check.sh --private "$@"
 fi
 [[ $1 == --private && ( $# == 1 || ( $# == 2 && $2 =~ ^--(vt|seat|heads)$ ) ) ]]
@@ -58,7 +60,7 @@ if [[ ${2:-} == --vt ]]; then
         /usr/share/polkit-1/actions/org.freedesktop.login1.policy
     mkdir -p "$q"/{etc,usr/share,usr/local/share}/polkit-1/rules.d
 fi
-"$dracut_install" -D "$q" -l -a /usr/bin/{ssh-keygen,unix_chkpwd,chvt,python3,dbus-uuidgen,chown,bwrap} \
+"$dracut_install" -D "$q" -l -a /usr/bin/{ssh-keygen,unix_chkpwd,chvt,python3,dbus-uuidgen,chown} \
     /etc/ld.so.cache \
     /usr/libexec/elogind/elogind /usr/lib/security/{pam_elogind,pam_unix}.so \
     /usr/lib/{libseat.so.1,libpam_misc.so.0} /usr/share/dbus-1/system{.d/org.freedesktop.login1.conf,.conf}

@@ -909,33 +909,13 @@ pub fn run_operator_trial() -> TrialResult {
 }
 
 fn session_command() -> std::process::Command {
-    let mut command = std::process::Command::new("/usr/bin/bwrap");
-    command.args([
-        "--die-with-parent",
-        "--unshare-user",
-        "--unshare-all",
-        "--uid",
-        "0",
-        "--gid",
-        "0",
-        "--cap-add",
-        "CAP_SETFCAP",
-        "--ro-bind",
-        "/",
-        "/",
-        "--proc",
-        "/proc",
-        "--dev",
-        "/dev",
-        "--tmpfs",
-        "/tmp",
-        "--tmpfs",
-        "/custody",
-        "--chdir",
-        "/tmp",
-        "/build/trial",
-        "session",
-    ]);
+    // This program is also the namespace command, see its main function.
+    let mut command = std::process::Command::new("/build/trial");
+    command
+        .args(["namespace", "--ro", "/", "/", "--proc", "/proc"])
+        .args(["--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/custody"])
+        .args(["--map-root", "--chdir", "/tmp", "--", "/build/trial"])
+        .arg("session");
     command
 }
 

@@ -22,17 +22,12 @@ fn registered_executables() {
 
 fn run_launcher(launcher: &str) {
     let module = module_path!().split_once("::").unwrap().1;
-    let mut sandbox = Command::new("/usr/bin/timeout");
     let focus = matches!(
         launcher,
         "manager::focus_manager" | "manager::withdrawal_manager" | "manager::takeover_manager"
     );
     // Three reviews of the focus agent run out, at 30 seconds each.
     let limit = if focus { "180s" } else { "55s" };
-    sandbox.args([limit, "/usr/bin/bwrap"]);
-    if launcher.starts_with("manager::") {
-        sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);
-    }
     let requester = match launcher {
         "manager::action_manager" => "SOPHIA_ASSISTANT_ACTION_PEER",
         "manager::takeover_manager" => "SOPHIA_ASSISTANT_TAKEOVER_PEER",
@@ -40,65 +35,43 @@ fn run_launcher(launcher: &str) {
         _ if focus => "SOPHIA_ASSISTANT_FOCUS_PEER",
         _ => "SOPHIA_ASSISTANT_REQUESTER_PEER",
     };
-    let result = sandbox
-        .args([
-            "--cap-add",
-            "CAP_SETFCAP",
-            "--die-with-parent",
-            "--unshare-all",
-            "--uid",
-            "0",
-            "--gid",
-            "0",
-            "--clearenv",
-            "--perms",
-            "0755",
-            "--tmpfs",
-            "/",
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/bin",
-            "/bin",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--symlink",
-            "usr/lib",
-            "/lib64",
-            "--ro-bind",
-            "/etc/ld.so.cache",
-            "/etc/ld.so.cache",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--perms",
-            "0700",
-            "--tmpfs",
-            "/tmp",
-            "--chdir",
-            "/tmp",
-            "--ro-bind",
-            &std::env::var("SOPHIA_ASSISTANT_SIGNER_PEER").unwrap(),
+    let mut sandbox = namespace(limit);
+    // Nested tests start the same runner from inside this root.
+    let runner = sandbox.get_args().nth(1).unwrap().to_owned();
+    sandbox
+        .args(["--tmpfs", "/", "--ro", "/usr", "/usr"])
+        .args(["--symlink", "usr/bin", "/bin"])
+        .args(["--symlink", "usr/lib", "/lib"])
+        .args(["--symlink", "usr/lib", "/lib64"])
+        .args(["--ro", "/etc/ld.so.cache", "/etc/ld.so.cache"])
+        .args(["--proc", "/proc", "--dev", "/dev"])
+        .args(["--tmpfs", "/tmp", "--chdir", "/tmp", "--map-root"]);
+    if launcher.starts_with("manager::") {
+        sandbox.arg("--allow-mount");
+    }
+    for (program, target) in [
+        (runner, "/namespace"),
+        (std::env::current_exe().unwrap().into(), "/test"),
+        (
+            std::env::var_os("SOPHIA_ASSISTANT_SIGNER_PEER").unwrap(),
             isolated::BINARY,
-            "--ro-bind",
-            &std::env::var(requester).unwrap(),
-            PROGRAM,
-            "--setenv",
-            "TEST_SIGNER",
-            "1",
-            "--ro-bind",
-        ])
-        .arg(std::env::current_exe().unwrap())
+        ),
+        (std::env::var_os(requester).unwrap(), PROGRAM),
+    ] {
+        sandbox.arg("--ro").arg(program).arg(target);
+    }
+    let result = sandbox
+        .env("SOPHIA_XTASK", "/namespace")
+        .env("TEST_SIGNER", "1")
         .args([
-            "/test",
-            "/test",
-            "--ignored",
-            &format!("{module}::{launcher}"),
-            "--nocapture",
+            "--",
+            "/bin/sh",
+            "-c",
+            "chmod 0700 /tmp && exec \"$@\"",
+            "sh",
         ])
+        .args(["/test", "--ignored", &format!("{module}::{launcher}")])
+        .arg("--nocapture")
         .output()
         .unwrap();
     assert!(
