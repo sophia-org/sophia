@@ -24,7 +24,7 @@ mod panel;
 #[cfg(all(test, t461_pull))]
 pub(crate) use panel::tests::progress::peers::draw_during_window_stall;
 #[cfg(all(
-    test,
+    any(test, feature = "experimental-linux-shell"),
     feature = "native-pixel-pull",
     target_os = "linux",
     target_arch = "x86_64"
@@ -101,7 +101,7 @@ impl std::error::Error for ComponentConnectionError {}
 
 struct Connection {
     #[cfg(all(
-        test,
+        any(test, feature = "experimental-linux-shell"),
         feature = "native-pixel-pull",
         target_os = "linux",
         target_arch = "x86_64"
@@ -369,7 +369,7 @@ impl ShellComponentConnections {
         self.connections_have_dock |= role == ShellComponentRole::Dock;
         self.connections.push(Connection {
             #[cfg(all(
-                test,
+                any(test, feature = "experimental-linux-shell"),
                 feature = "native-pixel-pull",
                 target_os = "linux",
                 target_arch = "x86_64"
@@ -829,7 +829,7 @@ impl ShellComponentConnections {
         }
         let result = connection.transport.disconnect(&mut self.epochs);
         #[cfg(all(
-            test,
+            any(test, feature = "experimental-linux-shell"),
             feature = "native-pixel-pull",
             target_os = "linux",
             target_arch = "x86_64"

@@ -531,3 +531,19 @@ fn a_pin_does_not_preserve_permission_to_a_now_shared_input() {
         request.inputs.check_before_spawn().unwrap();
     }
 }
+
+#[cfg(feature = "experimental-linux-shell")]
+#[test]
+fn direct_start_requires_placement_before_reserving_or_starting_a_component() {
+    let mut pair = Pair::new();
+    let err = pair
+        .owner
+        .start_linux_shell(1, &plan(menu()), GRANTED)
+        .unwrap_err();
+    assert!(err.contains("protected pixel placement"), "{err}");
+    assert!(pair.owner.attempt(1).is_none());
+}
+
+#[cfg(feature = "experimental-linux-shell")]
+#[path = "linux_shell_guest.rs"]
+mod guest;

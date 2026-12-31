@@ -13,9 +13,9 @@ type LaunchResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 const WORK_STATS_ENV: &str = "SOPHIA_SHELL_WORK_STATS";
 
-// Private request comparison only. No Linux shell backend is selectable yet.
+// Pins apply only to the direct pull producer and its request comparisons.
 #[cfg(all(
-    test,
+    any(test, feature = "experimental-linux-shell"),
     feature = "native-pixel-pull",
     target_os = "linux",
     target_arch = "x86_64"

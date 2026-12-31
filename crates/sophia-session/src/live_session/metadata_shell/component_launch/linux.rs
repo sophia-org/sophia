@@ -1,5 +1,4 @@
-//! Private Linux request comparison. This is a projection of a reserved
-//! Session attempt. It cannot launch a process or take a channel.
+//! Project one reserved Linux attempt before taking any launch channel.
 use super::super::component_session::component_launch_identity;
 use super::{ComponentConnectionKey, LaunchResult, Path, ShellComponentLaunch, ShellComponentRole};
 use crate::shell_component_processes::ShellComponentProcesses;

@@ -85,11 +85,16 @@ static void empty(const char *path)
 int main(int argc, char **argv)
 {
     if (getpid() != 1) return 2;
+#ifdef SOPHIA_DIRECT_SHELL_TEST
+    (void)argc;
+    (void)argv;
+#else
     /* Bubblewrap needs a pivotable root. Keep PID 1 across the bind. */
     if (argc != 2 || strcmp(argv[1], "mounted")) {
         execl("/reroot", "/reroot", "/newroot", "/init", "mounted", NULL);
         CHECK(0);
     }
+#endif
     CHECK(mount("proc", "/proc", "proc", 0, NULL) == 0);
     FILE *file = fopen("/proc/cmdline", "r");
     char cmd[256];
@@ -129,10 +134,17 @@ int main(int argc, char **argv)
         CHECK(freopen("/dev/null", "r", stdin) != NULL);
         dprintf(1, "launcher guest=%s uid=%d lock=%lu\n", host.release, getuid(),
                 (unsigned long)lock.rlim_cur);
+#ifdef SOPHIA_DIRECT_SHELL_TEST
+        execl("/owner", "/owner", "--exact",
+              "shell_component_processes::authentication::tests::linux_shell_request::guest::"
+              "direct_launcher_logs_out_then_a_fault_kills_its_replacement",
+              "--ignored", "--nocapture", "--test-threads=1", NULL);
+#else
         execl("/owner", "/owner", "--exact",
               "live_session::metadata_shell::content::native_service::native_launcher_guest::"
               "guest_bemenu_opens_draws_and_exits",
               "--ignored", "--nocapture", "--test-threads=1", NULL);
+#endif
         CHECK(0);
     }
     /* Reap orphans as well. An unreaped one would keep its leaf occupied. */

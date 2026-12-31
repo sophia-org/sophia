@@ -135,7 +135,7 @@ impl Trial {
 impl ShellComponentConnections {
     /// A reserved endpoint belongs to one component, including across retries.
     #[cfg(all(
-        test,
+        any(test, feature = "experimental-linux-shell"),
         feature = "native-pixel-pull",
         target_os = "linux",
         target_arch = "x86_64"
@@ -180,7 +180,7 @@ impl ShellComponentConnections {
         // Record only the byte-only listener. The ordinary shell listener
         // stays open for a future attempt and must never enter this request.
         #[cfg(all(
-            test,
+            any(test, feature = "experimental-linux-shell"),
             feature = "native-pixel-pull",
             target_os = "linux",
             target_arch = "x86_64"
@@ -315,7 +315,7 @@ impl ShellComponentConnections {
         }
         self.connections[slot].transport.cancel_panel_listener();
         #[cfg(all(
-            test,
+            any(test, feature = "experimental-linux-shell"),
             feature = "native-pixel-pull",
             target_os = "linux",
             target_arch = "x86_64"

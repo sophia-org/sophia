@@ -30,7 +30,7 @@ pub(super) struct ComponentAuthentication {
 /// A component's second endpoint. Losing it never ends the component.
 struct ServiceReader {
     #[cfg(all(
-        test,
+        any(test, feature = "experimental-linux-shell"),
         feature = "native-pixel-pull",
         target_os = "linux",
         target_arch = "x86_64"
@@ -147,7 +147,7 @@ impl ShellComponentProcesses {
     /// Look up the reader on this attempt's own authentication record. A reader
     /// never becomes another inherited launch companion.
     #[cfg(all(
-        test,
+        any(test, feature = "experimental-linux-shell"),
         feature = "native-pixel-pull",
         target_os = "linux",
         target_arch = "x86_64"
@@ -284,7 +284,7 @@ impl ShellComponentProcesses {
         .map_err(|e| e.to_string())?;
         auth.services = Some(ServiceReader {
             #[cfg(all(
-                test,
+                any(test, feature = "experimental-linux-shell"),
                 feature = "native-pixel-pull",
                 target_os = "linux",
                 target_arch = "x86_64"
