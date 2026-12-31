@@ -99,9 +99,15 @@
                     && !joins_held_press
                     && !holds_lease
                     && pointer_focus_handoff.is_some();
+                // The matching up is part of a sequence already admitted by
+                // content. A focus change cannot drop it and strand a drag.
+                let content_release = matches!(kind,
+                    sophia_protocol::InputEventKind::PointerButton { button, pressed: false }
+                        if content_captures.as_deref().is_some_and(|state|
+                            state.owes_content_release(event.seat, event.device, button)));
                 if routing_mode == PhysicalInputRoutingMode::CursorOnly
                     || routing_mode == PhysicalInputRoutingMode::ControlPlaneOnly
-                        && !(joins_held_press || press_in_gap || released && holds_lease)
+                        && !(joins_held_press || press_in_gap || released && holds_lease || content_release)
                 {
                     if let Some(handoff) = pointer_focus_handoff.as_deref_mut() {
                         handoff.withdraw_press(&event);
@@ -215,6 +221,18 @@
                     event.seat, application_route_leases.as_deref(),
                     pointer_focus_handoff.as_deref(), floating_gesture.as_deref(),
                 );
+                // A visible launcher without a focus lease takes no commands.
+                // Preserve the release debt even if it closes before button up.
+                #[cfg(feature = "experimental-target-pointer")]
+                if native_focus.is_none() && !application_owned
+                    && bar_input.as_ref().is_some_and(|bar| bar.launcher_presented())
+                    && let Some(state) = content_captures.as_deref_mut()
+                {
+                    state.consume_covered_pointer(event.seat, event.device, kind);
+                    report.chrome_events_consumed = report.chrome_events_consumed.saturating_add(1);
+                    discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind);
+                    continue;
+                }
                 if let Some(policy) = policy_presentation.as_mut()
                     && (native_focus.is_some()
                         || sophia_engine::content_binding_at_point(content_binding, event.global_position).is_some()
@@ -334,6 +352,8 @@
                     && let Some(state) = content_captures.as_deref_mut()
                     && (!launcher_wheel || state.holds_motion(event.seat, event.device))
                 {
+                    #[cfg(feature = "experimental-target-pointer")]
+                    let quarantined = state.quarantines_motion(event.device);
                     let input = sophia_engine::resolve_content_pointer_input(
                         state,
                         event.seat,
@@ -346,7 +366,9 @@
                     );
                     #[cfg(feature = "experimental-target-pointer")]
                     let handled = if let Some(bar) = &mut bar_input {
-                        bar.deliver(state, event.seat, &input, 5)?
+                        // This packet may start quarantine or settle its last button.
+                        let reason = if quarantined || state.quarantines_motion(event.device) { 6 } else { 5 };
+                        bar.deliver(state, event.seat, &input, reason)?
                     } else { false };
                     #[cfg(not(feature = "experimental-target-pointer"))]
                     let handled = false;

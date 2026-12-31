@@ -17,7 +17,9 @@ fn a_focused_launcher_keeps_its_row_press_across_a_bar_refresh() {
     let mut launcher = LauncherCapture::default();
     let mut captures = ContentCaptureState::default();
     let seat = SeatId::from_raw(1);
-    let click = |state: &mut ContentCaptureState, pressed| {
+    let click = |state: &mut ContentCaptureState,
+                 scene: &sophia_backend_live::LivePresentedInputProjection,
+                 pressed| {
         resolve_content_pointer_input(
             state,
             seat,
@@ -46,7 +48,7 @@ fn a_focused_launcher_keeps_its_row_press_across_a_bar_refresh() {
         focus_lease: 6,
     };
     launcher.present_native(Some(binding));
-    assert_eq!(click(&mut captures, true), Disposition::Captured);
+    assert_eq!(click(&mut captures, &scene, true), Disposition::Captured);
     let empty_turn = |captures: &mut ContentCaptureState, launcher: &LauncherCapture| {
         PointerTurn {
             launcher,
@@ -57,17 +59,44 @@ fn a_focused_launcher_keeps_its_row_press_across_a_bar_refresh() {
     };
     empty_turn(&mut captures, &launcher);
     assert_eq!(
-        click(&mut captures, false),
+        click(&mut captures, &scene, false),
         Disposition::Activated(row.clone())
     );
 
+    // The launcher redraws the same row while the button is down. Its
+    // first picture's identity is stale, but the row still has authority.
+    assert_eq!(click(&mut captures, &scene, true), Disposition::Captured);
+    let mut paint = scene.clone();
+    let mut current = binding;
+    current.candidate_generation += 1;
+    current.presentation_epoch += 1;
+    current.focus_lease += 1;
+    paint.epoch = current.presentation_epoch;
+    let next = &mut paint.content[0];
+    next.candidate_generation = current.candidate_generation;
+    next.presentation_epoch = current.presentation_epoch;
+    next.targets[0].candidate_generation = current.candidate_generation;
+    next.targets[0].presentation_epoch = current.presentation_epoch;
+    sophia_engine::reconcile_content_continuity(Some(&scene.content[0]), next);
+    launcher.present_native(Some(current));
+    PointerTurn {
+        launcher: &launcher,
+        application: false,
+        modal: false,
+    }
+    .resolve(&mut captures, seat, Some(AT), Some(&paint), None);
+    assert_eq!(
+        click(&mut captures, &paint, false),
+        Disposition::Activated(paint.content[0].targets[0].clone())
+    );
+
     // An unrelated press cannot follow the launcher to a different grant.
-    assert_eq!(click(&mut captures, true), Disposition::Captured);
+    assert_eq!(click(&mut captures, &scene, true), Disposition::Captured);
     let mut replacement = binding;
     replacement.grant.connection_epoch += 1;
     launcher.present_native(Some(replacement));
     assert_eq!(empty_turn(&mut captures, &launcher).unwrap().1, 4);
-    assert_eq!(click(&mut captures, false), Disposition::Consumed);
+    assert_eq!(click(&mut captures, &scene, false), Disposition::Consumed);
 }
 
 #[test]
@@ -212,4 +241,112 @@ fn a_cursor_only_motion_after_unplug_restores_the_pointer_for_refresh() {
     packet.device = DeviceId::from_raw(2);
     place(&mut captures, &mut packet);
     assert!(refresh(&mut captures).is_some());
+}
+
+#[test]
+fn a_release_during_focus_handoff_finishes_the_drag_but_never_activates_it() {
+    let (heads, rects) = stacked_outputs();
+    let mut scene = presented_bar(heads[0], rects[0]);
+    let policy = &mut scene.content[0].targets[0].pointer;
+    policy.press = true;
+    policy.drag_x = true;
+    policy.drag_axis_steps = 256;
+    let mut captures = ContentCaptureState::default();
+    let seat = SeatId::from_raw(1);
+    let mut pointer = SessionPointerPlacement::default();
+    pointer.set_output_bounds(rects.to_vec());
+    let mut turn = |captures: &mut ContentCaptureState, pressed, mode| {
+        let input = event(
+            if pressed { 1 } else { 2 },
+            InputEventKind::PointerButton {
+                button: 272,
+                pressed,
+            },
+            AT.x,
+        );
+        let (report, delivered, releases) = route_presented_outputs(
+            vec![input],
+            &mut ApplicationRouteLeaseState::default(),
+            &mut pointer,
+            &PersistentLiveLayout::default(),
+            (&heads, std::slice::from_ref(&scene)),
+            mode,
+            Some(captures),
+        );
+        assert!(delivered.is_empty());
+        assert_eq!(releases, 0);
+        assert!(report.content_activations.is_empty());
+        report
+    };
+    assert_eq!(
+        turn(&mut captures, true, PhysicalInputRoutingMode::Full).chrome_captures_started,
+        1
+    );
+    assert!(captures.captured_content_target(seat).is_some());
+    let release = turn(
+        &mut captures,
+        false,
+        PhysicalInputRoutingMode::ControlPlaneOnly,
+    );
+    assert!(captures.captured_content_target(seat).is_none());
+    assert_eq!(release.chrome_events_consumed, 1);
+}
+
+#[test]
+fn a_presented_launcher_without_focus_still_covers_the_bar() {
+    use crate::live_session::component_service::pointer::launcher_presented;
+    let (heads, rects) = stacked_outputs();
+    let mut scene = presented_bar(heads[0], rects[0]);
+    scene.content[0].targets[0].pointer.hover = true;
+    let mut menu = presented_bar(heads[1], rects[1]);
+    menu.content[0].grant.connection_epoch += 1;
+    let grant = Some(menu.content[0].grant);
+    let mut launcher = LauncherCapture::default();
+    launcher.wait_for_native_focus(true);
+    let seat = SeatId::from_raw(1);
+    let device = DeviceId::from_raw(1);
+    let mut captures = ContentCaptureState::default();
+    let mut projections = vec![scene];
+    let turn = |captures: &mut ContentCaptureState,
+                scenes: &[sophia_backend_live::LivePresentedInputProjection]| {
+        PointerTurn {
+            launcher: &launcher,
+            application: false,
+            modal: launcher_presented(grant, scenes),
+        }
+        .resolve(captures, seat, Some(AT), scenes.first(), None)
+        .unwrap()
+    };
+    assert!(!launcher.active());
+    assert!(turn(&mut captures, &projections).0.hover.over.is_some());
+    projections.push(menu);
+    let (end, reason) = turn(&mut captures, &projections);
+    assert_eq!(reason, 3);
+    assert!(end.hover.clear.is_some());
+    assert!(turn(&mut captures, &projections).0.hover.over.is_none());
+    captures.consume_covered_pointer(
+        seat,
+        device,
+        InputEventKind::PointerButton {
+            button: 272,
+            pressed: true,
+        },
+    );
+    projections.pop();
+    turn(&mut captures, &projections);
+    let up = resolve_content_pointer_input(
+        &mut captures,
+        seat,
+        device,
+        InputEventKind::PointerButton {
+            button: 272,
+            pressed: false,
+        },
+        Some(AT),
+        &projections[0].content,
+        None,
+        false,
+    );
+    assert_eq!(up.disposition, Disposition::Consumed);
+    assert!(up.event.is_none());
 }

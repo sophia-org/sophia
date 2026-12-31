@@ -30,7 +30,8 @@ macro_rules! drain_physical_input {
                 launcher: &launcher_capture,
                 application: application_pointer_owned(seat, Some(&application_route_leases),
                     Some(&pointer_focus_handoff), Some(&floating_pointer_gesture)),
-                modal: reference_capture.active() || descriptor_captures.capture(seat).is_some()
+                modal: (!launcher_capture.active() && bar.launcher_presented())
+                    || reference_capture.active() || descriptor_captures.capture(seat).is_some()
                     || chrome_captures.capture(seat).is_some(),
             };
             bar.refresh(&mut content_captures, seat, &pointer, &outputs, turn)?;

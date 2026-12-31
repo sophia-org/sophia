@@ -46,15 +46,14 @@ impl PointerTurn<'_> {
         elsewhere: Option<&sophia_engine::PresentedContentBinding>,
     ) -> Option<(ContentPointerInput, u16)> {
         // Native launcher rows and the bar share the seat's capture state.
-        // Only the exact focused row may keep its press during a bar turn.
+        // A repaint replaces the picture and its focus lease. Engine checks
+        // row continuity on release, using the current picture's identity.
         if self.launcher.active() {
             if let Some(focus) = self.launcher.native_binding()
                 && let Some(t) = captures.captured_content_target(seat)
                 && t.grant == focus.grant
                 && t.output == focus.output
                 && t.allocation == focus.allocation
-                && t.candidate_generation == focus.candidate_generation
-                && t.presentation_epoch == focus.presentation_epoch
                 && t.interaction_generation == focus.interaction_generation
                 && !self.application
                 && !self.modal
@@ -87,6 +86,21 @@ pub(in crate::live_session) struct BarInput<'a> {
     components: &'a mut ShellComponentSession,
     runtime: &'a LiveProductionVisualRuntime,
     key: ComponentConnectionKey,
+    launcher_presented: bool,
+}
+
+// Focus can arrive after the launcher's picture, or lapse during a repaint.
+// Use only the retired projection, never a prepared picture or opening request.
+pub(in crate::live_session) fn launcher_presented(
+    grant: Option<sophia_protocol::ContentGrant>,
+    scenes: &[LivePresentedInputProjection],
+) -> bool {
+    grant.is_some_and(|grant| {
+        scenes
+            .iter()
+            .flat_map(|s| &s.content)
+            .any(|b| b.grant == grant)
+    })
 }
 
 impl<'a> BarInput<'a> {
@@ -97,10 +111,11 @@ impl<'a> BarInput<'a> {
         let Some((components, runtime)) = components.zip(runtime) else {
             return Ok(None);
         };
-        let Some((key, _)) = components
-            .connected_roles()
-            .into_iter()
+        let roles = components.connected_roles();
+        let Some((key, _)) = roles
+            .iter()
             .flatten()
+            .copied()
             .find(|(_, role)| *role == sophia_config::ShellComponentRole::Bar)
         else {
             return Ok(None);
@@ -108,11 +123,19 @@ impl<'a> BarInput<'a> {
         if !components.with_service(key, |_, t| t.pointer_negotiated())? {
             return Ok(None);
         }
+        let launcher = roles.iter().flatten().find_map(|(key, role)| {
+            (*role == sophia_config::ShellComponentRole::ApplicationLauncher).then_some(key.grant)
+        });
         Ok(Some(Self {
             components,
             runtime,
             key,
+            launcher_presented: launcher_presented(launcher, runtime.input_projections()),
         }))
+    }
+
+    pub(in crate::live_session) fn launcher_presented(&self) -> bool {
+        self.launcher_presented
     }
 
     /// True means the disposition's activation was already handled here,

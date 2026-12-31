@@ -59,8 +59,8 @@ fn route_on_two_outputs(
         state,
         pointer,
         &layout,
-        &outputs,
-        &[first, second],
+        (&outputs, &[first, second]),
+        PhysicalInputRoutingMode::Full,
         None,
     )
 }
@@ -70,8 +70,11 @@ fn route_presented_outputs(
     state: &mut ApplicationRouteLeaseState,
     pointer: &mut SessionPointerPlacement,
     layout: &PersistentLiveLayout,
-    outputs: &[sophia_engine::HeadlessOutput],
-    projections: &[sophia_backend_live::LivePresentedInputProjection],
+    (outputs, projections): (
+        &[sophia_engine::HeadlessOutput],
+        &[sophia_backend_live::LivePresentedInputProjection],
+    ),
+    mode: PhysicalInputRoutingMode,
     captures: Option<&mut sophia_engine::ContentCaptureState>,
 ) -> TwoOutputBatch {
     let primary = projections
@@ -102,7 +105,7 @@ fn route_presented_outputs(
         true,
         false,
         false,
-        PhysicalInputRoutingMode::Full,
+        mode,
         &mut 1,
         10,
         None,
@@ -377,8 +380,8 @@ fn click_stacked(
         &mut ApplicationRouteLeaseState::default(),
         &mut pointer,
         &PersistentLiveLayout::default(),
-        outputs,
-        projections,
+        (outputs, projections),
+        PhysicalInputRoutingMode::Full,
         Some(&mut sophia_engine::ContentCaptureState::default()),
     );
     assert!(delivered.is_empty());
