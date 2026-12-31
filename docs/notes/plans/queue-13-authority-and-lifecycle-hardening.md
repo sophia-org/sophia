@@ -3495,3 +3495,30 @@ these copies.
 Moving a pin is one change with both SDKs, their manifests and a full check. It can wait for the SDK work of
 [t461](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-files.md#t461), so that there is
 one move and not two.
+
+## t545
+
+**Whole text and shortcuts during agent access.** Deferred at the owner's
+request on 2026-12-31. First settle which text and key combinations an
+agent may send under [t497](#t497). The [access review](../investigations/ka7wq3xd-what-an-agent-lacks-to-use-the-whole-desktop-as-a-person-does.md)
+distinguishes the desktop command from the disposable test driver.
+
+**Exit.** Record the decision and limits. If approved, test text and
+shortcuts in a disposable session. Keep input synthetic. On focus loss,
+human interruption, lock or expiry, finish held keys and discard pending
+input. Show that a protected prompt receives nothing and that resuming
+requires a fresh observation.
+
+## t546
+
+**Decide whether an agent may use the shell.** Deferred at the owner's
+request on 2026-12-31. The [current grant](../../sophia-operator-security.md#the-whole-desktop)
+excludes the bar, launcher and popouts. Review a separate opt-in for these
+surfaces after the ordinary window work in [t497](#t497).
+
+**Exit.** Record the owner's decision. If approved, specify the public
+rule and tests before implementation. Require a fresh view and a check
+of the visible target at delivery. Refuse a changed or protected target
+without passing input through it. Keep the lock, greeter, prompts, access
+controls and excluded applications out of reach, including through shell
+actions. Cover takeover by the person and revocation during a gesture.
