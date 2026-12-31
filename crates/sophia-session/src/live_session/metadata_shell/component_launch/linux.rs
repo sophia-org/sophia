@@ -2,28 +2,16 @@
 //! Session attempt. It cannot launch a process or take a channel.
 use super::super::component_session::component_launch_identity;
 use super::{ComponentConnectionKey, LaunchResult, Path, ShellComponentLaunch, ShellComponentRole};
-use crate::shell_component_connections::reserved_socket::ReservedSocket;
 use crate::shell_component_processes::ShellComponentProcesses;
 use sophia_config::{ShellComponentEdge, ShellGpuMode};
-use sophia_runtime::ShellContentAdmissionPolicy;
+use sophia_runtime::{ShellContentAdmissionPolicy, linux_shell::ShellInputs};
 use std::num::NonZeroU16;
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct ShellRequest<'a> {
     pub key: ComponentConnectionKey,
     pub executable: &'a Path,
-    pub shell: ReservedSocket<'a>,
-    pub component: Component<'a>,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub(crate) enum Component<'a> {
-    Panel {
-        config: &'a Path,
-        thickness: NonZeroU16,
-        reader: Option<ReservedSocket<'a>>,
-    },
-    Launcher,
+    pub inputs: ShellInputs<'a>,
 }
 
 impl ShellComponentLaunch {
@@ -57,7 +45,7 @@ impl ShellComponentLaunch {
         {
             return Err("shell service selection and reader disagree".into());
         }
-        let component = match selected.role {
+        let inputs = match selected.role {
             ShellComponentRole::Bar => {
                 if selected
                     .reservation
@@ -69,37 +57,25 @@ impl ShellComponentLaunch {
                     .config
                     .as_deref()
                     .ok_or("missing panel configuration")?;
-                if !config.symlink_metadata()?.is_file() {
-                    return Err("panel configuration must be a regular file".into());
-                }
-                if let Some(reader) = &reader
-                    && reader.identity == shell.identity
-                {
-                    return Err("shell and reader must have separate endpoints".into());
-                }
-                Component::Panel {
-                    config,
-                    thickness: self
-                        .panel_thickness
-                        .and_then(NonZeroU16::new)
-                        .ok_or("missing positive panel thickness")?,
-                    reader,
-                }
+                let thickness = self
+                    .panel_thickness
+                    .and_then(NonZeroU16::new)
+                    .ok_or("missing positive panel thickness")?;
+                ShellInputs::bar(shell, config, thickness, reader)?
             }
             ShellComponentRole::ApplicationLauncher
                 if selected.reservation.is_none()
                     && selected.config.is_none()
                     && reader.is_none() =>
             {
-                Component::Launcher
+                ShellInputs::launcher(shell)?
             }
             _ => return Err("unsupported Linux pull component grants".into()),
         };
         Ok(ShellRequest {
             key,
             executable: &selected.executable,
-            shell,
-            component,
+            inputs,
         })
     }
 }

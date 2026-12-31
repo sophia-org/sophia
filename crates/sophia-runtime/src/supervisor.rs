@@ -6,6 +6,13 @@ mod confined_x_application;
 mod inside_process;
 mod launch_channel;
 mod launch_custody;
+#[cfg(all(
+    feature = "test-support",
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub mod linux_shell;
 mod policy;
 #[cfg(all(target_os = "macos", feature = "procage-headless"))]
 mod procage_darwin;

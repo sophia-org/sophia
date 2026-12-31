@@ -17,12 +17,13 @@ use std::time::{Duration, Instant};
 fn linux_shell_request_follows_the_selected_plan_until_shutdown() {
     use crate::launch_authentication::LaunchCoordinator;
     use crate::live_session::c_sdk_fixture_process::Scratch;
-    use crate::live_session::metadata_shell::component_launch::linux::Component;
     use crate::live_session::tests::lock_provider_factotum;
 
     let root = Scratch::new();
     let config = root.0.join("panel.kdl");
     std::fs::write(&config, b"").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
     let mut owner = session_with_config(&root.0, Some(config.clone()));
     owner.enable_frame_transactions(false, false).unwrap();
     let namespaces = lock_provider_factotum::namespaces();
@@ -38,15 +39,12 @@ fn linux_shell_request_follows_the_selected_plan_until_shutdown() {
         request.executable,
         Path::new("/nonexistent-sophia-component")
     );
-    assert_eq!(request.shell.path, root.0.join("bar/t533.9p"));
-    assert_eq!(
-        request.component,
-        Component::Panel {
-            config: &config,
-            thickness: 28.try_into().unwrap(),
-            reader: None,
-        }
-    );
+    assert_eq!(request.inputs.shell().path(), root.0.join("bar/t533.9p"));
+    let panel = request.inputs.panel().unwrap();
+    assert_eq!(panel.config(), config);
+    assert_eq!(panel.thickness().get(), 28);
+    assert!(panel.reader().is_none());
+    request.inputs.check_before_spawn().unwrap();
     owner.request_shutdown().unwrap();
     assert!(owner.linux_request(key).is_err());
 }

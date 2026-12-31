@@ -35,7 +35,7 @@ struct ServiceReader {
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    socket: reserved_socket::SocketIdentity,
+    socket: ReservedSocket,
     transport: ServiceFileTransport,
     endpoint: EndpointBudget,
 }
@@ -157,7 +157,7 @@ impl ShellComponentProcesses {
         key: ComponentConnectionKey,
         principal: u64,
         role: &str,
-    ) -> Result<Option<reserved_socket::ReservedSocket<'_>>, &'static str> {
+    ) -> Result<Option<&ReservedSocket>, &'static str> {
         let slot = self
             .slots
             .get(key.slot)
@@ -289,7 +289,7 @@ impl ShellComponentProcesses {
                 target_os = "linux",
                 target_arch = "x86_64"
             ))]
-            socket: reserved_socket::SocketIdentity::capture(transport.socket_path())
+            socket: ReservedSocket::reader(transport.socket_path())
                 .map_err(|error| error.to_string())?,
             transport,
             endpoint,

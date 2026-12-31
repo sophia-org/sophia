@@ -144,7 +144,7 @@ impl ShellComponentConnections {
         &self,
         key: ComponentConnectionKey,
         selected: &sophia_config::ShellComponentConfig,
-    ) -> Result<reserved_socket::ReservedSocket<'_>, ComponentConnectionError> {
+    ) -> Result<&ReservedSocket, ComponentConnectionError> {
         self.require_phase(key, ComponentConnectionPhase::Reserved)?;
         let connection = &self.connections[key.slot];
         if connection.id != selected.id
@@ -155,6 +155,7 @@ impl ShellComponentConnections {
         }
         connection
             .pull_socket
+            .as_ref()
             .ok_or(ComponentConnectionError::InvalidSelection)?
             .checked(connection.transport.socket_path())
             .map_err(|_| ComponentConnectionError::InvalidSelection)
@@ -185,12 +186,11 @@ impl ShellComponentConnections {
             target_arch = "x86_64"
         ))]
         {
-            let identity = reserved_socket::SocketIdentity::capture(c.transport.socket_path())
-                .map_err(|error| {
-                    c.transport.cancel_panel_listener();
-                    error.to_string()
-                })?;
-            c.pull_socket = Some(identity);
+            let socket = ReservedSocket::shell(c.transport.socket_path()).map_err(|error| {
+                c.transport.cancel_panel_listener();
+                error.to_string()
+            })?;
+            c.pull_socket = Some(socket);
         }
         Ok(())
     }

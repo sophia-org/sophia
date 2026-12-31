@@ -2,15 +2,12 @@
 //! cgroup required. No hand-written domain evidence or supplied peer PID.
 use super::*;
 use crate::live_session::c_sdk_fixture_process::Scratch;
-use crate::live_session::metadata_shell::component_launch::{
-    ShellComponentLaunch,
-    linux::{Component, ShellRequest},
-};
-use crate::shell_component_connections::reserved_socket::{ReservedSocket, SocketIdentity};
+use crate::live_session::metadata_shell::component_launch::ShellComponentLaunch;
 use sophia_config::{
     ServiceName, ShellComponentConfig, ShellComponentEdge, ShellComponentReservation, ShellGpuMode,
 };
 use sophia_protocol::service_files::ServiceId;
+use sophia_runtime::linux_shell::{ReservedSocket, ShellInputs};
 use sophia_runtime::service_files::HostServices;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -19,15 +16,10 @@ const GRANTED: ShellContentAdmissionPolicy = ShellContentAdmissionPolicy::Grante
     discrete_input: true,
 };
 
-fn expected_socket(path: &Path) -> ReservedSocket<'_> {
-    let file = fs::symlink_metadata(path).unwrap();
-    ReservedSocket {
-        path,
-        identity: SocketIdentity {
-            device: file.dev(),
-            inode: file.ino(),
-        },
-    }
+fn assert_socket(socket: &ReservedSocket, path: &Path) {
+    assert_eq!(socket.path(), path);
+    let meta = fs::symlink_metadata(path).unwrap();
+    assert_eq!(socket.identity().unwrap(), (meta.dev(), meta.ino()));
 }
 
 struct Pair {
@@ -66,6 +58,7 @@ impl Pair {
     fn new() -> Self {
         let root = Scratch::new();
         fs::write(root.0.join("panel.kdl"), b"").unwrap();
+        fs::set_permissions(root.0.join("panel.kdl"), fs::Permissions::from_mode(0o600)).unwrap();
         let mut owner = ShellComponentProcesses::new().unwrap();
         let launches = LaunchCoordinator::new(Default::default(), factotum::namespaces());
         for (id, role, principal, name) in [
@@ -175,28 +168,27 @@ fn paired_requests_select_only_their_reserved_byte_stream_and_leave_the_grant_un
     let Some(launcher) = pair.owner.reserve_linux_shell_fixture(1) else {
         return;
     };
-    assert_eq!(
-        panel.linux_request(&pair.owner, bar, GRANTED).unwrap(),
-        ShellRequest {
-            key: bar,
-            executable: Path::new("/opt/bin/lom"),
-            shell: expected_socket(&pair.root.0.join("panel/t533.9p")),
-            component: Component::Panel {
-                config: &pair.root.0.join("panel.kdl"),
-                thickness: 24.try_into().unwrap(),
-                reader: None,
-            },
-        }
+    let bar_request = panel.linux_request(&pair.owner, bar, GRANTED).unwrap();
+    assert_eq!(bar_request.key, bar);
+    assert_eq!(bar_request.executable, Path::new("/opt/bin/lom"));
+    assert_socket(
+        bar_request.inputs.shell(),
+        &pair.root.0.join("panel/t533.9p"),
     );
-    assert_eq!(
-        menu.linux_request(&pair.owner, launcher, GRANTED).unwrap(),
-        ShellRequest {
-            key: launcher,
-            executable: Path::new("/opt/bin/bemenu-sophia"),
-            shell: expected_socket(&pair.root.0.join("menu/t533.9p")),
-            component: Component::Launcher,
-        }
+    let details = bar_request.inputs.panel().unwrap();
+    assert_eq!(details.config(), pair.root.0.join("panel.kdl"));
+    assert_eq!(details.thickness().get(), 24);
+    assert!(details.reader().is_none());
+    bar_request.inputs.check_before_spawn().unwrap();
+    let menu_request = menu.linux_request(&pair.owner, launcher, GRANTED).unwrap();
+    assert_eq!(menu_request.key, launcher);
+    assert_eq!(menu_request.executable, Path::new("/opt/bin/bemenu-sophia"));
+    assert_socket(
+        menu_request.inputs.shell(),
+        &pair.root.0.join("menu/t533.9p"),
     );
+    assert!(menu_request.inputs.panel().is_none());
+    menu_request.inputs.check_before_spawn().unwrap();
     assert!(panel.linux_request(&pair.owner, launcher, GRANTED).is_err());
     assert!(menu.linux_request(&pair.owner, bar, GRANTED).is_err());
     for key in [bar, launcher] {
@@ -224,10 +216,20 @@ fn service_reader_belongs_to_the_panel_that_requested_it() {
     config.service_actions.push(ServiceName::Volume);
     let panel = plan(config);
     let reader = pair.root.0.join("services.0/service-reader.sock");
-    assert!(matches!(
-        panel.linux_request(&pair.owner, bar, GRANTED).unwrap().component,
-        Component::Panel { reader: Some(socket), .. } if socket == expected_socket(&reader)
-    ));
+    let request = panel.linux_request(&pair.owner, bar, GRANTED).unwrap();
+    let details = request.inputs.panel().unwrap();
+    let socket = details.reader().unwrap();
+    assert_socket(socket, &reader);
+    assert!(ShellInputs::launcher(socket).is_err());
+    assert!(
+        ShellInputs::bar(
+            request.inputs.shell(),
+            details.config(),
+            details.thickness(),
+            Some(request.inputs.shell())
+        )
+        .is_err()
+    );
     fs::set_permissions(&reader, fs::Permissions::from_mode(0o660)).unwrap();
     assert!(panel.linux_request(&pair.owner, bar, GRANTED).is_err());
     fs::remove_file(&reader).unwrap();
@@ -404,11 +406,94 @@ fn a_directory_missing_file_or_symlink_cannot_supply_panel_config() {
     };
     let mut config = pair.panel();
     config.config = Some(pair.root.0.clone());
-    pair.refused(config, bar);
+    // A profile may reject a directory before request construction.
+    if let Ok(selection) =
+        ShellComponentLaunch::new(config, Some(40), None, Path::new("/unused/bwrap"))
+    {
+        assert!(selection.linux_request(&pair.owner, bar, GRANTED).is_err());
+    }
     let panel = plan(pair.panel());
     let path = pair.root.0.join("panel.kdl");
     fs::remove_file(&path).unwrap();
     assert!(panel.linux_request(&pair.owner, bar, GRANTED).is_err());
     symlink("/dev/null", &path).unwrap();
     assert!(panel.linux_request(&pair.owner, bar, GRANTED).is_err());
+}
+
+#[test]
+fn changed_inputs_are_refused_after_preparation_without_affecting_the_other_slot() {
+    for name in [
+        "panel/t533.9p",
+        "services.0/service-reader.sock",
+        "panel.kdl",
+    ] {
+        let mut pair = Pair::new();
+        pair.grant_reader(0);
+        let mut config = pair.panel();
+        config.services.push(ServiceName::Volume);
+        let panel = plan(config);
+        let launcher = plan(menu());
+        let Some(bar) = pair.owner.reserve_linux_shell_fixture(0) else {
+            return;
+        };
+        let Some(menu_key) = pair.owner.reserve_linux_shell_fixture(1) else {
+            return;
+        };
+        let request = panel.linux_request(&pair.owner, bar, GRANTED).unwrap();
+        let neighbor = launcher
+            .linux_request(&pair.owner, menu_key, GRANTED)
+            .unwrap();
+        request.inputs.check_before_spawn().unwrap();
+        let target = pair.root.0.join(name);
+        // Remove the name first. A pin keeps the old inode allocated.
+        let original = fs::symlink_metadata(&target).unwrap();
+        fs::remove_file(&target).unwrap();
+        let _replacement = if name == "panel.kdl" {
+            fs::write(&target, b"changed").unwrap();
+            None
+        } else {
+            Some(std::os::unix::net::UnixListener::bind(&target).unwrap())
+        };
+        fs::set_permissions(&target, original.permissions()).unwrap();
+        let replaced = fs::symlink_metadata(&target).unwrap();
+        assert_eq!(replaced.uid(), original.uid());
+        assert_eq!(replaced.mode(), original.mode());
+        assert_ne!(replaced.ino(), original.ino());
+        assert_eq!(
+            request.inputs.check_before_spawn().unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData,
+            "{name}"
+        );
+        neighbor.inputs.check_before_spawn().unwrap();
+        assert!(!pair.owner.process_retained(bar));
+        assert!(!pair.owner.process_retained(menu_key));
+    }
+}
+
+#[test]
+fn a_pin_does_not_preserve_permission_to_a_now_shared_input() {
+    let mut pair = Pair::new();
+    pair.grant_reader(0);
+    let mut config = pair.panel();
+    config.services.push(ServiceName::Volume);
+    let panel = plan(config);
+    let Some(bar) = pair.owner.reserve_linux_shell_fixture(0) else {
+        return;
+    };
+    let request = panel.linux_request(&pair.owner, bar, GRANTED).unwrap();
+    for name in [
+        "panel/t533.9p",
+        "services.0/service-reader.sock",
+        "panel.kdl",
+    ] {
+        let path = pair.root.0.join(name);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).unwrap();
+        assert_eq!(
+            request.inputs.check_before_spawn().unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "{name}"
+        );
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        request.inputs.check_before_spawn().unwrap();
+    }
 }

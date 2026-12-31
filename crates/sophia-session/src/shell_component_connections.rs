@@ -21,15 +21,15 @@ mod limits;
 mod negotiation;
 #[cfg(feature = "experimental-panel-transfer")]
 mod panel;
+#[cfg(all(test, t461_pull))]
+pub(crate) use panel::tests::progress::peers::draw_during_window_stall;
 #[cfg(all(
     test,
     feature = "native-pixel-pull",
     target_os = "linux",
     target_arch = "x86_64"
 ))]
-pub(crate) mod reserved_socket;
-#[cfg(all(test, t461_pull))]
-pub(crate) use panel::tests::progress::peers::draw_during_window_stall;
+pub(crate) use sophia_runtime::linux_shell::ReservedSocket;
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_os = "linux",
@@ -106,7 +106,7 @@ struct Connection {
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    pull_socket: Option<reserved_socket::SocketIdentity>,
+    pull_socket: Option<ReservedSocket>,
     // The slot lasts through revocation and re-negotiation.
     #[cfg(all(target_os = "linux", feature = "experimental-panel-transfer"))]
     panel_budget: sophia_runtime::private_transfer::PanelBudget,
