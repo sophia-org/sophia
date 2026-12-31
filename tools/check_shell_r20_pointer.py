@@ -10,6 +10,7 @@ golden cases, without reading Engine, Session or either SDK.
     check_shell_r20_pointer.py trace FILE check a recorded JSON-lines trace
 """
 
+import hashlib
 import json
 import random
 import re
@@ -504,7 +505,8 @@ def problems(trace, finished=False):
     """Every rule that a client can see broken. A finished trace may not stop during a press."""
     found, limits, targets, locked = [], {}, {}, False
     event, press_id, told, held, final, due = 0, 0, None, None, 0, None
-    live, stale, ended, told_at_final = {}, False, False, None
+    actions, acknowledged, cancelled = {}, set(), set()
+    stale, ended, told_at_final = False, False, None
     sent, acked = {1: 0, 2: 0, 3: 0}, {1: 0, 2: 0, 3: 0}
     owed, ordinary, values = None, 0, []
     kinds = {"PointerHover": 1, "PointerDrag": 2, "PointerSteps": 3}
@@ -519,8 +521,11 @@ def problems(trace, finished=False):
             was, row = (old.get(told[0]), targets.get(told[0])) if told else (None, None)
             stale |= bool(told) and (not row or not row["flags"] & HOVER or row | {"flags": 0} != was | {"flags": 0})
             ended |= bool(held) and old.get(held[0]) != targets.get(held[0])
-        if "ack_action" in r and live.pop(r["ack_action"], "none") == "none":
-            fail(line, "an action ack for no live action")
+        # An ack and a cancel may cross, so either can come first, but each only once.
+        if "ack_action" in r:
+            if r["ack_action"] not in actions or r["ack_action"] in acknowledged:
+                fail(line, "an action ack for no waiting action")
+            acknowledged.add(r["ack_action"])
         if "ack" in r:
             kind, sequence = r["ack"], r["sequence"]
             if kind not in sent or not 1 <= sequence <= sent[kind]:
@@ -535,14 +540,15 @@ def problems(trace, finished=False):
         if locked and name.startswith("Pointer"):
             fail(line, f"{name} while locked")
         if name == "Action" and r["kind"] == 3:
-            if live.pop(r["event_id"], "none") != key:
-                fail(line, "a cancel must repeat the event_id and identity of a live action")
+            if actions.get(r["event_id"], "none") != key or r["event_id"] in cancelled:
+                fail(line, "a cancel must repeat the event_id and identity of one earlier action, once")
+            cancelled.add(r["event_id"])
             continue
         if r["event_id"] <= event:
             fail(line, "event_id does not rise")
         event = r["event_id"]
         if name == "Action":
-            live[event] = key
+            actions[event] = key
         elif stale:
             if name != "PointerHover" or r["over"] or r["reason"] != 2:
                 fail(line, "a hovered target that was replaced, moved or lost HOVER needs none with reason 2 first")
@@ -818,6 +824,9 @@ def run(limits, targets, script):
     return s, "; ".join(shown)
 
 
+# The first 74 lines of the golden table, as frozen at 61e376da4. Later rows only add to them.
+FROZEN = 74, "e1b4a6371ac646eb0142539c9b0c80c2836e3172aafe1b700d298672b0d46fbb"
+
 # These golden cells describe the outcome in words or leave out records that
 # precede it, so the kinds in the text cannot be compared one for one.
 IN_WORDS = {"hover-repaint-same-target", "drag-one-axis", "drag-rate", "press-and-drag", "steps-wait-when-hover-cannot-be-current",
@@ -831,8 +840,32 @@ def named(cell):
     return [m[0] + (m[1] or "") for m in re.findall(r"(Pointer(?:Hover|PressEnd|Press|Drag|Steps)|Action)(\(kind \d)?", cell)]
 
 
+def in_brief(cell):
+    """The records of a ruling's cell, in the form that brief() gives."""
+    cell = re.sub(r"\bno [^;,]*", "", cell)
+    forms = ((r"PointerHover\(over (?:new )?(\w)\)", "over {}"), (r"PointerHover\(none, reason (\d)\)", "none {}"),
+             (r"PointerPress\((\w)\)", "press {}"), (r"PointerPressEnd\(outcome 3, reason (\d)\)", "end 3:{}"),
+             (r"PointerPressEnd\(outcome (\d)\)", "end {}"), (r"PointerDrag\(x (\d+), final 1\)", "drag {} final"),
+             (r"PointerSteps\((\d), (\d)\)", "steps {},{}"), (r"Action\(kind (\d)", "act {}"))
+    found = [(m.start(), text.format(*m.groups())) for form, text in forms for m in re.finditer(form, cell)]
+    assert len(found) == len(named(cell)), cell
+    return [text for _, text in sorted(found)]
+
+
+def in_flags(cell):
+    """Target flags from "HOVER PRESS on A B, PRESS on C". Without a name they are A's."""
+    targets = {}
+    for part in cell.split(", "):
+        flags, _, names = part.partition(" on ")
+        targets |= dict.fromkeys((names or "A").split(), sum(FLAGS[f] for f in flags.split()))
+    return targets
+
+
 def check_golden():
-    rows = [line.split("\t") for line in GOLDEN.read_text().splitlines() if not line.startswith("#")]
+    lines = GOLDEN.read_text().splitlines(keepends=True)
+    assert hashlib.sha256("".join(lines[: FROZEN[0]]).encode()).hexdigest() == FROZEN[1], "a frozen row changed"
+    added = [line.rstrip("\n").split("\t") for line in lines[FROZEN[0] :]]
+    rows = [line.rstrip("\n").split("\t") for line in lines[: FROZEN[0]] if not line.startswith("#")]
     cases = {r[1]: r for r in rows if r[0] != "refuse"}
     known = scenarios()
     assert cases.keys() == known.keys(), cases.keys() ^ known.keys()
@@ -849,13 +882,29 @@ def check_golden():
                      "drag": "PointerDrag", "steps": "PointerSteps"}
             text = [t.split("(")[0] for t in named(cases[name][5])]
             assert [words.get(k, "Action") for k in kinds] == text, (name, expected, text)
+    ruled = {r[1]: r for r in added if r[0] != "refuse"}
+    assert ruled.keys() == rulings().keys(), ruled.keys() ^ rulings().keys()
     for name, (limits, targets, script, expected) in rulings().items():
+        assert ruled[name][2].split() == [str(limits.get(k, 0)) for k in ("hover", "press", "drag")], name
+        assert in_flags(ruled[name][3]) == targets, (name, in_flags(ruled[name][3]), targets)
+        records = [re.sub(r"^(act \d) \w$", r"\1", r) for r in expected.split("; ") if r]
+        assert in_brief(ruled[name][5]) == records, (name, in_brief(ruled[name][5]), records)
         s, shown = run(limits, targets, script)
         assert shown == expected, (name, shown, expected)
         assert not problems(s.out), (name, problems(s.out))
     # drag-rate: at most 60 values in the second, then the final one at once.
     drags = [r for r in run(*known["drag-rate"][:3])[0].out if r.get("send") == "PointerDrag"]
     assert 55 <= len(drags[:-1]) <= 61 and drags[-1]["final"], len(drags)
+
+    malformed = {r[1]: r[4].split("(")[0] for r in added if r[0] == "refuse"}
+    assert malformed == {"none-reason-0": "PointerHover", "cancelled-0": "PointerPressEnd", "cancelled-1": "PointerPressEnd"}
+    table = {(name, case): (data, good) for case, name, data, good in vectors()}
+    for case, name in malformed.items():
+        data, good = table[name, case]
+        assert not good and decode(name, data) is None, case
+        # Only the reason is wrong: with a permitted one the same bytes are accepted.
+        offset = 114 if name == "PointerHover" else 42
+        assert decode(name, data[:offset] + b"\x02\x00" + data[offset + 2 :]), case
 
     refused = {r[1] for r in rows if r[0] == "refuse"}
     commits = {  # flags, bit, hover, press, drag
@@ -947,6 +996,14 @@ NEEDS_INPUT = {"no-retry": "still-pointer-reported-after-ack", "steps-survive": 
                "three-blocks-every-press": "f-press-without-hover-at-three"}
 
 
+def check_crossing():
+    """A cancel and the ack of its action may pass each other."""
+    s, _ = run(dict(press=1), {"A": PRESS}, "move A; down; up; cancel_action")
+    ack = {"ack_action": s.out[-1]["event_id"]}
+    assert not problems(s.out + [ack]) and not problems(s.out[:-1] + [ack, s.out[-1]])
+    assert problems(s.out + [s.out[-1]]) and problems(s.out + [ack, ack])
+
+
 def check_random(count=4000):
     for seed in range(count):
         found = problems(fuzz(seed), finished=True)
@@ -985,9 +1042,10 @@ def main(args):
         for case, name, data, good in table:
             assert (decode(name, data) is not None) == good, (name, case)
         check_golden()
+        check_crossing()
         check_random()
         print(f"ok: 6 layouts, {len(table)} record vectors, {len(scenarios())} ordered cases, 15 refusals, "
-              f"{len(rulings())} ruling cases, "
+              f"{len(rulings())} ruling cases, 3 byte refusals, "
               f"4000 random runs, {len(BROKEN)} broken rules noticed")
     else:
         print(__doc__, file=sys.stderr)
