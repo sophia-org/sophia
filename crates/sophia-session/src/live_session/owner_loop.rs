@@ -863,7 +863,12 @@ fn run_session_loop_inner(
             // An interrupted press must already be awaiting its release when
             // the lock or question takes the next input batch.
             content_captures.revoke_targets();
-            content_captures.cancel_content_pointer(seat);
+            let _cancel = content_captures.cancel_content_pointer(seat);
+            #[cfg(feature = "experimental-target-pointer")]
+            if let Some(mut bar) = component_service::pointer::BarInput::new(shell_components.as_mut(), runtime.as_ref())? {
+                let reason = if matches!($reason, "session_lock" | "session_question") { 8 } else { 6 };
+                bar.deliver(&mut content_captures, seat, &_cancel, reason)?;
+            }
             if revoked != 0 {
                 crate::session_println!(
                     "sophia_live_chrome_input schema=1 status=captures_cancelled reason={} count={revoked}",

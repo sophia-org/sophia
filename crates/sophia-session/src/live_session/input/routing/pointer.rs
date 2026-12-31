@@ -336,7 +336,7 @@
                     && let Some(state) = content_captures.as_deref_mut()
                     && (!launcher_wheel || state.holds_motion(event.seat, event.device))
                 {
-                    let disposition = sophia_engine::resolve_content_pointer_stack(
+                    let input = sophia_engine::resolve_content_pointer_input(
                         state,
                         event.seat,
                         event.device,
@@ -346,6 +346,13 @@
                         popout_elsewhere,
                         application_owned,
                     );
+                    #[cfg(feature = "experimental-target-pointer")]
+                    let handled = if let Some(bar) = &mut bar_input {
+                        bar.deliver(state, event.seat, &input, 5)?
+                    } else { false };
+                    #[cfg(not(feature = "experimental-target-pointer"))]
+                    let handled = false;
+                    let disposition = input.disposition;
                     if let (sophia_protocol::InputEventKind::PointerButton { pressed, .. }, Some(binding)) = (kind, sophia_engine::content_binding_at_point(content_binding, event.global_position))
                         && !matches!(disposition, sophia_engine::ContentPointerDisposition::Pass)
                     {
@@ -371,7 +378,9 @@
                             discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
                         }
                         sophia_engine::ContentPointerDisposition::Activated(target) => {
-                            report.content_activations.push(target);
+                            if !handled {
+                                report.content_activations.push(target);
+                            }
                             report.chrome_actions_activated =
                                 report.chrome_actions_activated.saturating_add(1);
                             report.chrome_events_consumed =

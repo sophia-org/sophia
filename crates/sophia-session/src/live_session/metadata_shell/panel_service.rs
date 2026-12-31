@@ -21,6 +21,8 @@ pub struct PanelComponentService {
     grant: ContentGrant,
     pub(super) content: LiveContentSession,
     pub(super) indicators: LiveIndicatorState,
+    #[cfg(feature = "experimental-target-pointer")]
+    pointer: super::content::actions::pointer::PointerState,
     next_transaction: u64,
 }
 
@@ -45,6 +47,8 @@ impl PanelComponentService {
             grant,
             content: LiveContentSession::new(true, discrete_input, Some(panel_limit)),
             indicators: LiveIndicatorState::default(),
+            #[cfg(feature = "experimental-target-pointer")]
+            pointer: Default::default(),
             next_transaction: 1,
         })
     }
@@ -148,6 +152,28 @@ impl PanelComponentService {
             active_output,
             self.content.input_requested(),
             lock,
+            &mut || take_shell_transaction(next),
+        )
+    }
+
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(in crate::live_session) fn pointer_input(
+        &mut self,
+        transport: &mut ShellTransportConnection<'_>,
+        runtime: &LiveProductionVisualRuntime,
+        input: &sophia_engine::ContentPointerInput,
+        hover: Option<&PresentedContentTarget>,
+        external: u16,
+    ) -> ServiceResult<bool> {
+        self.validate(transport)?;
+        let next = &mut self.next_transaction;
+        self.content.deliver_pointer(
+            &mut self.pointer,
+            transport,
+            runtime,
+            input,
+            hover,
+            external,
             &mut || take_shell_transaction(next),
         )
     }

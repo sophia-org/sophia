@@ -22,6 +22,19 @@ macro_rules! drain_physical_input {
         if let Some(runtime) = runtime.as_mut() {
             runtime.end_presses_under_opened_popouts(&mut content_captures);
         }
+        #[cfg(feature = "experimental-target-pointer")]
+        if session_lock_input.is_none() && scripting.question.is_none() && render_owners.seat_active
+            && runtime.as_ref().is_some_and(|r| r.session_lock().is_none())
+            && let Some(mut bar) = component_service::pointer::BarInput::new(shell_components.as_mut(), runtime.as_ref())?
+        {
+            if launcher_capture.active() || application_route_leases.lease(seat).is_some() {
+                let reason = if launcher_capture.active() { 4 } else { 5 };
+                let cancel = content_captures.cancel_content_pointer(seat);
+                bar.deliver(&mut content_captures, seat, &cancel, reason)?;
+            } else {
+                bar.refresh(&mut content_captures, seat, &pointer, &outputs)?;
+            }
+        }
         if let Some(poller) = physical_input.as_mut() {
             let empty_committed = [];
             let committed_surfaces = runtime
@@ -97,6 +110,8 @@ macro_rules! drain_physical_input {
                     pending_lease_input: &mut pending_lease_input,
                     chrome_captures: &mut chrome_captures,
                     descriptor_captures: &mut descriptor_captures,
+                    #[cfg(feature = "experimental-target-pointer")]
+                    bar_input: component_service::pointer::BarInput::new(shell_components.as_mut(), runtime.as_ref())?,
                     content_captures: &mut content_captures,
                     reference_capture: &mut reference_capture,
                     launcher_capture: &mut launcher_capture,

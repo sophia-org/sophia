@@ -1,6 +1,8 @@
 //! Owner-loop service of independently negotiated component roles.
 use super::*;
 mod native_input;
+#[cfg(feature = "experimental-target-pointer")]
+pub(super) mod pointer;
 #[cfg(all(
     feature = "experimental-combined-frame-job",
     feature = "experimental-native-frame-transaction",
