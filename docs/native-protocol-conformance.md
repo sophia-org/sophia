@@ -15,8 +15,8 @@ withdrawal. The `--serve` path also covers tab supersession, host rejection of a
 presentation epoch, the maximum 256-row shortcut catalog, committed-page
 navigation and reference dismissal. The `--bar-proof` path checks that a
 reservation changes the work area only at commit and that withdrawal restores
-it. The host launches the peer through the protected shell supervisor; a missing
-Bubblewrap or unavailable isolation fails the test. Each invocation has a
+it. The host launches the peer through the protected shell supervisor; unavailable
+isolation fails the test. Each invocation has a
 deadline and capped logs.
 
 The host accepts optional client arguments after the mode and forwards them as
@@ -51,8 +51,8 @@ launcher `tools/check_native_protocol_family.sh` forwards the same arguments.
 Use a target directory owned by this worktree so the compiled xtask resolves
 the intended workspace. No canonical main-tree checkout is needed for this gate.
 
-Prerequisites are the offline Cargo dependencies, C compiler, Bubblewrap and
-GNU timeout. Missing isolation tools fail the gate. Source identity includes
+Prerequisites are the offline Cargo dependencies, C compiler, GNU
+timeout and unprivileged user namespaces. Unavailable isolation fails the gate. Source identity includes
 Sophia's commit and tracked diff digest, including its pinned SDKs; stage new
 source files before running. Changing the checkout during the run produces
 NORESULT. Product repositories gate their own clients separately.

@@ -101,22 +101,24 @@ fn sandboxed_programs_run_unwrapped_with_the_resolved_jobs_and_serial_tests() {
         registry: "/registry".into(),
         jobs: 7,
     };
-    let command = sandbox.command("cargo");
+    let command = sandbox.command("cargo").unwrap();
     let args = command
         .get_args()
         .map(|a| a.to_str().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(command.get_program(), "bwrap");
+    assert_eq!(command.get_program(), std::env::current_exe().unwrap());
+    assert_eq!(args[..3], ["namespace", "--tmpfs", "/"]);
     assert!(!args.iter().any(|a| a.contains("nice")), "{args:?}");
     let env = |name: &str| {
-        args.windows(3)
-            .filter(|w| w[0] == "--setenv" && w[1] == name)
-            .map(|w| w[2])
+        command
+            .get_envs()
+            .filter(|(key, _)| *key == name)
+            .map(|(_, value)| value.unwrap().to_str().unwrap())
             .collect::<Vec<_>>()
     };
     assert_eq!(env("CARGO_BUILD_JOBS"), ["7"]);
     // Test-thread serialization orders the harnesses; it is not a throttle.
     assert_eq!(env("RUST_TEST_THREADS"), ["1"]);
     assert_eq!(env("CARGO_NET_OFFLINE"), ["true"]);
-    assert_eq!(args[args.len() - 3..], ["--chdir", "/src", "cargo"]);
+    assert_eq!(args[args.len() - 4..], ["--chdir", "/src", "--", "cargo"]);
 }

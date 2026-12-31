@@ -1,7 +1,7 @@
 //! The content conformance host over 9P2000.L with the independent C peer.
 //!
 //! Every run here is device-free: the host launches the peer in its protected
-//! bubblewrap domain and supplies renderer failure instead of presentation. No
+//! namespace and supplies renderer failure instead of presentation. No
 //! display, DRM node or TTY is opened, so nothing here claims GPU execution or
 //! native presentation.
 use std::path::{Path, PathBuf};

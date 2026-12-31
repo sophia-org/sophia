@@ -35,6 +35,12 @@ mod xtest_selection;
 use sophia_conformance::{direct_scanout, direct_scanout_archive, profile};
 
 fn main() -> std::process::ExitCode {
+    let mut raw = std::env::args_os().skip(1);
+    if let Some(half @ ("namespace" | "namespace-init")) =
+        raw.next().as_deref().and_then(|a| a.to_str())
+    {
+        return sophia_conformance::namespace::run(half, raw.collect());
+    }
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
     match run(&arguments) {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -292,6 +298,10 @@ usage: cargo xtask <command>
 
   capture-grant-probe OUTPUT_ID replacement|expiry|lock|output-change
       Check capture fids through an explicitly admitted recipient; no auto-launch.
+
+  namespace MOUNT ... [--map-root [--allow-mount]] [--chdir DIR] -- PROGRAM [ARG ...]
+      Run a test program in new Linux namespaces that hold only the given mounts.
+      Run it without arguments for the mount options.
 
   context task ID | outline PATH | read PATH[#HEADING] [--max-bytes=N]
       Read bounded task context with source hashes; no model or network calls.

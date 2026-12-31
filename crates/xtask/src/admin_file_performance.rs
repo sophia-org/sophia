@@ -126,41 +126,29 @@ pub fn run(repo: &Path, args: &[String]) -> Result<Vec<String>, String> {
                 "loadavg":fs::read_to_string("/proc/loadavg").map_err(|e|e.to_string())?,
                 "nice":process::niceness()?,"qualification":false,"quiet_window":"not externally certified"}),
             )?;
-            let mut command = Command::new("bwrap");
+            let mut command = sophia_conformance::namespace::command()?;
             command
+                .env_clear()
+                .env("SOPHIA_ADMIN_PERF_EVIDENCE", output.join("samples.jsonl"))
+                .args(["--tmpfs", "/"])
+                .args(["--ro", "/usr", "/usr", "--ro", "/etc", "/etc"])
                 .args([
-                    "--unshare-all",
-                    "--die-with-parent",
-                    "--clearenv",
-                    "--ro-bind",
-                    "/usr",
-                    "/usr",
                     "--symlink",
                     "usr/lib",
                     "/lib",
                     "--symlink",
                     "usr/lib",
                     "/lib64",
-                    "--ro-bind",
-                    "/etc",
-                    "/etc",
-                    "--proc",
-                    "/proc",
-                    "--dev",
-                    "/dev",
-                    "--tmpfs",
-                    "/tmp",
-                    "--tmpfs",
-                    "/run",
-                    "--ro-bind",
                 ])
+                .args(["--proc", "/proc", "--dev", "/dev"])
+                .args(["--tmpfs", "/tmp", "--tmpfs", "/run"])
+                .arg("--ro")
                 .arg(&binary)
                 .arg(&binary)
-                .arg("--bind")
+                .arg("--rw")
                 .arg(&output)
                 .arg(&output)
-                .args(["--setenv", "SOPHIA_ADMIN_PERF_EVIDENCE"])
-                .arg(output.join("samples.jsonl"))
+                .args(["--chdir", "/", "--"])
                 .arg(&binary)
                 .args([
                     "--ignored",
