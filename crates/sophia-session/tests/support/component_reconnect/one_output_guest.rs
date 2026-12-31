@@ -256,14 +256,18 @@ impl Desktop {
         std::fs::read_to_string(format!("{GROUPS}/p{}/cgroup.procs", self.leaf)).unwrap()
     }
 
-    /// Logs out, reaps the process and hands back every byte.
+    /// Reaps the process and hands back every byte. How the process ended is in
+    /// Session's own line, which the checker reads.
     fn finish(mut self) {
         self.end = Instant::now() + LIMIT;
         self.h.owner.request_shutdown().unwrap();
         while self.h.owner.process_retained(self.key) {
             self.poll();
         }
-        assert_eq!(self.retired, 1, "the process ends once, without an error");
+        assert_eq!(
+            self.retired, 1,
+            "one process is reaped and its connection closed"
+        );
         assert_eq!(self.members(), "");
         self.h
             .owner
@@ -284,6 +288,10 @@ impl Desktop {
 #[test]
 #[ignore = "requires sophia-slider-rs, sophia-intake and a fresh /cg/lab in a disposable guest"]
 fn guest_a_real_pull_bar_stays_on_its_connectors_output() {
+    // Session's own words for each end. This process runs no other test. A
+    // client can end in the middle of a line, so each starts a new one.
+    let show = |line: &str| println!("\n{line}");
+    crate::install_session_output(crate::SessionOutput::new(show, show)).unwrap();
     for (leaf, name, right, expected) in [
         (1, "HDMI-A-2", "HDMI-A-2", RIGHT),
         (2, "pci-b/DP-2", "DP-2", RIGHT),
@@ -353,5 +361,5 @@ fn ambiguous_connector_is_refused() {
     assert!(desktop.reserved().is_empty());
     assert!(desktop.h.owner.retry_at[desktop.key.slot].is_some());
     desktop.finish();
-    println!("pull-bar displays=supplied name=DP-2 refused=ambiguous end=logout");
+    println!("pull-bar displays=supplied name=DP-2 refused=ambiguous");
 }

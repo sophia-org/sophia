@@ -1,6 +1,8 @@
 #!/bin/bash
 # A trusted Bemenu ELF and a font. This command boots the disposable guest.
-# --named-bar CLIENT instead runs the Rust SDK's sophia-slider-rs on two outputs.
+# --named-bar CLIENT instead runs a pull bar on two outputs. CLIENT is the Rust
+# SDK's sophia-panel-rs built with experimental-target-pointer. The guest calls
+# it sophia-slider-rs. Tested with SDK 141d86edf.
 set -euo pipefail
 umask 077
 client=bemenu-sophia check=launcher_check.py features=native-pixel-pull define=()
