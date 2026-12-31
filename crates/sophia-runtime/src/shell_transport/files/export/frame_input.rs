@@ -9,7 +9,7 @@ impl ShellFiles {
             &mut Option<ContentFrameCommit>,
         ) -> Result<ContentFrameAdmission, ContentCandidateError>,
     ) -> Result<Option<ContentFrameAdmission>, ContentCandidateError> {
-        let Some(at) = self.inbound.iter().position(Inbound::is_frame) else {
+        let Some(at) = self.inbound.iter().position(Inbound::holds_sft) else {
             return Ok(None);
         };
         #[cfg(feature = "experimental-target-pointer")]

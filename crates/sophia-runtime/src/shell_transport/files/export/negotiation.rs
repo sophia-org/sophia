@@ -38,6 +38,8 @@ impl ShellFiles {
             capabilities: 0,
             #[cfg(feature = "experimental-target-pointer")]
             shell_r20: false,
+            #[cfg(feature = "experimental-target-pointer")]
+            pointer_permissions: Default::default(),
             qid_base,
             next_qid: qid_base + NODE_QIDS,
             limits: None,

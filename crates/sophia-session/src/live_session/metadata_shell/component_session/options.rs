@@ -16,8 +16,11 @@ impl ShellComponentSession {
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    pub(crate) fn enable_shell_r20(&mut self) -> Result<()> {
-        Ok(self.processes.enable_shell_r20()?)
+    pub(crate) fn enable_shell_r20(
+        &mut self,
+        pointer: sophia_runtime::ContentPointerPermissions,
+    ) -> Result<()> {
+        Ok(self.processes.enable_shell_r20(pointer)?)
     }
 
     /// Frame transport accepts only the authenticated bar's owned-ring image source.

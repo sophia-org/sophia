@@ -88,6 +88,8 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
     let input = "content-input #true;";
     let edge = r#"shell-component "strip" "edge" { executable "/absent/strip"; reservation "right" 32; };"#;
     let valid = source(&format!("{bar} {launcher}"), "panel 32;", input, catalog);
+    let hovering = bar.replacen("{ ", "{ pointer-hover #true; ", 1);
+    assert_ne!(hovering, bar);
     let args = vec![
         format!("--config={}", core.display()),
         format!("--desktop-profile={}", path.display()),
@@ -103,6 +105,7 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
     for text in [
         &valid,
         &source(bar, "panel 32;", "", ""),
+        &source(&hovering, "panel 32;", input, ""),
         &source(launcher, "", input, catalog),
         &source(edge, "", input, ""),
     ] {
@@ -126,6 +129,10 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
             "catalog shell components require",
         ),
         (source(bar, "", "", ""), "positive shell"),
+        (
+            source(&hovering, "panel 32;", "", ""),
+            "pointer settings require content-input",
+        ),
         (
             valid.replace("content #true;", "content #false;"),
             "require shell content",
@@ -207,6 +214,7 @@ fn component_catalog_scan_is_outer_owned_and_shutdown_cannot_restart_it() {
             transport: Default::default(),
             services: Vec::new(),
             service_actions: Vec::new(),
+            pointer: Default::default(),
         });
     config.session_profile = PreparedSessionProfile::new(candidate).unwrap();
     config.application_catalog = Some(sophia_config::ApplicationCatalogConfig {

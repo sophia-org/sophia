@@ -274,6 +274,8 @@ pub(in crate::shell_transport) struct ShellFiles {
     capabilities: u64,
     #[cfg(feature = "experimental-target-pointer")]
     shell_r20: bool,
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(in crate::shell_transport) pointer_permissions: crate::ContentPointerPermissions,
     qid_base: u64,
     next_qid: u64,
     limits: Option<Vec<u8>>,

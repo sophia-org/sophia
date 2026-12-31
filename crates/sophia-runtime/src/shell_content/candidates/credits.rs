@@ -77,6 +77,11 @@ impl ContentCandidateStore {
         self.streams.shown = Some([None; 2]);
     }
 
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(crate) fn set_drag_axis_steps(&mut self, steps: u16) {
+        self.drag_axis_steps = steps;
+    }
+
     fn allowed_surface_count(&self, n: usize) -> bool {
         n == 1 || (self.streams.shown.is_some() && n == 2)
     }

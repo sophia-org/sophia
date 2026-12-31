@@ -363,6 +363,15 @@ impl ShellComponentTransport {
         };
         match selected {
             Ok((welcome, limits)) => {
+                #[cfg(feature = "experimental-target-pointer")]
+                let pointer = pending
+                    .panel
+                    .map(|profile| profile.pointer_permissions(welcome.capabilities))
+                    .unwrap_or_default();
+                #[cfg(feature = "experimental-target-pointer")]
+                {
+                    wire.export_mut().pointer_permissions = pointer;
+                }
                 let owned_image = matches!(welcome.selected_revision, 10 | 13)
                     && welcome.capabilities & crate::owned_ring_protocol::CAPABILITY != 0;
                 let image_listener = if owned_image {
@@ -383,9 +392,14 @@ impl ShellComponentTransport {
                     .map(|limits| {
                         #[cfg(feature = "experimental-target-pointer")]
                         if welcome.selected_revision == super::negotiation_panel::R20_REVISION {
-                            return crate::panel_r20::encode_limits(epoch, limits)
-                                .map(|bytes| (bytes, limits.clone()))
-                                .map_err(|_| ShellTransportError::WrongContentRecord);
+                            return crate::panel_r20::encode_limits(
+                                epoch,
+                                limits,
+                                welcome.capabilities,
+                                pointer,
+                            )
+                            .map(|bytes| (bytes, limits.clone()))
+                            .map_err(|_| ShellTransportError::WrongContentRecord);
                         }
                         super::files::encode_limits_object(epoch, limits)
                             .map(|bytes| (bytes, limits.clone()))
@@ -431,6 +445,10 @@ impl ShellComponentTransport {
                     unreachable!("a file handshake is served as an export");
                 };
                 self.install_negotiated(welcome, limits);
+                #[cfg(feature = "experimental-target-pointer")]
+                {
+                    self.pointer.permissions = pointer;
+                }
                 self.wire = Some(wire);
                 Ok(Some(welcome))
             }

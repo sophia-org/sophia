@@ -623,6 +623,11 @@ impl PersistentXtermSessionConfig {
             if component_catalog && (!shell_content_input_enabled || application_catalog.is_none()) {
                 return Err("catalog shell components require content-input and an application catalog".into());
             }
+            if !shell_content_input_enabled
+                && components.shell_components.iter().any(|entry| entry.pointer != Default::default())
+            {
+                return Err("shell component pointer settings require content-input".into());
+            }
             if !shell_content_input_enabled && selected(Role::Edge) {
                 return Err("edge providers require content-input".into());
             }

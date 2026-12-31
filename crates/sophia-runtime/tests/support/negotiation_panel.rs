@@ -514,6 +514,42 @@ mod r20 {
         Some((s, e))
     }
 
+    const ALL: crate::ContentPointerPermissions = crate::ContentPointerPermissions {
+        hover: true,
+        press: true,
+        drag: true,
+    };
+
+    #[test]
+    fn a_permission_needs_the_capability_and_the_capability_grants_nothing() {
+        use super::super::negotiation_panel::{POINTER, Profile};
+        let none = crate::ContentPointerPermissions::default();
+        let base = 0x3004_0783;
+        assert_eq!(Profile::R20(ALL).pointer_permissions(base), none);
+        assert_eq!(Profile::R20(ALL).pointer_permissions(base | POINTER), ALL);
+        assert_eq!(Profile::R20(none).pointer_permissions(base | POINTER), none);
+        assert_eq!(Profile::Popout.pointer_permissions(base | POINTER), none);
+        for bits in 0..8 {
+            let pointer = crate::ContentPointerPermissions {
+                hover: bits & 1 != 0,
+                press: bits & 2 != 0,
+                drag: bits & 4 != 0,
+            };
+            let bytes =
+                crate::panel_r20::encode_limits(1, &raised(1), base | POINTER, pointer).unwrap();
+            let l = sophia_protocol::shell_r20::Limits::decode(&bytes, POINTER).unwrap();
+            assert_eq!(
+                (l.hover_granted, l.press_granted, l.drag_granted),
+                (pointer.hover, pointer.press, pointer.drag)
+            );
+            // The SDK refuses a grant without the capability.
+            let bare = crate::panel_r20::encode_limits(1, &raised(1), base, pointer);
+            assert_eq!(bare.is_ok(), pointer == none);
+            let drag = if pointer.drag { (256, 60_000) } else { (0, 0) };
+            assert_eq!((l.drag_axis_steps, l.drag_max_rate_millihz), drag);
+        }
+    }
+
     /// Every offer of the contract's table, against a host with no extension.
     #[test]
     fn only_the_exact_base_is_selected_and_no_extension_is_offered() {
@@ -526,7 +562,7 @@ mod r20 {
             let Some((mut s, mut e)) = begin(1) else {
                 return;
             };
-            s.begin_r20_negotiation(&e, 1, WAIT, POLICY).unwrap();
+            s.begin_r20_negotiation(&e, 1, WAIT, POLICY, ALL).unwrap();
             let got = s.select_negotiation(&mut e, 1, POLICY, offer(min, max, mask));
             if (min, max, mask) == (20, 20, 0x3004_0781) {
                 let (w, limits) = got.unwrap();
@@ -546,7 +582,7 @@ mod r20 {
         let Some((mut s, mut e)) = begin(1) else {
             return;
         };
-        s.begin_r20_negotiation(&e, 1, WAIT, POLICY).unwrap();
+        s.begin_r20_negotiation(&e, 1, WAIT, POLICY, ALL).unwrap();
         let hello = |revision| offer(revision, revision, 0x3004_0781);
         for input in [hello(19), offer(19, 20, 0x3004_0781), hello(21)] {
             assert!(s.select_negotiation(&mut e, 1, POLICY, input).is_err());
@@ -566,7 +602,7 @@ mod r20 {
     #[test]
     fn limits_are_whole_at_20_and_unchanged_at_19() {
         use crate::shell_transport::files::encode_limits_object;
-        let bytes = crate::panel_r20::encode_limits(1, &raised(1)).unwrap();
+        let bytes = crate::panel_r20::encode_limits(1, &raised(1), 0, Default::default()).unwrap();
         assert_eq!(bytes.len(), 32 + 296);
         let read = sophia_protocol::shell_r20::Limits::decode(&bytes, 0).unwrap();
         assert_eq!(read.base, raised(1));
@@ -593,7 +629,7 @@ mod r20 {
         let Some((mut s, mut e)) = begin(1) else {
             return;
         };
-        s.begin_r20_negotiation(&e, 1, WAIT, POLICY).unwrap();
+        s.begin_r20_negotiation(&e, 1, WAIT, POLICY, ALL).unwrap();
         let path = s.socket_path().to_owned();
         let client = std::thread::spawn(move || {
             let mut peer = Peer::connect(&path);
@@ -641,7 +677,7 @@ mod r20 {
         );
         assert_eq!(
             bytes,
-            crate::panel_r20::encode_limits(1, &raised(1)).unwrap()
+            crate::panel_r20::encode_limits(1, &raised(1), 0, Default::default()).unwrap()
         );
         s.disconnect(&mut e).unwrap();
     }

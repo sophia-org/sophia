@@ -252,7 +252,7 @@ fn revision_20_is_the_operators_choice_and_raises_only_the_bar() {
             owner.add(&format!("role{slot}"), role, &path, uid).unwrap();
         }
         if enabled {
-            owner.enable_shell_r20().unwrap();
+            owner.enable_shell_r20(Default::default()).unwrap();
         }
         let bar = owner.reserve_attempt(0).unwrap();
         owner.reserve_attempt(1).unwrap();
@@ -261,7 +261,7 @@ fn revision_20_is_the_operators_choice_and_raises_only_the_bar() {
         assert_eq!(ceilings(&owner, 1), (64, 1024));
         // Never under a running attempt.
         assert!(matches!(
-            owner.enable_shell_r20(),
+            owner.enable_shell_r20(Default::default()),
             Err(ComponentConnectionError::Busy)
         ));
         if enabled {

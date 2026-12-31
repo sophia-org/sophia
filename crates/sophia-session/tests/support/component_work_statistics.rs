@@ -49,6 +49,7 @@ fn only_sheet_selection_omits_serve() {
             transport: sophia_config::ShellTransportSelection::NineP2000L,
             services: Vec::new(),
             service_actions: Vec::new(),
+            pointer: Default::default(),
         },
         Some(24),
         None,

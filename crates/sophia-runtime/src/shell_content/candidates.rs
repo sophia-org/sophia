@@ -223,6 +223,8 @@ pub struct ContentCandidateStore {
     ))]
     pub(super) panel_pair: Option<std::sync::Arc<()>>,
     last_now: u64,
+    /// Of the connection's Limits; 0 without a permission to drag.
+    drag_axis_steps: u16,
     revoked: bool,
 }
 
@@ -290,6 +292,7 @@ impl ContentCandidateStore {
             ))]
             panel_pair: None,
             last_now: 0,
+            drag_axis_steps: 0,
             revoked: false,
         })
     }
@@ -874,8 +877,7 @@ impl ContentCandidateStore {
             placements: candidate.placements.clone(),
             targets: candidate.targets.clone(),
             target_flags: candidate.target_flags.clone(),
-            // No Limits object grants a drag yet.
-            drag_axis_steps: 0,
+            drag_axis_steps: self.drag_axis_steps,
             resources: candidate.resources.clone(),
         };
         self.submitted.insert(output, candidate);

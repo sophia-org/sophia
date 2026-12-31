@@ -65,12 +65,26 @@ pub(super) struct PointerState {
     pub(super) credits: usize,
     /// Places held among `max_pending_actions`.
     pub(super) action_places: usize,
+    /// What Limits said. Set once, when the connection is negotiated.
+    pub(super) permissions: crate::ContentPointerPermissions,
     progress: ContentPointerProgress,
 }
 
 impl ShellComponentTransport {
+    /// Whether the peer selected the pointer extension. It grants nothing.
+    pub fn pointer_negotiated(&self) -> bool {
+        self.serves_pointer()
+    }
+
     pub(super) fn serves_pointer(&self) -> bool {
         self.capabilities & TARGET_POINTER != 0
+    }
+
+    /// What this connection's Limits permit: nothing before the negotiation,
+    /// after the content ends or without the capability. Limits never change
+    /// on a live connection.
+    pub fn pointer_permissions(&self) -> crate::ContentPointerPermissions {
+        self.pointer.permissions
     }
 
     /// Holds room for `credits` records, and a pending-action place with
@@ -128,6 +142,17 @@ impl ShellComponentTransport {
             .ok_or(ShellTransportError::MissingCapability)?;
         if self.pointer.credits == 0 {
             return Err(ShellTransportError::ContentQueueSaturated);
+        }
+        let permitted = self.pointer.permissions;
+        let allowed = match message {
+            ContentPointerMessage::Hover { .. } => permitted.hover,
+            ContentPointerMessage::Drag { x, y, .. } => {
+                permitted.drag && x.max(y) <= permitted.drag_axis_steps().into()
+            }
+            _ => permitted.press,
+        };
+        if !allowed {
+            return Err(ShellTransportError::WrongContentRecord);
         }
         let mut progress = self.pointer.progress;
         let mut next = |count: fn(&mut ContentPointerProgress) -> &mut ContentPointerCount| {
@@ -233,6 +258,9 @@ impl ShellComponentTransport {
         if !matches!(action.kind, 1 | pointer::ACTION_SECONDARY) {
             return Err(ShellTransportError::WrongContentRecord);
         }
+        if action.kind == pointer::ACTION_SECONDARY && !self.pointer.permissions.press {
+            return Err(ShellTransportError::WrongContentRecord);
+        }
         if self.pointer.credits < 2
             || self.pointer.action_places == 0
             || self
@@ -286,6 +314,16 @@ impl ShellComponentTransport {
 }
 
 impl ShellTransportConnection<'_> {
+    /// See [`ShellComponentTransport::pointer_negotiated`].
+    pub fn pointer_negotiated(&self) -> bool {
+        self.state.pointer_negotiated()
+    }
+
+    /// See [`ShellComponentTransport::pointer_permissions`].
+    pub fn pointer_permissions(&self) -> crate::ContentPointerPermissions {
+        self.state.pointer_permissions()
+    }
+
     /// See [`ShellComponentTransport::reserve_pointer`].
     #[must_use]
     pub fn reserve_pointer(&mut self, credits: usize, action_place: bool) -> bool {

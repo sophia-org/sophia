@@ -81,8 +81,15 @@ impl Peer {
                 .unwrap();
         }
         if revision == 20 {
+            export.pointer_permissions = t.pointer_permissions();
             let limits = t.content_limits.clone().map(|limits| {
-                let bytes = crate::panel_r20::encode_limits(t.connection_epoch, &limits).unwrap();
+                let bytes = crate::panel_r20::encode_limits(
+                    t.connection_epoch,
+                    &limits,
+                    t.capabilities,
+                    t.pointer_permissions(),
+                )
+                .unwrap();
                 (bytes, limits)
             });
             export

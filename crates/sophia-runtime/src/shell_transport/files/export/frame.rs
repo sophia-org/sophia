@@ -2,7 +2,7 @@ use super::*;
 
 #[cfg(feature = "experimental-native-frame-transaction")]
 impl Inbound {
-    pub(super) fn is_frame(&self) -> bool {
+    pub(super) fn holds_sft(&self) -> bool {
         match self {
             Self::Frame(_) => true,
             #[cfg(feature = "experimental-target-pointer")]
@@ -25,7 +25,7 @@ impl ShellFiles {
 
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub(in crate::shell_transport) fn take_frame_request(&mut self) -> Option<ShellFrameRecord> {
-        let at = self.inbound.iter().position(Inbound::is_frame)?;
+        let at = self.inbound.iter().position(Inbound::holds_sft)?;
         match self.inbound.remove(at) {
             Some(Inbound::Frame(record)) => Some(*record),
             #[cfg(feature = "experimental-target-pointer")]
@@ -190,7 +190,8 @@ impl ShellFiles {
         }
         let limits = self.content_limits.as_ref().ok_or(Errno::EACCES)?;
         let (commit, flags) =
-            crate::panel_r20::decode_commit(limits, bytes).ok_or(Errno::EINVAL)?;
+            crate::panel_r20::decode_commit(limits, self.pointer_permissions, bytes)
+                .ok_or(Errno::EINVAL)?;
         if commit.image.is_some() {
             return Err(Errno::EACCES);
         }
