@@ -39,8 +39,8 @@ fn finish_client(
     epochs: &mut ContentEpochRegistry,
     supervisor: &mut ProcessSupervisor,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Signal the authenticated client, not the namespace monitor: killing the leader
-    // invokes --die-with-parent before the client can handle SIGTERM.
+    // Let the authenticated client handle SIGTERM. Killing its namespace
+    // monitor here would trigger the child's parent-death signal first.
     let peer_pid =
         rustix::process::Pid::from_raw(supervisor.peer_id().ok_or("missing admitted peer")? as i32)
             .ok_or("invalid peer pid")?;
