@@ -41,8 +41,11 @@ body "Limits" revision=21 size=312 prefix="sophia-shell-r20 Limits" prefix-size=
 // most once in Limits.opening_list_interval_ms, the first on a connection
 // at once; a newer waiting record replaces an older one. Lists are equal
 // when count and entries are. One equal to the list in force changes
-// nothing and discards a waiting record. No list takes effect while an
-// Opening is pending for the component.
+// nothing and discards a waiting record.
+// Numbers: an entry whose name and number were both in the previously
+// accepted record, in force or not, survives. Every other entry's number
+// must exceed the highest number the connection ever sent, also one sent
+// in a record that was replaced while waiting. Otherwise malformed.
 candidate "NamedOpenings" kind=284
 body "NamedOpenings" size=416 {
     field "transaction" type="u64" offset=0 nonzero=#true

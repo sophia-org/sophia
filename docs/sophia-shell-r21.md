@@ -74,15 +74,27 @@ name. A component may send one at any time after selection, also before its
 bar is presented. Session sends no reply beyond the ordinary receipt. A new
 connection starts with no list, and its first list is taken at once.
 
+**A number means one name for the whole connection.** Session keeps the
+highest number that the connection has ever sent. Each record is compared
+with the record accepted before it, whether or not that one took effect. An
+entry whose name and number were both in that record survives and keeps its
+number. Every other entry is new, and its number must be higher than every
+number sent before. A name that was dropped and returns is new and needs a
+fresh number. A record that breaks this is malformed. Numbers need not be
+consecutive.
+
+A record that waited and was replaced still counts: the numbers it
+introduced are spent. An `Action` that arrives after the component changed
+its list therefore never names another opening. Its number is either still
+the component's own entry, or one it has dropped, which it acknowledges
+with disposition 2.
+
 **How often.** Session takes a new list at most once in
 `opening_list_interval_ms`. A record that arrives sooner waits, and a newer
 one replaces the one waiting. Two lists are equal when their counts and their
 entries are, whatever the transaction. A record equal to the list in force
 changes nothing, gives the list no new version and discards a record that is
-waiting. Session puts no list in force while an Opening is pending for the
-component. A record that arrives then waits until the Opening is
-acknowledged or cancelled, so a number never changes its meaning under a
-pending request. Each list that takes effect and differs has a new version, which is what the
+waiting. Each list that takes effect and differs has a new version, which is what the
 [admin files](sophia-admin-files-v2.md) check a caller's request against.
 
 ### The request

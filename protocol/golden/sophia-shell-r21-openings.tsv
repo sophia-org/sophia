@@ -44,4 +44,11 @@ case	cancel-on-allocation-end	an Opening unacknowledged	the bar's allocation end
 control	repaint-keeps-opening	an Opening unacknowledged	the bar commits a new picture	no cancel; the ack is still accepted
 case	late-ack-after-cancel	an Opening cancelled at its deadline	ActionAck(disposition 1) for it	no effect; no association is created
 case	cancel-credit	an Opening sent with the queue otherwise full	its deadline passes	Action(kind 3) is still sent, from the credit reserved with the Opening
-case	list-waits-for-pending	an Opening for number 1 pending	NamedOpenings that gives number 1 another name	the list waits; it takes effect after the ActionAck or the cancel
+case	number-survives	calendar=1, volume=2 accepted	NamedOpenings(calendar=1, clock=3)	accepted; calendar keeps 1
+refuse	number-reused-other-name	calendar=1, volume=2 accepted	NamedOpenings(calendar=1, clock=2)	malformed
+refuse	name-returns-old-number	calendar=1 accepted, then a list without it	NamedOpenings(calendar=1)	malformed
+case	name-returns-fresh-number	calendar=1, volume=2 accepted, then a list without calendar	NamedOpenings(volume=2, calendar=3)	accepted
+refuse	name-renumbered-lower	calendar=5 accepted	NamedOpenings(calendar=4)	malformed; a changed number is a new entry
+refuse	number-from-replaced-record	A(calendar=1) in force, B(calendar=1, clock=2) replaced while waiting by C	C is NamedOpenings(calendar=1, volume=2)	malformed; 2 was spent by B
+case	coalesced-chain-valid	A(calendar=1) in force, B(calendar=1, clock=2) waiting	C is NamedOpenings(calendar=1, clock=2, volume=3)	accepted; clock survives from B; C takes effect at the interval
+case	late-action-after-list-change	Action(kind 5, action_id 1) sent, the component has since dropped calendar	the component reads the Action	ActionAck(disposition 2); number 1 can name nothing else
