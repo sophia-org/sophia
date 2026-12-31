@@ -40,7 +40,13 @@ enum Launch {
     Direct,
 }
 
+#[cfg(feature = "experimental-linux-shell")]
+#[path = "native_pair_guest.rs"]
+mod paired;
+
 struct Desktop {
+    #[cfg(feature = "experimental-linux-shell")]
+    panel: Option<paired::Panel>,
     auth: factotum::Fixture,
     wake: sophia_wake::Wake,
     owner: ShellComponentProcesses,
@@ -175,6 +181,8 @@ impl Desktop {
             )
             .unwrap();
         Self {
+            #[cfg(feature = "experimental-linux-shell")]
+            panel: None,
             auth,
             wake: sophia_wake::Wake::new().unwrap(),
             owner,
@@ -238,8 +246,14 @@ impl Desktop {
             self.wake.notifier(),
             Instant::now(),
         );
-        for (_, result) in visit.negotiations.into_iter().flatten() {
+        for (key, result) in visit.negotiations.into_iter().flatten() {
             let welcome = result.map_err(|e| format!("negotiation: {e}"))?;
+            #[cfg(feature = "experimental-linux-shell")]
+            if self.panel.as_ref().is_some_and(|panel| panel.key == key) {
+                assert_eq!(welcome.selected_revision, 19);
+                continue;
+            }
+            assert_eq!(key, menu.key);
             assert_eq!(
                 (welcome.selected_revision, welcome.capabilities),
                 (19, 0x1000_09a0)
@@ -255,6 +269,20 @@ impl Desktop {
         }
         if let Some((_, error)) = self.owner.turn_connected().into_iter().flatten().next() {
             return Err(format!("wire: {error}"));
+        }
+        #[cfg(feature = "experimental-linux-shell")]
+        if let Some(panel) = &mut self.panel
+            && self.owner.phase(panel.key).unwrap() == ComponentConnectionPhase::Connected
+        {
+            self.owner.draw_guest_panel(
+                panel.key,
+                (
+                    OUTPUT.size.width.try_into().unwrap(),
+                    OUTPUT.size.height.try_into().unwrap(),
+                ),
+                &mut panel.published,
+                &mut panel.digests,
+            );
         }
         let (catalog, display) = (&mut self.catalog, &mut self.display);
         catalog

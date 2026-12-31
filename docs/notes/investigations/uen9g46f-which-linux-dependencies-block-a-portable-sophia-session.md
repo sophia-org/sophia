@@ -1911,6 +1911,39 @@ panic while its parent passed. Two GPU proofs remained unavailable.
 That check used Bubblewrap for the outer build environment and covered
 neither the subsequent package changes nor the ignored guest runs.
 
+### A live panel reader beside menu input
+
+2026-12-31. The [paired menu check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-packaged-linux-shell)
+at `a58fb3ce3` used the preceding package and the live shell example
+with a seconds clock. The owner bound both slots before the first
+launch. The first trial tried adding a slot to a running owner. Session
+refused that late selection. The production rule is unchanged.
+
+Three boots authenticated both roles and gave only the panel a second
+connection as a system reader. The reader count was one while the panel
+was active and zero after logout. On a supplied 1920-wide output, each
+run accepted two different 1920 by 24 panel images. A second series of
+three boots used a 1280 by 720 output for both roles. The panel drew
+before opening the menu and again after the fixture typed `x`. Each run
+accepted three panel images and reproduced both menu hashes above.
+The edited menu image stayed intact after menu logout. Closing the menu
+left the reader alive. Both groups and the intake drained at the end.
+The archive hashes were
+`79555c285c1a4d5e2f77ef87baf6e09379e4410d22c55f44321f2844d5c58034`
+for the first series and
+`ea46a7f19771a7fe580595433013957b8490049d28f5026a05da4085b0ca4369`
+for the second. This exercised reader admission and demand. No host
+provider supplied a sample and no frame reached physical scanout.
+
+A separate signal check exposed a race. The package can exit on
+revocation before the signal arrives. The original generic SDK peer
+also sometimes exited before SIGKILL. Session could revoke the connection
+while the client still dispatched the last negotiation reply. The test
+peer now installs its TERM handler only after reaching ready state. The
+owner checks that handler on the unreaped PID while serving the wire.
+Six fresh boots then reported exit zero on logout and SIGKILL on the
+fault path. No production deadline or signal changed.
+
 ## Native Linux metadata broker
 
 2026-12-30. The [broker comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-linux-metadata-broker)

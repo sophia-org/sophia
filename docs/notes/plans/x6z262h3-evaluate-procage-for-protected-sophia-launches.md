@@ -606,6 +606,8 @@ Build `launcher_init.c` with one of these definitions in place of
 | --- | --- | --- |
 | `SOPHIA_DIRECT_SHELL_PAIR_TEST` | `/usr/bin/bar-test`, `/usr/bin/shell-test` and `/etc/panel.kdl` for a CPU panel with a 24-pixel top edge | Both clients connected on revision 19 with different direct PIDs in `p1` and `p2`, two successful logouts and empty groups |
 | `SOPHIA_DIRECT_MENU_TEST` | `/usr/bin/bemenu-sophia` with its own list and fonts | Two openings, then one more after replacement. Text must change after input. The initial and edited images must each repeat. Check the retained image after exit and both leaves after retirement. |
+| `SOPHIA_DIRECT_BAR_TEST` | Pair inputs with the system module and a seconds clock in the panel configuration | Two different panel images with a negotiated system reader. Its count returns to zero on logout. |
+| `SOPHIA_DIRECT_PAIRED_MENU_TEST` | The same panel and `/usr/bin/bemenu-sophia` with its list and fonts | Type in the active menu. Require a new panel image while the edited menu image remains held. Menu logout leaves the panel reader connected. |
 
 For the [list refusal test](../../../crates/sophia-runtime/tests/support/linux_package.rs),
 copy the packaged menu with its list to `/usr/bin/shell-test` and to
