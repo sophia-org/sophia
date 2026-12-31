@@ -162,6 +162,22 @@ client lives on a branch of the client's repository.
    `/sys/fs/cgroup/sophia-pull/u1000`, so two cannot run at once. Leaving its
    VT is not enough. The runner refuses to start while the group exists, and
    removes it when it ends.
+
+   The login helper creates that group at login and removes it at logout. It
+   needs the group to be absent, as the runner does. So check that it is gone
+   after the logout, and again before the next login:
+
+   ```sh
+   test -e /sys/fs/cgroup/sophia-pull/u1000 && echo still there
+   ```
+
+   If it stays, read `cgroup.events` in it. Remove the tree only when that says
+   `populated 0`:
+
+   ```sh
+   sudo find /sys/fs/cgroup/sophia-pull/u1000 -depth -type d -exec rmdir {} \;
+   ```
+
 3. Log in on a free text VT, such as tty3, and note `$XDG_SESSION_ID`.
 4. Write a settings file. The header of `session.sh` explains each line.
 
@@ -227,6 +243,48 @@ PYTHONPATH=NILTEMPUS-CHECKOUT/tools/probes python3 \
 
 `session.sh` does this itself. The virtual device proves the software path
 only and is no physical input acceptance.
+
+## Guest result, 2026-12-30
+
+The method works in the guest. **The times below do not count** and say nothing
+about the pass mark: the guest renders in software and has no real display
+clock.
+
+Installed Sophia release `niltempus-9151749b60886c305c21`, trial client
+`e2d2de1`, 1920x1080 at 60 Hz, one boot per cell. The first five clicks of
+each cell are discarded.
+
+| Cell | Joined | Frame streams | Click to picture p50 | p95 | p95 in refreshes |
+| --- | --- | --- | --- | --- | --- |
+| bar | 100 of 100 | 100 | 37.9 ms | 41.6 ms | 2.49 |
+| popout | 40 of 40 | 40 | 43.9 ms | 58.2 ms | 3.49 |
+| both | 40 of 40 | 40 | 76.8 ms | 80.0 ms | 4.80 |
+| bar-busy | 40 of 40 | 1 | 55.0 ms | 86.6 ms | 5.20 |
+| popout-busy | 40 of 40 | 1 | 78.8 ms | 94.7 ms | 5.68 |
+| both-busy | 40 of 40 | 1 | 95.6 ms | 138.1 ms | 8.28 |
+
+- **No clicks:** no commit in the quiet minute.
+- **Known delay:** from 100 ms to 120 ms the mean rose 23.7 ms (±1.1, two
+  standard errors) from client to commit and 22.7 ms (±2.5) from click to
+  picture. The medians rose 21.6 ms and 20.2 ms. The whole rise is in the stage
+  that holds the wait, and it reaches the total. The mean is 3 to 4 ms above 20
+  because the client stage itself ran long in the 120 ms cell; the cause is
+  not known. A unit test run on the same host overlapped the series.
+- **Look check:** only the surfaces a cell names changed. The busy popout cell
+  also changed 111 pixels in the bar, which is its small repainting block.
+
+An earlier series failed in two ways, both now fixed. The calendar button moved
+with the month name, so a click closed the popout and later clicks met nothing;
+the trial client now keeps one layout. One 20 ms wait against none raised the
+client stage by 19.9 ms but the total by only 13.8 ms, so the control became a
+pair of long waits.
+
+Another agent reported three probes of 20 to 80 ms on one processor of the host
+during the series. Two fell between cells. One overlapped clicks 8 to 15 of the
+bar cell, which look like the rest. No sample was dropped.
+
+Not shown here: taking the seat on real hardware, because the guest runs
+without a login manager.
 
 ## Connections
 
