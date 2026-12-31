@@ -360,9 +360,21 @@ impl LiveProductionVisualRuntime {
             heads,
         } = policy;
         let presented_keyboard = presented_keyboard_scope(heads);
-        let Some(output) = self.input_projections.get(index).map(|p| p.output) else {
+        let Some(shown) = self.input_projections.get(index) else {
             return;
         };
+        let output = shown.output;
+        let was_shown = |grant, popout: &sophia_engine::PresentedContentPopout| {
+            shown.content.iter().any(|b| {
+                b.grant == grant && b.popouts.iter().any(|p| p.allocation == popout.allocation)
+            })
+        };
+        self.presented_popout_owners.extend(
+            content
+                .iter()
+                .filter(|b| b.popouts.iter().any(|p| !was_shown(b.grant, p)))
+                .map(|b| b.grant),
+        );
         let descriptor_projection = self.tab_frames.get(&output).and_then(|frame| {
             frame.rects().find_map(|rect| match rect.node {
                 sophia_engine::CompositorNodeId::DescriptorOverlay {

@@ -791,4 +791,8 @@ impl LiveProductionVisualRuntime {
     pub fn input_projections(&self) -> &[LivePresentedInputProjection] {
         &self.input_projections
     }
+
+    pub fn take_presented_popout_owners(&mut self) -> BTreeSet<sophia_protocol::ContentGrant> {
+        std::mem::take(&mut self.presented_popout_owners)
+    }
 }

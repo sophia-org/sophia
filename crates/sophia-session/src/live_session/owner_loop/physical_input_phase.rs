@@ -19,6 +19,10 @@ macro_rules! drain_physical_input {
         }
         let emergency_exit = false;
         service_application_route_leases(route_lease_update_receiver, &mut application_route_leases, seat, started, frontend_service_sender)?;
+        // Before any new event, so a press made after the popout closed stays.
+        for owner in runtime.as_mut().map(|r| r.take_presented_popout_owners()).unwrap_or_default() {
+            content_captures.popout_presented(owner);
+        }
         if let Some(poller) = physical_input.as_mut() {
             let empty_committed = [];
             let committed_surfaces = runtime

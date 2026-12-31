@@ -461,6 +461,9 @@ pub struct LiveProductionVisualRuntime {
     /// said and until the surface is removed.
     input_regions: BTreeMap<SurfaceId, sophia_protocol::Region>,
     input_projections: Vec<LivePresentedInputProjection>,
+    /// Owners of popouts first shown since Session last asked. Kept apart from
+    /// the projections, where a popout can come and go between two questions.
+    presented_popout_owners: BTreeSet<sophia_protocol::ContentGrant>,
     presentation_feedback: crate::LiveProductionPresentFeedbackCoordinator,
     present_scheduler: LiveProductionPresentScheduler,
     surface_content_stream: SurfaceContentStream<LiveProductionAuthorityGroup>,

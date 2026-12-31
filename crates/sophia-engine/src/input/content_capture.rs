@@ -162,6 +162,14 @@ impl ContentCaptureState {
         }
     }
 
+    /// A popout of `owner` was shown. That ends every press held in another
+    /// component, even if the popout is gone again before the next event.
+    pub fn popout_presented(&mut self, owner: ContentGrant) {
+        for capture in self.captures.values_mut() {
+            capture.valid &= capture.target.grant == owner;
+        }
+    }
+
     pub fn remove_device(&mut self, device: DeviceId) {
         self.captures.retain(|_, capture| capture.device != device);
         self.suppressed

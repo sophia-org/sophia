@@ -63,6 +63,7 @@ impl LiveProductionVisualRuntime {
             surface_metadata: BTreeMap::new(),
             input_regions: BTreeMap::new(),
             input_projections,
+            presented_popout_owners: BTreeSet::new(),
             presentation_feedback: Default::default(),
             present_scheduler: LiveProductionPresentScheduler::default(),
             surface_content_stream: SurfaceContentStream::default(),

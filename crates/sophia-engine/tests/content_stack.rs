@@ -268,6 +268,7 @@ fn a_press_held_on_the_bar_continues_when_its_popout_opens() {
         pointer(&mut state, &[before], 20.0, true),
         Outcome::Captured
     );
+    state.popout_presented(open[0].grant);
     assert!(matches!(
         pointer(&mut state, &open, 20.0, false),
         Outcome::Activated(_)

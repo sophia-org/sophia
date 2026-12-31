@@ -748,7 +748,17 @@ fn a_withdrawal_waits_for_the_frame_in_the_renderer_and_then_completes() {
 fn a_popout_that_came_and_went_under_a_still_pointer_ends_a_press_held_elsewhere() {
     let other = {
         let mut h = Harness::new();
-        open_popout(&mut h);
+        let (key, mut peer, child, facts) = open_popout_with_facts(&mut h);
+        let first = h.backend.runtime_mut().take_presented_popout_owners();
+        assert_eq!(first.len(), 1);
+        submit_popout_frame(&mut h, key, &mut peer, &child, facts, 3);
+        h.backend.simulate_submit(output().id);
+        h.complete(key, &mut peer, 3);
+        let again = h.backend.runtime_mut().take_presented_popout_owners();
+        assert!(
+            again.is_empty(),
+            "a repaint of an open popout opens nothing"
+        );
         let mut other = h.backend.runtime().input_projections()[0].content[0].clone();
         other.popouts.clear();
         other.grant.connection_epoch += 1000;
@@ -787,8 +797,20 @@ fn a_popout_that_came_and_went_under_a_still_pointer_ends_a_press_held_elsewhere
     );
     flip(&mut h);
     assert!(bar_binding(&h, key).popouts.is_empty());
+    let owners = h.backend.runtime_mut().take_presented_popout_owners();
+    assert_eq!(owners.into_iter().collect::<Vec<_>>(), [key.grant]);
+    state.popout_presented(key.grant);
     assert_eq!(
         button(&mut state, false),
         ContentPointerDisposition::Cancelled
     );
+    // It ends no later press.
+    assert_eq!(
+        button(&mut state, true),
+        ContentPointerDisposition::Captured
+    );
+    assert!(matches!(
+        button(&mut state, false),
+        ContentPointerDisposition::Activated(_)
+    ));
 }
