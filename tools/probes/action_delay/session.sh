@@ -3,10 +3,15 @@
 #
 # Run as root on the VT of an isolated test session. It gives one short desktop
 # session per cell the launch scope a pull build needs, clicks in it and joins
-# the records. It uses its own home, runtime directory and control group, so it
-# changes no login, profile or installed release.
+# the records. It uses its own home and runtime directory, so it changes no
+# login, profile or installed release.
 #
-# A cell is bar, popout or both, then optionally -busy or -delay. SETTINGS sets
+# A packaged pull build accepts only the login's control group, so log out of
+# any other pull session first. This refuses to start while one holds the group,
+# and that login is refused until this is done.
+#
+# A cell is bar, popout or both, then optionally -busy or -delayMS, a wait in
+# milliseconds before the client paints. SETTINGS sets
 # these shell variables; paths are absolute:
 #   VT            tty3               the foreground VT, holding nothing else
 #   RUN_AS        account            the account that logged in on that VT
@@ -35,10 +40,11 @@ out=$2
 shift 2
 [ "$(cat /sys/class/tty/tty0/active)" = "$VT" ] || fail "$VT is not in the foreground"
 uid=$(id -u "$RUN_AS")
-base=/sys/fs/cgroup/sophia-action-delay
-[ ! -e "$base" ] || fail "$base exists; an earlier run is still active or was not cleaned up"
-grep -qw memory /sys/fs/cgroup/cgroup.subtree_control &&
-    grep -qw pids /sys/fs/cgroup/cgroup.subtree_control || fail 'memory and pids control groups are off'
+[ "$uid" = 1000 ] || fail 'a pull build serves only uid 1000'
+base=/sys/fs/cgroup/sophia-pull/u1000
+[ ! -e "$base" ] || fail "$base is in use; log out of the other pull session first"
+{ grep -w memory "${base%/*}/cgroup.subtree_control" | grep -qw pids; } 2>/dev/null ||
+    fail "${base%/*} is not set up; the sophia-pull service creates it"
 
 # scope PATH MIB TASKS TREE USER-MAY-MIGRATE
 scope() {
@@ -79,9 +85,9 @@ for spec; do
     surface=${cell%%-*}
     at=$BAR_AT open= surfaces=$surface low=1.0 high=1.5 most=1600
     case $cell in
-        bar|bar-busy|bar-delay) ;;
-        popout|popout-busy|popout-delay) at=$POPOUT_AT open="--open $BAR_AT" ;;
-        both|both-busy|both-delay) at=$POPOUT_AT open="--open $BAR_AT" surfaces=bar,popout ;;
+        bar|bar-busy|bar-delay[0-9]*) ;;
+        popout|popout-busy|popout-delay[0-9]*) at=$POPOUT_AT open="--open $BAR_AT" ;;
+        both|both-busy|both-delay[0-9]*) at=$POPOUT_AT open="--open $BAR_AT" surfaces=bar,popout ;;
         *) fail "unknown cell $cell" ;;
     esac
     case $cell in *-busy) low=0.3 high=0.5 most=600 ;; esac

@@ -62,7 +62,7 @@ and pixel response come on top.
   below. The layout has no clock and no service data.
 - Switch 1 keeps the frame stream busy: after each presentation the bar
   repaints one small block and commits again.
-- Switch 2 waits 20 ms before painting. It is for the control only.
+- Switch 2 waits a chosen time before painting. It is for the control only.
 - Record source revisions, build features, binary hashes, output mode, scale
   and both surface sizes.
 
@@ -101,9 +101,12 @@ total, plus startup.
 
 1. **No clicks, idle, one minute.** No commit may appear. Otherwise the cell is
    not idle.
-2. **Known delay.** Cell A, busy off, switch 2 on, 100 clicks. The mean must
-   rise by about 20 ms against cell A idle. If not, the timing chain is wrong
-   and no cell counts.
+2. **Known delay.** Cell A, busy off, 100 clicks each with a wait of 100 ms and
+   of 120 ms before painting. The mean must differ by about 20 ms, both from
+   client to commit and from click to picture. If not, the timing chain is
+   wrong and no cell counts. Do not compare one 20 ms wait with none: Session
+   may already be waiting after a click for other reasons, and that hides part
+   of a short delay. See the guest result.
 3. **Look check.** Capture the clicked target once before and once after a
    click in each cell, to show that the counted frame carries the change.
 
@@ -154,8 +157,13 @@ client lives on a branch of the client's repository.
 
 1. Build the trial client from its branch. Take Sophia and the window manager
    from a release built with `native-pixel-popout`. Nothing is installed.
-2. Log in on a free text VT, such as tty3, and note `$XDG_SESSION_ID`.
-3. Write a settings file. The header of `session.sh` explains each line.
+2. Log out of the daily desktop if it is a pull session. A packaged pull build
+   starts its copy helper only from the login's fixed control group,
+   `/sys/fs/cgroup/sophia-pull/u1000`, so two cannot run at once. Leaving its
+   VT is not enough. The runner refuses to start while the group exists, and
+   removes it when it ends.
+3. Log in on a free text VT, such as tty3, and note `$XDG_SESSION_ID`.
+4. Write a settings file. The header of `session.sh` explains each line.
 
    ```sh
    VT=tty3
@@ -176,26 +184,27 @@ client lives on a branch of the client's repository.
    another width W they are `W-40,12` and `W-188,85`.
    `MODE` picks the listed mode nearest to the given rate, within 0.5 Hz. The
    report prints the exact rate that Session recorded.
-4. Try the chain with one short cell, about a minute:
+5. Try the chain with one short cell, about a minute:
 
    ```sh
    sudo sh tools/probes/action_delay/session.sh SETTINGS ~/hover-try bar:25:0
    ```
 
-5. Run both passes, with the order of cells reversed in the second. A pass
-   takes about 32 minutes, and each count includes the 20 clicks that
+6. Run both passes, with the order of cells reversed in the second. A pass
+   takes up to 36 minutes, and each count includes the 20 clicks that
    `join.py` discards:
 
    ```sh
    sudo sh tools/probes/action_delay/session.sh SETTINGS ~/hover-1 \
-       bar:220:60 bar-delay:120:0 popout:220:0 both:220:0 \
+       bar:220:60 bar-delay100:120:0 bar-delay120:120:0 \
+       popout:220:0 both:220:0 \
        bar-busy:220:0 popout-busy:220:0 both-busy:220:0
    sudo sh tools/probes/action_delay/session.sh SETTINGS ~/hover-2 \
        both-busy:220:0 popout-busy:220:0 bar-busy:220:0 \
        both:220:0 popout:220:0 bar:220:0
    ```
 
-6. Report each cell over both passes:
+7. Report each cell over both passes:
 
    ```sh
    python3 tools/probes/action_delay/join.py --surfaces bar \
