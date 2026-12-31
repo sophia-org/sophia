@@ -38,9 +38,9 @@ impl SingleProcess {
     /// Exact glibc siblings, in the same order for pinning and mounting.
     pub fn libraries(&self) -> &'static [&'static str] {
         match self {
-            Self::WindowManager => &["libc.so.6", "libm.so.6"],
+            Self::WindowManager | Self::LockProvider { .. } => &["libc.so.6", "libm.so.6"],
             Self::Shell { .. } => &["libc.so.6", "libgcc_s.so.1", "libm.so.6"],
-            Self::OutputAuthority(_) | Self::LockProvider { .. } => &["libc.so.6"],
+            Self::OutputAuthority(_) => &["libc.so.6"],
             _ => &["libc.so.6", "libgcc_s.so.1"],
         }
     }

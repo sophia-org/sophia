@@ -242,11 +242,13 @@ pub(super) fn syscalls(profile: &SingleProcess, fonts: bool) -> Vec<libc::sock_f
             open_flags |= O_DIRECTORY | O_NONBLOCK;
         }
         SingleProcess::LockProvider { .. } => {
+            thread_calls(&mut code, args);
             lock_calls(&mut code, args);
             extra.extend([SYS_connect, SYS_sendmsg]);
             open_flags |= O_DIRECTORY | O_PATH | O_NOFOLLOW;
         }
         SingleProcess::Shell { .. } => {
+            thread_calls(&mut code, args);
             shell_calls(&mut code, args);
             extra.extend([
                 SYS_connect,
@@ -362,6 +364,15 @@ fn lock_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
     const EQUAL: u32 = BPF_JMP | BPF_JEQ | BPF_K;
     const DENY: u32 = SECCOMP_RET_ERRNO | EPERM as u32;
     code.extend([
+        // The CPU worker signals readiness and cancellation with initially
+        // empty, nonblocking counters that cannot survive another exec.
+        instruction(EQUAL, SYS_eventfd2 as u32, 0, 6),
+        instruction(LOAD, args, 0, 0),
+        instruction(EQUAL, 0, 0, 2),
+        instruction(LOAD, args + 8, 0, 0),
+        instruction(EQUAL, (EFD_CLOEXEC | EFD_NONBLOCK) as u32, 1, 0),
+        instruction(BPF_RET | BPF_K, DENY, 0, 0),
+        instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
         instruction(EQUAL, SYS_socket as u32, 0, 9),
         instruction(LOAD, args, 0, 0),
         instruction(EQUAL, AF_UNIX as u32, 0, 5),
@@ -403,7 +414,7 @@ fn lock_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
 /// Linux pthreads share the process, the file table and the signal handlers.
 /// A pointer to clone3 arguments cannot be checked by the filter. Make libc
 /// use clone instead and require its complete thread flags on x86-64.
-fn shell_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
+fn thread_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
     use libc::*;
     const LOAD: u32 = BPF_LD | BPF_W | BPF_ABS;
     const EQUAL: u32 = BPF_JMP | BPF_JEQ | BPF_K;
@@ -427,6 +438,15 @@ fn shell_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
         instruction(EQUAL, THREAD as u32, 1, 0),
         instruction(BPF_RET | BPF_K, DENY, 0, 0),
         instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+    ]);
+}
+
+fn shell_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
+    use libc::*;
+    const LOAD: u32 = BPF_LD | BPF_W | BPF_ABS;
+    const EQUAL: u32 = BPF_JMP | BPF_JEQ | BPF_K;
+    const DENY: u32 = SECCOMP_RET_ERRNO | EPERM as u32;
+    code.extend([
         // A producer may use a local pair to wake its rendering and
         // shutdown threads. Apply the same stream-only argument checks.
         instruction(EQUAL, SYS_socketpair as u32, 1, 0),
