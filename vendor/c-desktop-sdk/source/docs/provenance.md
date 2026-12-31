@@ -1,5 +1,15 @@
 # Extraction and contract provenance
 
+## What closes a popout, 2026-12-30
+
+Signed Sophia commit `53264eb50ff4134e4dc3232277965366d8bffee3` supplies
+`spec/sophia-shell-files.md`. It states that an opening launcher withdraws
+every popout, that a press outside a popout dismisses it wherever the press
+lands, and that a frame still showing a withdrawn popout is cancelled (Sophia
+t538). The wire format is unchanged and no library source
+changes. The commit reaches Sophia's master by a merge, so its id is final. See
+`spec/SHA256SUMS` for the digest.
+
 ## Retained bar and popout, 2026-12-30
 
 Signed Sophia commit `f3e8ccccdc5ef6724623cae71d10a87b4e1f3397` supplies

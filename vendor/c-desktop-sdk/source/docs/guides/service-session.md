@@ -129,9 +129,9 @@ and calls `sophia_service_answer` within two seconds.
 
 ## Theme and settings
 
-This needs revision 6. **Sophia does not offer revision 6 yet**, so today there is
-nothing to read. `theme` is one file for the whole session. `settings` is the
-component's own file, which no other component can read.
+This needs revision 6 and a grant for each. `theme` is one file for the whole
+session. `settings` is the component's own file, which no other component can
+read.
 
 Lend storage with `sophia_service_lend`, once for each service that you want.
 Then `sophia_service_contents` gives the newest whole version. Its bytes stay valid
