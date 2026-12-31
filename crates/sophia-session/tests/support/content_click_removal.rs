@@ -41,6 +41,7 @@ struct BarDesk {
     scene: sophia_backend_live::LivePresentedInputProjection,
     captures: sophia_engine::ContentCaptureState,
     leases: ApplicationRouteLeaseState,
+    dismissals: usize,
     activations: usize,
     window_buttons: usize,
 }
@@ -121,6 +122,7 @@ impl BarDesk {
             scene,
             captures: Default::default(),
             leases: Default::default(),
+            dismissals: 0,
             activations: 0,
             window_buttons: 0,
         }
@@ -202,6 +204,7 @@ impl BarDesk {
             None,
         )
         .unwrap();
+        self.dismissals += report.content_dismissals.len();
         self.activations += report.content_activations.len();
         self.window_buttons += receiver
             .try_iter()
@@ -240,6 +243,31 @@ impl BarDesk {
         )
         .unwrap();
         assert_eq!(receiver.try_iter().count(), 0);
+    }
+
+    fn route_question(&mut self, steps: &[DeviceStep]) {
+        let mut question = super::session_question_route_tests::open(std::time::Instant::now());
+        let (sender, receiver) = sync_channel(8);
+        let (mut repeat, _) = super::test_key_repeat_parts();
+        let report = crate::live_session::question::route_question_input(
+            Self::events(steps, Point::default()),
+            &mut question,
+            &mut SessionClientKeyState::default(),
+            &sender,
+            &mut FrontendKeyMapper::new(),
+            &mut repeat,
+            &mut EmergencyChordState::awaiting_arm(),
+            &mut VirtualTerminalChordState::default(),
+            &mut PhysicalKeyboardCoverage::default(),
+            &mut self.captures,
+            &mut SessionPointerPlacement::default(),
+            &mut 1,
+            10,
+        )
+        .unwrap();
+        assert_eq!(receiver.try_iter().count(), 0);
+        assert_eq!(report.pointer_buttons_observed, steps.len());
+        assert!(report.content_activations.is_empty() && report.content_dismissals.is_empty());
     }
 }
 
@@ -364,5 +392,51 @@ fn a_bar_click_ends_when_its_device_leaves_while_locked() {
         desk.leases = Default::default();
         desk.route(&click(next, BAR));
         assert_eq!((desk.activations, desk.window_buttons), (1, 2), "ID {next}");
+    }
+}
+
+#[test]
+fn a_covered_release_settles_only_the_dismissing_button() {
+    for cover in [BarDesk::route_locked, BarDesk::route_question] {
+        for withdraw_first in [false, true] {
+            let mut desk = BarDesk::new();
+            desk.scene
+                .content
+                .push(super::transient_dismissal::popout());
+            desk.route(&[button(1, true, WINDOW)]);
+            assert_eq!(desk.dismissals, 1);
+            desk.captures.revoke_targets();
+            if withdraw_first {
+                desk.scene.content.pop();
+                cover(&mut desk, &[button(2, false, BAR)]);
+                desk.route(&click(2, BAR));
+                assert_eq!(desk.activations, 0, "wrong device released");
+            }
+            cover(&mut desk, &[button(1, false, BAR)]);
+            if !withdraw_first {
+                desk.route(&click(2, BAR));
+                assert_eq!(desk.activations, 0, "popout still presented");
+                desk.scene.content.pop();
+            }
+            desk.route(&click(1, BAR));
+            assert_eq!(
+                (desk.activations, desk.window_buttons, desk.dismissals),
+                (1, 0, 1)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_covered_release_ends_a_bar_press_without_activating_it() {
+    for cover in [BarDesk::route_locked, BarDesk::route_question] {
+        let mut desk = BarDesk::new();
+        desk.route(&[button(1, true, BAR)]);
+        desk.captures.revoke_targets();
+        desk.captures.cancel_content_pointer(SeatId::from_raw(1));
+        cover(&mut desk, &[button(1, false, BAR)]);
+        assert_eq!((desk.activations, desk.window_buttons), (0, 0));
+        desk.route(&click(1, BAR));
+        assert_eq!((desk.activations, desk.window_buttons), (1, 0));
     }
 }

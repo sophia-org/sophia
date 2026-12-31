@@ -28,7 +28,7 @@ const SCREEN: Rect = Rect {
     height: 600,
 };
 
-fn open(now: Instant) -> OpenQuestion {
+pub(super) fn open(now: Instant) -> OpenQuestion {
     OpenQuestion::open(
         &mut Accepts,
         SessionQuestion::log_out(1, now, [DeviceId::from_raw(1)].into()),

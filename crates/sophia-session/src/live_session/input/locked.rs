@@ -24,8 +24,9 @@ pub(super) fn reset_desktop_keyboard_for_lock(
 /// Physical input while the session lock holds the seat.
 ///
 /// Keys go to the lock alone, after the VT and emergency recognizers, and
-/// pointer input goes nowhere. A key is never counted, timed or recorded in
-/// the report: how many there were, and when, would describe the secret. Devices still arrive and leave as they do
+/// pointer input goes nowhere. A release can settle a button held before
+/// lock. The report omits key counts and times, which could describe the
+/// secret. Devices still arrive and leave as they do
 /// unlocked, so a departing keyboard releases what it held in every
 /// recognizer. Nothing here reaches the X frontend, the WM, a shell or a
 /// launcher.
@@ -107,6 +108,13 @@ pub(super) fn route_locked_input(
             sophia_protocol::InputEventKind::PointerMotion
             | sophia_protocol::InputEventKind::PointerButton { .. }
             | sophia_protocol::InputEventKind::PointerAxis { .. } => {
+                if let sophia_protocol::InputEventKind::PointerButton {
+                    button,
+                    pressed: false,
+                } = event.kind
+                {
+                    content_captures.observe_covered_release(event.seat, event.device, button);
+                }
                 report.pointer_events = report.pointer_events.saturating_add(1);
             }
         }
