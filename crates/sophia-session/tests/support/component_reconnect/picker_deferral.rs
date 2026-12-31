@@ -25,7 +25,7 @@ fn poll(peer: &mut ShellConnection) {
 }
 
 /// Fill the real transport queue while the picker reads nothing.
-fn fill(h: &mut Harness, key: ComponentConnectionKey) {
+pub(super) fn fill(h: &mut Harness, key: ComponentConnectionKey) {
     let filler = ShellContentRecord::ResourceStatus(ContentResourceStatus {
         grant: key.grant,
         resource: ContentResourceId {

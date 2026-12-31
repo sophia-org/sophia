@@ -10,9 +10,8 @@ mod picker_clock;
 /// How long after the key press a picker may still be asked to open.
 const OPEN_DEADLINE: Duration = Duration::from_secs(5);
 
-/// How long a picker that was told to open may take to appear. Until then
-/// every other key press is refused, so this cannot be left to the picker.
-const PRESENT_DEADLINE: Duration = Duration::from_secs(5);
+/// Bound presentation and each uninterrupted wait for usable focus.
+const FOCUS_DEADLINE: Duration = Duration::from_secs(5);
 
 /// No picker may appear later than this after the key press, a replacement
 /// included: it takes the keyboard, and the user may be typing elsewhere by
@@ -33,7 +32,17 @@ pub(super) struct OpenRequest {
     retry_spent: bool,
 }
 
+pub(super) struct FocusWait {
+    grant: ContentGrant,
+    opening: u64,
+    deadline: Instant,
+}
+
 impl OpenRequest {
+    fn deadline(&self, sent: Instant) -> Instant {
+        (sent + FOCUS_DEADLINE).min(self.since + LAST_DEADLINE)
+    }
+
     fn expired_unsent(&self) -> bool {
         // Only a retry leaves a request unsent with its retry spent.
         let deadline = if self.retry_spent {
@@ -45,9 +54,8 @@ impl OpenRequest {
     }
 
     fn expired_unseen(&self) -> bool {
-        self.sent.is_some_and(|sent| {
-            sent.elapsed() >= PRESENT_DEADLINE || self.since.elapsed() >= LAST_DEADLINE
-        })
+        self.sent
+            .is_some_and(|sent| Instant::now() >= self.deadline(sent))
     }
 
     /// Only the action is recorded, never a key, query or application.
@@ -61,6 +69,10 @@ impl OpenRequest {
 }
 
 impl ComponentCatalog {
+    pub(in crate::live_session) fn opening_pending(&self) -> bool {
+        self.open_request.is_some()
+    }
+
     pub(in crate::live_session) fn queue_open(&mut self, output: OutputId) -> bool {
         let refusal = if self.stopped {
             "stopped"
@@ -105,6 +117,7 @@ impl ComponentCatalog {
         lost: ContentGrant,
         cause: &'static str,
     ) {
+        self.focus_wait.take_if(|focus| focus.grant == lost);
         let Some(request) = self
             .open_request
             .as_mut()
@@ -179,6 +192,46 @@ impl ComponentCatalog {
         }
     }
 
+    /// A stalled focus or close must not hold the keyboard. Only the exact
+    /// opening originally sent can consume this deadline.
+    fn expire_focus_wait(
+        &mut self,
+        content: &mut NativeLauncherContentService,
+        transport: &mut ShellTransportConnection<'_>,
+        now: Instant,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let Some((opening, _)) = transport.native_launcher_state().filter(|(opening, _)| {
+            content.holds_opening(opening.opening)
+                && transport.native_launcher_admitted_opening().is_none()
+                && transport.native_launcher_focus().is_none()
+        }) else {
+            self.focus_wait
+                .take_if(|wait| wait.grant == content.grant());
+            return Ok(false);
+        };
+        // The first wait starts at send. After a valid lease, a newer
+        // picture can lose focus while credit or the right revision is
+        // missing. Repaints within that gap do not restart its clock.
+        let grant = opening.grant;
+        let opening = opening.opening;
+        self.focus_wait
+            .take_if(|wait| wait.grant == grant && wait.opening != opening);
+        let focus = self.focus_wait.get_or_insert_with(|| FocusWait {
+            grant,
+            opening,
+            deadline: now + FOCUS_DEADLINE,
+        });
+        if focus.grant != grant {
+            return Ok(false);
+        }
+        if now < focus.deadline {
+            return Ok(false);
+        }
+        self.focus_wait = None;
+        content.withdraw_unseen(transport, opening, self.mint_transaction()?)?;
+        Ok(true)
+    }
+
     /// Hand the request to this picker once, and notice one it closed unseen.
     /// An opening the picker still holds for a request that has since ended
     /// is withdrawn here, before anything on this visit can publish it.
@@ -237,6 +290,7 @@ impl ComponentCatalog {
             content.withdraw_unseen(transport, opening, self.mint_transaction()?)?;
             *stage = "open_request";
         }
+        self.expire_focus_wait(content, transport, Instant::now())?;
         self.offer_open(content)?;
         let publication = self
             .publications
@@ -284,7 +338,14 @@ impl ComponentCatalog {
         if content.service_open_request(transport, publication, outputs, &mut transaction)?
             && let Some(request) = self.open_request.as_mut()
         {
-            request.sent = Some(Instant::now());
+            let sent = Instant::now();
+            request.sent = Some(sent);
+            let (grant, opening) = request.opening.ok_or("sent launcher opening missing")?;
+            self.focus_wait = Some(FocusWait {
+                grant,
+                opening,
+                deadline: request.deadline(sent),
+            });
             request.record("open_sent");
         }
         if transport.native_launcher_state().is_none() {
@@ -318,7 +379,12 @@ impl ComponentCatalog {
         *stage = "presentation";
         content.observe_presentation(transport, runtime)?;
         *stage = "focus";
-        content.service_focus(transport, transaction()?)?;
+        // A service visit can itself cross the deadline.
+        if !self.expire_focus_wait(content, transport, Instant::now())?
+            && content.service_focus(transport, self.mint_transaction()?)?
+        {
+            self.focus_wait = None;
+        }
         Ok(())
     }
 }

@@ -13,6 +13,7 @@ impl LauncherCapture {
             self.wheel = 0;
         }
         self.native = binding;
+        self.waiting_for_focus = false;
         self.identity = None;
         self.targets.clear();
         self.pointer_press = None;

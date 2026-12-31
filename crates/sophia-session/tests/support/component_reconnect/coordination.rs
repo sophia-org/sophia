@@ -67,48 +67,13 @@ pub(super) fn present_launcher(
     NativeLauncherBinding,
 ) {
     let (key, mut peer, _image) = h.connect(1);
-    let catalog = ShellApplicationCatalog {
-        connection_epoch: key.grant.connection_epoch,
-        generation: 1,
-        entries: vec![ShellApplicationDescriptor {
-            slot: 1,
-            available: true,
-            label: "application".into(),
-            keywords: String::new(),
-        }],
-    };
+    submit_launcher(h, heads, key, &mut peer, 1);
     let binding = h
         .owner
         .with_service(key, |service, t| {
             let ShellComponentService::Launcher { content, .. } = service else {
                 panic!("expected launcher")
             };
-            t.grant_content_permit(
-                tx(81),
-                OUTPUT,
-                1,
-                1,
-                crate::shell_component_connections::content_now_msec(),
-            )
-            .unwrap();
-            assert!(matches!(
-                wire::read(t, &mut peer).1,
-                ShellContentRecord::FramePermit(_)
-            ));
-            let ticket = peer
-                .enqueue_native_candidate_tracked(&launcher_frame(key.grant))
-                .unwrap();
-            wire::flush(t, &mut peer, ticket);
-            content.prepare_fixture_submission(t, &mut h.backend, heads, &catalog);
-            wire::outcome(t, &mut peer, 1, 1);
-            h.backend.simulate_submit(output().id);
-            assert!(
-                !content
-                    .observe_presentation(t, h.backend.runtime())
-                    .unwrap()
-            );
-            assert!(!content.service_focus(t, tx(83)).unwrap());
-            assert!(t.native_launcher_focus().is_none());
             h.backend.simulate_completion(output().id);
             assert!(
                 content
@@ -134,6 +99,65 @@ pub(super) fn present_launcher(
         })
         .unwrap();
     (key, peer, binding)
+}
+
+/// Submit a real launcher candidate but leave the flip outstanding.
+pub(super) fn submit_launcher(
+    h: &mut Harness,
+    heads: &[HeadlessOutput],
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    generation: u64,
+) {
+    let catalog = ShellApplicationCatalog {
+        connection_epoch: key.grant.connection_epoch,
+        generation: 1,
+        entries: vec![ShellApplicationDescriptor {
+            slot: 1,
+            available: true,
+            label: "application".into(),
+            keywords: String::new(),
+        }],
+    };
+    h.owner
+        .with_service(key, |service, t| {
+            let ShellComponentService::Launcher { content, .. } = service else {
+                panic!("expected launcher")
+            };
+            t.grant_content_permit(
+                tx(81),
+                OUTPUT,
+                generation,
+                generation,
+                crate::shell_component_connections::content_now_msec(),
+            )
+            .unwrap();
+            assert!(matches!(
+                wire::read(t, peer).1,
+                ShellContentRecord::FramePermit(_)
+            ));
+            let mut frame = launcher_frame(key.grant);
+            let (opening, revision) = t.native_launcher_state().unwrap();
+            frame.candidate.opening = opening.opening;
+            frame.candidate.state_revision = revision;
+            frame.candidate.candidate.candidate_generation = generation;
+            frame.candidate.candidate.pacing_permit = generation;
+            let ticket = peer.enqueue_native_candidate_tracked(&frame).unwrap();
+            wire::flush(t, peer, ticket);
+            content.prepare_fixture_submission(t, &mut h.backend, heads, &catalog);
+            wire::outcome(t, peer, generation, 1);
+            h.backend.simulate_submit(output().id);
+            assert!(
+                !content
+                    .observe_presentation(t, h.backend.runtime())
+                    .unwrap()
+            );
+            assert!(!content.service_focus(t, tx(83)).unwrap());
+            if generation == 1 {
+                assert!(t.native_launcher_focus().is_none());
+            }
+        })
+        .unwrap();
 }
 
 fn saturate(h: &mut Harness, key: ComponentConnectionKey, binding: NativeLauncherBinding) {
@@ -176,7 +200,16 @@ fn keyboard() -> LauncherKeyboard {
 }
 
 fn capture(h: &mut Harness, capture: &mut LauncherCapture, keyboard: &mut LauncherKeyboard) {
-    component_service::synchronize_native_capture(&mut h.owner, capture, keyboard).unwrap();
+    component_service::synchronize_native_capture(
+        &mut h.owner,
+        &h.catalog,
+        capture,
+        keyboard,
+        &mut sophia_engine::KeyRepeatState::new(
+            sophia_engine::KeyRepeatConfig::new(400, 30).unwrap(),
+        ),
+    )
+    .unwrap();
 }
 
 pub(super) fn retire(h: &mut Harness) -> ContentEpochAccounting {
