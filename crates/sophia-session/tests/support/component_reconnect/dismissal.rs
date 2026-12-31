@@ -128,26 +128,7 @@ fn open_popout_with_facts(
     };
     let child = scale::allocate(h, key, &mut peer, &heads, &request);
     assert_eq!(child.status, 1);
-    h.owner.with_service(key, |service, t| {
-        let ShellComponentService::Bar(bar) = service else { panic!("bar") };
-        t.grant_content_permit(
-            TransactionId::from_raw(4),
-            OUTPUT,
-            2,
-            2,
-            crate::shell_component_connections::content_now_msec(),
-        ).unwrap();
-        assert!(matches!(wire::read(t, &mut peer).1, ShellContentRecord::FramePermit(p) if p.permit_id == 2));
-        let records = popout_candidate(key, &child, facts.facts_generation, 2);
-        let admission = peer.enqueue_content_group_tracked(TransactionId::from_raw(11), &records).unwrap();
-        wire::flush(t, &mut peer, admission);
-        wire::admit_queued(t, 2, OUTPUT, facts.facts_generation);
-        let bundle = t.begin_content_submission(
-            OUTPUT, 2, crate::shell_component_connections::content_now_msec()
-        ).unwrap();
-        prepare(&mut bar.content, t, &mut h.backend, output(), bundle);
-        wire::outcome(t, &mut peer, 2, 1);
-    }).unwrap();
+    submit_popout_frame(h, key, &mut peer, &child, facts.facts_generation, 2);
     h.backend.simulate_submit(output().id);
     assert!(
         h.backend.runtime().input_projections()[0].content[0]
@@ -156,6 +137,48 @@ fn open_popout_with_facts(
     );
     h.complete(key, &mut peer, 2);
     (key, peer, child, facts.facts_generation)
+}
+
+/// Session accepts one frame of the bar and its popout. It is not drawn yet.
+fn submit_popout_frame(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    child: &ContentAllocationResult,
+    facts: u64,
+    generation: u64,
+) {
+    use crate::shell_component_connections::content_now_msec;
+    h.owner
+        .with_service(key, |service, t| {
+            let ShellComponentService::Bar(bar) = service else {
+                panic!("bar")
+            };
+            t.grant_content_permit(
+                TransactionId::from_raw(generation + 2),
+                OUTPUT,
+                generation,
+                generation,
+                content_now_msec(),
+            )
+            .unwrap();
+            assert!(matches!(
+                wire::read(t, peer).1,
+                ShellContentRecord::FramePermit(p) if p.permit_id == generation
+            ));
+            let records = popout_candidate(key, child, facts, generation);
+            let admission = peer
+                .enqueue_content_group_tracked(TransactionId::from_raw(generation + 9), &records)
+                .unwrap();
+            wire::flush(t, peer, admission);
+            wire::admit_queued(t, generation, OUTPUT, facts);
+            let bundle = t
+                .begin_content_submission(OUTPUT, generation, content_now_msec())
+                .unwrap();
+            prepare(&mut bar.content, t, &mut h.backend, output(), bundle);
+            wire::outcome(t, peer, generation, 1);
+        })
+        .unwrap();
 }
 
 fn button(
@@ -609,4 +632,112 @@ fn a_reply_after_the_popout_was_withdrawn_has_no_effect_and_is_no_fault() {
         ComponentConnectionPhase::Connected
     );
     assert!(bar_binding(&h, key).popouts.is_empty());
+}
+
+/// Reads the dismissal and, once Session gave up waiting, its cancellation.
+#[cfg(feature = "native-session")]
+fn expect_dismissal(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    event: u64,
+    kind: u16,
+) {
+    h.owner
+        .with_service(key, |_, t| {
+            let ShellContentRecord::Action(action) = wire::read(t, peer).1 else {
+                panic!("a dismissal record")
+            };
+            assert_eq!((action.event_id, action.kind), (event, kind));
+        })
+        .unwrap();
+}
+
+/// The owner reads its dismissal and does nothing. A second press inside the
+/// deadline does not extend it.
+#[cfg(feature = "native-session")]
+#[test]
+fn an_owner_that_never_answers_an_outside_press_loses_its_popout_at_the_deadline() {
+    use crate::shell_component_connections::images::advance_content_clock;
+    let mut h = Harness::new();
+    let (key, mut peer, child) = open_popout(&mut h);
+    let wait = h
+        .owner
+        .with_service(key, |_, t| {
+            u64::from(t.content_limits().unwrap().action_ack_timeout_ms)
+        })
+        .unwrap();
+    let popout = outside(&h, &mut ContentCaptureState::default());
+    let event = issue(&mut h, &popout).unwrap();
+    expect_dismissal(&mut h, key, &mut peer, event, 2);
+    advance_content_clock(wait / 2);
+    h.service();
+    let binding = bar_binding(&h, key);
+    assert!(binding.authority_current, "the owner still has time");
+    assert_eq!(binding.popouts.len(), 1);
+    assert_eq!(issue(&mut h, &popout), Some(event), "no second deadline");
+    advance_content_clock(wait - wait / 2);
+    h.service();
+    assert!(!bar_binding(&h, key).authority_current);
+    expect_dismissal(&mut h, key, &mut peer, event, 3);
+    assert!(
+        h.backend
+            .withdraw_popout(key.grant, OUTPUT, child.allocation)
+    );
+    flip(&mut h);
+    h.service();
+    expect_lost(&mut h, key, &mut peer, &child);
+    let binding = bar_binding(&h, key);
+    assert!(binding.popouts.is_empty() && binding.authority_current);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+}
+
+/// The owner's next frame is accepted and not shown yet when the withdrawal
+/// falls due. The renderer finishes that frame first, then the withdrawal.
+#[cfg(feature = "native-session")]
+#[test]
+fn a_withdrawal_waits_for_the_frame_in_the_renderer_and_then_completes() {
+    let mut h = Harness::new();
+    let (key, mut peer, child, facts) = open_popout_with_facts(&mut h);
+    submit_popout_frame(&mut h, key, &mut peer, &child, facts, 3);
+    h.backend.simulate_submit(output().id);
+    h.service();
+    assert!(bar_binding(&h, key).authority_current);
+    let popout = outside(&h, &mut ContentCaptureState::default());
+    let event = issue(&mut h, &popout).unwrap();
+    expect_dismissal(&mut h, key, &mut peer, event, 2);
+    crate::shell_component_connections::images::advance_content_clock(1000);
+    h.service();
+    expect_dismissal(&mut h, key, &mut peer, event, 3);
+    for _ in 0..3 {
+        assert!(
+            !h.backend
+                .withdraw_popout(key.grant, OUTPUT, child.allocation),
+            "the renderer still owes frame 3"
+        );
+        h.service();
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Connected
+        );
+        assert_eq!(bar_binding(&h, key).popouts.len(), 1);
+    }
+    h.complete(key, &mut peer, 3);
+    h.service();
+    assert!(
+        h.backend
+            .withdraw_popout(key.grant, OUTPUT, child.allocation)
+    );
+    flip(&mut h);
+    h.service();
+    expect_lost(&mut h, key, &mut peer, &child);
+    let binding = bar_binding(&h, key);
+    assert!(binding.popouts.is_empty() && binding.authority_current);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
 }

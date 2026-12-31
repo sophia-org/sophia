@@ -150,7 +150,7 @@ fn route_with_engine_focus(
         Some(state),
         None,
         None,
-        None,
+        Some(&mut sophia_engine::ContentCaptureState::default()),
         Some(releases),
         Some(scene.output),
         scene.epoch,

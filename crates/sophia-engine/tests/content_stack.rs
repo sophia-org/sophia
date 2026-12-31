@@ -213,6 +213,91 @@ fn a_component_drawn_over_a_popout_is_outside_it() {
     assert!(matches!(press(75.0), Outcome::OutsideDismiss(_)));
 }
 
+/// A bar over 0..100 with its own target, and its popout over 100..200.
+fn bar_with_popout() -> PresentedContentBinding {
+    let mut bar = component(1, 0);
+    let popout = ContentAllocationId {
+        id: 2,
+        generation: 1,
+    };
+    let (parent, mut logical, pixel) = bar.allocations[0];
+    logical.x = 100;
+    bar.allocations.push((popout, logical, pixel));
+    bar.popouts.push(sophia_engine::PresentedContentPopout {
+        allocation: popout,
+        parent,
+        surface_index: 1,
+    });
+    bar
+}
+
+#[test]
+fn a_press_on_the_bar_itself_dismisses_its_popout_and_activates_nothing() {
+    let bar = bar_with_popout();
+    let popout = bar.popouts[0].allocation;
+    let mut closed = bar.clone();
+    closed.popouts.clear();
+    closed.allocations.pop();
+    let mut state = ContentCaptureState::default();
+    let press = pointer(&mut state, std::slice::from_ref(&bar), 20.0, true);
+    assert!(
+        matches!(&press, Outcome::OutsideDismiss(dismissal) if dismissal.allocation == popout),
+        "{press:?}"
+    );
+    let closed = [closed];
+    assert_eq!(
+        pointer(&mut state, &closed, 20.0, false),
+        Outcome::Consumed,
+        "the bar's own target does not activate"
+    );
+    assert_eq!(pointer(&mut state, &closed, 20.0, true), Outcome::Captured);
+    assert!(matches!(
+        pointer(&mut state, &closed, 20.0, false),
+        Outcome::Activated(_)
+    ));
+}
+
+#[test]
+fn a_press_held_on_the_bar_continues_when_its_popout_opens() {
+    let open = [bar_with_popout()];
+    let mut before = open[0].clone();
+    before.popouts.clear();
+    before.allocations.pop();
+    let mut state = ContentCaptureState::default();
+    assert_eq!(
+        pointer(&mut state, &[before], 20.0, true),
+        Outcome::Captured
+    );
+    assert!(matches!(
+        pointer(&mut state, &open, 20.0, false),
+        Outcome::Activated(_)
+    ));
+}
+
+#[test]
+fn a_press_held_on_a_component_below_the_bar_ends_when_a_popout_opens() {
+    let other = component(2, 200);
+    let mut state = ContentCaptureState::default();
+    let press = pointer(&mut state, std::slice::from_ref(&other), 250.0, true);
+    assert_eq!(press, Outcome::Captured);
+    assert_eq!(
+        pointer(&mut state, &[other, bar_with_popout()], 250.0, false),
+        Outcome::Cancelled
+    );
+}
+
+#[test]
+fn a_press_held_on_a_component_above_the_bar_ends_when_a_popout_opens() {
+    let other = component(2, 200);
+    let mut state = ContentCaptureState::default();
+    let press = pointer(&mut state, std::slice::from_ref(&other), 250.0, true);
+    assert_eq!(press, Outcome::Captured);
+    assert_eq!(
+        pointer(&mut state, &[bar_with_popout(), other], 250.0, false),
+        Outcome::Cancelled
+    );
+}
+
 #[test]
 fn overlapping_components_select_topmost_not_numeric_epoch_or_target_id() {
     let stack = [component(100, 0), component(2, 20)];
