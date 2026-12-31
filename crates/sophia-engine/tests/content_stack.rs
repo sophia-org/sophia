@@ -50,6 +50,7 @@ fn component(epoch: u64, x: i32) -> PresentedContentBinding {
         },
         authority_current: true,
         targets: vec![PresentedContentTarget {
+            pointer: Default::default(),
             continuity: None,
             scale_generation: 1,
             grant,

@@ -13,6 +13,7 @@ const BUTTON_CODES: usize = MAX_TRACKED_BUTTON_CODE as usize + 1;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PresentedContentTarget {
+    pub pointer: super::ContentPointerPolicy,
     pub continuity: Option<super::ContentTargetContinuity>,
     pub scale_generation: u64,
     pub grant: ContentGrant,

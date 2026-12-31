@@ -79,6 +79,7 @@ pub(crate) fn shell_frame(
             resource: lease.into(),
         }],
         targets: vec![PresentedContentTarget {
+            pointer: Default::default(),
             continuity: sophia_engine::ContentTargetContinuity::mint(),
             scale_generation: 1,
             grant,
