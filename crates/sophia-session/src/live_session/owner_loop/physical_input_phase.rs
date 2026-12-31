@@ -26,13 +26,14 @@ macro_rules! drain_physical_input {
             && runtime.as_ref().is_some_and(|r| r.session_lock().is_none())
             && let Some(mut bar) = component_service::pointer::BarInput::new(shell_components.as_mut(), runtime.as_ref())?
         {
-            if launcher_capture.active() || application_route_leases.lease(seat).is_some() {
-                let reason = if launcher_capture.active() { 4 } else { 5 };
-                let cancel = content_captures.cancel_content_pointer(seat);
-                bar.deliver(&mut content_captures, seat, &cancel, reason)?;
-            } else {
-                bar.refresh(&mut content_captures, seat, &pointer, &outputs)?;
-            }
+            let turn = component_service::pointer::PointerTurn {
+                launcher: &launcher_capture,
+                application: application_pointer_owned(seat, Some(&application_route_leases),
+                    Some(&pointer_focus_handoff), Some(&floating_pointer_gesture)),
+                modal: reference_capture.active() || descriptor_captures.capture(seat).is_some()
+                    || chrome_captures.capture(seat).is_some(),
+            };
+            bar.refresh(&mut content_captures, seat, &pointer, &outputs, turn)?;
         }
         if let Some(poller) = physical_input.as_mut() {
             let empty_committed = [];

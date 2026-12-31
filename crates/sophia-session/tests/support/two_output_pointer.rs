@@ -460,3 +460,7 @@ fn stacked_lower_bar_click_only_dismisses_the_upper_popout() {
     assert!(report.content_activations.is_empty());
     assert_eq!(report.pointer_buttons_suppressed_no_target, 0);
 }
+
+#[cfg(feature = "experimental-target-pointer")]
+#[path = "pointer_turn.rs"]
+mod pointer_turn;

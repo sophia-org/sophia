@@ -49,7 +49,7 @@
                 if !control_plane_applied && let Some((capture,_))=launcher.as_mut() {
                     if capture.active() && !capture.native_active() && matches!(kind,sophia_protocol::InputEventKind::PointerMotion){
                         let focused=focus.focused_surface(event.seat);
-                        let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false);
+                        let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false,content_captures.as_deref_mut());
                         record_pointer_boundary_placement(&mut report, kind, placement);
                     }
                     let(consumed,input)=capture.route(&event,None,pointer.position(),false,false);
@@ -62,7 +62,7 @@
                     if consumed {
                         if matches!(kind,sophia_protocol::InputEventKind::PointerMotion) {
                             let focused=focus.focused_surface(event.seat);
-                            let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false);
+                            let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false,content_captures.as_deref_mut());
                             record_pointer_boundary_placement(&mut report, kind, placement);
                         }
                         discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
@@ -119,6 +119,7 @@
                             input_layers,
                             pointer,
                             false,
+                            content_captures.as_deref_mut(),
                         );
                         record_pointer_boundary_placement(&mut report, kind, placement);
                     }
@@ -131,6 +132,7 @@
                     input_layers,
                     pointer,
                     pointer_buttons_only,
+                    content_captures.as_deref_mut(),
                 );
                 record_pointer_boundary_placement(&mut report, kind, placement);
                 if !route_event {
@@ -209,14 +211,10 @@
                     }
                     discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
                 }
-                let application_owned = application_route_leases
-                    .as_deref()
-                    .and_then(|state| state.lease(event.seat))
-                    .is_some()
-                    || pointer_focus_handoff
-                        .as_deref()
-                        .and_then(PointerFocusHandoffState::target)
-                    .is_some();
+                let application_owned = application_pointer_owned(
+                    event.seat, application_route_leases.as_deref(),
+                    pointer_focus_handoff.as_deref(), floating_gesture.as_deref(),
+                );
                 if let Some(policy) = policy_presentation.as_mut()
                     && (native_focus.is_some()
                         || sophia_engine::content_binding_at_point(content_binding, event.global_position).is_some()

@@ -1,12 +1,85 @@
 //! Make the admission decision before Engine sees the next packet in a batch.
 use super::{ShellComponentService, ShellComponentSession};
 use crate::shell_component_connections::ComponentConnectionKey;
+use sophia_backend_live::LivePresentedInputProjection;
 use sophia_backend_live::LiveProductionVisualRuntime;
+use sophia_engine::LauncherCapture;
 use sophia_engine::{
     ContentCaptureState, ContentPointerDisposition, ContentPointerEvent, ContentPointerInput,
     HeadlessOutput, OutputUnionPointerState,
 };
-use sophia_protocol::SeatId;
+use sophia_protocol::{Point, SeatId};
+
+// The same top layers that consume a physical packet also obscure
+// stationary content. A tab bar only occupies space outside application layers.
+fn chrome_at(scene: &LivePresentedInputProjection, point: Point) -> bool {
+    let contains = |r: sophia_protocol::Rect| {
+        point.x >= f64::from(r.x)
+            && point.y >= f64::from(r.y)
+            && point.x < f64::from(r.x.saturating_add(r.width))
+            && point.y < f64::from(r.y.saturating_add(r.height))
+    };
+    scene.descriptor_occlusion.is_some_and(contains)
+        || scene.chrome_occlusion.is_some_and(contains)
+        || scene.chrome_targets.iter().any(|t| contains(t.geometry))
+        || scene
+            .descriptor_targets
+            .iter()
+            .any(|t| contains(t.geometry))
+        || (scene.tab_occlusions.iter().copied().any(contains)
+            && !scene.layers.iter().any(|layer| contains(layer.geometry)))
+}
+
+pub(in crate::live_session) struct PointerTurn<'a> {
+    pub launcher: &'a LauncherCapture,
+    pub application: bool,
+    pub modal: bool,
+}
+
+impl PointerTurn<'_> {
+    pub(in crate::live_session) fn resolve(
+        &self,
+        captures: &mut ContentCaptureState,
+        seat: SeatId,
+        position: Option<Point>,
+        here: Option<&LivePresentedInputProjection>,
+        elsewhere: Option<&sophia_engine::PresentedContentBinding>,
+    ) -> Option<(ContentPointerInput, u16)> {
+        // Native launcher rows and the bar share the seat's capture state.
+        // Only the exact focused row may keep its press during a bar turn.
+        if self.launcher.active() {
+            if let Some(focus) = self.launcher.native_binding()
+                && let Some(t) = captures.captured_content_target(seat)
+                && t.grant == focus.grant
+                && t.output == focus.output
+                && t.allocation == focus.allocation
+                && t.candidate_generation == focus.candidate_generation
+                && t.presentation_epoch == focus.presentation_epoch
+                && t.interaction_generation == focus.interaction_generation
+                && !self.application
+                && !self.modal
+            {
+                return None;
+            }
+            return Some((captures.cancel_content_pointer(seat), 4));
+        }
+        if self.application {
+            return Some((captures.cancel_content_pointer(seat), 5));
+        }
+        if self.modal
+            || here
+                .zip(position)
+                .is_some_and(|(scene, point)| chrome_at(scene, point))
+        {
+            return Some((captures.cancel_content_pointer(seat), 3));
+        }
+        let bindings = here.map_or(&[][..], |p| p.content.as_slice());
+        Some((
+            captures.refresh_content_pointer(seat, position, bindings, elsewhere),
+            6,
+        ))
+    }
+}
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -92,23 +165,24 @@ impl<'a> BarInput<'a> {
         seat: SeatId,
         pointer: &OutputUnionPointerState,
         outputs: &[HeadlessOutput],
+        turn: PointerTurn<'_>,
     ) -> Result<()> {
         let projections = self.runtime.input_projections();
         let output = pointer
             .output_index()
             .and_then(|i| outputs.get(i))
             .map(|o| o.id);
-        let here = projections
-            .iter()
-            .find(|p| Some(p.output) == output)
-            .map_or(&[][..], |p| p.content.as_slice());
+        let here = projections.iter().find(|p| Some(p.output) == output);
         let elsewhere = projections
             .iter()
             .filter(|p| Some(p.output) != output)
             .flat_map(|p| &p.content)
             .find(|b| b.authority_current && !b.popouts.is_empty());
-        let input = captures.refresh_content_pointer(seat, pointer.position(), here, elsewhere);
-        self.deliver(captures, seat, &input, 6)?;
+        if let Some((input, reason)) =
+            turn.resolve(captures, seat, pointer.position(), here, elsewhere)
+        {
+            self.deliver(captures, seat, &input, reason)?;
+        }
         Ok(())
     }
 }

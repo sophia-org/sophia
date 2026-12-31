@@ -1305,7 +1305,7 @@ fn interactive_pointer_proof_routes_motion_after_placement() {
         local_position: None,
     };
 
-    assert!(place_pointer_event_for_routing(&mut motion, None, &[], &mut pointer, false).0);
+    assert!(place_pointer_event_for_routing(&mut motion, None, &[], &mut pointer, false, None).0);
     assert_eq!(motion.global_position, Some(Point { x: 40.0, y: 60.0 }));
 }
 

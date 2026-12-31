@@ -1,3 +1,48 @@
+fn place_pointer_event_for_routing(
+    event: &mut sophia_protocol::InputEventPacket,
+    focused_surface: Option<SurfaceId>,
+    input_layers: &[LayerSnapshot],
+    pointer: &mut SessionPointerPlacement,
+    buttons_only: bool,
+    captures: Option<&mut sophia_engine::ContentCaptureState>,
+) -> (bool, Option<sophia_engine::OutputUnionPointerPlacement>) {
+    let placement = if let Some(raw) = event.global_position {
+        let geometry = focused_surface.and_then(|surface| {
+            input_layers
+                .iter()
+                .find(|layer| layer.surface == surface)
+                .map(|layer| layer.geometry)
+        });
+        let placement = pointer.place(raw, geometry);
+        event.global_position = Some(placement.position);
+        if matches!(event.kind, sophia_protocol::InputEventKind::PointerMotion)
+            && let Some(captures) = captures
+        {
+            captures.observe_pointer_motion(event.seat, event.device);
+        }
+        Some(placement)
+    } else {
+        None
+    };
+    (
+        !(buttons_only && matches!(event.kind, sophia_protocol::InputEventKind::PointerMotion)),
+        placement,
+    )
+}
+
+/// A pending focus transfer and a floating move already own the sequence,
+/// including the interval before the application acquires its lease.
+fn application_pointer_owned(
+    seat: sophia_protocol::SeatId,
+    leases: Option<&ApplicationRouteLeaseState>,
+    handoff: Option<&PointerFocusHandoffState>,
+    gesture: Option<&FloatingPointerGestureState>,
+) -> bool {
+    leases.is_some_and(|state| state.lease(seat).is_some())
+        || handoff.is_some_and(|h| h.target().is_some())
+        || gesture.is_some_and(FloatingPointerGestureState::engaged)
+}
+
 struct ContentRouting<'a> {
     captures: Option<&'a mut sophia_engine::ContentCaptureState>,
     #[cfg(feature = "experimental-target-pointer")]

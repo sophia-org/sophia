@@ -56,7 +56,7 @@ pub(super) fn route_question_input(
                 report.pointer_events = report.pointer_events.saturating_add(1);
                 report.pointer_cursor_target = Some((event.device, None));
                 let (_, placement) =
-                    place_pointer_event_for_routing(&mut event, None, &[], pointer, false);
+                    place_pointer_event_for_routing(&mut event, None, &[], pointer, false, Some(content_captures));
                 record_pointer_boundary_placement(&mut report, event.kind, placement);
             }
             InputEventKind::PointerButton { button, pressed } => {

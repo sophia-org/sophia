@@ -121,32 +121,6 @@ fn drain_application_route_lease_updates(
     report
 }
 
-fn place_pointer_event_for_routing(
-    event: &mut sophia_protocol::InputEventPacket,
-    focused_surface: Option<SurfaceId>,
-    input_layers: &[LayerSnapshot],
-    pointer: &mut SessionPointerPlacement,
-    buttons_only: bool,
-) -> (bool, Option<sophia_engine::OutputUnionPointerPlacement>) {
-    let placement = if let Some(raw) = event.global_position {
-        let geometry = focused_surface.and_then(|surface| {
-            input_layers
-                .iter()
-                .find(|layer| layer.surface == surface)
-                .map(|layer| layer.geometry)
-        });
-        let placement = pointer.place(raw, geometry);
-        event.global_position = Some(placement.position);
-        Some(placement)
-    } else {
-        None
-    };
-    (
-        !(buttons_only && matches!(event.kind, sophia_protocol::InputEventKind::PointerMotion)),
-        placement,
-    )
-}
-
 /// What the pointer path needs from a presented projection: the layers, the
 /// indicator and chrome hit targets with their rectangles, and the output and
 /// epoch they belong to.
