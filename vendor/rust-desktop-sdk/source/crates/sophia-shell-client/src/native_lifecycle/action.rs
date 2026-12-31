@@ -134,7 +134,10 @@ impl ShellConnection {
             activation,
         })?;
         self.wire.reserve_encoded()?;
-        let prepared = self.output.prepare(units, true, &mut self.ledger)?;
+        let prepared = self
+            .output
+            .prepare(units, true, &mut self.ledger)
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         Ok(NativeActionReservation {
             reservation: ContentReservation {
                 connection: self,

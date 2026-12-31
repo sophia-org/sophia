@@ -129,11 +129,7 @@ impl FileWire {
         path: &Path,
         options: &ShellClientOptions,
     ) -> Result<(Self, ShellV1ServerWelcome, VecDeque<Inbound>), ShellClientError> {
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-panel-pull"
-        ))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if options.required_capabilities & (1 << 28) != 0 {
             return Err(ShellClientError::MissingCapability);
         }
@@ -401,17 +397,9 @@ impl FileWire {
             None
         };
         let wire = FileWire {
-            #[cfg(all(
-                target_os = "linux",
-                target_arch = "x86_64",
-                feature = "experimental-panel-pull"
-            ))]
+            #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
             pull: None,
-            #[cfg(all(
-                target_os = "linux",
-                target_arch = "x86_64",
-                feature = "experimental-panel-pull"
-            ))]
+            #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
             pair_limits: inbox.iter().find_map(|item| match item {
                 Inbound::Content(_, ShellContentRecord::Limits(limits))
                     if welcome.capabilities == super::pull::PAIR | 2 =>

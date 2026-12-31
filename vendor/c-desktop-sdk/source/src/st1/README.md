@@ -77,10 +77,11 @@ visible role peer PID.
 
 ## Private bar and popout control
 
-On Linux x86-64 use `make check-panel-pair` with the matched golden
-fixture, or pass its path as `PAIR_VECTOR=...`. Only this target compiles
-the private adapter in `panel.h`. It requires revision 19 with exactly
-`0x30040781` and welcome `0x30040783`. Ordinary SFT still requires one surface.
+The ordinary library now includes the Linux x86-64 adapter in
+[`sophia_shell_panel.h`](../sophia_shell_panel.h). It requires revision 19
+with exactly `0x30040781` and welcome `0x30040783`. Ordinary SFT still
+requires one surface. Run `make check-panel-pair` with the matched golden
+fixture or pass its path as `PAIR_VECTOR=...`.
 
 The caller owns authentication, the 4 MiB exclusive mapping, validated
 grants, the open pixel-pull-v1 fid, and the normal journal, deadlines and

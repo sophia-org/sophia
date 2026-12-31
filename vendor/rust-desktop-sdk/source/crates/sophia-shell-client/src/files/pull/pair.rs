@@ -3,7 +3,7 @@
 use super::*;
 use crate::wire::Inbound;
 use sophia_shell_protocol::{
-    ContentLimits, ShellContentRecord, TransactionId,
+    ContentLimits, ContentResourceRetire, ShellContentRecord, TransactionId,
     shell_files::{ShellFileKind, ShellFrameCommit, ShellFrameRecord},
 };
 use std::collections::BTreeMap;
@@ -12,6 +12,8 @@ struct Picture {
     popout: bool,
     generation: u64,
     accepted: Option<ContentAllocationId>,
+    /// The retirement that Session will answer with ResourceReleased.
+    retiring: Option<TransactionId>,
 }
 
 #[derive(Clone, Copy)]
@@ -20,6 +22,7 @@ struct Scene {
     generation: u64,
     stream: u64,
     pictures: [Option<ContentResourceId>; 2],
+    retire: Option<(TransactionId, ContentResourceId)>,
 }
 
 pub(in crate::files) struct Pair {
@@ -32,6 +35,8 @@ pub(in crate::files) struct Pair {
     resources: BTreeMap<u64, Picture>,
     offer: Option<(ContentResourceId, ContentAllocationId)>,
     staged: Option<Scene>,
+    /// Retirements queued with the group being encoded.
+    staged_retires: Vec<(TransactionId, ContentResourceId)>,
     pending: Option<Scene>,
     shown: [Option<ContentResourceId>; 2],
 }
@@ -68,6 +73,7 @@ impl Pair {
             resources: BTreeMap::new(),
             offer: None,
             staged: None,
+            staged_retires: Vec::new(),
             pending: None,
             shown: [None; 2],
         })
@@ -156,6 +162,7 @@ impl Pair {
                 generation: r.generation,
                 popout,
                 accepted: None,
+                retiring: None,
             },
         );
         self.offer = Some((r, a));
@@ -184,6 +191,7 @@ impl Pair {
             return false;
         }
         let mut changed = 0;
+        let mut replaced = None;
         for (i, (surface, place)) in v.surfaces.iter().zip(&v.placements).enumerate() {
             let a = if i == 0 {
                 &self.bar
@@ -200,19 +208,57 @@ impl Pair {
                 || (i == 1 && surface.anchor_parent_rect != a.acknowledged_anchor)
                 || pic.generation != place.resource.generation
                 || pic.accepted != Some(a.allocation)
+                || self.is_retiring(place.resource)
             {
                 return false;
             }
-            changed += usize::from(self.shown[i] != Some(place.resource));
+            if self.shown[i] != Some(place.resource) {
+                changed += 1;
+                replaced = self.shown[i];
+            }
         }
         if v.surfaces.len() == 1
             && let Some(old) = self.shown[1]
         {
             return changed == 0 && c.retire.is_some_and(|r| r.resource == old);
         }
-        changed <= 1
-            && c.retire
-                .is_none_or(|r| self.shown.contains(&Some(r.resource)))
+        // Only the picture that this scene replaces may be retired with it.
+        changed <= 1 && c.retire.is_none_or(|r| replaced == Some(r.resource))
+    }
+    fn is_retiring(&self, r: ContentResourceId) -> bool {
+        self.resources
+            .get(&r.id)
+            .is_some_and(|p| p.retiring.is_some())
+            || self.staged_retires.iter().any(|(_, staged)| *staged == r)
+    }
+    fn retire(&mut self, transaction: TransactionId, r: ContentResourceId) {
+        if let Some(picture) = self.resources.get_mut(&r.id) {
+            picture.retiring = Some(transaction);
+        }
+    }
+    /// A picture on screen or in a waiting scene is retired only by the scene
+    /// that replaces it. A refusal changes nothing.
+    pub(in crate::files) fn stage_retire(
+        &mut self,
+        transaction: TransactionId,
+        v: &ContentResourceRetire,
+    ) -> Result<(), Error> {
+        let r = v.resource;
+        let used = |s: &Scene| s.pictures.contains(&Some(r)) || s.retire.is_some_and(|x| x.1 == r);
+        if v.grant != self.limits.grant
+            || !transaction.is_valid()
+            || !self
+                .resources
+                .get(&r.id)
+                .is_some_and(|p| p.generation == r.generation && p.accepted.is_some())
+            || self.is_retiring(r)
+            || self.shown.contains(&Some(r))
+            || self.pending.iter().chain(&self.staged).any(used)
+        {
+            return Err(INVALID);
+        }
+        self.staged_retires.push((transaction, r));
+        Ok(())
     }
     pub(in crate::files) fn stage(&mut self, value: &ShellFrameRecord) {
         if let ShellFrameRecord::Commit(c) = value {
@@ -225,6 +271,7 @@ impl Pair {
                     Some(v.placements[0].resource),
                     v.placements.get(1).map(|p| p.resource),
                 ],
+                retire: c.retire.map(|r| (r.transaction, r.resource)),
             });
         }
     }
@@ -232,9 +279,13 @@ impl Pair {
         if let Some(v) = self.staged.take() {
             self.pending = Some(v);
         }
+        for (transaction, r) in std::mem::take(&mut self.staged_retires) {
+            self.retire(transaction, r);
+        }
     }
     pub(in crate::files) fn cancel(&mut self) {
         self.staged = None;
+        self.staged_retires.clear();
     }
     pub(super) fn observe(
         &mut self,
@@ -243,14 +294,18 @@ impl Pair {
         item: &Inbound,
     ) -> Result<(), Error> {
         match item {
-            Inbound::Content(_, ShellContentRecord::ResourceReleased(r)) => {
+            Inbound::Content(transaction, ShellContentRecord::ResourceReleased(r)) => {
                 let pic = self.resources.get_mut(&r.resource.id).ok_or(INVALID)?;
                 if r.grant != b.grant
                     || pic.generation != r.resource.generation
-                    || pic.accepted.take().is_none()
+                    || r.reason != 0
+                    || pic.retiring != Some(*transaction)
+                    || pic.accepted.is_none()
                 {
                     return Err(INVALID);
                 }
+                pic.accepted = None;
+                pic.retiring = None;
             }
             Inbound::Frame(ShellFrameRecord::Outcome {
                 transaction,
@@ -273,6 +328,9 @@ impl Pair {
                 }
                 if outcome.kind == 2 {
                     self.shown = scene.pictures;
+                    if let Some((transaction, r)) = scene.retire {
+                        self.retire(transaction, r);
+                    }
                 }
                 if outcome.kind != 1 {
                     self.pending = None;

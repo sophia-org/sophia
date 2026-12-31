@@ -94,11 +94,37 @@ picture at a time. A scene lists the bar first and changes at most one
 picture. Even a cancelled loan needs a matching source return and write
 receipt before reuse. Ordinary single-surface clients keep their limits.
 
-With `experimental-panel-pull`, call `bind_panel_popout` after the
-allocation grant. Wait for `panel_popout_ready` before painting. On
-dismissal use `release_panel_popout` and retire the old picture in the
-bar-only scene. The separate panel frame codec accepts the pair only
-on this negotiated path.
+On Linux x86-64, `sophia-shell-client` enables `panel-pull` by default.
+It accepts only the profile with a bar and a popout, `0x30040781`. The bar-only
+profile, `0x10040781`, still needs the `experimental-panel-pull` feature.
+Use `ShellClientOptions::panel_pull` with `ShellConnection::from_attached`
+on the authenticated shell connection. Before sending anything on the role
+or launch channel, check both with `ExclusivePanel::session_pins` and keep
+the pins until disconnect. After the bar grant, transfer the
+single 4 MiB `ExclusivePanel` to `bind_panel_source`. Keep its inherited
+descriptor stable and respect the sole-writer requirements of
+`ExclusivePanel::inherit`.
+
+Call `bind_panel_popout` after the child grant and drive the connection
+until `panel_popout_ready` before painting. On dismissal use
+`release_panel_popout` and retire the old picture in the bar-only scene.
+Wait for ResourceReleased before reusing its resource ID. The separate
+panel frame codec accepts the pair only on this negotiated path.
+
+`examples/sophia-panel-rs` is a complete client: one bar and one popout. On
+2026-12-31 it ran against a live Session, built from Sophia `d7aec6cc7` with
+`native-pixel-popout`, in a disposable virtual machine with one 1280x800 output.
+It opened and closed its popout by click, by a press outside it and by a lock,
+came back after unlock and left at logout.
+
+Expect these from a live Session. It closes a frame stream whose credit goes
+unused, so open the next one when a frame is ready. It cancels every frame while
+locked, so wait before trying again. A press outside the popout arrives as an
+`Action` of kind 2, to acknowledge.
+
+With default features disabled, enable `panel-pull` explicitly to use
+this adapter. The older `experimental-panel-pull` feature also enables the
+ST1 fixture. Neither feature grants the client a role or a source.
 
 ## Shell revision 20, not supported
 

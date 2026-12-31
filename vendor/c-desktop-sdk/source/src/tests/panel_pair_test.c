@@ -1,21 +1,21 @@
 /* A supplied role and grants. Exercise the actual 9P read/write queue on one fid. */
-#include "st1/panel.h"
-#include "shell_files/internal.h"
+#include "sophia_shell_panel.h"
+#include <string.h>
 #include "panel_vector.h"
 #include <sys/socket.h>
 #include <unistd.h>
 
-static struct panel p;
+static struct sophia_panel p;
 static struct sophia_9p_client wire;
 static struct sophia_ss_frame_stream stream;
 static int fd[2];
 static uint32_t fid;
-static uint8_t source[PANEL_BYTES], memory[4096 * 3], request[512];
-static const struct sophia_sf_negotiate hello = {19, 19, PANEL_REQUIRED};
-static const struct sophia_sf_negotiated welcome = {19, 41, PANEL_WELCOME, 0, 0, 0, 1};
+static uint8_t source[SOPHIA_PANEL_BYTES], memory[4096 * 3], request[512];
+static struct sophia_sf_negotiate hello;
+static struct sophia_sf_negotiated welcome;
 static const struct sophia_sf_limits limits = {.grant_connection_epoch = 41,
                                                .grant_content_epoch = 42,
-                                               .max_resource_bytes = PANEL_BYTES,
+                                               .max_resource_bytes = SOPHIA_PANEL_BYTES,
                                                .max_width_px = 2048,
                                                .max_height_px = 1024,
                                                .max_popout_extent_px = 1024,
@@ -55,15 +55,33 @@ static uint8_t q[96] = {
 static uint8_t release[96] = {
     'S', 'P', '1', 'R', 96, [8] = 41, [16] = 42, [24] = 43, [32] = 14, [40] = 2, [48] = 3, [56] = 1};
 
+/* The scripted peer builds its own little-endian records. It includes
+ * only installed SDK headers. */
+static uint64_t little(const uint8_t *p, size_t size)
+{
+    uint64_t value = 0;
+    while (size)
+        value = (value << 8) | p[--size];
+    return value;
+}
+
+static void put(uint8_t *p, uint64_t value, size_t size)
+{
+    while (size--) {
+        *p++ = (uint8_t)value;
+        value >>= 8;
+    }
+}
+
 static void receive(unsigned type)
 {
     ssize_t n;
     assert(!sophia_9p_service(&wire, 4096));
     n = recv(fd[1], request, sizeof request, MSG_DONTWAIT);
-    assert(n >= 7 && sf_get(request, 4) == (size_t)n && request[4] == type);
+    assert(n >= 7 && little(request, 4) == (size_t)n && request[4] == type);
     if (type == 116 || type == 118) {
-        assert(sf_get(request + 7, 4) == fid && !sf_get(request + 11, 8));
-        assert(sf_get(request + 19, 4) == (type == 116 ? 136 : 128));
+        assert(little(request + 7, 4) == fid && !little(request + 11, 8));
+        assert(little(request + 19, 4) == (type == 116 ? 136 : 128));
     }
 }
 
@@ -72,14 +90,14 @@ static int reply(unsigned type, const void *data, size_t n)
     struct sophia_9p_reply r;
     uint8_t b[180] = {0};
     int result = 0;
-    sf_put(b, 7 + n, 4);
+    put(b, 7 + n, 4);
     b[4] = type;
     memcpy(b + 5, request + 5, 2);
     memcpy(b + 7, data, n);
     assert(write(fd[1], b, 7 + n) == (ssize_t)(7 + n));
     assert(!sophia_9p_service(&wire, 4096) && !sophia_9p_peek(&wire, &r));
     if (type == 117 || type == 119)
-        result = panel_reply(&p, &r);
+        result = sophia_panel_reply(&p, &r);
     assert(!sophia_9p_consume(&wire, r.handle));
     return result;
 }
@@ -88,7 +106,7 @@ static int discover(size_t n, size_t corrupt)
 {
     uint8_t b[140] = {0};
     receive(116);
-    sf_put(b, n, 4);
+    put(b, n, 4);
     memcpy(b + 4, discovery, n);
     b[8] = (uint8_t)n;
     if (corrupt < n)
@@ -135,14 +153,14 @@ static void stop(void)
 
 static int bind_bar(struct sophia_sf_negotiate h, struct sophia_sf_negotiated w, size_t cap)
 {
-    return panel_bind(&p, &wire, fid, &h, &w, &limits, &bar, 43, 5, source, cap);
+    return sophia_panel_bind(&p, &wire, fid, &h, &w, &limits, &bar, 43, 5, source, cap);
 }
 
 static void ready(void)
 {
     start();
     assert(!bind_bar(hello, welcome, sizeof source));
-    assert(!panel_ready(&p) && !discover(88, 136) && panel_ready(&p));
+    assert(!sophia_panel_ready(&p) && !discover(88, 136) && sophia_panel_ready(&p));
 }
 
 static void invalid(void)
@@ -163,23 +181,23 @@ static void invalid(void)
     ready();
     a = child;
     ++a.parent_generation;
-    assert(panel_popout(&p, &a));
+    assert(sophia_panel_popout(&p, &a));
     a = child;
     ++a.output_generation;
-    assert(panel_popout(&p, &a));
+    assert(sophia_panel_popout(&p, &a));
     a = child;
     ++a.scale_numerator;
-    assert(panel_popout(&p, &a));
+    assert(sophia_panel_popout(&p, &a));
     a = child;
     a.pixel_width = 1025;
-    assert(panel_popout(&p, &a));
-    assert(panel_ready(&p));
+    assert(sophia_panel_popout(&p, &a));
+    assert(sophia_panel_ready(&p));
     stop();
     for (i = 0; i < 136; ++i) {
         ready();
-        assert(!panel_popout(&p, &child));
-        assert(!panel_fill(&p, 2, 1, 380800));
-        assert(discover(136, i) && !panel_ready(&p));
+        assert(!sophia_panel_popout(&p, &child));
+        assert(!sophia_panel_fill(&p, 2, 1, 380800));
+        assert(discover(136, i) && !sophia_panel_ready(&p));
         stop();
     }
 }
@@ -188,13 +206,13 @@ static void lend(unsigned target, unsigned id, unsigned gen)
 {
     const struct sophia_sf_allocation_result *a = &p.site[target];
     size_t bytes = a->pixel_width * a->pixel_height * 4;
-    assert(!panel_fill(&p, a->allocation_id, a->allocation_generation, bytes - 1));
-    assert(panel_fill(&p, a->allocation_id, a->allocation_generation, bytes) == source);
+    assert(!sophia_panel_fill(&p, a->allocation_id, a->allocation_generation, bytes - 1));
+    assert(sophia_panel_fill(&p, a->allocation_id, a->allocation_generation, bytes) == source);
     memset(source, 42, bytes);
-    assert(!panel_offer(&p, id, gen));
+    assert(!sophia_panel_offer(&p, id, gen));
     receive(118);
-    assert(!panel_fill(&p, 1, 1, 184320));
-    assert(sf_get(request + 23 + 32, 8) == p.loan.frame);
+    assert(!sophia_panel_fill(&p, 1, 1, 184320));
+    assert(little(request + 23 + 32, 8) == p.loan.frame);
     if (target && p.loan.frame == 2)
         assert(!memcmp(request + 23, expected, 128));
 }
@@ -204,11 +222,11 @@ static void request_copy(uint64_t seq)
     uint8_t b[96];
     const uint8_t *o = request + 23;
     memcpy(b, q, sizeof b);
-    sf_put(b + 32, seq, 8);
+    put(b + 32, seq, 8);
     memcpy(b + 40, o + 32, 24);
     memcpy(b + 64, o + 112, 16);
-    sf_put(b + 80, sf_get(o + 104, 4) * sf_get(o + 100, 4), 8);
-    assert(!panel_event(&p, b, sizeof b, seq));
+    put(b + 80, little(o + 104, 4) * little(o + 100, 4), 8);
+    assert(!sophia_panel_event(&p, b, sizeof b, seq));
 }
 
 static int status(uint64_t seq, int cancel)
@@ -219,17 +237,17 @@ static int status(uint64_t seq, int cancel)
     size_t n;
     event.header = (struct sophia_sf_header){SOPHIA_SF_RESOURCE_STATUS, 41, 0, seq};
     event.value.resource_status =
-        (struct sophia_sf_resource_status){sf_get(o + 32, 8),
+        (struct sophia_sf_resource_status){little(o + 32, 8),
                                            41,
                                            42,
-                                           sf_get(o + 40, 8),
-                                           sf_get(o + 48, 8),
+                                           little(o + 40, 8),
+                                           little(o + 48, 8),
                                            cancel ? 4 : 2,
                                            cancel ? 11 : 0,
                                            0,
-                                           cancel ? 0 : sf_get(o + 104, 4) * sf_get(o + 100, 4)};
+                                           cancel ? 0 : little(o + 104, 4) * little(o + 100, 4)};
     assert(!sophia_sf_encode(b, sizeof b, &event, &n) && n == 88);
-    return panel_event(&p, b, n, seq);
+    return sophia_panel_event(&p, b, n, seq);
 }
 
 static void settle(uint64_t seq, int cancel, int late_write)
@@ -237,20 +255,20 @@ static void settle(uint64_t seq, int cancel, int late_write)
     uint8_t b[96], count[4] = {128};
     if (!late_write)
         assert(!reply(119, count, 4));
-    assert(!status(seq, cancel) && !panel_ready(&p));
+    assert(!status(seq, cancel) && !sophia_panel_ready(&p));
     memcpy(b, release, sizeof b);
-    sf_put(b + 32, seq + 1, 8);
+    put(b + 32, seq + 1, 8);
     memcpy(b + 40, request + 23 + 32, 24);
     b[88] = cancel ? 11 : 0;
-    assert(!panel_event(&p, b, sizeof b, seq + 1));
+    assert(!sophia_panel_event(&p, b, sizeof b, seq + 1));
     if (late_write)
-        assert(!panel_ready(&p) && !reply(119, count, 4));
-    assert(panel_ready(&p));
+        assert(!sophia_panel_ready(&p) && !reply(119, count, 4));
+    assert(sophia_panel_ready(&p));
 }
 
 static void open_child(void)
 {
-    assert(!panel_popout(&p, &child));
+    assert(!sophia_panel_popout(&p, &child));
     assert(!discover(136, 136));
 }
 
@@ -260,15 +278,15 @@ static void loans(void)
     int after;
     ready();
     lend(0, 1, 1);
-    assert(status(1, 0) && !panel_ready(&p));
+    assert(status(1, 0) && !sophia_panel_ready(&p));
     stop();
     ready();
     lend(0, 1, 1);
-    assert(reply(119, count, 4) && !panel_ready(&p));
+    assert(reply(119, count, 4) && !sophia_panel_ready(&p));
     stop();
     ready();
     lend(0, 1, 1);
-    assert(panel_event(&p, release, 96, 14));
+    assert(sophia_panel_event(&p, release, 96, 14));
     stop();
     ready();
     lend(0, 1, 1);
@@ -277,7 +295,7 @@ static void loans(void)
     {
         uint8_t wrong[96] = {'S',       'P',       '1',      'R',      96,       [8] = 41,
                              [16] = 42, [24] = 43, [32] = 3, [40] = 1, [48] = 1, [56] = 1};
-        assert(panel_event(&p, wrong, sizeof wrong, 3) && !panel_ready(&p));
+        assert(sophia_panel_event(&p, wrong, sizeof wrong, 3) && !sophia_panel_ready(&p));
     }
     stop();
     for (after = 0; after < 2; ++after) {
@@ -286,19 +304,19 @@ static void loans(void)
         lend(1, 3, 1);
         if (after)
             request_copy(1);
-        assert(panel_release_popout(&p, 2, 2));
-        assert(!panel_release_popout(&p, 2, 1));
-        assert(!panel_fill(&p, 1, 1, 184320));
+        assert(sophia_panel_release_popout(&p, 2, 2));
+        assert(!sophia_panel_release_popout(&p, 2, 1));
+        assert(!sophia_panel_fill(&p, 1, 1, 184320));
         settle(2, 1, after);
-        assert(!panel_fill(&p, 2, 1, 380800));
-        assert(panel_fill(&p, 1, 1, 184320) && panel_offer(&p, 3, 2));
-        panel_abort(&p);
-        assert(panel_popout(&p, &child));
+        assert(!sophia_panel_fill(&p, 2, 1, 380800));
+        assert(sophia_panel_fill(&p, 1, 1, 184320) && sophia_panel_offer(&p, 3, 2));
+        sophia_panel_abort(&p);
+        assert(sophia_panel_popout(&p, &child));
         ++child.allocation_generation;
         ++discovery[96];
         open_child();
-        assert(panel_fill(&p, 2, 2, 380800));
-        assert(panel_offer(&p, 3, 1) && panel_offer(&p, 3, 3) && !panel_offer(&p, 3, 2));
+        assert(sophia_panel_fill(&p, 2, 2, 380800));
+        assert(sophia_panel_offer(&p, 3, 1) && sophia_panel_offer(&p, 3, 3) && !sophia_panel_offer(&p, 3, 2));
         receive(118);
         request_copy(4);
         settle(5, 0, 0);
@@ -344,16 +362,16 @@ static int commit(struct sophia_sf_record r)
     struct sophia_sft_record decoded;
     uint8_t b[512];
     size_t n;
-    int rc = panel_commit(&p, &stream, &r, b, sizeof b, &n);
+    int rc = sophia_panel_commit(&p, &stream, &r, b, sizeof b, &n);
     if (!rc) {
         assert(!sophia_ss_frame_has_credit(&stream));
-        assert(!panel_decode(PANEL_WELCOME, b, n, &decoded));
-        assert(panel_decode(0x10040783, b, n, &decoded));
+        assert(!sophia_panel_decode(SOPHIA_PANEL_WELCOME, b, n, &decoded));
+        assert(sophia_panel_decode(0x10040783, b, n, &decoded));
         if (r.value.frame.commit.candidate.surface_count == 2) {
             assert(!sophia_sft_record_bytes(&decoded, 13));
             assert(sophia_sft_decode(b, n, SOPHIA_SFT_REQUEST, 13, sizeof b, &decoded));
-            assert(panel_decode(PANEL_WELCOME, b, n - 1, &decoded));
-            assert(panel_encode(PANEL_REQUIRED, &decoded, b, sizeof b, &n));
+            assert(sophia_panel_decode(SOPHIA_PANEL_WELCOME, b, n - 1, &decoded));
+            assert(sophia_panel_encode(SOPHIA_PANEL_REQUIRED, &decoded, b, sizeof b, &n));
         }
     }
     return rc;
@@ -369,7 +387,7 @@ static void terminal(unsigned n, unsigned reason)
     o->candidate = (struct sophia_sf_candidate_outcome){
         100 + n, 41, 42, n, 8, 3, reason ? 3 : 2, reason, reason ? 0 : 20 + n, 1, 1};
     o->credit_expires_msec = 300;
-    assert(!panel_outcome(&p, &stream, &r) && sophia_ss_frame_has_credit(&stream));
+    assert(!sophia_panel_outcome(&p, &stream, &r) && sophia_ss_frame_has_credit(&stream));
 }
 
 static void frames(unsigned reason)
@@ -388,13 +406,13 @@ static void frames(unsigned reason)
     terminal(1, 0);
     open_child();
     lend(1, 3, 1);
-    assert(!panel_event(&p, q, 96, 12));
+    assert(!sophia_panel_event(&p, q, 96, 12));
     assert(!status(13, 0));
-    assert(!panel_event(&p, release, 96, 14) && !panel_ready(&p));
+    assert(!sophia_panel_event(&p, release, 96, 14) && !sophia_panel_ready(&p));
     assert(!reply(119, (uint8_t[]){128, 0, 0, 0}, 4));
-    assert(panel_ready(&p));
-    assert(panel_fill(&p, 1, 1, 184320) && panel_offer(&p, 2, 1));
-    panel_abort(&p);
+    assert(sophia_panel_ready(&p));
+    assert(sophia_panel_fill(&p, 1, 1, 184320) && sophia_panel_offer(&p, 2, 1));
+    sophia_panel_abort(&p);
     lend(0, 4, 1);
     request_copy(15);
     settle(16, 0, 0);
@@ -427,21 +445,40 @@ static void frames(unsigned reason)
     v->has_retire = 1;
     v->retire = (struct sophia_sft_retire){699, 3, 1};
     assert(!commit(r));
-    assert(!panel_release_popout(&p, 2, 1));
+    assert(!sophia_panel_release_popout(&p, 2, 1));
     terminal(3, reason);
-    assert(!panel_retiring(&p, &retire));
-    assert(!panel_returned(&p, &(struct sophia_sf_resource_released){701, 41, 42, 5, 1, 0}));
+    assert(!sophia_panel_retiring(&p, &retire));
+    assert(!sophia_panel_returned(&p, &(struct sophia_sf_resource_released){701, 41, 42, 5, 1, 0}));
     assert(commit(scene(4, 2)) && commit(scene(4, 1)));
     r = scene(4, 1);
     v->has_retire = 1;
     v->retire = (struct sophia_sft_retire){700, 3, 1};
-    assert(!commit(r) && panel_returned(&p, &released));
+    assert(!commit(r) && sophia_panel_returned(&p, &released));
     terminal(4, 0);
     assert(!p.shown[1] && p.shown[0]->id == 1 && p.loan.frame == 4);
-    assert(panel_fill(&p, 1, 1, 184320) && panel_offer(&p, 6, 1));
-    panel_abort(&p);
-    assert(!panel_returned(&p, &released) && panel_returned(&p, &released));
+    assert(sophia_panel_fill(&p, 1, 1, 184320) && sophia_panel_offer(&p, 6, 1));
+    sophia_panel_abort(&p);
+    assert(!sophia_panel_returned(&p, &released) && sophia_panel_returned(&p, &released));
     stop();
+}
+
+static void negotiation(void)
+{
+    struct sophia_sf_record r = {0};
+    uint8_t bytes[128];
+    size_t n;
+    r.header = (struct sophia_sf_header){SOPHIA_SF_NEGOTIATE, 41, 1, 0};
+    r.value.negotiate = sophia_panel_hello();
+    assert(!sophia_sf_encode(bytes, sizeof bytes, &r, &n));
+    assert(!sophia_sf_decode(bytes, n, &r));
+    hello = r.value.negotiate;
+    assert(hello.minimum_revision == 19 && hello.maximum_revision == 19);
+    assert(hello.required_capabilities == UINT64_C(0x30040781));
+    r.header = (struct sophia_sf_header){SOPHIA_SF_NEGOTIATED, 41, 0, 1};
+    r.value.negotiated = (struct sophia_sf_negotiated){19, 41, UINT64_C(0x30040783), 16, 128, 16, 1};
+    assert(!sophia_sf_encode(bytes, sizeof bytes, &r, &n));
+    assert(!sophia_sf_decode(bytes, n, &r));
+    welcome = r.value.negotiated;
 }
 
 int main(int argc, char **argv)
@@ -456,6 +493,7 @@ int main(int argc, char **argv)
         vector(f, release, sizeof release);
         assert(fgetc(f) == EOF && !fclose(f));
     }
+    negotiation();
     invalid();
     loans();
     frames(1);

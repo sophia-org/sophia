@@ -334,3 +334,207 @@ fn first_use_ids_rise_across_sites_even_after_cancellation() {
     assert!(!p.available(next, true));
     assert!(!p.available(ContentResourceId { generation: 3, ..A }, false));
 }
+
+const NEXT: ContentResourceId = ContentResourceId {
+    id: 4,
+    generation: 1,
+};
+/// Bar A and popout B on screen, with NEXT accepted for the bar.
+fn both_shown() -> Pair {
+    let mut p = pair();
+    p.child = Some(allocation(CHILD));
+    for (r, b) in [(A, BAR), (B, CHILD), (NEXT, BAR)] {
+        p.offered(r, b.allocation, r == B);
+        p.status(true).unwrap();
+    }
+    p.shown = [Some(A), Some(B)];
+    p
+}
+fn retire(resource: ContentResourceId) -> ContentResourceRetire {
+    ContentResourceRetire {
+        grant: BAR.grant,
+        resource,
+    }
+}
+fn intent(resource: ContentResourceId) -> Option<ShellFrameRetire> {
+    Some(ShellFrameRetire {
+        transaction: TransactionId::from_raw(11),
+        resource,
+    })
+}
+fn released(transaction: u64, resource: ContentResourceId, reason: u16) -> Inbound {
+    Inbound::Content(
+        TransactionId::from_raw(transaction),
+        ShellContentRecord::ResourceReleased(ContentResourceReleased {
+            grant: BAR.grant,
+            resource,
+            reason,
+        }),
+    )
+}
+fn next_bar() -> ShellFrameCommit {
+    let mut c = scene(true);
+    c.candidate.placements[0].resource = NEXT;
+    c
+}
+
+#[test]
+fn a_picture_in_use_is_not_retired() {
+    let tx = TransactionId::from_raw(20);
+    let mut p = both_shown();
+    assert!(p.stage_retire(tx, &retire(A)).is_err());
+    assert!(p.stage_retire(tx, &retire(B)).is_err());
+    // A scene that is staged or pending holds its pictures and its predecessor.
+    let mut c = next_bar();
+    c.retire = intent(A);
+    p.stage(&ShellFrameRecord::Commit(c));
+    assert!(p.stage_retire(tx, &retire(NEXT)).is_err());
+    p.commit();
+    for r in [A, B, NEXT] {
+        assert!(p.stage_retire(tx, &retire(r)).is_err());
+    }
+    // A rejected scene gives its new picture back.
+    p.observe(BAR, 5, &outcome(1, 3)).unwrap();
+    p.stage_retire(tx, &retire(NEXT)).unwrap();
+}
+
+#[test]
+fn a_retiring_picture_is_spent_until_its_exact_release() {
+    let tx = TransactionId::from_raw(20);
+    let mut p = both_shown();
+    let mut wrong = retire(NEXT);
+    wrong.grant.content_grant_epoch += 1;
+    assert!(p.stage_retire(tx, &wrong).is_err());
+    assert!(p.allows(BAR, 5, &next_bar()));
+    p.stage_retire(tx, &retire(NEXT)).unwrap();
+    assert!(!p.allows(BAR, 5, &next_bar()));
+    // A record that never reached the queue changes nothing.
+    p.cancel();
+    assert!(p.allows(BAR, 5, &next_bar()));
+    p.stage_retire(tx, &retire(NEXT)).unwrap();
+    p.commit();
+    assert!(!p.allows(BAR, 5, &next_bar()));
+    assert!(p.stage_retire(tx, &retire(NEXT)).is_err());
+    let second = ContentResourceId {
+        generation: 2,
+        ..NEXT
+    };
+    for bad in [
+        released(21, NEXT, 0),
+        released(20, NEXT, 1),
+        released(20, A, 0),
+        released(20, second, 0),
+    ] {
+        assert!(p.observe(BAR, 5, &bad).is_err());
+        assert!(!p.available(second, false));
+    }
+    p.observe(BAR, 5, &released(20, NEXT, 0)).unwrap();
+    assert!(p.available(second, false));
+    p.offered(second, BAR.allocation, false);
+    p.status(true).unwrap();
+    let mut c = next_bar();
+    c.candidate.placements[0].resource = second;
+    assert!(p.allows(BAR, 5, &c));
+}
+
+#[test]
+fn a_scene_retires_only_the_picture_it_replaces() {
+    let mut p = both_shown();
+    for (resource, allowed) in [(A, true), (B, false), (NEXT, false)] {
+        let mut c = next_bar();
+        c.retire = intent(resource);
+        assert_eq!(p.allows(BAR, 5, &c), allowed);
+    }
+    // Nothing changes here, so nothing can be retired.
+    let mut same = scene(true);
+    assert!(p.allows(BAR, 5, &same));
+    same.retire = intent(A);
+    assert!(!p.allows(BAR, 5, &same));
+    // Retirement starts when the replacement is on screen, not before.
+    let mut c = next_bar();
+    c.retire = intent(A);
+    p.stage(&ShellFrameRecord::Commit(c));
+    p.commit();
+    p.observe(BAR, 5, &outcome(1, 1)).unwrap();
+    assert!(p.observe(BAR, 5, &released(11, A, 0)).is_err());
+    p.observe(BAR, 5, &outcome(1, 2)).unwrap();
+    assert!(!p.allows(BAR, 5, &scene(true)));
+    p.observe(BAR, 5, &released(11, A, 0)).unwrap();
+}
+
+#[allow(dead_code)]
+#[path = "file_wire_peer.rs"]
+mod file_wire_peer;
+
+/// A paired connection that shows A and B, with NEXT accepted for the bar.
+fn connected() -> crate::ShellConnection {
+    use super::super::{PAIR, Panel, Phase};
+    use file_wire_peer::{Peer, Profile, WAIT};
+    use sophia_9p_client::pipeline::{Pipeline, PipelineLimits};
+    use sophia_image_producer::PanelLoans;
+
+    let path = std::env::temp_dir().join(format!("shell-pair-queue-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let profile = Profile {
+        role: "bar",
+        revision: 19,
+        capabilities: PAIR | 2,
+        limits_published: true,
+    };
+    let limits = ContentLimits::prototype(BAR.grant);
+    let peer = std::thread::spawn(move || Peer::handshake_with_limits(listener, profile, limits));
+    let mut pipeline = Pipeline::connect(&path, PipelineLimits::default(), WAIT).unwrap();
+    let (tag, root) = pipeline.attach(b"supplied", b"bar").unwrap();
+    pipeline.wait(tag, Instant::now() + WAIT).unwrap();
+    let options = crate::ShellClientOptions::panel_pull(WAIT);
+    let mut connection = crate::ShellConnection::from_attached(pipeline, root, options).unwrap();
+    drop(peer.join().unwrap());
+    std::fs::remove_file(path).unwrap();
+
+    // Nothing is painted here, so there is no picture memory to lend.
+    connection.wire.pull = Some(Panel {
+        pair: Some(both_shown()),
+        fid: root,
+        loans: PanelLoans::default(),
+        binding: BAR,
+        topology: 5,
+        number: 3,
+        write: None,
+        phase: Phase::Free,
+    });
+    connection
+}
+
+/// C checks for room first, so a retirement that finds none leaves no trace.
+#[test]
+fn a_retirement_refused_by_a_full_queue_leaves_the_picture_usable() {
+    let mut connection = connected();
+    let all = connection.reserve_capacity(32, 4096).unwrap();
+    let record = ShellContentRecord::ResourceRetire(retire(NEXT));
+    assert_eq!(
+        connection.enqueue_content_tracked(TransactionId::from_raw(20), &record),
+        Err(Error::QueueSaturated)
+    );
+    let staged = |c: &crate::ShellConnection| {
+        c.wire
+            .pull
+            .as_ref()
+            .unwrap()
+            .pair
+            .as_ref()
+            .unwrap()
+            .staged_retires
+            .len()
+    };
+    assert_eq!(staged(&connection), 0);
+    connection.cancel_reservation(&all).unwrap();
+    connection
+        .enqueue_frame(&ShellFrameRecord::Commit(next_bar()))
+        .unwrap();
+    // The scene now holds NEXT, so a later retirement is still refused.
+    assert_eq!(
+        connection.enqueue_content_tracked(TransactionId::from_raw(20), &record),
+        Err(INVALID)
+    );
+}

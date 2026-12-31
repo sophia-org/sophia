@@ -162,7 +162,8 @@ impl ShellConnection {
                 lifecycle
                     .register(metadata)
                     .map_err(ShellClientError::Lifecycle)
-            })?;
+            })
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         self.wire.commit_encoded();
         Ok(admission)
     }

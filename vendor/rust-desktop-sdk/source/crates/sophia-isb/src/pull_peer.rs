@@ -1,7 +1,7 @@
-//! Linux asm-generic socket options for the private x86-64 launch fixture.
+//! Linux asm-generic socket options for the x86-64 same-Session check.
 //! SO_PEERCRED may legitimately return zero across a PID namespace.
 #![allow(unsafe_code)]
-use crate::PullSource;
+use crate::{ExclusivePanel, PullSource};
 use std::{
     io,
     os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
@@ -83,6 +83,27 @@ fn check_peer(role: [u32; 3], relay: [u32; 3], uid: u32, pins: &[OwnedFd; 2]) ->
         return Err(invalid());
     }
     Ok(())
+}
+
+impl ExclusivePanel {
+    /// Check that `role` and `relay` reach the same live Session, running as
+    /// `uid`, before sending anything on either. Both sockets stay the
+    /// caller's; nothing is sent, read or closed.
+    ///
+    /// The result is one process descriptor per socket. Each polls readable
+    /// once that process exits. Keep both until disconnect; dropping them
+    /// closes them. An error leaves nothing open.
+    ///
+    /// # Errors
+    /// Fails for anything but two distinct connected Unix streams to one live
+    /// process of that user, or on a kernel without `SO_PEERPIDFD`.
+    pub fn session_pins(
+        role: BorrowedFd<'_>,
+        relay: BorrowedFd<'_>,
+        uid: u32,
+    ) -> io::Result<[OwnedFd; 2]> {
+        PullSource::session_pins(role, relay.as_raw_fd(), uid)
+    }
 }
 
 impl PullSource {

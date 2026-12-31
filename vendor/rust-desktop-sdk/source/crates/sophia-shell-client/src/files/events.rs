@@ -250,11 +250,7 @@ impl FileWire {
             self.progress += 1;
             return Ok(true);
         }
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-panel-pull"
-        ))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if self.pull.is_some() && self.event_buf.starts_with(b"SP1") {
             return self.panel_notice();
         }
@@ -666,11 +662,7 @@ impl FileWire {
         inbox: &mut VecDeque<Inbound>,
     ) -> Result<(), ShellClientError> {
         let (sequence, event) = self.decode_event(&record)?;
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-panel-pull"
-        ))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if super::pull::selected(self.capabilities)
             && self.ack_ready.checked_add(1) != Some(sequence)
         {
@@ -702,11 +694,7 @@ impl FileWire {
         if matches!(event, Event::Transfer(_)) {
             return self.apply_event(sequence, event, inbox, true);
         }
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-panel-pull"
-        ))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if let Some(p) = &mut self.pull {
             match &event {
                 Event::ResourceStatus(..) => p.status(sequence, &record)?,

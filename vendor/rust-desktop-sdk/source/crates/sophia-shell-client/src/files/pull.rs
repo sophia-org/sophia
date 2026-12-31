@@ -13,8 +13,26 @@ use std::time::Instant;
 
 pub(super) const REQUIRED: u64 = 0x1004_0781;
 pub(super) const PAIR: u64 = 0x3004_0781;
+
+impl crate::ShellClientOptions {
+    /// Exact revision 19 offer for a protected bar and one optional popout.
+    /// Use [`ShellConnection::from_attached`] on the authenticated connection.
+    pub const fn panel_pull(handshake_timeout: std::time::Duration) -> Self {
+        Self {
+            minimum_revision: 19,
+            maximum_revision: 19,
+            required_capabilities: PAIR,
+            handshake_timeout,
+        }
+    }
+}
+
+/// The bar-only profile stays behind its explicit experimental feature.
+pub(super) fn offered(caps: u64) -> bool {
+    caps == PAIR || (caps == REQUIRED && cfg!(any(test, feature = "experimental-panel-pull")))
+}
 pub(super) fn selected(caps: u64) -> bool {
-    caps == REQUIRED | 2 || caps == PAIR | 2
+    caps & 2 != 0 && offered(caps ^ 2)
 }
 mod pair;
 use pair::Pair;

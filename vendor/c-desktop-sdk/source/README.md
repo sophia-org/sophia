@@ -55,6 +55,12 @@ Headers install under `include/sophia-desktop`, except the experimental
 `sophia-desktop`. To use the role clients, link `-lsophia-desktop -lsophia-9p`.
 For the transport alone, link `-lsophia-9p`.
 
+The default library includes `sophia_shell_panel.h` for a protected bar
+and one optional popout on Linux x86-64. Open the authenticated shell
+session with `sophia_panel_hello()` and drive it with `sophia_ss_panel`. The [profile and ownership
+rules](docs/coverage.md#private-bar-and-popout-profile) still require a
+matched Session and an exclusive source from the launcher.
+
 The [native colour example](docs/coverage.md#native-colour-window)
 builds as `sophia-colour-c`. It uses a Session launch and explicitly accepts
 the risks of application pixels v2. It cannot grant itself a window.

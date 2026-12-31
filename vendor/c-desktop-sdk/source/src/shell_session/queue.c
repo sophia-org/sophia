@@ -78,7 +78,8 @@ static int admit(struct sophia_ss *s, const struct sophia_sf_record *records, si
         return reserved ? SOPHIA_9P_ARGUMENT : SOPHIA_9P_BUSY;
     for (i = 0; i < count; i++) {
         size_t capacity = room - used;
-        if (!sf_session_candidate_allowed(&s->files, records[i].header.kind))
+        if (!sf_session_candidate_allowed(&s->files, records[i].header.kind) ||
+            (sf_session_panel(&s->files) && !sf_panel_admits(s->files.panel, records[i].header.kind)))
             return SOPHIA_9P_ARGUMENT;
         if (capacity > s->files.tx_capacity)
             capacity = s->files.tx_capacity;
@@ -191,7 +192,7 @@ int ss_admit_encoded(struct sophia_ss *s, const uint8_t *b, size_t n, uint64_t *
 {
     if (s->state != SOPHIA_SS_READY || !ss_room(s, n))
         return SOPHIA_9P_BUSY;
-    memcpy(s->queue + s->queue_used, b, n);
+    memmove(s->queue + s->queue_used, b, n); /* The panel encodes in place. */
     memset(s->queue + s->queue_used + 16, 0, 8);
     s->queue_used += n;
     *ticket = s->next_ticket;

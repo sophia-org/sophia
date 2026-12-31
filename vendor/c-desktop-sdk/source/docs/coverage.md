@@ -682,8 +682,51 @@ picture at a time. A scene lists the bar first and changes at most one
 picture. Even a cancelled loan needs a matching source return and write
 receipt before reuse. Ordinary single-surface clients keep their limits.
 
-Run `make check-panel-pair` for the private [C adapter](../src/st1/README.md).
-The caller supplies the authenticated connection, allocations and journal.
+The ordinary install includes [sophia_shell_panel.h](../src/sophia_shell_panel.h)
+in the `sophia-desktop` package. The profile runs only on Linux x86-64. To
+start, a client:
+
+1. Checks the role and launch sockets with `sophia_session_pins_open`
+   before sending anything on either, and keeps the pins until disconnect.
+2. Signs in, then calls `sophia_ss_open_attached` or its staging variant
+   with profile `SOPHIA_SF_BAR` and the `sophia_panel_hello` offer. No other
+   bar offer or welcome at revision 19 is accepted, nor any on a bare fd.
+3. Maps the launcher's source once with `sophia_panel_source_map`.
+4. Calls `sophia_ss_panel_bind` after the bar grant.
+
+`sophia_ss_panel` then owns the control file, the frame stream and the loan.
+Session events still reach the caller, each already applied once. Wait for
+`sophia_ss_panel_ready` before drawing. It covers the loan's status, return
+and write reply in any order, but says nothing about the picture itself,
+which still needs its retirement and ResourceReleased. `sophia_ss_panel_commit`
+and `sophia_ss_panel_retire` check for queue room before changing anything.
+
+After the child grant call `sophia_ss_panel_popout` and wait for ready. On
+dismissal, `sophia_ss_panel_release_popout` ends permission to draw the
+child. Commit the bar alone to retire the last shown child picture. Wait for
+ResourceReleased before reusing that resource ID. The lower `sophia_panel`
+calls are for a client that runs its own journal.
+
+[`examples/panel/main.c`](../examples/panel/main.c) is a complete client: one
+bar and one popout. Like the other examples, it is not installed.
+
+`shell_panel_session_test` covers this path against a scripted Session, and
+`shell_request_stream_test` checks that older profiles send the same bytes
+as before. On 2026-12-31 the example ran against a live Session, built from
+Sophia `d7aec6cc7` with `native-pixel-popout`, in a disposable virtual machine
+with one 1280x800 output. It opened and closed its popout by click, by a press
+outside it and by a lock, came back after unlock and left at logout.
+
+Expect these from a live Session. It closes a frame stream whose credit goes
+unused, so open the next one when a frame is ready
+(`sophia_ss_frame_drained(&panel.stream)`). It cancels every frame while locked,
+so wait before trying again. A press outside the popout arrives as an Action of
+kind 2, to acknowledge.
+
+`make check` includes `make check-panel-pair`. It tests the installable
+headers and ordinary libraries with the golden records and a socket pair.
+[Ownership and test limits](../src/st1/README.md#private-bar-and-popout-control)
+describe what still needs a live Session.
 
 ## Shell revision 20, not supported
 

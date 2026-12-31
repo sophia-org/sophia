@@ -1,4 +1,5 @@
 #include "../sophia_shell_frames.h"
+#include "../sophia_shell_panel.h"
 #include "internal.h"
 
 static int class_of(uint16_t kind)
@@ -390,21 +391,18 @@ int sophia_sft_decode(const void *src, size_t size, enum sophia_sft_class expect
     return decode(src, size, expected, 0, revision, max_bytes, out);
 }
 
-#ifdef SOPHIA_PANEL_PAIR
-#include "../st1/panel.h"
-int panel_encode(uint64_t capabilities, const struct sophia_sft_record *r,
-                 void *dst, size_t capacity, size_t *written)
+int sophia_panel_encode(uint64_t capabilities, const struct sophia_sft_record *r,
+                        void *dst, size_t capacity, size_t *written)
 {
-    if (capabilities != PANEL_WELCOME || !r || r->header.kind != SOPHIA_SFT_COMMIT)
+    if (capabilities != SOPHIA_PANEL_WELCOME || !r || r->header.kind != SOPHIA_SFT_COMMIT)
         return -1;
     return encode(dst, capacity, SOPHIA_SFT_REVISION, 1, r, written);
 }
 
-int panel_decode(uint64_t capabilities, const void *src, size_t size, struct sophia_sft_record *out)
+int sophia_panel_decode(uint64_t capabilities, const void *src, size_t size, struct sophia_sft_record *out)
 {
-    if (capabilities != PANEL_WELCOME || !src || size < 32 ||
+    if (capabilities != SOPHIA_PANEL_WELCOME || !src || size < 32 ||
         sf_get((const uint8_t *)src + 6, 2) != SOPHIA_SFT_COMMIT)
         return -1;
     return decode(src, size, SOPHIA_SFT_REQUEST, 1, SOPHIA_SFT_REVISION, SOPHIA_SFT_MAX_BYTES, out);
 }
-#endif

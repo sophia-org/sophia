@@ -87,7 +87,8 @@ impl ShellConnection {
         self.wire.reserve_encoded()?;
         let prepared = self
             .output
-            .prepare_reserved(token, units, control, &mut self.ledger)?;
+            .prepare_reserved(token, units, control, &mut self.ledger)
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         let admission = self.output.commit(prepared, &mut self.ledger);
         self.wire.commit_encoded();
         Ok(admission)

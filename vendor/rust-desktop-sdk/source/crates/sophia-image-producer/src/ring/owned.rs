@@ -182,6 +182,7 @@ impl RingProducer {
 /// Reuse the worker payload interface without registering a ring or slot.
 /// The original owner alone can reclaim it. Loss permanently burns the source.
 #[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
+#[derive(Default)]
 pub struct PanelLoans {
     source: Option<sophia_isb::ExclusivePanel>,
     identity: Arc<AtomicBool>,

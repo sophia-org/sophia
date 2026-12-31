@@ -67,6 +67,8 @@ impl Profile {
         // Rejected welcomes must still be encodable by the scripted peer.
         match self.revision {
             16 | 17 => 6,
+            // The pull profile keeps the revision 13 records.
+            19 => 13,
             revision => revision,
         }
     }

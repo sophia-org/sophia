@@ -1,0 +1,19 @@
+[package]
+name = "sophia-panel-rs"
+description = "One native Sophia bar with one popout"
+publish = false
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+sophia-image-producer = { path = "../../crates/sophia-image-producer" }
+sophia-launch-client = { path = "../../crates/sophia-launch-client" }
+sophia-shell-client = { path = "../../crates/sophia-shell-client" }
+sophia-shell-protocol.workspace = true
+libc = "0.2"
+
+[lints.rust]
+unsafe_code = "deny"

@@ -120,11 +120,14 @@ impl ShellConnection {
         self.validate_shell_batch(items)?;
         let units = self.wire.encode_shell_batch(items)?;
         self.wire.reserve_encoded()?;
-        let prepared = self.output.prepare(
-            units,
-            items.iter().all(|v| v.is_control()),
-            &mut self.ledger,
-        )?;
+        let prepared = self
+            .output
+            .prepare(
+                units,
+                items.iter().all(|v| v.is_control()),
+                &mut self.ledger,
+            )
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         Ok(ContentReservation {
             connection: self,
             prepared: Some(prepared),
@@ -146,12 +149,15 @@ impl ShellConnection {
         self.validate_shell_batch(items)?;
         let units = self.wire.encode_shell_batch(items)?;
         self.wire.reserve_encoded()?;
-        let prepared = self.output.prepare_reserved(
-            token,
-            units,
-            items.iter().all(|v| v.is_control()),
-            &mut self.ledger,
-        )?;
+        let prepared = self
+            .output
+            .prepare_reserved(
+                token,
+                units,
+                items.iter().all(|v| v.is_control()),
+                &mut self.ledger,
+            )
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         let admission = self.output.commit(prepared, &mut self.ledger);
         self.wire.commit_encoded();
         Ok(admission)
@@ -178,11 +184,14 @@ impl ShellConnection {
         self.wire.io_interest()?;
         let units = self.wire.encode_content_batch(items)?;
         self.wire.reserve_encoded()?;
-        let prepared = self.output.prepare(
-            units,
-            items.iter().all(|item| item.is_control()),
-            &mut self.ledger,
-        )?;
+        let prepared = self
+            .output
+            .prepare(
+                units,
+                items.iter().all(|item| item.is_control()),
+                &mut self.ledger,
+            )
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         Ok(ContentReservation {
             connection: self,
             prepared: Some(prepared),
@@ -205,12 +214,15 @@ impl ShellConnection {
         self.output.validate_reservation(token)?;
         let units = self.wire.encode_content_batch(items)?;
         self.wire.reserve_encoded()?;
-        let prepared = self.output.prepare_reserved(
-            token,
-            units,
-            items.iter().all(|item| item.is_control()),
-            &mut self.ledger,
-        )?;
+        let prepared = self
+            .output
+            .prepare_reserved(
+                token,
+                units,
+                items.iter().all(|item| item.is_control()),
+                &mut self.ledger,
+            )
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         let admission = self.output.commit(prepared, &mut self.ledger);
         self.wire.commit_encoded();
         Ok(admission)

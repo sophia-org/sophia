@@ -218,9 +218,7 @@ static int drain(struct sophia_ss *s)
         r = SOPHIA_9P_INVALID;
     while (!r && !sophia_sf_client_event(&s->files, &e) &&
            (e->header.kind == SOPHIA_SF_NEGOTIATED || e->header.kind == SOPHIA_SF_REFUSED ||
-#ifdef SOPHIA_LAUNCHER_PULL
             e->header.kind == SF_PULL_CONTROL ||
-#endif
             e->header.kind == SOPHIA_SF_SUBMITTED || ss_image_event(s, e))) {
         if (e->header.kind == SOPHIA_SF_REFUSED) {
             s->refused = 1;

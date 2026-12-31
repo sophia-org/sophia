@@ -91,6 +91,13 @@ struct peer {
     size_t ring_used[16];
     uint32_t ring_error[16], ring_open_error;
     unsigned ring_writes, ring_walks, ring_clunks;
+    /* The panel profile reads 136 bytes and may get 88. Hold its write reply. */
+    size_t discovery_bytes;
+    int hold_ring;
+    uint16_t ring_tag;
+    /* Every byte the client sent, as a count and an FNV-1a digest. */
+    size_t stream_bytes;
+    uint64_t stream_digest;
 };
 static inline unsigned peer_object_kind(uint8_t file)
 {
@@ -520,11 +527,12 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             return;
         }
         if (file == F_PIXEL_PULL) {
-            assert(p->discovery && !offset && count == 88);
-            peer_put(b, 88, 4);
-            memcpy(b + 4, p->discovery, 88);
+            n = p->discovery_bytes ? p->discovery_bytes : 88;
+            assert(p->discovery && !offset && count == (p->discovery_bytes ? 136 : 88));
+            peer_put(b, n, 4);
+            memcpy(b + 4, p->discovery, n);
             p->discovery = NULL;
-            peer_send(p, 117, tag, b, 92);
+            peer_send(p, 117, tag, b, 4 + n);
             return;
         }
         if (file == F_EVENTS) {
@@ -614,7 +622,9 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             assert(i < 16 && offset == 0 && count <= sizeof(p->ring_bytes[0]));
             memcpy(p->ring_bytes[i], body + 16, count);
             p->ring_used[i] = count;
-            if (p->ring_error[i])
+            if (p->hold_ring)
+                p->ring_tag = tag;
+            else if (p->ring_error[i])
                 peer_error(p, tag, p->ring_error[i]);
             else
                 peer_count(p, tag, count);
@@ -661,6 +671,9 @@ static inline void peer_pump(struct peer *p)
             r = recv(p->fd, p->in + p->in_used, sizeof(p->in) - p->in_used, MSG_DONTWAIT);
         if (r <= 0)
             break;
+        for (n = p->in_used; n < p->in_used + (size_t)r; n++)
+            p->stream_digest = (p->stream_digest ^ p->in[n]) * UINT64_C(1099511628211);
+        p->stream_bytes += (size_t)r;
         p->in_used += (size_t)r;
     }
     while (p->in_used >= 4 && (n = (size_t)peer_get(p->in, 4)) <= p->in_used) {

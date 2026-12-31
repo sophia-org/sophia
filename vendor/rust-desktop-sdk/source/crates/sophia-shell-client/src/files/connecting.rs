@@ -246,11 +246,7 @@ fn validate(options: ShellClientOptions, now: u64, deadline: u64) -> Result<(), 
     crate::panel_trial::request(&options)?;
     #[cfg(feature = "experimental-panel-sheet")]
     crate::panel_sheet::request(&options)?;
-    #[cfg(all(
-        target_os = "linux",
-        target_arch = "x86_64",
-        feature = "experimental-panel-pull"
-    ))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
     if options.required_capabilities & (1 << 28) != 0 {
         return Err(ShellClientError::MissingCapability);
     }
@@ -673,17 +669,9 @@ impl Handshake {
             .ok_or(ShellClientError::Protocol("missing negotiation"))?
             .welcome;
         let wire = FileWire {
-            #[cfg(all(
-                target_os = "linux",
-                target_arch = "x86_64",
-                feature = "experimental-panel-pull"
-            ))]
+            #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
             pull: None,
-            #[cfg(all(
-                target_os = "linux",
-                target_arch = "x86_64",
-                feature = "experimental-panel-pull"
-            ))]
+            #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
             pair_limits: None,
             pipeline: self.pipeline,
             epoch: self.epoch,

@@ -1,14 +1,16 @@
-tree 2ae9cd4a12ab28e8577680e796eda078c305db83
-parent afeec3edf75fd0a016f524b4caae1d5a39a13186
-author Mason Austin Green <mason@greenm01.net> 1798722451 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798722451 -0500
+tree bacb36a7e86a369ee7079cefd651dba25a637677
+parent 2bec039d5b29631f89e95fb4deb51dbad2c7a11c
+author Mason Austin Green <mason@greenm01.net> 1798726261 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798726261 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazZTkxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGL8RAD/dDPDJsXS1jxk2nnLtN6v
- r4htjuBSOMPfEJt3H/zXhbcBAOsArhN89WUyBDg6Zfj+oXWNSdO6MWJynsoQPPO6
- gqAP
- =+N87
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazZidhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGKEigD7B0c1KgaWOUEkT28psRZl
+ nMMh8kOiBJvIg0d24e73vqABAJy3Dt/pKiRHUNEWayOaMLyf6pDUxido0G1RnE5T
+ Vu8D
+ =M9RV
  -----END PGP SIGNATURE-----
 
-Pin the published shell revision 20 draft (t535, t537)
+Borrow the retirement only where the pull panel uses it (t534)
+
+The copy was unused off x86-64 Linux and warned there.

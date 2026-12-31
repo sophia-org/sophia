@@ -40,8 +40,11 @@ struct sophia_sf_status {
     uint32_t journal_records, journal_bytes;
     uint8_t available;
 };
+struct sophia_ss_panel;
 struct sophia_sf_client {
     struct sophia_ss_image *control_image;
+    /* Set only by sophia_ss_panel_bind (sophia_shell_panel.h). */
+    struct sophia_ss_panel *panel;
     struct sophia_9p_client *wire;
     uint64_t epoch, next_submission, sequence, consumed_sequence, acked_sequence;
     uint64_t event_offset, ack_pending, object_generation, object_qid;

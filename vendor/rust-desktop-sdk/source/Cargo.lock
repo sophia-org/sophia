@@ -307,6 +307,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-panel-rs"
+version = "0.4.0"
+dependencies = [
+ "libc",
+ "sophia-image-producer",
+ "sophia-launch-client",
+ "sophia-shell-client",
+ "sophia-shell-protocol",
+]
+
+[[package]]
 name = "sophia-pixel-transfer"
 version = "0.4.0"
 

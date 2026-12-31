@@ -20,7 +20,10 @@ impl ShellConnection {
         }
         let units = self.wire.encode_frame(record)?;
         self.wire.reserve_encoded()?;
-        let prepared = self.output.prepare(units, false, &mut self.ledger)?;
+        let prepared = self
+            .output
+            .prepare(units, false, &mut self.ledger)
+            .inspect_err(|_| self.wire.cancel_encoded())?;
         Ok(ContentReservation {
             connection: self,
             prepared: Some(prepared),

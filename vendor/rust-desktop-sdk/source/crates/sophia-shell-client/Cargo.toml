@@ -23,10 +23,14 @@ workspace = true
 rustix = { workspace = true, features = ["net", "fs"] }
 
 [features]
+# Compile the adapter by default. Each protected connection still has
+# to request the exact profile. Keep the ST1 fixture opt-in.
+default = ["panel-pull"]
+panel-pull = ["sophia-shell-protocol/experimental-pixel-records", "sophia-image-producer/experimental-panel-pull"]
 experimental-panel-sheet = []
 experimental-panel-transfer = ["dep:sophia-pixel-transfer"]
 experimental-panel-st1 = ["sophia-shell-protocol/experimental-pixel-records", "rustix/net", "rustix/process"]
-experimental-panel-pull = ["experimental-panel-st1", "sophia-image-producer/experimental-panel-pull"]
+experimental-panel-pull = ["panel-pull", "experimental-panel-st1"]
 
 [[example]]
 name = "private-panel-st1"

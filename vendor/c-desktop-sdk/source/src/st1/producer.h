@@ -4,7 +4,7 @@
 #include "../sophia_shell_files.h"
 
 /* Compile mutually exclusive profiles. Neither negotiates down. */
-#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL) || defined(SOPHIA_LAUNCHER_PULL) || defined(SOPHIA_PANEL_PAIR)
+#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL) || defined(SOPHIA_LAUNCHER_PULL)
 #define TRANSFER_MAGIC "SP1"
 #define TRANSFER_FILE "pixel-pull-v1"
 #define TRANSFER_BITS UINT64_C(0x10000781)

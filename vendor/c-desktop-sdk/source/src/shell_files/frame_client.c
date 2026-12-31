@@ -3,8 +3,9 @@
 
 int sf_session_frame(const struct sophia_sf_client *c)
 {
-    return c->negotiated && c->welcome.selected_revision == SOPHIA_SFT_REVISION &&
-           (c->welcome.capabilities & SOPHIA_SFT_CAPABILITY);
+    return sf_session_panel(c) ||
+           (c->negotiated && c->welcome.selected_revision == SOPHIA_SFT_REVISION &&
+            (c->welcome.capabilities & SOPHIA_SFT_CAPABILITY));
 }
 
 int sf_session_lean(const struct sophia_sf_client *c)

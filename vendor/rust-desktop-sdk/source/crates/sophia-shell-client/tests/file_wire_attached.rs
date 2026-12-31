@@ -58,3 +58,36 @@ fn shell_profiles_continue_on_the_exact_attached_pipeline() {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+/// Only the explicit experimental feature may offer the bar-only pull profile.
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "panel-pull",
+    not(feature = "experimental-panel-pull")
+))]
+#[test]
+fn the_default_build_refuses_the_bar_only_pull_profile() {
+    let path = std::env::temp_dir().join(format!("shell-bar-only-{}", std::process::id()));
+    let listener = UnixListener::bind(&path).unwrap();
+    let profile = Profile {
+        role: "bar",
+        revision: 19,
+        capabilities: 0x1004_0783,
+        limits_published: true,
+    };
+    let peer = std::thread::spawn(move || Peer::handshake(listener, profile));
+    let mut pipeline = Pipeline::connect(&path, PipelineLimits::default(), WAIT).unwrap();
+    let (tag, root) = pipeline.attach(b"supplied", b"bar").unwrap();
+    pipeline.wait(tag, Instant::now() + WAIT).unwrap();
+    let mut options = ShellClientOptions::panel_pull(WAIT);
+    options.required_capabilities = 0x1004_0781;
+    assert!(matches!(
+        ShellConnection::from_attached(pipeline, root, options),
+        Err(sophia_shell_client::ShellClientError::MissingCapability)
+    ));
+    let peer = peer.join().unwrap();
+    assert_eq!(peer.attaches, 1);
+    assert!(peer.transactions.is_empty(), "nothing was offered");
+    std::fs::remove_file(path).unwrap();
+}

@@ -3,13 +3,28 @@
 #include "../sophia_shell_files_client.h"
 #include "internal.h"
 #include "../sophia_shell_frames.h"
+#include "../sophia_shell_panel.h"
+enum { SF_PULL_CONTROL = 0xfffe }; /* Internal journal head only. */
 #ifdef SOPHIA_LAUNCHER_PULL
 #include "../st1/launcher.h"
-enum { SF_PULL_CONTROL = 0xfffe }; /* Internal journal head only. */
 int sf_pull_control(struct sophia_launcher_pull *, const uint8_t *, uint64_t);
 int sf_pull_status(struct sophia_launcher_pull *, const struct sophia_sf_resource_status *);
 #endif
-/* SP1 changes the source loan only. Ordinary submissions retain the r8 layout. */
+/* The exact revision 19 bar with one optional popout. */
+static inline int sf_session_panel(const struct sophia_sf_client *c)
+{
+    return c->negotiated && c->profile == SOPHIA_SF_BAR && c->welcome.selected_revision == 19 &&
+           c->welcome.capabilities == SOPHIA_PANEL_WELCOME;
+}
+/* The panel adapter. Every call but drive accepts NULL and then refuses what
+ * only an adapter may own. 0, or INVALID, which ends the session. */
+int sf_panel_control(struct sophia_ss_panel *, const uint8_t *, uint64_t sequence);
+int sf_panel_event(struct sophia_ss_panel *, const struct sophia_sf_record *, const uint8_t *, size_t);
+int sf_panel_reply(struct sophia_ss_panel *, const struct sophia_9p_reply *);
+int sf_panel_drive(struct sophia_ss_panel *);
+int sf_panel_admits(const struct sophia_ss_panel *, uint16_t kind);
+/* SP1 changes the source loan only. Launcher submissions retain the r8 layout
+ * and the bar's retained frames the r13 one. */
 static inline uint16_t sf_submission_revision(const struct sophia_sf_client *c)
 {
 #ifdef SOPHIA_LAUNCHER_PULL
@@ -17,6 +32,8 @@ static inline uint16_t sf_submission_revision(const struct sophia_sf_client *c)
         c->welcome.capabilities == SOPHIA_LAUNCHER_PULL_MASK)
         return 8;
 #endif
+    if (sf_session_panel(c))
+        return SOPHIA_SFT_REVISION;
     return c->welcome.selected_revision;
 }
 int sf_session_frame(const struct sophia_sf_client *);

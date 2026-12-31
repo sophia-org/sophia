@@ -36,7 +36,7 @@ fn two_live_streams_remain_silent_and_open() {
     let (role, mut a) = UnixStream::pair().unwrap();
     let (relay, mut b) = UnixStream::pair().unwrap();
     let uid = rustix::process::geteuid().as_raw();
-    let _pins = PullSource::session_pins(role.as_fd(), relay.as_raw_fd(), uid).unwrap();
+    let _pins = ExclusivePanel::session_pins(role.as_fd(), relay.as_fd(), uid).unwrap();
     for other in [&mut a, &mut b] {
         other.set_nonblocking(true).unwrap();
         assert_eq!(

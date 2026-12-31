@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "examples/sophia-colour-rs",
+    "examples/sophia-panel-rs",
     "crates/sophia-application-protocol",
     "crates/sophia-application-client",
     "crates/sophia-text-client",

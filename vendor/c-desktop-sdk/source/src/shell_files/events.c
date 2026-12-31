@@ -1,5 +1,23 @@
 #include "session_internal.h"
 
+/* Only a session that owns a pull loan reads SP1 records. For every other
+ * one the magic is an impossible record length, which ends it. */
+static int pull_profile(const struct sophia_sf_client *c)
+{
+#ifdef SOPHIA_LAUNCHER_PULL
+    if (c->pull)
+        return 1;
+#endif
+    return sf_session_panel(c);
+}
+static int pull_control(struct sophia_sf_client *c)
+{
+#ifdef SOPHIA_LAUNCHER_PULL
+    if (c->pull)
+        return sf_pull_control(c->pull, c->event_bytes, c->sequence + 1);
+#endif
+    return sf_panel_control(c->panel, c->event_bytes, c->sequence + 1);
+}
 int sf_session_event_parse(struct sophia_sf_client *c)
 {
     size_t n;
@@ -7,15 +25,15 @@ int sf_session_event_parse(struct sophia_sf_client *c)
     int status;
     if (c->event_ready || c->event_used < 4)
         return 0;
-#ifdef SOPHIA_LAUNCHER_PULL
-    if (c->pull && (!memcmp(c->event_bytes, "SP1Q", 4) || !memcmp(c->event_bytes, "SP1R", 4))) {
+    if (pull_profile(c) &&
+        (!memcmp(c->event_bytes, "SP1Q", 4) || !memcmp(c->event_bytes, "SP1R", 4))) {
         if (c->event_used < 8)
             return 0;
         if (sf_get(c->event_bytes + 4, 4) != 96)
             return SOPHIA_9P_INVALID;
         if (c->event_used < 96)
             return 0;
-        if (sf_pull_control(c->pull, c->event_bytes, c->sequence + 1))
+        if (pull_control(c))
             return SOPHIA_9P_INVALID;
         memset(r, 0, sizeof(*r));
         r->header.kind = SF_PULL_CONTROL;
@@ -24,7 +42,6 @@ int sf_session_event_parse(struct sophia_sf_client *c)
         c->event_ready = 1;
         return 0;
     }
-#endif
     n = (size_t)sf_get(c->event_bytes, 4);
     if (n < 32 || n > sizeof(c->event_bytes))
         return SOPHIA_9P_INVALID;
@@ -40,6 +57,9 @@ int sf_session_event_parse(struct sophia_sf_client *c)
           (!c->pull || r->header.submission || sf_pull_status(c->pull, &r->value.resource_status)))))
         return SOPHIA_9P_INVALID;
 #endif
+    if (sf_session_panel(c) && (r->header.sequence != c->sequence + 1 ||
+                                sf_panel_event(c->panel, r, c->event_bytes, n)))
+        return SOPHIA_9P_INVALID;
     switch (r->header.kind) {
     case SOPHIA_SF_NEGOTIATED: {
         const struct sophia_sf_negotiated *v = &r->value.negotiated;
@@ -47,7 +67,12 @@ int sf_session_event_parse(struct sophia_sf_client *c)
             v->selected_revision > c->offer.maximum_revision ||
             (v->capabilities & c->offer.required_capabilities) != c->offer.required_capabilities)
             return SOPHIA_9P_INVALID;
-        if (!sf_frame_welcome(&c->offer, v)) return SOPHIA_9P_INVALID;
+        if (c->profile == SOPHIA_SF_BAR &&
+            (v->selected_revision == 19 || c->offer.required_capabilities == SOPHIA_PANEL_REQUIRED)) {
+            if (v->selected_revision != 19 || v->capabilities != SOPHIA_PANEL_WELCOME ||
+                c->offer.required_capabilities != SOPHIA_PANEL_REQUIRED || !v->limits_published)
+                return SOPHIA_9P_INVALID;
+        } else if (!sf_frame_welcome(&c->offer, v)) return SOPHIA_9P_INVALID;
         /* Sealed exists only at r9; owned rings serve r10 and explicit SFT. DMA-BUF
          * is r9 legacy or the r10 opt-in beside the ring. The revision is
          * never inferred. */
@@ -134,10 +159,8 @@ int sophia_sf_client_event_consume(struct sophia_sf_client *c)
     if (!c || !c->event_ready)
         return SOPHIA_9P_ARGUMENT;
     n = (size_t)sf_get(c->event_bytes, 4);
-#ifdef SOPHIA_LAUNCHER_PULL
     if (c->event.header.kind == SF_PULL_CONTROL)
         n = 96;
-#endif
     if (c->event.header.kind == SOPHIA_SF_SUBMITTED &&
         c->event.value.submitted.submission_id == 1)
         c->bootstrap_custody_consumed = 1;

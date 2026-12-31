@@ -1,6 +1,8 @@
 #include "session_internal.h"
 #include "../shell_session/control.h"
 
+/* Capability bits that only the pull profiles use. */
+#define SOPHIA_PANEL_BITS (UINT64_C(3) << 28)
 static const char *const names[] = {"events", "transaction", "submit", "ack"};
 int sophia_sf_client_init(struct sophia_sf_client *c, struct sophia_9p_client *wire,
                           struct sophia_sf_negotiate offer)
@@ -66,6 +68,15 @@ static int initialize(struct sophia_sf_client *c, struct sophia_9p_client *wire,
          offer.maximum_revision != SOPHIA_SF_REVISION_OWNED_RING ||
          offer.required_capabilities != SOPHIA_SF_EDGE_CAPABILITIES))
         return SOPHIA_9P_ARGUMENT;
+    /* A bar at revision 19 is the authenticated panel profile and nothing else. */
+    if (profile == SOPHIA_SF_BAR &&
+        (offer.minimum_revision == 19 || (offer.required_capabilities & SOPHIA_PANEL_BITS))) {
+#if defined(__linux__) && defined(__x86_64__)
+        if (!attached || offer.minimum_revision != 19 || offer.maximum_revision != 19 ||
+            offer.required_capabilities != SOPHIA_PANEL_REQUIRED)
+#endif
+            return SOPHIA_9P_ARGUMENT;
+    }
     if (profile == SOPHIA_SF_LAUNCHER || profile == SOPHIA_SF_DOCK) {
         unsigned revision = profile == SOPHIA_SF_LAUNCHER ? 7 : 8;
         uint64_t mask = profile == SOPHIA_SF_LAUNCHER ? 0x9a0 : 0x11a2;
@@ -269,6 +280,8 @@ int sf_session_drive(struct sophia_sf_client *c)
         return r;
     r = sf_session_file_drive(c);
     if (r)
+        return r;
+    if (c->panel && (r = sf_panel_drive(c->panel)) != 0)
         return r;
     return sf_session_control_drive(c);
 }
@@ -496,7 +509,7 @@ static int receive(struct sophia_sf_client *c, const struct sophia_9p_reply *r)
         c->ctl_op.active = 0;
         return sf_session_control_reply(c, r);
     }
-    return SOPHIA_9P_INVALID;
+    return sf_panel_reply(c->panel, r);
 }
 int sophia_sf_client_service(struct sophia_sf_client *c, size_t budget)
 {
@@ -626,6 +639,10 @@ int sophia_sf_client_submit_bytes(struct sophia_sf_client *c, const void *record
     sf_put(c->tx_storage + 16, c->next_submission, 8);
     if (kind == SOPHIA_SF_KIND_IMAGE_BEGIN) {
         if (!sf_session_image_begin_valid(c, c->tx_storage, bytes))
+            return SOPHIA_9P_INVALID;
+    } else if (kind == SOPHIA_SFT_COMMIT && sf_session_panel(c)) {
+        struct sophia_sft_record scene; /* May name the bar and its popout. */
+        if (sophia_panel_decode(c->welcome.capabilities, c->tx_storage, bytes, &scene))
             return SOPHIA_9P_INVALID;
     } else if (sophia_sf_decode_revision(c->tx_storage, bytes, sf_submission_revision(c), &value))
         return SOPHIA_9P_INVALID;

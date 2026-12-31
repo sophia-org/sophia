@@ -46,11 +46,7 @@ mod events;
 mod frames;
 mod native_launcher;
 mod opening;
-#[cfg(all(
-    target_os = "linux",
-    target_arch = "x86_64",
-    feature = "experimental-panel-pull"
-))]
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
 mod pull;
 mod status;
 pub use status::ShellStatus;
@@ -64,16 +60,12 @@ use opening::Opening;
 
 impl ShellClientOptions {
     fn validate_role(&self, role: &str) -> Result<(), ShellClientError> {
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-panel-pull"
-        ))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if self.required_capabilities & (3 << 28) != 0
             && (role != "bar"
                 || self.minimum_revision != 19
                 || self.maximum_revision != 19
-                || !matches!(self.required_capabilities, pull::REQUIRED | pull::PAIR))
+                || !pull::offered(self.required_capabilities))
         {
             return Err(ShellClientError::MissingCapability);
         }
@@ -281,17 +273,9 @@ pub(crate) struct FileWire {
     sheet: Option<Box<sheet::Discovery>>,
     #[cfg(feature = "experimental-panel-transfer")]
     trial: Option<Box<transfer::Channel>>,
-    #[cfg(all(
-        target_os = "linux",
-        target_arch = "x86_64",
-        feature = "experimental-panel-pull"
-    ))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
     pull: Option<pull::Panel>,
-    #[cfg(all(
-        target_os = "linux",
-        target_arch = "x86_64",
-        feature = "experimental-panel-pull"
-    ))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
     pair_limits: Option<Box<sophia_shell_protocol::ContentLimits>>,
     pipeline: Pipeline,
     epoch: u64,
@@ -811,13 +795,17 @@ impl FileWire {
             }
             ShellContentRecord::ResourceRetire(_) => {
                 let header = self.next_header(ShellFileKind::ResourceRetire);
-                let bytes = encode_shell_file_resource_retire(
-                    header,
-                    &ShellFileTransactionRecord {
-                        transaction,
-                        record,
-                    },
-                )?;
+                let value = ShellFileTransactionRecord {
+                    transaction,
+                    record,
+                };
+                let bytes = encode_shell_file_resource_retire(header, &value)?;
+                #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+                if let ShellContentRecord::ResourceRetire(retire) = &value.record
+                    && let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut())
+                {
+                    pair.stage_retire(transaction, retire)?;
+                }
                 self.staged.push(QueuedKind::Record);
                 Ok(vec![bytes])
             }
@@ -854,14 +842,11 @@ impl FileWire {
         self.pending
             .try_reserve(self.staged.len())
             .map_err(|_| ShellClientError::QueueSaturated)
+            .inspect_err(|_| self.cancel_encoded())
     }
 
     pub(crate) fn commit_encoded(&mut self) {
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-panel-pull"
-        ))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
             pair.commit();
         }
@@ -870,11 +855,7 @@ impl FileWire {
     }
 
     pub(crate) fn cancel_encoded(&mut self) {
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-panel-pull"
-        ))]
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
             pair.cancel();
         }

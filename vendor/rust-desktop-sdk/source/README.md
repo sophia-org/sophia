@@ -67,6 +67,12 @@ The [native colour example](docs/release-qualification.md#native-colour-window)
 builds as `sophia-colour-rs`. It uses a Session launch and explicitly accepts
 the risks of application pixels v2. It cannot grant itself a window.
 
+For a protected bar and one optional popout on Linux x86-64, use
+`sophia-shell-client` with default features. The [panel
+profile](docs/contracts.md#private-bar-and-popout-profile) requires a
+matched Session, its authenticated launch attachment and one exclusive
+pixel source.
+
 ## Contracts
 
 Sophia owns the contracts. The `spec/` directory holds copies of them, and

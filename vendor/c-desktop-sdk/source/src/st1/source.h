@@ -1,4 +1,5 @@
-/* Private Linux source. The launcher supplies the source and owns its budget.
+/* Linux source and peer checks shared by the private producers and the installed
+ * panel helpers. The launcher supplies the source and owns its budget.
  * File properties establish suitability, never the identity of the launcher. */
 #include <fcntl.h>
 #include <limits.h>
@@ -7,7 +8,7 @@
 #include <sys/stat.h>
 #include <sys/vfs.h>
 
-static uint8_t *pull_map(int fd, size_t bytes)
+static inline uint8_t *pull_map(int fd, size_t bytes)
 {
     const int seals = F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL;
     struct stat st;
@@ -25,7 +26,7 @@ static uint8_t *pull_map(int fd, size_t bytes)
 #include <sys/socket.h>
 #include <unistd.h>
 
-static int pull_relay(const char *s, int source)
+static inline int pull_relay(const char *s, int source)
 {
     int fd = 0;
     if (!s || *s < '1' || *s > '9')
@@ -39,7 +40,7 @@ static int pull_relay(const char *s, int source)
 }
 
 #ifdef SO_PEERPIDFD
-static int pull_identity(const struct ucred who[2], const struct pollfd pins[2])
+static inline int pull_identity(const struct ucred who[2], const struct pollfd pins[2])
 {
     if (who[0].uid != geteuid() || who[0].pid < 0 || who[0].pid != who[1].pid ||
         who[0].uid != who[1].uid || who[0].gid != who[1].gid)
@@ -63,8 +64,9 @@ static int pull_identity(const struct ucred who[2], const struct pollfd pins[2])
 }
 #endif
 
-/* Borrow both channels. Does not send on either channel. */
-static int pull_session(int role, int relay)
+/* Borrow both channels. Does not send on either channel. On success the caller
+ * owns both pins; otherwise both are -1. */
+static inline int pull_pins(int role, int relay, int out[2])
 {
 #ifdef SO_PEERPIDFD
     int fd[] = {role, relay}, i, type, ok = 0;
@@ -73,6 +75,7 @@ static int pull_session(int role, int relay)
                             {role, POLLRDHUP, 0}, {relay, POLLRDHUP, 0}};
     struct sockaddr_storage addr;
     socklen_t n;
+    out[0] = out[1] = -1;
     if (role < 3 || relay < 3 || role == relay)
         return 0;
     for (i = 0; i < 2; ++i) {
@@ -94,12 +97,25 @@ static int pull_session(int role, int relay)
     ok = pull_identity(who, pins) && poll(pins, 4, 0) == 0;
 done:
     for (i = 0; i < 2; ++i)
-        if (pins[i].fd >= 0)
+        if (ok)
+            out[i] = pins[i].fd;
+        else if (pins[i].fd >= 0)
             close(pins[i].fd);
     return ok;
 #else
     (void)role;
     (void)relay;
+    out[0] = out[1] = -1;
     return 0;
 #endif
+}
+
+static inline int pull_session(int role, int relay)
+{
+    int pins[2], ok = pull_pins(role, relay, pins);
+    if (ok) {
+        close(pins[0]);
+        close(pins[1]);
+    }
+    return ok;
 }

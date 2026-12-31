@@ -1,12 +1,12 @@
 /* Only the explicitly negotiated two-site adapter calls the expanded codec. */
-#include "panel.h"
-#include "../shell_session/internal.h"
+#include "../sophia_shell_panel.h"
+#include "internal.h"
 
-static struct panel_resource *accepted(struct panel *p, uint64_t id, uint64_t generation)
+static struct sophia_panel_resource *accepted(struct sophia_panel *p, uint64_t id, uint64_t generation)
 {
     unsigned i;
-    for (i = 0; i < PANEL_IDS && p->resources[i].id; ++i) {
-        struct panel_resource *r = &p->resources[i];
+    for (i = 0; i < SOPHIA_PANEL_IDS && p->resources[i].id; ++i) {
+        struct sophia_panel_resource *r = &p->resources[i];
         if (r->id == id && r->generation == generation && r->admitted)
             return r;
     }
@@ -14,7 +14,7 @@ static struct panel_resource *accepted(struct panel *p, uint64_t id, uint64_t ge
 }
 
 static int matches(const struct sophia_sf_allocation_result *a,
-                   const struct sophia_sf_content_surface *s, const struct panel_resource *r)
+                   const struct sophia_sf_content_surface *s, const struct sophia_panel_resource *r)
 {
     return r && !r->retiring && r->allocation == a->allocation_id &&
            r->version == a->allocation_generation && s->allocation_id == a->allocation_id &&
@@ -24,17 +24,17 @@ static int matches(const struct sophia_sf_allocation_result *a,
            s->anchor_height == a->acknowledged_anchor_height;
 }
 
-int panel_commit(struct panel *p, struct sophia_ss_frame_stream *f, const struct sophia_sf_record *r,
-                 void *dst, size_t capacity, size_t *written)
+int sophia_panel_commit(struct sophia_panel *p, struct sophia_ss_frame_stream *f, const struct sophia_sf_record *r,
+                        void *dst, size_t capacity, size_t *written)
 {
     const struct sophia_sft_commit *v = &r->value.frame.commit;
     const struct sophia_sf_candidate *c = &v->candidate;
     const struct sophia_sft_key *k = &f->key;
     const struct sophia_sf_allocation_result *a = p->site;
-    struct panel_resource *next[2] = {0}, *old = NULL;
+    struct sophia_panel_resource *next[2] = {0}, *old = NULL;
     struct sophia_sft_record frame;
     unsigned i, changes = 0;
-    if (!panel_ready(p) || (p->stream && p->stream != f) || !sophia_ss_frame_has_credit(f) || f->pending_transaction || p->next[0] ||
+    if (!sophia_panel_ready(p) || (p->stream && p->stream != f) || !sophia_ss_frame_has_credit(f) || f->pending_transaction || p->next[0] ||
         r->header.kind != SOPHIA_SFT_COMMIT || v->has_image ||
         c->candidate_generation <= f->last_candidate || !k->stream_id ||
         c->pacing_permit != k->stream_id || c->grant_connection_epoch != k->connection_epoch ||
@@ -68,7 +68,7 @@ int panel_commit(struct panel *p, struct sophia_ss_frame_stream *f, const struct
         capacity = p->limits.max_candidate_bytes;
     frame.header = r->header;
     frame.value.commit = *v;
-    if (panel_encode(PANEL_WELCOME, &frame, dst, capacity, written))
+    if (sophia_panel_encode(SOPHIA_PANEL_WELCOME, &frame, dst, capacity, written))
         return -1;
     ss_frame_submitted(f, r);
     p->stream = f;
@@ -78,7 +78,7 @@ int panel_commit(struct panel *p, struct sophia_ss_frame_stream *f, const struct
     return 0;
 }
 
-int panel_outcome(struct panel *p, struct sophia_ss_frame_stream *f, const struct sophia_sf_record *r)
+int sophia_panel_outcome(struct sophia_panel *p, struct sophia_ss_frame_stream *f, const struct sophia_sf_record *r)
 {
     if (p->stream != f || !p->next[0] ||
         (r->header.kind != SOPHIA_SFT_OUTCOME &&
@@ -102,9 +102,9 @@ int panel_outcome(struct panel *p, struct sophia_ss_frame_stream *f, const struc
 }
 
 /* Rejection leaves an admitted picture live until explicitly retired. */
-int panel_retiring(struct panel *p, const struct sophia_sf_resource_retire *v)
+int sophia_panel_retiring(struct sophia_panel *p, const struct sophia_sf_resource_retire *v)
 {
-    struct panel_resource *r = accepted(p, v->resource_id, v->resource_generation);
+    struct sophia_panel_resource *r = accepted(p, v->resource_id, v->resource_generation);
     if (!r || r->retiring || !v->transaction || v->grant_connection_epoch != p->loan.epoch ||
         v->grant_content_epoch != p->grant || p->shown[0] == r || p->shown[1] == r || p->next[0] == r ||
         p->next[1] == r || p->predecessor == r)
@@ -113,9 +113,9 @@ int panel_retiring(struct panel *p, const struct sophia_sf_resource_retire *v)
     return 0;
 }
 
-int panel_returned(struct panel *p, const struct sophia_sf_resource_released *v)
+int sophia_panel_returned(struct sophia_panel *p, const struct sophia_sf_resource_released *v)
 {
-    struct panel_resource *r = accepted(p, v->resource_id, v->resource_generation);
+    struct sophia_panel_resource *r = accepted(p, v->resource_id, v->resource_generation);
     if (!r || v->reason || !r->retiring || r->retiring != v->transaction ||
         v->grant_connection_epoch != p->loan.epoch || v->grant_content_epoch != p->grant)
         return -1;
