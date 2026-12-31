@@ -68,6 +68,25 @@ impl SessionContentFixture {
             .queue_retained_projection(&self.scene, &mut self.target)
     }
 
+    /// The withdrawal Session asks its native owner for. Session's service has
+    /// no native owner here, so it defers and finds this done on a later pass.
+    pub fn withdraw_popout(
+        &mut self,
+        grant: ContentGrant,
+        output: ContentOutputId,
+        allocation: ContentAllocationId,
+    ) -> bool {
+        self.runtime
+            .withdraw_shell_popout_on_target(
+                grant,
+                output,
+                allocation,
+                &self.scene,
+                Some(&mut self.target),
+            )
+            .unwrap()
+    }
+
     pub fn queue_lock(&mut self, cover: Option<sophia_engine::SessionLockCover>) {
         assert!(
             self.runtime
