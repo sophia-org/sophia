@@ -60,9 +60,8 @@ pub(super) fn run(arguments: &[String]) -> Result<()> {
         require_executable(&component.executable, &label)?;
         if let Some(config) = &component.config {
             // Match ShellComponentLaunch::new: the client owns the contents,
-            // and its private path is canonicalized again at actual launch.
-            config
-                .canonicalize()
+            // and its private path is resolved again at actual launch.
+            sophia_config::resolve_component_config(config)
                 .map_err(|error| format!("{label} private config cannot be resolved: {error}"))?;
         }
     }

@@ -455,7 +455,8 @@ profile; an external desktop integration owns any defaults.
 The session launches the native shell with `--serve` in a metadata-shell Bubblewrap
 domain. It receives sanitized descriptors and opaque actions, never
 application identities or raw input. A component's `config` node selects its
-private file; ambient `SOPHIA_SHELL_CONFIG` cannot override it. Selections require an existing file;
+private file; ambient `SOPHIA_SHELL_CONFIG` cannot override it. It must name an
+existing regular file, directly or through a symlink. A directory is refused;
 the session mounts only that file and does not parse its contents. It never
 discovers a client's private configuration by executable name. External desktop
 packaging selects defaults and records component identities.
