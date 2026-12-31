@@ -27,6 +27,8 @@ rustix = { workspace = true, features = ["net", "fs"] }
 # to request the exact profile. Keep the ST1 fixture opt-in.
 default = ["panel-pull"]
 panel-pull = ["sophia-shell-protocol/experimental-pixel-records", "sophia-image-producer/experimental-panel-pull"]
+# Private trial of pointer events by target, draft shell revision 20.
+experimental-target-pointer = ["panel-pull", "sophia-shell-protocol/experimental-shell-r20"]
 experimental-panel-sheet = []
 experimental-panel-transfer = ["dep:sophia-pixel-transfer"]
 experimental-panel-st1 = ["sophia-shell-protocol/experimental-pixel-records", "rustix/net", "rustix/process"]

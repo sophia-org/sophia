@@ -10,6 +10,10 @@ C consumers and foreign-language bindings before adoption. Do not mix old
 headers with this library or move/reinitialize a session with a live reservation.
 The wire contract is unchanged. [API parity](parity/api.md) maps the Rust controls.
 
+Adds the native launcher over shared pixels, shell revision 19 with exactly
+`0x100009a0`: `sophia_shell_launcher.h`. It has
+not run against a live Session yet. No existing public layout changes.
+
 Adds host services clients: a provider publishes processor and memory use, or
 battery charge, and a reader receives them (Sophia t110). See the
 [guide](guides/service-session.md). Contract revision 3 adds `volume` and the

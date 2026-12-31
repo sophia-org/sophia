@@ -24,6 +24,12 @@ pub enum JournalRecord<'a> {
     IndicatorOutcome(TransactionId, &'a ShellIndicatorActivationOutcome),
     CatalogOutcome(TransactionId, &'a CatalogActivationOutcome),
     WheelSteps(TransactionId, &'a ShellWheelSteps),
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-target-pointer"
+    ))]
+    Pointer(&'a crate::PointerInput),
 }
 
 impl ShellConnection {

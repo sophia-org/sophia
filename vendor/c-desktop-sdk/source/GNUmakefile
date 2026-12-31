@@ -1,7 +1,7 @@
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 INCLUDEDIR ?= $(PREFIX)/include/sophia-desktop
-BUILD ?= $(if $(filter 1,$(LAUNCHER_PULL)),build/launcher-sdk,build)
+BUILD ?= $(if $(filter 1,$(TARGET_POINTER)),build/target-pointer,build)
 VERSION = 0.10.0-dev
 CC ?= cc
 AR ?= ar
@@ -15,12 +15,12 @@ BROKER_FILES = $(sort $(wildcard src/broker_files/*.c))
 SERVICE_FILES = $(sort $(wildcard src/service_files/*.c))
 PORTAL_FILES = $(sort $(wildcard src/portal_files/*.c))
 FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c src/text_files/*.c src/application_files/*.c)) src/desktop_connection.c src/shared_memory/pixel.c
-ifeq ($(LAUNCHER_PULL),1)
+ifeq ($(TARGET_POINTER),1)
 ifneq ($(filter install,$(MAKECMDGOALS)),)
-$(error The private launcher profile cannot be installed as the ordinary SDK)
+$(error The private pointer trial cannot be installed as the ordinary SDK)
 endif
-CPPFLAGS += -DSOPHIA_LAUNCHER_PULL
-FILES += src/st1/producer.c
+CPPFLAGS += -DSOPHIA_TARGET_POINTER
+FILES += src/r20/panel.c
 endif
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
@@ -50,7 +50,8 @@ $(BUILD)/%.pc: pkgconfig/%.pc.in GNUmakefile
 FILE_TESTS = shell_session_attached_test shell_session_status_test sophia_9p_client_test launch_auth_test sophia_shell_files_test sophia_shell_files_roles_test sophia_shell_files_descriptors_test sophia_shell_files_descriptor_candidates_test sophia_shell_files_descriptor_objects_test sophia_shell_files_staging_test desktop_connection_test shell_session_custody_test shell_session_events_test shell_session_descriptors_test shell_session_staging_test native_session_test wm_files_test wm_session_test output_files_test output_session_test lock_files_test lock_client_test lock_image_test
 FILE_TESTS += shell_focused_labels_test
 FILE_TESTS += shell_request_stream_test shell_panel_session_test
-FILE_TESTS += panel_client_test
+FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
+FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test
 FILE_TESTS += namespace_test provision_result_test wire_refusal_test
@@ -327,16 +328,23 @@ check-app-pull: colour-pull $(BUILD)/application_pull_test
 $(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/application_pull_cases.h $(APP_PULL_LIBS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -DSOPHIA_APPLICATION_PULL -UNDEBUG $< $(APP_PULL_LIBS) $(LDFLAGS) $(LDLIBS) -o $@
 
-ifeq ($(LAUNCHER_PULL),1)
-.PHONY: check-launcher-pull
-check-launcher-pull: $(BUILD)/launcher_pull_test
-	$<
-$(BUILD)/launcher_pull_test: src/tests/launcher_pull_test.c src/tests/shell_session_peer.h $(LIBRARIES)
+ifeq ($(TARGET_POINTER),1)
+.PHONY: check-target-pointer
+check-target-pointer: $(BUILD)/r20_panel_test $(BUILD)/r20_trial_test $(BUILD)/sophia-slider-c
+	$(BUILD)/r20_panel_test
+	$(BUILD)/r20_trial_test
+$(BUILD)/r20_trial_test: src/tests/r20_trial_test.c src/r20/trial_panel.c examples/panel/main.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/sophia-slider-c: src/r20/trial_panel.c examples/panel/main.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/r20_panel_test: src/tests/r20_panel_test.c src/tests/shell_panel_session_test.c src/tests/shell_session_peer.h $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 endif
 
 # Compile against the installable headers and ordinary libraries.
 PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
+# The trial's client also needs its private header.
+PAIR_TRIAL = $(if $(filter 1,$(TARGET_POINTER)),install -d "$$headers/shell_files" && install -m 644 src/shell_files/r20.h "$$headers/shell_files/" &&)
 .PHONY: check-panel-pair
 check-panel-pair: $(BUILD)/panel-pair-test
 	$< $(PAIR_VECTOR)
@@ -344,4 +352,5 @@ $(BUILD)/panel-pair-test: src/tests/panel_pair_test.c src/tests/panel_vector.h $
 	headers=$$(mktemp -d "$(@D)/panel.XXXXXX") || exit 1; \
 	trap 'rm -rf "$$headers"' EXIT; \
 	install -m 644 $(PUBLIC_HEADERS) "$$headers/" && \
+	$(PAIR_TRIAL) \
 	$(CC) -I"$$headers" $(filter-out -Isrc,$(CPPFLAGS)) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@

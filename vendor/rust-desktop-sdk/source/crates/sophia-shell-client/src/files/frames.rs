@@ -15,13 +15,16 @@ pub(super) fn validate_negotiated(
     let caps = value.welcome.capabilities;
     #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
     if value.welcome.selected_revision == 19
+        || cfg!(feature = "experimental-target-pointer") && value.welcome.selected_revision == 20
         || (caps | options.required_capabilities) & (3 << 28) != 0
     {
-        return if options.minimum_revision == 19
-            && options.maximum_revision == 19
-            && value.welcome.selected_revision == 19
-            && super::pull::offered(options.required_capabilities)
-            && caps == options.required_capabilities | 2
+        let revision = value.welcome.selected_revision;
+        return if options.minimum_revision == revision
+            && options.maximum_revision == revision
+            && super::pull::revision(options.required_capabilities) == Some(revision)
+            && (caps == options.required_capabilities | 2
+                && options.required_capabilities != super::pull::LAUNCHER
+                || caps == super::pull::LAUNCHER && caps == options.required_capabilities)
             && value.limits_published
         {
             Ok(())
@@ -119,6 +122,40 @@ impl FileWire {
         &mut self,
         value: &ShellFrameRecord,
     ) -> Result<Vec<Vec<u8>>, ShellClientError> {
+        self.check_frame(value)?;
+        let header = self.next_header(value.kind());
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+        if super::pull::paired(self.capabilities) {
+            let bytes = encode_panel_frame_record(header, value, self.revision)?;
+            return self.stage_panel_frame(value, bytes);
+        }
+        if shell_frame_record_bytes(header, value, self.revision)? > self.frame_max_bytes {
+            return Err(ShellClientError::InvalidArgument(
+                "frame exceeds granted candidate bytes",
+            ));
+        }
+        let bytes = encode_shell_frame_record(header, value, self.revision)?;
+        Ok(self.stage_records(vec![bytes]))
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+    pub(super) fn stage_panel_frame(
+        &mut self,
+        value: &ShellFrameRecord,
+        bytes: Vec<u8>,
+    ) -> Result<Vec<Vec<u8>>, ShellClientError> {
+        if bytes.len() > self.frame_max_bytes {
+            return Err(ShellClientError::InvalidArgument(
+                "frame exceeds granted candidate bytes",
+            ));
+        }
+        if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
+            pair.stage(value);
+        }
+        Ok(self.stage_records(vec![bytes]))
+    }
+
+    pub(super) fn check_frame(&mut self, value: &ShellFrameRecord) -> Result<(), ShellClientError> {
         self.require_frame()?;
         // A record that found the queue full must not affect the checks below.
         self.cancel_encoded();
@@ -144,26 +181,6 @@ impl FileWire {
                 "submission identity exhausted",
             ));
         }
-        let header = self.next_header(value.kind());
-        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
-        if self.capabilities == super::pull::PAIR | 2 {
-            let bytes = encode_panel_frame_record(header, value, self.revision)?;
-            if bytes.len() > self.frame_max_bytes {
-                return Err(ShellClientError::InvalidArgument(
-                    "frame exceeds granted candidate bytes",
-                ));
-            }
-            if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
-                pair.stage(value);
-            }
-            return Ok(self.stage_records(vec![bytes]));
-        }
-        if shell_frame_record_bytes(header, value, self.revision)? > self.frame_max_bytes {
-            return Err(ShellClientError::InvalidArgument(
-                "frame exceeds granted candidate bytes",
-            ));
-        }
-        let bytes = encode_shell_frame_record(header, value, self.revision)?;
-        Ok(self.stage_records(vec![bytes]))
+        Ok(())
     }
 }

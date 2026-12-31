@@ -60,7 +60,6 @@ control	still-pointer-reported-after-unlock-and-press-end	1 1 0	HOVER PRESS on A
 refuse	flag-without-bit	any	HOVER	TARGET_POINTER not selected	commit malformed
 refuse	hover-flag-denied	0 1 0	HOVER	hover_granted is 0	commit malformed
 refuse	drag-without-press	0 1 1	DRAG_X	no PRESS on the row	commit malformed
-refuse	steps-and-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	both on one row	commit malformed
 refuse	unknown-flag	1 1 1	bit 6	flag outside 0x3f	commit malformed
 refuse	press-flag-denied	1 0 0	PRESS	press_granted is 0	commit malformed
 refuse	steps-flag-denied	1 0 0	STEPS_VERTICAL	press_granted is 0	commit malformed
@@ -72,3 +71,32 @@ refuse	ack-kind-out-of-range	1 0 0	HOVER	PointerAck(kind 4)	malformed record
 refuse	ack-wrong-grant	1 0 0	HOVER	PointerAck with a stale content epoch	fatal
 refuse	ack-above-sent	1 0 0	HOVER	highest hover sequence sent is 5, PointerAck(kind 1, 9)	fatal
 refuse	ack-sequence-zero	1 0 0	HOVER	PointerAck(kind 1, 0)	malformed record
+case	b-replaced-under-still-pointer	1 0 0	HOVER	over A acknowledged, replace A under a still pointer, acknowledge the end	PointerHover(none, reason 2), then after the ack PointerHover(over new A)
+case	b-replaced-while-unacknowledged	1 0 0	HOVER	over A outstanding, replace A under a still pointer, acknowledge the over and then the end	PointerHover(none, reason 2), only after both acks PointerHover(over new A)
+case	b-moved-under-still-pointer	1 0 0	HOVER	over A acknowledged, move its bounds at the same generation with the pointer still inside, acknowledge the end	PointerHover(none, reason 2), then after the ack PointerHover(over A)
+case	c-steps-elsewhere-during-press	0 1 0	PRESS on A, STEPS_VERTICAL on B	held press on A, move to B, wheel, release and wait	PointerPressEnd(outcome 2), no steps or replay
+case	c-steps-on-pressed-target	0 1 0	PRESS STEPS_VERTICAL	held press on A, wheel one step down, release inside	PointerSteps(1, 0), PointerPressEnd(outcome 1), Action(kind 1)
+case	d-flags-added-during-press	1 1 0	HOVER PRESS	held press on A, add STEPS_VERTICAL only, release	PointerPressEnd(outcome 3, reason 2), no Action
+case	d-drag-flag-removed-during-drag	1 1 1	HOVER PRESS DRAG_X	held drag at x 64, clear DRAG_X only, release	PointerDrag(x 64, final 1), PointerPressEnd(outcome 3, reason 2), no Action
+case	d-hover-flag-removed-during-press	1 1 0	HOVER PRESS	over A and held, clear HOVER only, release	PointerHover(none, reason 2), PointerPressEnd(outcome 3, reason 2), no Action
+case	d-hover-flag-removed	1 1 0	HOVER PRESS	over A, clear HOVER only	PointerHover(none, reason 2)
+case	d-other-flag-changed-while-hovered	1 1 0	HOVER PRESS	over A, no press held, clear PRESS only, acknowledge hover	none
+case	d-steps-dropped-on-flag-change	0 1 0	STEPS_VERTICAL	one step outstanding, two waiting, add STEPS_HORIZONTAL only, acknowledge first step	none
+case	e-release-restores-hover-before-final	1 1 1	HOVER PRESS DRAG_X	held drag on A with all records acknowledged, leave, re-enter at x 20 and release inside within one drag interval of the previous value, without another ack	PointerHover(none, reason 1), PointerHover(over A), PointerDrag(x 20, final 1), PointerPressEnd(outcome 1)
+case	f-press-without-hover-at-three	1 1 0	HOVER PRESS on A B, PRESS on C	three hover records outstanding, last over B, move to C, press and release inside	PointerHover(none, reason 1), PointerPress(C), PointerPressEnd(outcome 1), Action(kind 1)
+control	f-press-with-hover-at-three	1 1 0	HOVER PRESS on A B	three hover records outstanding, last over B, press and release on B	none
+control	f-press-without-hover-needs-its-place	1 1 0	HOVER PRESS on A B, PRESS on C	three hover records outstanding, last over B, no action place, move to C, press and release	PointerHover(none, reason 1)
+case	action-cancel-repeats-its-event	0 1 0	PRESS	cancel the pending activation on A, then press and release inside A	Action(kind 3, same event_id and identities), PointerPress(A), PointerPressEnd(outcome 1), Action(kind 1), new ids continue from the previous high-water mark
+refuse	none-reason-0	1 0 0	HOVER	PointerHover(none, reason 0)	malformed record
+refuse	cancelled-0	0 1 0	PRESS	PointerPressEnd(outcome 3, reason 0)	malformed record
+refuse	cancelled-1	0 1 0	PRESS	PointerPressEnd(outcome 3, reason 1)	malformed record
+case	g-steps-and-drag-on-one-target	0 1 1	PRESS DRAG_X STEPS_VERTICAL	at x 10 wheel down one step, ack, press and release inside without moving	PointerSteps(1, 0), PointerPress, PointerDrag(x 10), PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), no Action
+case	g-outstanding-step-allows-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	one step outstanding, press at x 10, ack the step during capture, release inside	PointerPress, PointerDrag(x 10), PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), ack accepted
+case	g-waiting-steps-discarded-at-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	one step outstanding and two waiting, press at x 10, release inside, ack all	PointerPress, PointerDrag(x 10), PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), no PointerSteps
+case	g-wheel-dropped-during-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	drag at x 10, wheel three steps on the track during capture, release inside, ack all	PointerDrag(x 10, final 1), PointerPressEnd(outcome 1), no replay
+case	g-fresh-steps-after-drag	0 1 1	PRESS DRAG_X STEPS_VERTICAL	one step outstanding before a completed drag, wheel two new steps down, then ack the old step	nothing until the ack, then PointerSteps(2, 0)
+case	g-refused-drag-keeps-waiting-steps	0 1 1	PRESS DRAG_X STEPS_VERTICAL	an earlier drag value unacknowledged, one step outstanding and two down waiting, press refused, ack the step	PointerSteps(2, 0)
+refuse	g-without-press-grant	0 0 1	PRESS DRAG_X STEPS_VERTICAL	press_granted is 0	commit malformed
+refuse	g-without-drag-grant	0 1 0	PRESS DRAG_X STEPS_VERTICAL	drag_granted is 0	commit malformed
+refuse	g-without-press	0 1 1	DRAG_X STEPS_VERTICAL	no PRESS on the row	commit malformed
+refuse	g-without-bit	none	PRESS DRAG_X STEPS_VERTICAL	TARGET_POINTER not selected	commit malformed

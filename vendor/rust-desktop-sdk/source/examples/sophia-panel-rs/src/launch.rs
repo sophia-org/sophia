@@ -71,7 +71,10 @@ pub fn start() -> Result<Launch, Error> {
         }
     }
     let admitted = login.into_authenticated()?;
+    #[cfg(not(feature = "experimental-target-pointer"))]
     let options = ShellClientOptions::panel_pull(TIMEOUT);
+    #[cfg(feature = "experimental-target-pointer")]
+    let options = ShellClientOptions::panel_pointer(TIMEOUT);
     let connection = ShellConnection::from_attached(admitted.role, admitted.root, options)?;
     Ok(Launch {
         connection,

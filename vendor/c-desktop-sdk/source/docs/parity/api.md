@@ -847,6 +847,10 @@ available for negative conformance tests; portal transfer APIs are unaffected.
 | Shell image submission | `sophia_ss_image_begin` | `ShellConnection::image_begin` |
 | Owning native session image submission | attach `sophia_ss_image` to the session | `NativeLauncherSession::enable_image`, `image_begin` |
 | Adopt settled launcher pixels | `sophia_ns_adopt_image` | `adopt_native_image` / owning session `adopt_image` |
+| Offer the launcher over shared pixels, revision 19 | `sophia_launcher_hello` | `ShellClientOptions::launcher_pull` |
+| Bind its source; the first bind waits only in Rust | `sophia_ns_pull_bind` | `NativeLauncherSession::pull_bind` |
+| Follow a new allocation | `sophia_ns_pull_rebind`: 0, `SOPHIA_9P_BUSY`, `SOPHIA_LAUNCHER_PLACE_CHANGED` | `pull_rebind`: `Started`, `LoanOpen`, `PlaceChanged` |
+| Draw and lend one picture | `sophia_ns_pull_ready`, `_fill`, `_abort`, `_offer` | `pull_ready`, `pull_fill`, `pull_abort`, `pull_offer` |
 | Lock image submission | `sophia_lc_image_begin` | `Session::image_begin` |
 | Cancel an image offer | role image adapter cancel | role image adapter cancel |
 | Resource retirement | native resource retire / lock ResourceRetire | native resource retire / lock ResourceRetire |

@@ -81,6 +81,12 @@ static int admit(struct sophia_ss *s, const struct sophia_sf_record *records, si
         if (!sf_session_candidate_allowed(&s->files, records[i].header.kind) ||
             (sf_session_panel(&s->files) && !sf_panel_admits(s->files.panel, records[i].header.kind)))
             return SOPHIA_9P_ARGUMENT;
+#ifdef SOPHIA_TARGET_POINTER
+        /* Only an action that is still held may be answered. */
+        if (sf_session_pointer(&s->files) && records[i].header.kind == SOPHIA_SF_ACTION_ACK &&
+            !s->files.r20.answering)
+            return SOPHIA_9P_ARGUMENT;
+#endif
         if (capacity > s->files.tx_capacity)
             capacity = s->files.tx_capacity;
         status = encode(&records[i], sf_submission_revision(&s->files), s->files.epoch, s->queue + s->queue_used + used, capacity,

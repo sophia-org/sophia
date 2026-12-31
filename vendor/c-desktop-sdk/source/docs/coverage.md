@@ -674,6 +674,36 @@ return. Its [six layout cases](../spec/golden/sophia-shell-transfer-frames-v1.ts
 exclude embedded images. Both profiles stay outside the installed
 libraries and default build.
 
+## Launcher over shared pixels
+
+The native launcher can draw in one inherited 4 MiB source instead of
+uploading its pictures. The [revision 19 profile](../spec/sophia-shell-pull-v1.md)
+requires and accepts exactly `0x100009a0`, only on an authenticated
+connection on Linux x86-64. Opening, input, frame demand, presentation and
+retirement are those of the other launcher revisions.
+
+[sophia_shell_launcher.h](../src/sophia_shell_launcher.h) is part of the
+ordinary install. Open with `sophia_launcher_hello()` and profile
+`SOPHIA_SF_LAUNCHER`, then bind the source once with `sophia_ns_pull_bind`
+after the first allocation. Call `sophia_ns_pull_rebind` after each later
+one. It never waits: `SOPHIA_9P_BUSY` means the last loan is still open, and
+`SOPHIA_LAUNCHER_PLACE_CHANGED` means the source cannot be used there.
+
+Both SDKs keep the same rules:
+
+- A picture is settled and registered during dispatch, once its status, its
+  return and the write reply have all arrived. A cancelled one must be drawn
+  again. A picture may be shown only on the allocation it was drawn for.
+- The caller names each picture. A new id is higher than every earlier one and
+  starts at generation 1. Each reuse adds exactly 1, also after a cancel. A
+  connection has at most 16 ids, or fewer if Session grants fewer.
+- A new opening may change the size but nothing else. After a change of
+  output, scale or topology the launcher must exit and be started again.
+- A local refusal sends nothing. A wrong loan record, status or discovery
+  ends the session.
+
+`shell_launcher_session_test` covers this against a scripted Session. A live Session has not been tried yet.
+
 ## Private bar and popout profile
 
 The [revision 19 profile](../spec/sophia-shell-pull-v1.md) requires
@@ -736,10 +766,30 @@ describes requests for a named opening. Their layouts and golden tables
 are included for review. This SDK implements neither draft. It does not
 offer shell revision 21 or issue admin version 2 commands.
 
-## Shell revision 20, not supported
+## Shell revision 20, selection, Limits, scenes and pointer records
 
 The [revision 20 draft](../spec/sophia-shell-r20.md), its
 [layout](../spec/sophia-shell-r20.kdl) and its golden tables
-`spec/golden/sophia-shell-r20-*.tsv` are pinned copies only. This SDK has no
-codec or client for them and never offers revision 20. No Sophia host
-accepts it either.
+`spec/golden/sophia-shell-r20-*.tsv` are pinned copies. A private codec
+in `src/shell_files/r20.h` is not installed.
+It covers the four selections, the 296-byte Limits object and `TARGET_POINTER`:
+target flags, the five pointer events, `PointerAck`, `Action` of kind 4, and what
+a client keeps of hover, press, unacknowledged records and held actions. It also
+covers the `FrameCommit` of a bar and its popout, with target flags and up to 128
+targets. The tests use the selection and Limits tables, every field of the
+pointer records in the layout, the target flags of every pointer row and the
+scene rows without an overlay. No table row runs against a Session. Overlays have
+no codec, and neither does a scene of three surfaces.
+
+An ordinary build offers no revision 20, and no Sophia host accepts it.
+`make TARGET_POINTER=1` builds a separate private library in
+`build/target-pointer` whose panel session can offer exactly 0x70040781 at
+revision 20. It cannot be installed. `src/r20/panel.h` has the calls: the offer,
+a commit with 128 flagged targets, pointer records, `PointerAck` and the answer
+to a held action. The session keeps the revision 19 records for everything else,
+and ends on any other answer from the host. `make TARGET_POINTER=1
+check-target-pointer` runs it against a scripted host, and the revision 19 panel
+test in the same build. It has not run against a Session.
+`build/target-pointer/sophia-slider-c` is the example panel with one slider that
+takes the wheel and a drag, for a disposable desktop only. It prints each record
+and ack.

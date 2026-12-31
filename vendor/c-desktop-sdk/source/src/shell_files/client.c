@@ -69,6 +69,13 @@ static int initialize(struct sophia_sf_client *c, struct sophia_9p_client *wire,
          offer.required_capabilities != SOPHIA_SF_EDGE_CAPABILITIES))
         return SOPHIA_9P_ARGUMENT;
     /* A bar at revision 19 is the authenticated panel profile and nothing else. */
+#ifdef SOPHIA_TARGET_POINTER
+    /* The trial runs against a scripted host, so on any platform. */
+    if (profile == SOPHIA_SF_BAR && sf_r20_pointer_offer(&offer)) {
+        if (!attached)
+            return SOPHIA_9P_ARGUMENT;
+    } else
+#endif
     if (profile == SOPHIA_SF_BAR &&
         (offer.minimum_revision == 19 || (offer.required_capabilities & SOPHIA_PANEL_BITS))) {
 #if defined(__linux__) && defined(__x86_64__)
@@ -80,13 +87,13 @@ static int initialize(struct sophia_sf_client *c, struct sophia_9p_client *wire,
     if (profile == SOPHIA_SF_LAUNCHER || profile == SOPHIA_SF_DOCK) {
         unsigned revision = profile == SOPHIA_SF_LAUNCHER ? 7 : 8;
         uint64_t mask = profile == SOPHIA_SF_LAUNCHER ? 0x9a0 : 0x11a2;
-#ifdef SOPHIA_LAUNCHER_PULL
-        if (offer.required_capabilities == SOPHIA_LAUNCHER_PULL_MASK) {
-            if (!attached || profile != SOPHIA_SF_LAUNCHER ||
-                offer.minimum_revision != 19 || offer.maximum_revision != 19)
+#if defined(__linux__) && defined(__x86_64__)
+        if (profile == SOPHIA_SF_LAUNCHER && attached &&
+            offer.required_capabilities == SOPHIA_LAUNCHER_CAPABILITIES) {
+            if (offer.minimum_revision != 19 || offer.maximum_revision != 19)
                 return SOPHIA_9P_ARGUMENT;
             revision = 19;
-            mask = SOPHIA_LAUNCHER_PULL_MASK;
+            mask = SOPHIA_LAUNCHER_CAPABILITIES;
         }
 #endif
         /* Image profiles: r9 sealed or r10 owned ring, never both. */
@@ -640,6 +647,11 @@ int sophia_sf_client_submit_bytes(struct sophia_sf_client *c, const void *record
     if (kind == SOPHIA_SF_KIND_IMAGE_BEGIN) {
         if (!sf_session_image_begin_valid(c, c->tx_storage, bytes))
             return SOPHIA_9P_INVALID;
+#ifdef SOPHIA_TARGET_POINTER
+    } else if ((kind == SOPHIA_SFT_COMMIT || kind == SF_R20_POINTER_ACK) && sf_session_pointer(c)) {
+        if (sf_r20_session_request(c, c->tx_storage, bytes))
+            return SOPHIA_9P_INVALID;
+#endif
     } else if (kind == SOPHIA_SFT_COMMIT && sf_session_panel(c)) {
         struct sophia_sft_record scene; /* May name the bar and its popout. */
         if (sophia_panel_decode(c->welcome.capabilities, c->tx_storage, bytes, &scene))

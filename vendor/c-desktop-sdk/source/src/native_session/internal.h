@@ -78,6 +78,8 @@ static inline int ns_settled(enum sophia_ss_outcome o)
     return o != SOPHIA_SS_ADMITTED_LOCAL && o != SOPHIA_SS_IN_FLIGHT;
 }
 void ns_fail(struct sophia_ns *);
+/* Register one accepted picture; nonzero when its id is held or none is free. */
+int ns_adopt(struct sophia_ns *, uint64_t id, uint64_t generation, uint64_t offer);
 int ns_submit(struct sophia_ns *, struct sophia_sf_record *, uint64_t *ticket);
 /* Apply one event (content.c / input.c); fills the head. */
 int ns_apply_content(struct sophia_ns *, const struct sophia_sf_record *, uint64_t now_ms);

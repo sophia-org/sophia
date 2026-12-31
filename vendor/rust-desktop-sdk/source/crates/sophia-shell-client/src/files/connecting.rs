@@ -673,6 +673,12 @@ impl Handshake {
             pull: None,
             #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
             pair_limits: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-target-pointer"
+            ))]
+            pointer: None,
             pipeline: self.pipeline,
             epoch: self.epoch,
             capabilities: welcome.capabilities,

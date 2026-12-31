@@ -15,5 +15,9 @@ sophia-shell-client = { path = "../../crates/sophia-shell-client" }
 sophia-shell-protocol.workspace = true
 libc = "0.2"
 
+[features]
+# Private trial: one slider with the wheel and a drag, draft shell revision 20.
+experimental-target-pointer = ["sophia-shell-client/experimental-target-pointer"]
+
 [lints.rust]
 unsafe_code = "deny"

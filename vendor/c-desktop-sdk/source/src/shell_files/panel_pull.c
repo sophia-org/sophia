@@ -1,5 +1,6 @@
 /* One journal, fid and source for the bar and its optional child. */
 #include "../sophia_shell_panel.h"
+#include "session_internal.h"
 #include "transfer_records.h"
 
 enum loan_phase { DISCOVERY = 1, AVAILABLE, REQUEST, STATUS, RELEASE, FAILED };
@@ -36,6 +37,7 @@ int sophia_panel_ready(const struct sophia_panel *p)
 static int discover_site(struct sophia_panel *p, const struct sophia_sf_allocation_result *a, unsigned i)
 {
     const struct sophia_sf_allocation_result *bar = &p->site[0];
+    int r;
     if (!a->allocation_id || !a->allocation_generation || !a->output_id || !a->output_generation ||
         !a->scale_generation || !a->scale_numerator || !a->scale_denominator || a->status != 1 ||
         a->reason || a->grant_connection_epoch != p->loan.epoch || a->grant_content_epoch != p->grant ||
@@ -47,7 +49,6 @@ static int discover_site(struct sophia_panel *p, const struct sophia_sf_allocati
         return -1;
     if (i &&
         (!p->limits.max_popouts_per_output || p->limits.max_allocations_per_output < 2 ||
-         a->pixel_width > 1024 || a->pixel_height > 1024 ||
          a->pixel_width > p->limits.max_popout_extent_px ||
          a->pixel_height > p->limits.max_popout_extent_px || !sophia_panel_ready(p) || p->shown[1] ||
          p->next[1] || (p->site[1].allocation_id && !p->dismissed) ||
@@ -58,8 +59,9 @@ static int discover_site(struct sophia_panel *p, const struct sophia_sf_allocati
          (a->allocation_id == p->site[1].allocation_id &&
           a->allocation_generation <= p->site[1].allocation_generation)))
         return -1;
-    if (sophia_9p_read(p->wire, p->fid, 0, 136, &p->op))
-        return -1;
+    r = sophia_9p_read(p->wire, p->fid, 0, 136, &p->op);
+    if (r)
+        return r;
     p->site[i] = *a;
     p->loan.phase = DISCOVERY;
     p->dismissed = 0;
@@ -76,22 +78,43 @@ int sophia_panel_bind(struct sophia_panel *p, struct sophia_9p_client *wire, uin
                       const struct sophia_sf_limits *limits, const struct sophia_sf_allocation_result *a,
                       uint64_t channel, uint64_t topology, void *source, size_t capacity)
 {
-    if (!p || p->wire || !wire || !h || !w || !a || !channel || !topology || !source ||
+    int exact;
+    if (!h || !w)
+        return -1;
+    exact = h->minimum_revision == 19 && h->maximum_revision == 19 &&
+            h->required_capabilities == SOPHIA_PANEL_REQUIRED && w->selected_revision == 19 &&
+            w->capabilities == SOPHIA_PANEL_WELCOME && w->limits_published;
+#ifdef SOPHIA_TARGET_POINTER
+    exact = exact || (sf_r20_pointer_offer(h) && !sf_r20_reply(h, w));
+#endif
+    return exact ? sf_panel_start(p, wire, fid, w->connection_epoch, limits, a, channel, topology,
+                                  source, capacity)
+                 : -1;
+}
+
+int sf_panel_start(struct sophia_panel *p, struct sophia_9p_client *wire, uint32_t fid, uint64_t epoch,
+                   const struct sophia_sf_limits *limits, const struct sophia_sf_allocation_result *a,
+                   uint64_t channel, uint64_t topology, void *source, size_t capacity)
+{
+    if (!p || p->wire || !wire || !a || !channel || !topology || !source ||
         capacity != SOPHIA_PANEL_BYTES || !a->grant_content_epoch || !limits ||
-        limits->grant_connection_epoch != w->connection_epoch ||
+        limits->grant_connection_epoch != epoch ||
         limits->grant_content_epoch != a->grant_content_epoch || !limits->max_resource_ids ||
-        !limits->max_live_resources || h->minimum_revision != 19 || h->maximum_revision != 19 ||
-        h->required_capabilities != SOPHIA_PANEL_REQUIRED || w->selected_revision != 19 ||
-        w->capabilities != SOPHIA_PANEL_WELCOME || !w->connection_epoch || !w->limits_published)
+        !limits->max_live_resources || !epoch)
         return -1;
     p->limits = *limits;
     p->wire = wire;
     p->fid = fid;
     p->source = source;
-    p->loan.epoch = w->connection_epoch;
+    p->loan.epoch = epoch;
     p->grant = a->grant_content_epoch;
     p->channel = channel;
     p->topology = topology;
+    return discover_site(p, a, 0);
+}
+
+int sf_panel_discover(struct sophia_panel *p, const struct sophia_sf_allocation_result *a)
+{
     return discover_site(p, a, 0);
 }
 
@@ -114,7 +137,8 @@ int sophia_panel_release_popout(struct sophia_panel *p, uint64_t id, uint64_t ge
 static void finish(struct sophia_panel *p)
 {
     if (p->loan.phase == AVAILABLE && !p->writing) {
-        p->active->admitted = !p->reason;
+        /* A release may overtake the write reply. */
+        p->active->admitted = !p->reason && !p->active->retiring;
         p->active = NULL;
     }
 }
@@ -165,9 +189,11 @@ void sophia_panel_abort(struct sophia_panel *p)
 int sophia_panel_offer(struct sophia_panel *p, uint64_t id, uint64_t generation)
 {
     unsigned i, live = 0, index = p->filling - 1;
-    struct sophia_panel_resource *r;
+    struct sophia_panel_resource *r, before;
     uint8_t out[128];
-    if (!id || !generation || index > 1 || (index && p->dismissed) || p->loan.phase != AVAILABLE)
+    int status;
+    if (!id || !generation || index > 1 || (index && p->dismissed) || p->loan.phase != AVAILABLE ||
+        p->loan.frame >= UINT64_MAX - 1000002)
         return -1;
     for (i = 0; i < SOPHIA_PANEL_IDS && p->resources[i].id && p->resources[i].id != id; ++i) {
     }
@@ -182,16 +208,21 @@ int sophia_panel_offer(struct sophia_panel *p, uint64_t id, uint64_t generation)
     if (live >= p->limits.max_live_resources || r->admitted || (r->id && r->target != index) ||
         generation != r->generation + 1)
         return -1;
+    before = *r;
     *r = (struct sophia_panel_resource){
         id,    generation, p->site[index].allocation_id, p->site[index].allocation_generation, 0,
         index, 0};
     p->active = r;
+    write_offer(out, "SP1O", site(p, index), p->loan.epoch, p->loan.frame + 1, p->topology);
+    status = sophia_9p_write(p->wire, p->fid, 0, out, sizeof out, &p->op);
+    if (status) {
+        *r = before;
+        p->active = NULL;
+        return status;
+    }
+    p->loan.frame++;
+    p->loan.phase = REQUEST;
     p->reason = p->filling = 0;
-    if (advance(&p->loan, p->loan.frame < UINT64_MAX - 1000002, REQUEST))
-        return -1;
-    write_offer(out, "SP1O", site(p, index), p->loan.epoch, ++p->loan.frame, p->topology);
-    if (sophia_9p_write(p->wire, p->fid, 0, out, sizeof out, &p->op))
-        return advance(&p->loan, 0, FAILED);
     p->writing = 1;
     return 0;
 }

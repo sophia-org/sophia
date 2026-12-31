@@ -98,8 +98,9 @@ scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 re
 //   HOVER needs hover_granted. PRESS and both STEPS flags need press_granted.
 //   Both DRAG flags need drag_granted and PRESS.
 //   A row with a DRAG flag is a drag target: it receives no Action of any
-//   kind, 4 included, and its action_id stays nonzero and unused. A row sets
-//   STEPS or DRAG, not both.
+//   kind, 4 included, and its action_id stays nonzero and unused. A row may
+//   set both STEPS and DRAG, with PRESS and both permissions. The declared
+//   wheel axes are independent of the drag axes.
 flags "ContentTarget.pointer_flags" type="u32" offset=44 allowed=0x0000003f {
     flag "HOVER" bit=0
     flag "PRESS" bit=1
@@ -122,7 +123,9 @@ event "PointerDrag" kind=63
 event "PointerSteps" kind=64
 candidate "PointerAck" kind=283
 
-// event_id comes from the counter that Action uses, so one order covers all.
+// New events and actions share one increasing event_id counter. Action kind 3
+// repeats the cancelled action's event_id and identities, takes no new id,
+// and requires no ack. It never changes the highest event_id issued.
 // reason, wherever it appears: 0 none, 1 pointer left, 2 target or surface
 // replaced, moved or withdrawn, 3 transient opened or its dismissal issued,
 // 4 launcher took focus, 5 application or WM gesture took the pointer,
@@ -131,7 +134,10 @@ candidate "PointerAck" kind=283
 // ends.
 
 // state 1 Over: every identity field nonzero, reason=0. state 2 None: the
-// fields from output_id to action_id are all zero and reason says why.
+// fields from output_id to action_id are all zero and reason in 1..8.
+// Replacement, a move or changed bounds even at the same generation, or loss
+// of HOVER clears reported hover with None 2 before any new Over. Ordinary
+// Over waits for all hover acks. Other flag changes alone preserve hover.
 // sequence counts PointerHover records from 1, in the order sent.
 // The client's hover state is the last PointerHover it received and nothing
 // else. With "outstanding" meaning sent and not yet acknowledged:
@@ -147,8 +153,8 @@ candidate "PointerAck" kind=283
 //   none is always sent when the last one sent said over.
 // A change that could not be sent is worked out again, without motion, on
 // ack progress, at unlock and when a press ends.
-// So at most five are outstanding. A repaint that keeps the target's id,
-// generation and bounds sends none.
+// At most five are outstanding. A repaint that keeps the target's id,
+// generation, bounds and HOVER causes no hover change by itself.
 body "PointerHover" size=128 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
@@ -173,6 +179,8 @@ body "PointerHover" size=128 {
 // The primary button went down on a target with PRESS. press_id is nonzero
 // and rises within the connection. It needs no acknowledgement and takes no
 // place in the action ledger. Exactly one PointerPressEnd follows.
+// The three-outstanding-hover admission limit applies only to HOVER
+// targets. Others still require current hover (None) and normal admission.
 body "PointerPress" size=128 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
@@ -196,7 +204,11 @@ body "PointerPress" size=128 {
 // It does not change the client's hover state. Before outcome 1 on a HOVER
 // target Session sends the PointerHover that names it, if the last one sent
 // does not.
-// reason is 0 unless outcome=3. No acknowledgement. After outcome 1 on a
+// outcome 1 or 2 requires reason 0. Outcome 3 requires reason in 2..8.
+// A change to pointer_flags during a press cancels it with reason 2.
+// On release inside a drag target send any required Over, then the final
+// drag value, then the end. Use the original axes even on cancellation.
+// No acknowledgement. After outcome 1 on a
 // target that is not a drag target, one Action of kind 1 follows, and its
 // acknowledgement deadline starts at this record.
 body "PointerPressEnd" size=48 {
@@ -242,6 +254,11 @@ body "PointerDrag" size=64 {
 // after an unlock.
 // WheelSteps, kind 59, and IndicatorStep, kind 282, keep their meaning for
 // indicators at revisions 10 and 14.
+// During a non-drag press discard steps on other targets.
+// An admitted drag discards pending steps and all wheel input until the
+// end. Refusal preserves the count. A sent step remains outstanding and
+// cannot block the drag. After the end only fresh steps may accumulate.
+// Discard any count for a target whose pointer_flags change.
 body "PointerSteps" size=128 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true

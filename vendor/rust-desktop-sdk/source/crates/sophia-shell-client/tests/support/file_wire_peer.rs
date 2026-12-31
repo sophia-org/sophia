@@ -68,7 +68,7 @@ impl Profile {
         match self.revision {
             16 | 17 => 6,
             // The pull profile keeps the revision 13 records.
-            19 => 13,
+            19..=21 => 13,
             revision => revision,
         }
     }
@@ -916,7 +916,7 @@ impl Peer {
                         self.log.push(Logged::FrameSubmit);
                         self.frame_writes.push_back(Held { tag, data });
                     }
-                    "owned-ring-v1" => {
+                    "owned-ring-v1" | "pixel-pull-v1" => {
                         self.control_writes.push(data);
                         self.answer_write(tag, count);
                     }

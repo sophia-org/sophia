@@ -67,7 +67,7 @@ static int control(struct st1 *p, struct binding t, const uint8_t *b, size_t len
     int request = p->phase == REQUEST;
     enum st1_phase released = p->mode == ST1_TRANSFER ? RETIRE :
                               p->frame == 1 ? OPEN : COMMIT;
-#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL) || defined(SOPHIA_LAUNCHER_PULL)
+#if defined(SOPHIA_TEST_PULL) || defined(SOPHIA_APPLICATION_PULL)
     const enum st1_phase requested = STATUS; /* Bytes already in the loan. */
 #else
     const enum st1_phase requested = SENDING;
@@ -181,81 +181,3 @@ int st1_return(struct st1 *p, const struct sophia_sf_resource_released *r)
     p->returned = n;
     return 0;
 }
-
-#ifdef SOPHIA_LAUNCHER_PULL
-#include "launcher.h"
-#include "../shell_files/session_internal.h"
-
-static struct binding launcher(const struct sophia_launcher_pull *p)
-{
-    return (struct binding){p->grant, p->grant, p->allocation, p->output, p->output_generation,
-                            p->width, p->height, 0, p->generation, p->topology, p->id,
-                            p->id ? p->generations[p->id - 1] : 0};
-}
-
-int sophia_launcher_ready(struct sophia_ns *n)
-{
-    struct sophia_sf_client *c = &n->ss->files;
-    struct sophia_launcher_pull *p = c->pull;
-    size_t count;
-    uint32_t error;
-    int r;
-    if (!p || c->terminal)
-        return SOPHIA_9P_INVALID;
-    if (p->loan.phase != DISCOVERY)
-        return p->loan.phase == FAILED ? SOPHIA_9P_INVALID : 0;
-    r = sf_session_file_result(c, &count, &error);
-    if (r == SOPHIA_9P_BUSY)
-        return r;
-    if (r || !c->ctl_open || discover(&p->loan, launcher(p), p->discovery, count))
-        return SOPHIA_9P_INVALID;
-    return 0;
-}
-
-int sophia_launcher_offer(struct sophia_ns *n, uint64_t topology, void *source,
-                          const void *pixels, size_t bytes, uint64_t id)
-{
-    struct sophia_sf_client *c = &n->ss->files;
-    struct sophia_launcher_pull *p = c->pull;
-    const struct sophia_sf_allocation_result *a = sophia_ns_allocation(n);
-    uint8_t out[128];
-    unsigned i;
-    if (!a || !p || !source || !pixels || !c->ctl_open || c->terminal ||
-        p->loan.phase != AVAILABLE || p->id || !id || id > 2 ||
-        p->generations[id - 1] == UINT64_MAX || bytes != p->width * p->height * 4 ||
-        a->allocation_request_id != p->request ||
-        a->allocation_id != p->allocation || a->allocation_generation != p->generation ||
-        topology != p->topology || topology != n->facts_installed ||
-        (n->facts_announced && topology != n->facts_announced))
-        return SOPHIA_9P_INVALID;
-    for (i = 0; i < SOPHIA_NS_RESOURCES; ++i)
-        if (n->resources[i].state != SOPHIA_NS_RESOURCE_FREE && n->resources[i].id == id)
-            return SOPHIA_9P_INVALID;
-    p->id = id;
-    ++p->generations[id - 1];
-    p->reason = 0;
-    if (offer(&p->loan, launcher(p), topology, out))
-        return SOPHIA_9P_INVALID;
-    memcpy(source, pixels, bytes);
-    return sf_session_control_write(c, out, sizeof out);
-}
-
-int sf_pull_control(struct sophia_launcher_pull *p, const uint8_t *b, uint64_t sequence)
-{
-    return !p->id || control(&p->loan, launcher(p), b, 96, sequence, p->reason);
-}
-
-int sf_pull_status(struct sophia_launcher_pull *p, const struct sophia_sf_resource_status *s)
-{
-    int cancel = s->status == 4 && s->reason == 11 && !s->admitted_bytes;
-    if (!p->id || (p->loan.phase != STATUS && !(cancel && p->loan.phase == REQUEST)) ||
-        s->transaction != p->loan.frame || s->grant_connection_epoch != p->loan.epoch ||
-        s->grant_content_epoch != p->grant || s->resource_id != p->id ||
-        s->resource_generation != p->generations[p->id - 1] || s->next_ordinal ||
-        (!cancel && (s->status != 2 || s->reason || s->admitted_bytes != p->width * p->height * 4)))
-        return -1;
-    p->reason = s->reason;
-    p->loan.phase = RELEASE;
-    return 0;
-}
-#endif

@@ -4,18 +4,57 @@
 #include "internal.h"
 #include "../sophia_shell_frames.h"
 #include "../sophia_shell_panel.h"
+#include "../sophia_shell_launcher.h"
 enum { SF_PULL_CONTROL = 0xfffe }; /* Internal journal head only. */
-#ifdef SOPHIA_LAUNCHER_PULL
-#include "../st1/launcher.h"
-int sf_pull_control(struct sophia_launcher_pull *, const uint8_t *, uint64_t);
-int sf_pull_status(struct sophia_launcher_pull *, const struct sophia_sf_resource_status *);
+#ifdef SOPHIA_TARGET_POINTER
+/* src/r20/panel.c. The exact offer, and the hooks of a session that made it. */
+int sf_r20_pointer_offer(const struct sophia_sf_negotiate *);
+int sf_r20_session_limits(struct sophia_sf_client *, size_t bytes);
+int sf_r20_session_event(const struct sophia_sf_client *, const uint8_t *, size_t,
+                         struct sophia_sf_record *);
+int sf_r20_session_follow(struct sophia_sf_client *, size_t bytes);
+int sf_r20_session_request(const struct sophia_sf_client *, const uint8_t *, size_t);
+static inline int sf_session_pointer(const struct sophia_sf_client *c)
+{
+    return c->negotiated && c->profile == SOPHIA_SF_BAR &&
+           c->welcome.selected_revision == SF_R20_REVISION &&
+           c->welcome.capabilities == (SF_R20_BASE | SF_R20_POINTER | 2);
+}
 #endif
 /* The exact revision 19 bar with one optional popout. */
 static inline int sf_session_panel(const struct sophia_sf_client *c)
 {
+#ifdef SOPHIA_TARGET_POINTER
+    if (sf_session_pointer(c))
+        return 1;
+#endif
     return c->negotiated && c->profile == SOPHIA_SF_BAR && c->welcome.selected_revision == 19 &&
            c->welcome.capabilities == SOPHIA_PANEL_WELCOME;
 }
+/* The exact revision 19 launcher over shared pixels. */
+static inline int sf_session_launcher(const struct sophia_sf_client *c)
+{
+    return c->negotiated && c->profile == SOPHIA_SF_LAUNCHER && c->welcome.selected_revision == 19 &&
+           c->welcome.capabilities == SOPHIA_LAUNCHER_CAPABILITIES;
+}
+/* c->panel belongs to the profile, so nothing else may cast it. */
+static inline struct sophia_ns_pull *sf_launcher_pull(const struct sophia_sf_client *c)
+{
+    return sf_session_launcher(c) ? (struct sophia_ns_pull *)c->panel : NULL;
+}
+/* src/shell_files/panel_pull.c: discovery for a launcher's next allocation. */
+int sf_panel_discover(struct sophia_panel *, const struct sophia_sf_allocation_result *);
+int sf_panel_start(struct sophia_panel *, struct sophia_9p_client *, uint32_t fid, uint64_t epoch,
+                   const struct sophia_sf_limits *, const struct sophia_sf_allocation_result *,
+                   uint64_t channel, uint64_t topology, void *source, size_t capacity);
+/* Put the loan on the session. The caller has checked the profile and arguments. */
+void sf_panel_begin(struct sophia_ss *, struct sophia_ss_panel *,
+                    const struct sophia_sf_allocation_result *, uint64_t topology, void *source);
+/* Launcher hooks, src/native_session/launcher_pull.c. waits: the allocation of
+ * a first bind is gone, so its discovery may already describe another. */
+int sf_launcher_waits(const struct sophia_ss_panel *);
+int sf_launcher_settled(struct sophia_ss_panel *, const struct sophia_panel_resource *active);
+void sf_launcher_released(struct sophia_ss_panel *, uint64_t id, uint64_t generation);
 /* The panel adapter. Every call but drive accepts NULL and then refuses what
  * only an adapter may own. 0, or INVALID, which ends the session. */
 int sf_panel_control(struct sophia_ss_panel *, const uint8_t *, uint64_t sequence);
@@ -27,11 +66,8 @@ int sf_panel_admits(const struct sophia_ss_panel *, uint16_t kind);
  * and the bar's retained frames the r13 one. */
 static inline uint16_t sf_submission_revision(const struct sophia_sf_client *c)
 {
-#ifdef SOPHIA_LAUNCHER_PULL
-    if (c->profile == SOPHIA_SF_LAUNCHER && c->welcome.selected_revision == 19 &&
-        c->welcome.capabilities == SOPHIA_LAUNCHER_PULL_MASK)
+    if (sf_session_launcher(c))
         return 8;
-#endif
     if (sf_session_panel(c))
         return SOPHIA_SFT_REVISION;
     return c->welcome.selected_revision;

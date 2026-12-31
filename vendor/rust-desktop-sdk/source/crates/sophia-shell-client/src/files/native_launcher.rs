@@ -34,6 +34,14 @@ pub(super) fn validate_negotiated(
             )
         } else if image {
             (9, NATIVE_CAPS | crate::IMAGE_CAPABILITY_SEALED)
+        } else if cfg!(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "panel-pull"
+        )) && options.required_capabilities & (1 << 28) != 0
+        {
+            // Admitted only as the exact shared pixel profile, see pull.rs.
+            (19, NATIVE_CAPS | 1 << 28)
         } else {
             (7, NATIVE_CAPS)
         };
@@ -80,3 +88,10 @@ impl FileWire {
         )?)
     }
 }
+
+#[cfg(all(
+    test,
+    not(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))
+))]
+#[path = "../../tests/support/launcher_without_pull.rs"]
+mod tests;

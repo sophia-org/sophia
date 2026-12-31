@@ -46,6 +46,18 @@ mod events;
 mod frames;
 mod native_launcher;
 mod opening;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-target-pointer"
+))]
+mod pointer;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-target-pointer"
+))]
+pub use pointer::PointerInput;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
 mod pull;
 mod status;
@@ -62,10 +74,14 @@ impl ShellClientOptions {
     fn validate_role(&self, role: &str) -> Result<(), ShellClientError> {
         #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if self.required_capabilities & (3 << 28) != 0
-            && (role != "bar"
-                || self.minimum_revision != 19
-                || self.maximum_revision != 19
-                || !pull::offered(self.required_capabilities))
+            && (role
+                != if self.required_capabilities == pull::LAUNCHER {
+                    "launcher"
+                } else {
+                    "bar"
+                }
+                || self.minimum_revision != self.maximum_revision
+                || pull::revision(self.required_capabilities) != Some(self.minimum_revision))
         {
             return Err(ShellClientError::MissingCapability);
         }
@@ -193,7 +209,7 @@ enum Current {
         bytes: Box<[u8]>,
         submission_id: u64,
         /// The record's kind, which its `Submitted` event must name.
-        kind: ShellFileKind,
+        kind: u16,
         ticket: u64,
         /// The exact `submit` bytes, once built, for an `EAGAIN` retry.
         submit: Vec<u8>,
@@ -277,6 +293,12 @@ pub(crate) struct FileWire {
     pull: Option<pull::Panel>,
     #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
     pair_limits: Option<Box<sophia_shell_protocol::ContentLimits>>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-target-pointer"
+    ))]
+    pointer: Option<Box<pointer::Pointer>>,
     pipeline: Pipeline,
     epoch: u64,
     /// The negotiated capabilities: which snapshot feeds may be announced.
@@ -352,7 +374,7 @@ pub(crate) struct FileWire {
     /// A `Submitted` found among the buffered events while the submit reply
     /// was being settled, before normal intake reaches it; intake accepts
     /// that one event once.
-    early_submitted: Option<(u64, ShellFileKind)>,
+    early_submitted: Option<(u64, u16)>,
     /// The sequence of the latest `Submitted` event handled. The export
     /// keeps the accepted candidate, and refuses a new `transaction` open
     /// with `EBUSY`, until that event is acknowledged (export.rs, the
@@ -728,6 +750,12 @@ impl FileWire {
         transaction: TransactionId,
         ack: ContentActionAck,
     ) -> Result<Vec<u8>, ShellClientError> {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-target-pointer"
+        ))]
+        self.refuse_direct_answer()?;
         let header = self.next_header(ShellFileKind::ActionAck);
         Ok(encode_shell_file_transaction(
             header,
@@ -812,6 +840,14 @@ impl FileWire {
             ShellContentRecord::FrameDemand(_)
             | ShellContentRecord::FrameDemandCancel(_)
             | ShellContentRecord::ActionAck(_) => {
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-target-pointer"
+                ))]
+                if matches!(record, ShellContentRecord::ActionAck(_)) {
+                    self.refuse_direct_answer()?;
+                }
                 let kind = match record {
                     ShellContentRecord::FrameDemand(_) => ShellFileKind::FrameDemand,
                     ShellContentRecord::FrameDemandCancel(_) => ShellFileKind::FrameDemandCancel,
@@ -850,6 +886,14 @@ impl FileWire {
         if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
             pair.commit();
         }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-target-pointer"
+        ))]
+        if let Some(pointer) = &mut self.pointer {
+            pointer.commit();
+        }
         self.service_pending |= !self.staged.is_empty();
         self.pending.extend(self.staged.drain(..));
     }
@@ -858,6 +902,14 @@ impl FileWire {
         #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if let Some(pair) = self.pull.as_mut().and_then(|p| p.pair.as_mut()) {
             pair.cancel();
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-target-pointer"
+        ))]
+        if let Some(pointer) = &mut self.pointer {
+            pointer.cancel();
         }
         self.staged.clear();
     }

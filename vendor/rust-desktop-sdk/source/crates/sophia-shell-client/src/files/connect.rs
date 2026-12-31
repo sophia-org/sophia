@@ -315,6 +315,12 @@ impl FileWire {
         options.validate_welcome(descriptor, native_launcher, &negotiated)?;
 
         let mut inbox = VecDeque::new();
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-target-pointer"
+        ))]
+        let mut pointer = None;
         if negotiated.limits_published {
             let (tag, fid) = pipeline.walk(root, &[b"limits"])?;
             match wait_ok(&mut pipeline, tag, deadline)? {
@@ -343,7 +349,30 @@ impl FileWire {
                     "Limits from another connection epoch",
                 ));
             }
-            let limits: ContentLimits = decode_shell_file_limits(&data)?;
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-target-pointer"
+            ))]
+            if welcome.capabilities == super::pointer::REQUIRED | 2 {
+                pointer = Some(super::pointer::Pointer::new(&data)?);
+            }
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-target-pointer"
+            ))]
+            let own = pointer.as_ref().map(|p| p.limits.base.clone());
+            #[cfg(not(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-target-pointer"
+            )))]
+            let own = None;
+            let limits: ContentLimits = match own {
+                Some(limits) => limits,
+                None => decode_shell_file_limits(&data)?,
+            };
             if limits.grant.connection_epoch != connection_epoch {
                 return Err(ShellClientError::Protocol(
                     "Limits grant from another connection epoch",
@@ -402,20 +431,31 @@ impl FileWire {
             #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
             pair_limits: inbox.iter().find_map(|item| match item {
                 Inbound::Content(_, ShellContentRecord::Limits(limits))
-                    if welcome.capabilities == super::pull::PAIR | 2 =>
+                    if super::pull::paired(welcome.capabilities) =>
                 {
                     Some(Box::new(limits.clone()))
                 }
                 _ => None,
             }),
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-target-pointer"
+            ))]
+            pointer,
             pipeline,
             epoch: connection_epoch,
             capabilities: welcome.capabilities,
             // SP1 changes the source only. Keep the actual welcome on the connection.
-            revision: if welcome.selected_revision == 19
-                && matches!(welcome.capabilities, 0x1004_0783 | 0x3004_0783)
+            revision: if matches!(
+                (welcome.selected_revision, welcome.capabilities),
+                (19, 0x1004_0783 | 0x3004_0783)
+            ) || cfg!(feature = "experimental-target-pointer")
+                && (welcome.selected_revision, welcome.capabilities) == (20, 0x7004_0783)
             {
                 SHELL_FRAME_REVISION
+            } else if (welcome.selected_revision, welcome.capabilities) == (19, 0x1000_09a0) {
+                8
             } else {
                 welcome.selected_revision
             },

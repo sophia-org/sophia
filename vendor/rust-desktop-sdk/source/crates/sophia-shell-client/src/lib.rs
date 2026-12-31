@@ -22,11 +22,19 @@ mod descriptor;
 mod files;
 pub use descriptor::DescriptorObservation;
 pub use files::Connecting;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-target-pointer"
+))]
+pub use files::PointerInput;
 pub use files::ShellStatus;
 pub use files::image_adapter::{
     IMAGE_CAPABILITY_DMA_BUF, IMAGE_CAPABILITY_OWNED_RING, IMAGE_CAPABILITY_SEALED, ImageAdapter,
     ImageAdapterError, ImageBeginAdmission, ImageBeginError, ShellImageConfig,
 };
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+pub use native_lifecycle::{PullBindError, PullRebind};
 #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
 pub use sophia_image_producer::ExclusivePanel;
 pub use sophia_image_producer::{
@@ -446,6 +454,14 @@ impl ShellConnection {
     /// Encodes one outbound unit and admits all of its wire units, or none.
     fn admit(&mut self, outbound: Outbound, control: bool) -> Result<Admission, ShellClientError> {
         let units = self.wire.encode(outbound)?;
+        self.admit_units(units, control)
+    }
+
+    fn admit_units(
+        &mut self,
+        units: Vec<Vec<u8>>,
+        control: bool,
+    ) -> Result<Admission, ShellClientError> {
         let admission = self
             .output
             .enqueue(units, control, &mut self.ledger)

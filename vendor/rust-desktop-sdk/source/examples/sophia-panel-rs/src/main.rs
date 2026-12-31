@@ -12,6 +12,12 @@ mod panel;
 mod pictures;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod scene;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-target-pointer"
+))]
+mod slider;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn main() -> std::process::ExitCode {

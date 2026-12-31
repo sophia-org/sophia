@@ -133,6 +133,8 @@ impl NativeLauncherSession {
     ) -> Result<(), ShellClientError> {
         self.clock(now_ms)?;
         let result = self.connection.dispatch(now, byte_budget);
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+        self.pull_settle();
         let service = self.lifecycle.service_at(&self.connection, now_ms);
         result.and(service)
     }

@@ -19,3 +19,5 @@ workspace = true
 
 [features]
 experimental-pixel-records = []
+# Draft shell revision 20: selection, Limits, FrameCommit and pointer codecs. No client offers it.
+experimental-shell-r20 = []

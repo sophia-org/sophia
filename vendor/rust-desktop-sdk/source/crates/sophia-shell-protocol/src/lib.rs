@@ -17,3 +17,7 @@ pub use sophia_desktop_ids::{OutputId, TransactionId};
 #[cfg(feature = "experimental-pixel-records")]
 #[doc(hidden)]
 pub mod pixel_records;
+
+#[cfg(feature = "experimental-shell-r20")]
+#[doc(hidden)]
+pub mod shell_r20;

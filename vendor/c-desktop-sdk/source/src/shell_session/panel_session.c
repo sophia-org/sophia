@@ -35,6 +35,14 @@ int sophia_ss_panel_bind(struct sophia_ss *s, struct sophia_ss_panel *a,
         return SOPHIA_9P_BUSY;
     if (!sf_session_panel(&s->files) || s->files.panel)
         return SOPHIA_9P_ARGUMENT;
+    sf_panel_begin(s, a, bar, topology, source);
+    (void)ss_pump(s, 0);
+    return 0;
+}
+
+void sf_panel_begin(struct sophia_ss *s, struct sophia_ss_panel *a,
+                    const struct sophia_sf_allocation_result *bar, uint64_t topology, void *source)
+{
     memset(a, 0, sizeof(*a));
     a->session = s;
     a->bar = *bar;
@@ -42,8 +50,6 @@ int sophia_ss_panel_bind(struct sophia_ss *s, struct sophia_ss_panel *a,
     a->source = source;
     a->stage = STAGE_WALK;
     s->files.panel = a;
-    (void)ss_pump(s, 0);
-    return 0;
 }
 
 int sf_panel_drive(struct sophia_ss_panel *a)
@@ -58,8 +64,15 @@ int sf_panel_drive(struct sophia_ss_panel *a)
     else if (a->stage == STAGE_OPEN)
         r = sophia_9p_lopen(c->wire, a->fid, 2, &a->op.handle);
     else {
-        if (sophia_panel_bind(&a->panel, c->wire, a->fid, &c->offer, &c->welcome, &c->limits, &a->bar,
-                              a->bar.grant_content_epoch, a->topology, a->source, SOPHIA_PANEL_BYTES))
+        struct sophia_sf_limits limits = c->limits;
+        if (sf_session_launcher(c)) {
+            if (sf_launcher_waits(a))
+                return 0;
+            if (limits.max_resource_ids > SOPHIA_LAUNCHER_IDS)
+                limits.max_resource_ids = SOPHIA_LAUNCHER_IDS;
+        }
+        if (sf_panel_start(&a->panel, c->wire, a->fid, c->epoch, &limits, &a->bar,
+                           a->bar.grant_content_epoch, a->topology, a->source, SOPHIA_PANEL_BYTES))
             return SOPHIA_9P_INVALID;
         a->stage = STAGE_BOUND;
         return 0;
@@ -67,12 +80,21 @@ int sf_panel_drive(struct sophia_ss_panel *a)
     return sf_started(&a->op, r);
 }
 
+/* A launcher's picture belongs to its ns as soon as the loan settles. */
+static int settled(struct sophia_ss_panel *a, const struct sophia_panel_resource *active)
+{
+    return sf_session_launcher(&a->session->files) ? sf_launcher_settled(a, active) : 0;
+}
+
 int sf_panel_reply(struct sophia_ss_panel *a, const struct sophia_9p_reply *r)
 {
     if (!a)
         return SOPHIA_9P_INVALID;
-    if (!sf_same(&a->op, r->handle))
-        return a->stage == STAGE_BOUND && !sophia_panel_reply(&a->panel, r) ? 0 : SOPHIA_9P_INVALID;
+    if (!sf_same(&a->op, r->handle)) {
+        const struct sophia_panel_resource *active = a->panel.active;
+        return a->stage == STAGE_BOUND && !sophia_panel_reply(&a->panel, r) ? settled(a, active)
+                                                                          : SOPHIA_9P_INVALID;
+    }
     a->op.active = 0;
     /* A two-target discovery is 136 bytes and must arrive in one read. */
     if (a->stage == STAGE_WALK ? r->type != 111 || r->count != 1
@@ -84,7 +106,8 @@ int sf_panel_reply(struct sophia_ss_panel *a, const struct sophia_9p_reply *r)
 
 int sf_panel_control(struct sophia_ss_panel *a, const uint8_t *b, uint64_t sequence)
 {
-    return a && !sophia_panel_event(&a->panel, b, 96, sequence) ? 0 : SOPHIA_9P_INVALID;
+    const struct sophia_panel_resource *active = a ? a->panel.active : NULL;
+    return a && !sophia_panel_event(&a->panel, b, 96, sequence) ? settled(a, active) : SOPHIA_9P_INVALID;
 }
 
 int sf_panel_event(struct sophia_ss_panel *a, const struct sophia_sf_record *r, const uint8_t *b, size_t n)
@@ -96,6 +119,12 @@ int sf_panel_event(struct sophia_ss_panel *a, const struct sophia_sf_record *r, 
         return 0;
     if (!a)
         return SOPHIA_9P_INVALID;
+    if (kind == SOPHIA_SF_RESOURCE_RELEASED && sf_session_launcher(&a->session->files)) {
+        /* The ns decides about it, as at every launcher revision. */
+        sf_launcher_released(a, r->value.resource_released.resource_id,
+                             r->value.resource_released.resource_generation);
+        return 0;
+    }
     if (kind == SOPHIA_SF_RESOURCE_STATUS)
         status = sophia_panel_event(&a->panel, b, n, r->header.sequence);
     else if (kind == SOPHIA_SF_RESOURCE_RELEASED)
@@ -195,6 +224,12 @@ int sophia_ss_panel_has_credit(const struct sophia_ss_panel *a)
 
 int sophia_ss_panel_commit(struct sophia_ss_panel *a, const struct sophia_sft_commit *v, uint64_t *ticket)
 {
+    return ss_panel_commit(a, v, NULL, ticket);
+}
+
+int ss_panel_commit(struct sophia_ss_panel *a, const struct sophia_sft_commit *v,
+                    const struct sf_r20_scene_targets *extra, uint64_t *ticket)
+{
     struct sophia_sf_record record = {0};
     struct sophia_ss *s;
     uint8_t *dst;
@@ -216,7 +251,7 @@ int sophia_ss_panel_commit(struct sophia_ss_panel *a, const struct sophia_sft_co
     record.header = (struct sophia_sf_header){SOPHIA_SFT_COMMIT, s->files.epoch, 1, 0};
     record.value.frame.commit = *v;
     dst = s->queue + s->queue_used;
-    if (sophia_panel_commit(&a->panel, &a->stream, &record, dst, need, &n))
+    if (ss_panel_encode(&a->panel, &a->stream, &record, extra, dst, need, &n))
         return SOPHIA_9P_ARGUMENT;
     if (ss_admit_encoded(s, dst, n, ticket))
         return fail(a);

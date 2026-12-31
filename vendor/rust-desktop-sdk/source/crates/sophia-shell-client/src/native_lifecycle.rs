@@ -9,6 +9,10 @@ use sophia_shell_protocol::*;
 
 mod image;
 mod observe;
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+mod pull;
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+pub use pull::{PullBindError, PullRebind};
 mod resources;
 pub use resources::{NativeAllocationParams, NativeResourceState};
 mod pacing;

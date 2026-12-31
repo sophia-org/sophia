@@ -179,18 +179,19 @@ static int login(uint32_t *root, void **source) {
   return 0;
 }
 
-/* 0, BUSY with nothing changed, or -1 after a message. */
-static int took(int status, uint64_t ticket) {
+/* 0, BUSY with nothing changed, or -1 after a message. The ticket is written
+ * only on success, so it is passed by address and read only then. */
+static int took(int status, const uint64_t *ticket) {
   if (!status && ticket_count == SOPHIA_SS_SLOTS)
     return fail("too many records are waiting");
   if (!status)
-    tickets[ticket_count++] = ticket;
+    tickets[ticket_count++] = *ticket;
   return !status || status == SOPHIA_9P_BUSY ? status : fail("a record was not valid");
 }
 static int send_record(struct sophia_sf_record *r) {
   uint64_t ticket;
   int status = sophia_ss_submit(&session, r, 1, &ticket);
-  return took(status, ticket);
+  return took(status, &ticket);
 }
 /* Nothing is sent twice, so a record that Session did not take ends the run. */
 static int check_tickets(void) {
@@ -481,7 +482,7 @@ static int commit(struct picture *bar, struct picture *popout) {
     return 0;
   /* Session closes a stream that idles, so open one when a frame is ready. */
   if (sophia_ss_frame_drained(&panel.stream)) {
-    status = took(sophia_ss_panel_open(&panel, next_transaction, next_transaction, &ticket), ticket);
+    status = took(sophia_ss_panel_open(&panel, next_transaction, next_transaction, &ticket), &ticket);
     if (!status)
       stream = next_transaction++;
     return status;
@@ -518,7 +519,7 @@ static int commit(struct picture *bar, struct picture *popout) {
     }
   }
   c->transaction = next_transaction;
-  status = took(sophia_ss_panel_commit(&panel, &v, &ticket), ticket);
+  status = took(sophia_ss_panel_commit(&panel, &v, &ticket), &ticket);
   if (status)
     return status;
   next_transaction += 2;
@@ -578,7 +579,7 @@ static int advance(void *source) {
                                           sites[0].grant_content_epoch, fresh->id,
                                           fresh->generation};
     uint64_t ticket;
-    status = took(sophia_ss_panel_retire(&panel, &v, &ticket), ticket);
+    status = took(sophia_ss_panel_retire(&panel, &v, &ticket), &ticket);
     if (!status) {
       next_transaction++;
       fresh->use = RETIRING;

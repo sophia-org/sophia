@@ -66,6 +66,7 @@ int sophia_panel_reply(struct sophia_panel *, const struct sophia_9p_reply *);
  * status and return as well. A protocol or transport error ends the session. */
 uint8_t *sophia_panel_fill(struct sophia_panel *, uint64_t allocation, uint64_t version, size_t bytes);
 void sophia_panel_abort(struct sophia_panel *);
+/* Nonzero is a refusal that changes nothing. SOPHIA_9P_BUSY: try again after dispatch. */
 int sophia_panel_offer(struct sophia_panel *, uint64_t id, uint64_t generation);
 /* Supply the next sequence from the single shell journal. Only ACK valid
  * events. A malformed reply/event or transport loss requires disconnect. */

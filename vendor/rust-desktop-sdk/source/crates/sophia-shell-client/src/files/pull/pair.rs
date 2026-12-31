@@ -48,7 +48,7 @@ fn discovery(bar: Binding, child: Binding, topology: u64) -> Vec<u8> {
     bytes
 }
 
-fn fits(l: &ContentLimits, a: &ContentAllocationResult) -> bool {
+pub(super) fn fits(l: &ContentLimits, a: &ContentAllocationResult) -> bool {
     let (w, h) = (a.pixel.width, a.pixel.height);
     l.grant == a.grant
         && (1..=l.max_width_px).contains(&w)
@@ -80,7 +80,7 @@ impl Pair {
     }
     fn validate(&self, a: &ContentAllocationResult) -> Result<(), Error> {
         let b = &self.bar;
-        let cap = self.limits.max_popout_extent_px.min(1024);
+        let cap = self.limits.max_popout_extent_px;
         if self.child.is_some()
             || !fits(&self.limits, a)
             || self.limits.max_popouts_per_output == 0

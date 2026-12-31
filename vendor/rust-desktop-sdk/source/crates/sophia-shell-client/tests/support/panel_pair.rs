@@ -125,6 +125,11 @@ fn shared_vectors_and_exact_discovery() {
     }
     p.limits.max_popout_extent_px = 339;
     assert!(p.validate(&a).is_err());
+    // Revision 20 allows 2048, and its Limits codec checks that.
+    p.limits.max_popout_extent_px = 2048;
+    let mut wide = a.clone();
+    wide.pixel.width = 1500;
+    p.validate(&wide).unwrap();
     p.limits.max_popout_extent_px = 340;
     p.validate(&a).unwrap();
     p.child = Some(a);
@@ -494,6 +499,7 @@ fn connected() -> crate::ShellConnection {
 
     // Nothing is painted here, so there is no picture memory to lend.
     connection.wire.pull = Some(Panel {
+        launcher: None,
         pair: Some(both_shown()),
         fid: root,
         loans: PanelLoans::default(),

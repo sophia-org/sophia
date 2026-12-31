@@ -31,6 +31,10 @@ int sf_session_candidate_allowed(const struct sophia_sf_client *c, uint16_t kind
 {
     if (kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT)
         return sf_session_frame(c);
+#ifdef SOPHIA_TARGET_POINTER
+    if (kind == SF_R20_POINTER_ACK)
+        return sf_session_pointer(c);
+#endif
     if (kind == SOPHIA_SF_INDICATOR_STEP)
         return sf_session_workspace_wheel(c);
     if (kind == SOPHIA_SF_RESOURCE_BEGIN || kind == SOPHIA_SF_RESOURCE_END)

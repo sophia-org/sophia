@@ -8,6 +8,16 @@ The two Markdown documents, two KDL layouts and three golden tables
 in `spec/` match Sophia's copies byte for byte. Their digests are in
 `spec/SHA256SUMS`. The library and the earlier contract copies are unchanged.
 
+## Shell revision 20 pointer clarifications, 2026-12-31
+
+Signed Sophia commit `2504f9233bea844d0eaa52b5fc581a563a6f614a` supplies the
+current copies of the seven draft files named below, byte for byte. It states
+when hover is cleared and named again under a still pointer, what a press
+captures, which reasons each outcome takes and how an action is cancelled. One
+target may take both the wheel and a drag, so the row that refused this is gone.
+No layout changes. Sophia has not landed this commit
+yet, so do not publish this import before it does.
+
 ## Shell revision 20 draft, 2026-12-31
 
 Signed Sophia merge `61e376da4e080400ad97dfbb9ef6db52206ca037` supplies the
@@ -16,7 +26,7 @@ draft for pointer input and overlays (t535 and t537). The copies in
 and all five `protocol/golden/sophia-shell-r20-*.tsv` tables byte for byte.
 `spec/SHA256SUMS` covers all seven files.
 
-This SDK does not implement revision 20. Earlier revisions are unchanged.
+This import adds no code. Earlier revisions are unchanged.
 
 ## What closes a popout, 2026-12-30
 

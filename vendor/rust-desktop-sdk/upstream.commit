@@ -1,14 +1,18 @@
-tree d91e747b2aade055255ec2233a3025d576f5326a
-parent 0db8f731a67a31720add9b101a2de3da60771a50
-author Mason Austin Green <mason@greenm01.net> 1798727791 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798727815 -0500
+tree 04afcf3f62c306ac1b3719d499f6bec9d6518abe
+parent 21c8bcecd52b758a5c51ccb7d35ee6382b46dfb5
+author Mason Austin Green <mason@greenm01.net> 1798749069 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798749069 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazZoiBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJu0wEAvUuLGcKeunffQsmCKEkg
- DaL+eH50HFWYB4TFqhBt8SgBAIM3w24lsp8j9pI90UlMpwTe2gFEyOwUhH7pvr00
- CuAL
- =R34j
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaza7jhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGISVQD8DI4rKutK92Q1kwoiwyr2
+ 9a4oiRZEgW/+R3bN68cvKxUBAPCtbPf3rR1XRDNgOexL5KRngM2nHhC881Gqmce8
+ X0MK
+ =3iRz
  -----END PGP SIGNATURE-----
 
-Pin the draft rules for named openings and key input in popouts (t536, t540)
+Return the drawing when a launcher offer cannot be queued
+
+The offer is written before anything is spent, and a full pipeline gives
+the drawing back. A build that cannot share pixels refuses the shared
+launcher profile again.

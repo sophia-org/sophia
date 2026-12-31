@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "../shell_files/session_internal.h"
 
 static struct sophia_ns_resource *ns_resource(struct sophia_ns *n, uint64_t id, uint64_t generation)
 {
@@ -382,10 +383,26 @@ int sophia_ns_demand_cancel(struct sophia_ns *n, uint64_t now_ms, uint64_t *tick
     p->cancelling = 1;
     return 0;
 }
+/* A shared picture may be shown only on the allocation it was drawn for. */
+static int drawn_here(const struct sophia_ns *n, uint64_t id, uint64_t generation)
+{
+    const struct sophia_ns_pull *p;
+    const struct sophia_sf_allocation_result *a = sophia_ns_allocation(n);
+    unsigned i;
+    if (!sf_session_launcher(&n->ss->files))
+        return 1;
+    p = sf_launcher_pull(&n->ss->files);
+    for (i = 0; p && a && i < SOPHIA_LAUNCHER_IDS && p->loan.panel.resources[i].id; ++i) {
+        const struct sophia_panel_resource *r = &p->loan.panel.resources[i];
+        if (r->id == id && r->generation == generation)
+            return r->allocation == a->allocation_id && r->version == a->allocation_generation;
+    }
+    return 0;
+}
 static int ns_placeable(struct sophia_ns *n, const struct sophia_sf_content_placement *p)
 {
     const struct sophia_ns_resource *r = ns_resource(n, p->resource_id, p->resource_generation);
-    return r && r->state == SOPHIA_NS_RESOURCE_ACCEPTED;
+    return r && r->state == SOPHIA_NS_RESOURCE_ACCEPTED && drawn_here(n, r->id, r->generation);
 }
 int sophia_ns_present(struct sophia_ns *n, const struct sophia_ns_scene *s, uint64_t now_ms,
                       uint64_t *ticket)

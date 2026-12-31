@@ -1,14 +1,20 @@
-tree 665f95d802174a0ac130cd2c2357605bb3d83be7
-parent 0178334bb1871aa57c792e8e6d647eeb4815ecbb
-author Mason Austin Green <mason@greenm01.net> 1798727790 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798727814 -0500
+tree 95bdbcdc95f2b3c73f568ffb3253916e07c967da
+parent 7c38cc38d19e2e3642f58e1d46d2ab9ef3004578
+parent cc287e42221e070146b7e4d2d2ff8df8122e5e73
+author Mason Austin Green <mason@greenm01.net> 1798749750 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798749750 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazZohxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGK79AEAhVJbwTgTI7XLslJ9EKZW
- /9LZAJYFWdN1x/Rt9Wzf5wIA/1OZOwki+5HLN1XX52oOC7Cixd+B1Q3Aueh155su
- PDID
- =lLah
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaza+NxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIN5AEA59WNJQxiCvLZTGe27GsC
+ 4UBBCr4LrtOJWng9HHocRAgA/iaZM9KoynttnsM5luNrHftozDUHQX+P1Wn4R9CN
+ CQ0L
+ =Ku9V
  -----END PGP SIGNATURE-----
 
-Pin the draft rules for named openings and key input in popouts (t536, t540)
+Merge shared launcher pixels and the pointer trial with the ticket fix
+
+The first parent changed took() in the example panel to receive the ticket's
+address. The pointer trial includes that file and calls took() for its
+acknowledgement, so the merge passes an address there too. Nothing else was
+changed by hand.

@@ -1,4 +1,4 @@
-//! Protected panel source. Only the attached bar can opt in. The
+//! Protected pixel source. Only an attached bar or launcher can opt in. The
 //! connection keeps the source from one complete offer through status and matching return.
 use super::{FileWire, O_RDWR, connect::open_fixed};
 use crate::{ShellClientError as Error, ShellConnection};
@@ -13,6 +13,7 @@ use std::time::Instant;
 
 pub(super) const REQUIRED: u64 = 0x1004_0781;
 pub(super) const PAIR: u64 = 0x3004_0781;
+pub(super) const LAUNCHER: u64 = 0x1000_09a0;
 
 impl crate::ShellClientOptions {
     /// Exact revision 19 offer for a protected bar and one optional popout.
@@ -25,16 +26,41 @@ impl crate::ShellClientOptions {
             handshake_timeout,
         }
     }
+
+    /// Exact revision 19 offer for a protected launcher that draws in one
+    /// inherited source. Use [`ShellConnection::from_attached`], then
+    /// [`crate::NativeLauncherSession::pull_bind`].
+    pub const fn launcher_pull(handshake_timeout: std::time::Duration) -> Self {
+        Self {
+            minimum_revision: 19,
+            maximum_revision: 19,
+            required_capabilities: LAUNCHER,
+            handshake_timeout,
+        }
+    }
 }
 
-/// The bar-only profile stays behind its explicit experimental feature.
-pub(super) fn offered(caps: u64) -> bool {
-    caps == PAIR || (caps == REQUIRED && cfg!(any(test, feature = "experimental-panel-pull")))
+/// The one revision that each request may be made at. The bar-only
+/// profile stays behind its explicit experimental feature.
+pub(super) fn revision(required: u64) -> Option<u16> {
+    match required {
+        PAIR | LAUNCHER => Some(19),
+        REQUIRED if cfg!(any(test, feature = "experimental-panel-pull")) => Some(19),
+        #[cfg(feature = "experimental-target-pointer")]
+        super::pointer::REQUIRED => Some(sophia_shell_protocol::shell_r20::REVISION),
+        _ => None,
+    }
 }
 pub(super) fn selected(caps: u64) -> bool {
-    caps & 2 != 0 && offered(caps ^ 2)
+    caps == LAUNCHER || caps & 2 != 0 && revision(caps ^ 2).is_some()
 }
+/// A bar with an optional popout.
+pub(super) fn paired(caps: u64) -> bool {
+    selected(caps) && caps != REQUIRED | 2 && caps != LAUNCHER
+}
+mod launcher;
 mod pair;
+use launcher::Launcher;
 use pair::Pair;
 const INVALID: Error = Error::Protocol("panel transfer ordering or binding");
 
@@ -49,6 +75,7 @@ pub(super) enum Phase {
 }
 pub(super) struct Panel {
     pub(super) pair: Option<Pair>,
+    launcher: Option<Launcher>,
     fid: Fid,
     loans: PanelLoans,
     binding: Binding,
@@ -61,9 +88,41 @@ pub(super) struct Panel {
 fn extent(b: Binding) -> usize {
     b.width as usize * b.height as usize * 4
 }
+/// A granted allocation that a source can hold.
+fn valid(a: &ContentAllocationResult) -> bool {
+    a.status == 1
+        && a.reason == 0
+        && ![
+            a.grant.content_grant_epoch,
+            a.output.id,
+            a.output.generation,
+            a.allocation.id,
+            a.allocation.generation,
+        ]
+        .contains(&0)
+        && (1..=ExclusivePanel::CAPACITY as u64 / 4)
+            .contains(&(u64::from(a.pixel.width) * u64::from(a.pixel.height)))
+}
+fn binding(a: &ContentAllocationResult) -> Binding {
+    Binding {
+        prefix: *b"SP1",
+        grant: a.grant,
+        channel: a.grant.content_grant_epoch,
+        allocation: a.allocation,
+        output: a.output,
+        width: a.pixel.width,
+        height: a.pixel.height,
+    }
+}
 impl Panel {
     pub(super) fn status(&mut self, seq: u64, record: &[u8]) -> Result<(), Error> {
-        self.phase.status(seq, record, self.pair.is_some())?;
+        let late_cancel = self.pair.is_some() || self.launcher.is_some();
+        self.phase.status(seq, record, late_cancel)?;
+        if let Some(launcher) = &mut self.launcher
+            && matches!(self.phase, Phase::Release(_, false))
+        {
+            launcher.accepted()?;
+        }
         if let Some(pair) = &mut self.pair {
             pair.status(matches!(self.phase, Phase::Release(_, false)))?;
         }
@@ -73,6 +132,9 @@ impl Panel {
         if let Some(pair) = &mut self.pair {
             pair.observe(self.binding, self.topology, item)?;
         }
+        if let Some(launcher) = &mut self.launcher {
+            launcher.observe(item);
+        }
         Ok(())
     }
 
@@ -81,6 +143,15 @@ impl Panel {
             && pair.read == Some(tag)
         {
             pair.discovered(self.binding, self.topology, reply)?;
+            return Ok(true);
+        }
+        if let Some(launcher) = &mut self.launcher
+            && launcher.read == Some(tag)
+        {
+            if !matches!(reply, Reply::Read(b) if *b == self.binding.discovery(self.topology)) {
+                return Err(INVALID);
+            }
+            launcher.read = None;
             return Ok(true);
         }
         if self.write != Some(tag) {
@@ -134,12 +205,12 @@ fn matches_binding(
 }
 
 impl Phase {
-    fn status(&mut self, seq: u64, record: &[u8], pair: bool) -> Result<(), Error> {
+    fn status(&mut self, seq: u64, record: &[u8], late_cancel: bool) -> Result<(), Error> {
         *self = match *self {
             Phase::Request(frame) if frame.status(seq, record, true)? => {
                 Phase::Release(frame, true)
             }
-            Phase::Status(frame) if pair && frame.status(seq, record, true)? => {
+            Phase::Status(frame) if late_cancel && frame.status(seq, record, true)? => {
                 Phase::Release(frame, true)
             }
             Phase::Status(frame) if frame.accepted(seq, record)? => Phase::Release(frame, false),
@@ -189,6 +260,39 @@ impl FileWire {
         self.io_interest()?;
         self.pull.as_mut().ok_or(INVALID)
     }
+    /// Open the pull file and check the first discovery, up to `deadline`.
+    fn open_source(
+        &mut self,
+        source: ExclusivePanel,
+        a: &ContentAllocationResult,
+        topology: u64,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        if a.grant.connection_epoch != self.epoch || topology == 0 || !valid(a) {
+            return Err(INVALID);
+        }
+        let binding = binding(a);
+        let pipeline = &mut self.pipeline;
+        let fid = open_fixed(pipeline, self.root, b"pixel-pull-v1", O_RDWR, deadline)?;
+        let bytes = if paired(self.capabilities) { 136 } else { 88 };
+        let tag = pipeline.read(fid, 0, bytes)?;
+        if !matches!(pipeline.wait(tag, deadline)?, Reply::Read(b) if b == binding.discovery(topology))
+        {
+            return Err(INVALID);
+        }
+        self.pull = Some(Panel {
+            fid,
+            pair: None,
+            launcher: None,
+            loans: PanelLoans::new(source),
+            binding,
+            topology,
+            number: 0,
+            write: None,
+            phase: Phase::Free,
+        });
+        Ok(())
+    }
 }
 
 impl ShellConnection {
@@ -202,76 +306,28 @@ impl ShellConnection {
         deadline: Instant,
     ) -> Result<(), Error> {
         let wire = &mut self.wire;
-        let (width, height) = (a.pixel.width, a.pixel.height);
-        if self.welcome.selected_revision != 19
-            || !selected(wire.capabilities)
-            || (wire.capabilities == PAIR | 2
+        if !selected(wire.capabilities)
+            || wire.capabilities == LAUNCHER
+            || revision(wire.capabilities ^ 2) != Some(self.welcome.selected_revision)
+            || (paired(wire.capabilities)
                 && (a.parent != ContentAllocationId::default()
                     || a.scale_generation == 0
                     || a.scale_numerator == 0
                     || a.scale_denominator == 0))
             || wire.pull.is_some()
             || a.grant.connection_epoch != wire.epoch
-            || a.grant.content_grant_epoch == 0
-            || a.status != 1
-            || a.reason != 0
-            || [
-                topology,
-                a.output.id,
-                a.output.generation,
-                a.allocation.id,
-                a.allocation.generation,
-            ]
-            .contains(&0)
-            || !(1..=ExclusivePanel::CAPACITY as u64 / 4)
-                .contains(&(u64::from(width) * u64::from(height)))
+            || topology == 0
+            || !valid(a)
         {
             return Err(INVALID);
         }
-        let pair = if wire.capabilities == PAIR | 2 {
+        let pair = if paired(wire.capabilities) {
             Some(Pair::new(a, wire.pair_limits.take().ok_or(INVALID)?)?)
         } else {
             None
         };
-        let binding = Binding {
-            prefix: *b"SP1",
-            grant: a.grant,
-            channel: a.grant.content_grant_epoch,
-            allocation: a.allocation,
-            output: a.output,
-            width,
-            height,
-        };
-        let fid = open_fixed(
-            &mut wire.pipeline,
-            wire.root,
-            b"pixel-pull-v1",
-            O_RDWR,
-            deadline,
-        )?;
-        let tag = wire.pipeline.read(
-            fid,
-            0,
-            if wire.capabilities == PAIR | 2 {
-                136
-            } else {
-                88
-            },
-        )?;
-        if !matches!(wire.pipeline.wait(tag,deadline)?,Reply::Read(b) if b==binding.discovery(topology))
-        {
-            return Err(INVALID);
-        }
-        wire.pull = Some(Panel {
-            fid,
-            pair,
-            loans: PanelLoans::new(source),
-            binding,
-            topology,
-            number: 0,
-            write: None,
-            phase: Phase::Free,
-        });
+        wire.open_source(source, a, topology, deadline)?;
+        wire.pull.as_mut().ok_or(INVALID)?.pair = pair;
         Ok(())
     }
     /// Lend exactly the allocated area to the existing direct-fill worker.
@@ -368,6 +424,9 @@ impl ShellConnection {
     }
 }
 
+#[cfg(all(test, feature = "experimental-target-pointer"))]
+#[path = "../../tests/support/target_pointer.rs"]
+mod pointer_tests;
 #[cfg(test)]
 #[path = "../../tests/support/panel_source.rs"]
 mod tests;

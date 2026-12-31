@@ -61,6 +61,9 @@ session with `sophia_panel_hello()` and drive it with `sophia_ss_panel`. The [pr
 rules](docs/coverage.md#private-bar-and-popout-profile) still require a
 matched Session and an exclusive source from the launcher.
 
+It also includes `sophia_shell_launcher.h`, for a native launcher that
+[draws in one inherited source](docs/coverage.md#launcher-over-shared-pixels).
+
 The [native colour example](docs/coverage.md#native-colour-window)
 builds as `sophia-colour-c`. It uses a Session launch and explicitly accepts
 the risks of application pixels v2. It cannot grant itself a window.

@@ -54,6 +54,8 @@ struct Panel {
     next: u64,
     generation: u64,
     epoch: u64,
+    #[cfg(feature = "experimental-target-pointer")]
+    slider: crate::slider::Slider,
 }
 
 pub fn run(launch: Launch) -> Result<(), Error> {
@@ -126,11 +128,15 @@ pub fn run(launch: Launch) -> Result<(), Error> {
         next: 2,
         generation: 1,
         epoch: 0,
+        #[cfg(feature = "experimental-target-pointer")]
+        slider: Default::default(),
     };
     while !stopping() {
         panel.connection.poll_io()?;
         panel.check_tickets()?;
         while panel.event()? {}
+        #[cfg(feature = "experimental-target-pointer")]
+        panel.acknowledge()?;
         panel.advance()?;
         if panel
             .asked
@@ -192,6 +198,24 @@ impl Panel {
         lost.map_or(Ok(()), |error| Err(error.into()))
     }
 
+    #[cfg(feature = "experimental-target-pointer")]
+    fn acknowledge(&mut self) -> Result<(), Error> {
+        while let Some(ack) = self
+            .connection
+            .pointer_state()
+            .and_then(|state| self.slider.next_ack(state))
+        {
+            let transaction = self.transaction();
+            let admission = self
+                .connection
+                .enqueue_pointer_ack(transaction)?
+                .ok_or("no ack was owed")?;
+            self.admitted(admission);
+            eprintln!("r20 {ack}");
+        }
+        Ok(())
+    }
+
     fn event(&mut self) -> Result<bool, Error> {
         let Some(event) = self.connection.journal_event() else {
             return Ok(false);
@@ -207,6 +231,10 @@ impl Panel {
             }
             // Workspace indicators, which this panel does not draw.
             JournalRecord::ObjectPublished(_) | JournalRecord::IndicatorOutcome(..) => {}
+            #[cfg(feature = "experimental-target-pointer")]
+            JournalRecord::Pointer(input) => {
+                eprintln!("r20 {}", self.slider.heard(input)?);
+            }
             _ => return Err("unexpected event".into()),
         }
         self.connection.consume_journal_event()?;
@@ -691,13 +719,29 @@ impl Panel {
                 targets: candidate.targets.clone(),
             })
             .map_err(|e| format!("frame: {e:?}"))?;
-        let record = ShellFrameRecord::Commit(ShellFrameCommit {
+        #[cfg_attr(
+            not(feature = "experimental-target-pointer"),
+            expect(unused_mut, reason = "only the trial moves the targets out")
+        )]
+        let mut commit = ShellFrameCommit {
             transaction,
             candidate,
             image: None,
             retire,
-        });
-        let admission = self.stream.submit(&mut self.connection, &record)?;
+        };
+        #[cfg(not(feature = "experimental-target-pointer"))]
+        let admission = self
+            .stream
+            .submit(&mut self.connection, &ShellFrameRecord::Commit(commit))?;
+        #[cfg(feature = "experimental-target-pointer")]
+        let admission = {
+            let limits = self.connection.pointer_limits().ok_or("no limits")?;
+            let target = commit.candidate.targets.swap_remove(0);
+            commit.candidate.targets.clear();
+            let row = crate::slider::row(limits, target, &self.bar)?;
+            self.stream
+                .submit_targets(&mut self.connection, &commit, &[row])?
+        };
         self.admitted(admission);
         self.generation += 1;
         self.frame = Some((bar, popout));

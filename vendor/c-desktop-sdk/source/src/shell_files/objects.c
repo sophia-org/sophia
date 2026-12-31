@@ -144,7 +144,13 @@ int sf_session_object_reply(struct sophia_sf_client *c, const struct sophia_9p_r
     if (r->type != 117 || r->count)
         return object_finish(c, SOPHIA_9P_INVALID);
     n = c->object_used;
-    if ((c->object_kind == SOPHIA_SF_FOCUSED_LABELS
+    if ((
+#ifdef SOPHIA_TARGET_POINTER
+         c->object_kind == SOPHIA_SF_LIMITS && sf_session_pointer(c)
+             ? sf_r20_session_limits(c, n)
+             :
+#endif
+         c->object_kind == SOPHIA_SF_FOCUSED_LABELS
              ? sophia_sf_decode_revision(c->object_storage, n, c->welcome.selected_revision,
                                          &c->object)
              : sophia_sf_decode(c->object_storage, n, &c->object)) ||

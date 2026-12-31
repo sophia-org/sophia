@@ -95,6 +95,12 @@ impl ShellConnection {
                 assembly.generation = catalog.catalog.generation;
                 Ok(Some(CatalogObservation::Catalog(tx, catalog)))
             }
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-target-pointer"
+            ))]
+            Inbound::Pointer(_) => unreachable!("a panel has no catalog"),
             Inbound::NativePublication(_)
             | Inbound::Native(_)
             | Inbound::Frame(_)

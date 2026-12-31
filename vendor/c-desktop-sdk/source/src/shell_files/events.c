@@ -4,19 +4,7 @@
  * one the magic is an impossible record length, which ends it. */
 static int pull_profile(const struct sophia_sf_client *c)
 {
-#ifdef SOPHIA_LAUNCHER_PULL
-    if (c->pull)
-        return 1;
-#endif
-    return sf_session_panel(c);
-}
-static int pull_control(struct sophia_sf_client *c)
-{
-#ifdef SOPHIA_LAUNCHER_PULL
-    if (c->pull)
-        return sf_pull_control(c->pull, c->event_bytes, c->sequence + 1);
-#endif
-    return sf_panel_control(c->panel, c->event_bytes, c->sequence + 1);
+    return sf_session_panel(c) || sf_session_launcher(c);
 }
 int sf_session_event_parse(struct sophia_sf_client *c)
 {
@@ -33,7 +21,7 @@ int sf_session_event_parse(struct sophia_sf_client *c)
             return SOPHIA_9P_INVALID;
         if (c->event_used < 96)
             return 0;
-        if (pull_control(c))
+        if (sf_panel_control(c->panel, c->event_bytes, c->sequence + 1))
             return SOPHIA_9P_INVALID;
         memset(r, 0, sizeof(*r));
         r->header.kind = SF_PULL_CONTROL;
@@ -50,15 +38,12 @@ int sf_session_event_parse(struct sophia_sf_client *c)
     /* An inert bit 0 on a content role never grants descriptor disclosure. */
     if (sf_session_event_decode(c, c->event_bytes, n, r) || r->header.sequence <= c->sequence)
         return SOPHIA_9P_INVALID;
-#ifdef SOPHIA_LAUNCHER_PULL
-    if (c->profile == SOPHIA_SF_LAUNCHER && c->offer.required_capabilities == SOPHIA_LAUNCHER_PULL_MASK &&
-        (r->header.sequence != c->sequence + 1 ||
-         (r->header.kind == SOPHIA_SF_RESOURCE_STATUS &&
-          (!c->pull || r->header.submission || sf_pull_status(c->pull, &r->value.resource_status)))))
+#ifdef SOPHIA_TARGET_POINTER
+    if (sf_session_pointer(c) && sf_r20_session_follow(c, n))
         return SOPHIA_9P_INVALID;
 #endif
-    if (sf_session_panel(c) && (r->header.sequence != c->sequence + 1 ||
-                                sf_panel_event(c->panel, r, c->event_bytes, n)))
+    if (pull_profile(c) && (r->header.sequence != c->sequence + 1 ||
+                            sf_panel_event(c->panel, r, c->event_bytes, n)))
         return SOPHIA_9P_INVALID;
     switch (r->header.kind) {
     case SOPHIA_SF_NEGOTIATED: {
@@ -67,6 +52,14 @@ int sf_session_event_parse(struct sophia_sf_client *c)
             v->selected_revision > c->offer.maximum_revision ||
             (v->capabilities & c->offer.required_capabilities) != c->offer.required_capabilities)
             return SOPHIA_9P_INVALID;
+#ifdef SOPHIA_TARGET_POINTER
+        /* Exactly what was asked for. Nothing falls back to revision 19. */
+        if (c->profile == SOPHIA_SF_BAR && (v->selected_revision == SF_R20_REVISION ||
+                                            sf_r20_pointer_offer(&c->offer))) {
+            if (!sf_r20_pointer_offer(&c->offer) || sf_r20_reply(&c->offer, v))
+                return SOPHIA_9P_INVALID;
+        } else
+#endif
         if (c->profile == SOPHIA_SF_BAR &&
             (v->selected_revision == 19 || c->offer.required_capabilities == SOPHIA_PANEL_REQUIRED)) {
             if (v->selected_revision != 19 || v->capabilities != SOPHIA_PANEL_WELCOME ||
@@ -96,13 +89,11 @@ int sf_session_event_parse(struct sophia_sf_client *c)
                                 : c->offer.required_capabilities & SOPHIA_SF_CAP_OWNED_RING ? 10
                                 : c->profile == SOPHIA_SF_LAUNCHER                        ? 7
                                                                                           : 8;
-#ifdef SOPHIA_LAUNCHER_PULL
-            if (c->offer.required_capabilities == SOPHIA_LAUNCHER_PULL_MASK) {
+            if (c->offer.required_capabilities == SOPHIA_LAUNCHER_CAPABILITIES) {
                 if (!v->limits_published)
                     return SOPHIA_9P_INVALID;
                 revision = 19;
             }
-#endif
             if (v->selected_revision != revision ||
                 v->capabilities != c->offer.required_capabilities)
                 return SOPHIA_9P_INVALID;

@@ -103,9 +103,34 @@ impl FrameStream {
         connection: &mut ShellConnection,
         record: &ShellFrameRecord,
     ) -> Result<Admission, ShellClientError> {
-        self.check_surfaces(record, connection.welcome().capabilities == 0x3004_0783)?;
+        self.check_surfaces(
+            record,
+            matches!(connection.welcome().capabilities, 0x3004_0783 | 0x7004_0783),
+        )?;
         let admission = connection.enqueue_frame(record)?;
         self.submitted(record);
+        Ok(admission)
+    }
+
+    /// As [`Self::submit`], with up to 128 targets and their pointer flags. The
+    /// commit itself holds none.
+    /// # Errors
+    /// Those of `submit`, and targets or flags that Limits do not allow.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-target-pointer"
+    ))]
+    pub fn submit_targets(
+        &mut self,
+        connection: &mut ShellConnection,
+        commit: &sophia_shell_protocol::shell_files::ShellFrameCommit,
+        targets: &[(sophia_shell_protocol::ContentTarget, u32)],
+    ) -> Result<Admission, ShellClientError> {
+        let record = ShellFrameRecord::Commit(commit.clone());
+        self.check_surfaces(&record, true)?;
+        let admission = connection.enqueue_targets(commit, targets)?;
+        self.submitted(&record);
         Ok(admission)
     }
 

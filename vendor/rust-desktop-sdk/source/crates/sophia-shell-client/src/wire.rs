@@ -110,6 +110,12 @@ pub(crate) enum Inbound {
     FocusedLabels(TransactionId, sophia_shell_protocol::ShellFocusedLabels),
     IndicatorOutcome(TransactionId, ShellIndicatorActivationOutcome),
     WheelSteps(TransactionId, sophia_shell_protocol::ShellWheelSteps),
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-target-pointer"
+    ))]
+    Pointer(crate::PointerInput),
     Catalog(TransactionId, ShellPersistentCatalog),
     CatalogOutcome(TransactionId, CatalogActivationOutcome),
 }

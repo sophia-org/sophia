@@ -1,6 +1,7 @@
 /* Only the explicitly negotiated two-site adapter calls the expanded codec. */
 #include "../sophia_shell_panel.h"
 #include "internal.h"
+#include "../shell_files/r20.h"
 
 static struct sophia_panel_resource *accepted(struct sophia_panel *p, uint64_t id, uint64_t generation)
 {
@@ -26,6 +27,13 @@ static int matches(const struct sophia_sf_allocation_result *a,
 
 int sophia_panel_commit(struct sophia_panel *p, struct sophia_ss_frame_stream *f, const struct sophia_sf_record *r,
                         void *dst, size_t capacity, size_t *written)
+{
+    return ss_panel_encode(p, f, r, NULL, dst, capacity, written);
+}
+
+int ss_panel_encode(struct sophia_panel *p, struct sophia_ss_frame_stream *f,
+                    const struct sophia_sf_record *r, const struct sf_r20_scene_targets *extra,
+                    void *dst, size_t capacity, size_t *written)
 {
     const struct sophia_sft_commit *v = &r->value.frame.commit;
     const struct sophia_sf_candidate *c = &v->candidate;
@@ -68,7 +76,9 @@ int sophia_panel_commit(struct sophia_panel *p, struct sophia_ss_frame_stream *f
         capacity = p->limits.max_candidate_bytes;
     frame.header = r->header;
     frame.value.commit = *v;
-    if (sophia_panel_encode(SOPHIA_PANEL_WELCOME, &frame, dst, capacity, written))
+    if (extra ? sf_r20_commit_encode(dst, capacity, extra->limits, &frame, extra->targets,
+                                     extra->count, written)
+              : sophia_panel_encode(SOPHIA_PANEL_WELCOME, &frame, dst, capacity, written))
         return -1;
     ss_frame_submitted(f, r);
     p->stream = f;

@@ -32,7 +32,7 @@ pub(super) const MAX_EVENT_BYTES: usize = SHELL_FILE_MAX_JOURNAL_BYTES as usize;
 
 /// One decoded event, before it is applied.
 pub(super) enum Event {
-    Submitted(u64, ShellFileKind),
+    Submitted(u64, u16),
     Published(ShellFileObjectPublished, usize),
     ResourceStatus(sophia_shell_protocol::ContentResourceId, u16, u16, Inbound),
     Image(sophia_image_producer::ImageEvent),
@@ -120,6 +120,12 @@ impl FileWire {
                 Inbound::IndicatorOutcome(tx, value) => JournalRecord::IndicatorOutcome(*tx, value),
                 Inbound::CatalogOutcome(tx, value) => JournalRecord::CatalogOutcome(*tx, value),
                 Inbound::WheelSteps(tx, value) => JournalRecord::WheelSteps(*tx, value),
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-target-pointer"
+                ))]
+                Inbound::Pointer(value) => JournalRecord::Pointer(value),
                 _ => unreachable!("snapshot values are not journal events"),
             },
             #[cfg(feature = "experimental-panel-transfer")]
@@ -271,7 +277,19 @@ impl FileWire {
         let ring_record = ring_record || super::transfer::prefix(&self.event_buf);
         #[cfg(feature = "experimental-panel-sheet")]
         let ring_record = ring_record || super::sheet::prefix(&self.event_buf);
-        let header = if ring_record {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-target-pointer"
+        ))]
+        let pointer = self.pointer.is_some() && super::pointer::owns(&self.event_buf[..size]);
+        #[cfg(not(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-target-pointer"
+        )))]
+        let pointer = false;
+        let header = if ring_record || pointer {
             None
         } else if self.extended_kinds() {
             Some(
@@ -285,17 +303,18 @@ impl FileWire {
         } else {
             Some(decode_shell_file_record(&self.event_buf[..size], ShellFileClass::Event)?.header)
         };
-        let needs_inbox_room = header.is_some_and(|header| {
-            !matches!(
-                header.kind,
-                ShellFileKind::Submitted
-                    | ShellFileKind::ObjectPublished
-                    | ShellFileKind::ChannelReady
-                    | ShellFileKind::ChannelClosed
-                    | ShellFileKind::ImageAdmitted
-                    | ShellFileKind::SourceReleased
-            )
-        });
+        let needs_inbox_room = pointer
+            || header.is_some_and(|header| {
+                !matches!(
+                    header.kind,
+                    ShellFileKind::Submitted
+                        | ShellFileKind::ObjectPublished
+                        | ShellFileKind::ChannelReady
+                        | ShellFileKind::ChannelClosed
+                        | ShellFileKind::ImageAdmitted
+                        | ShellFileKind::SourceReleased
+                )
+            });
         if needs_inbox_room && inbox.len() >= crate::MAX_QUEUED_FRAMES {
             return Ok(false);
         }
@@ -522,6 +541,14 @@ impl FileWire {
             }
             return Ok((parsed.header.sequence, Event::Image(image)));
         }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-target-pointer"
+        ))]
+        if let Some(found) = self.decode_pointer_event(record)? {
+            return Ok(found);
+        }
         let revision = self.metadata_revision();
         let header =
             decode_shell_file_record_at_revision(record, ShellFileClass::Event, revision)?.header;
@@ -574,7 +601,7 @@ impl FileWire {
                 } else {
                     decode_shell_file_submitted(record)?
                 };
-                Event::Submitted(value.submission_id, value.candidate_kind)
+                Event::Submitted(value.submission_id, value.candidate_kind as u16)
             }
             ShellFileKind::ObjectPublished => {
                 let published = decode_shell_file_object_published_at_revision(record, revision)?;
@@ -695,6 +722,13 @@ impl FileWire {
             return self.apply_event(sequence, event, inbox, true);
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+        if self.launcher_selected()
+            && self.pull.is_none()
+            && matches!(event, Event::ResourceStatus(..))
+        {
+            return Err(ShellClientError::Protocol("status without a source"));
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if let Some(p) = &mut self.pull {
             match &event {
                 Event::ResourceStatus(..) => p.status(sequence, &record)?,
@@ -706,6 +740,14 @@ impl FileWire {
             return self.apply_event(sequence, event, inbox, true);
         }
         if !self.automatic_events && !matches!(event, Event::Submitted(..)) {
+            #[cfg(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                feature = "experimental-target-pointer"
+            ))]
+            if let Event::Inbound(Inbound::Pointer(input)) = &event {
+                self.follow_pointer(input)?;
+            }
             self.retained_event = Some((sequence, event));
             return Ok(());
         }
@@ -808,7 +850,7 @@ impl FileWire {
     /// checks normal intake applies (full decode, attach epoch, rising
     /// sequence): every `Submitted` among them. Nothing past a failing
     /// record is looked at, and nothing is changed.
-    pub(super) fn buffered_submissions(&self) -> Vec<(u64, ShellFileKind)> {
+    pub(super) fn buffered_submissions(&self) -> Vec<(u64, u16)> {
         let mut submitted = Vec::new();
         let mut rest = &self.event_buf[..];
         let mut last = self.ack_ready;

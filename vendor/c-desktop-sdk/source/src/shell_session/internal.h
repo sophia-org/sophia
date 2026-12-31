@@ -45,4 +45,14 @@ void ss_frame_submitted(struct sophia_ss_frame_stream *, const struct sophia_sf_
 void ss_ring_frame_outcome(struct sophia_ss_image *, const struct sophia_sf_record *);
 void ss_ring_frame_refused(struct sophia_ss_image *, const struct sophia_sf_record *);
 int ss_handoff(struct sophia_ss *);
+/* The panel's commit. `extra` is NULL, or holds the targets of a revision 20
+ * scene and the commit has none of its own. */
+struct sophia_panel;
+struct sophia_ss_panel;
+struct sophia_sft_commit;
+struct sf_r20_scene_targets;
+int ss_panel_encode(struct sophia_panel *, struct sophia_ss_frame_stream *,
+                    const struct sophia_sf_record *, const struct sf_r20_scene_targets *extra, void *, size_t, size_t *);
+int ss_panel_commit(struct sophia_ss_panel *, const struct sophia_sft_commit *,
+                    const struct sf_r20_scene_targets *extra, uint64_t *ticket);
 #endif

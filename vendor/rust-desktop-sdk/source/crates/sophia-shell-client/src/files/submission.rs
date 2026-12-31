@@ -65,18 +65,33 @@ impl FileWire {
                 let bytes = output
                     .front()
                     .expect("pending mirrors the outbox one-for-one");
-                let header = if self.extended_kinds() {
+                let kind = u16::from_le_bytes([bytes[6], bytes[7]]);
+                let submission_id = u64::from_le_bytes(bytes[16..24].try_into().unwrap());
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-target-pointer"
+                ))]
+                let checked = self.pointer.is_some() && kind == super::pointer::ACK;
+                #[cfg(not(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-target-pointer"
+                )))]
+                let checked = false;
+                if checked {
+                    // PointerAck was checked when it was encoded.
+                } else if self.extended_kinds() {
                     sophia_shell_protocol::shell_files::decode_shell_file_record_at_revision(
                         bytes,
                         ShellFileClass::Candidate,
                         self.revision,
-                    )?
-                    .header
+                    )?;
                 } else {
-                    decode_shell_file_record(bytes, ShellFileClass::Candidate)?.header
-                };
-                let (submission_id, kind) = (header.submission_id, header.kind);
-                let direct = self.direct_target(kind == ShellFileKind::FrameCommit, bytes.len());
+                    decode_shell_file_record(bytes, ShellFileClass::Candidate)?;
+                }
+                let direct =
+                    self.direct_target(kind == ShellFileKind::FrameCommit as u16, bytes.len());
                 let (bytes, submit, phase) = if let Some((target, _)) = direct {
                     let mut submit = output.take_front_bytes().into_vec();
                     self.fold_ack(&mut submit);
@@ -197,7 +212,7 @@ impl FileWire {
     pub(super) fn on_submitted(
         &mut self,
         submission: u64,
-        candidate_kind: ShellFileKind,
+        candidate_kind: u16,
     ) -> Result<(), ShellClientError> {
         if self.early_submitted == Some((submission, candidate_kind)) {
             // Already settled from the buffered events (see

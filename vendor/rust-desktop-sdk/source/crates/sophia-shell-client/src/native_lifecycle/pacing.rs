@@ -224,6 +224,15 @@ impl ShellConnection {
         {
             return Err(ShellClientError::InvalidArgument("native scene resources"));
         }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
+        if self.wire.launcher_selected()
+            && scene
+                .placements
+                .iter()
+                .any(|p| !self.wire.launcher_shows(p.resource, a.allocation))
+        {
+            return Err(ShellClientError::InvalidArgument("native scene resources"));
+        }
         let generation = lifecycle.candidate_high_water.checked_add(1).ok_or(
             ShellClientError::InvalidArgument("native candidate exhausted"),
         )?;
