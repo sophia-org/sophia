@@ -168,3 +168,9 @@ connects the working WM path to daily acceptance, the independent Lom/Bemenu/
 Provlita shell clients, and later output and administrative replacements.
 The [inspection investigation](../investigations/pp3pk4dd-read-only-wm-inspection-preserves-host-admission-and-writer-progress.md)
 records the separate HostDomain observer and the remaining workspace-gate limit.
+
+## Full desktops
+
+[What a ported desktop environment still lacks](../investigations/dq7fgap3-what-a-ported-desktop-environment-still-lacks-on-sophia.md)
+lists the parts of a whole desktop that have no role or task yet, and those that
+have one. It is a list to return to, not a plan.
