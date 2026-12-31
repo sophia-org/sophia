@@ -528,7 +528,7 @@ fn run_session(
         selections => Some(service_provider::ServiceProviders::prepare(
             selections,
             &config.wm_socket_path,
-            &config.bubblewrap,
+            &config.service_launcher,
             private_namespace,
             || authenticated_launches.endpoint(),
         )?),

@@ -18,6 +18,10 @@ use crate::service_state::{GrantedService, ServiceDemand, ServiceHealth};
 
 mod connection;
 mod filesystem;
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+mod inherited;
+#[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+pub use inherited::InheritedProvider;
 #[cfg(target_os = "linux")]
 mod transport;
 pub use connection::{ServiceGrant, ServiceReader};

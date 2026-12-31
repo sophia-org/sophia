@@ -167,7 +167,7 @@ private handoff.
 
 Use the same profile, action and trusted executable as the control.
 The direct path requires an ordinary user on x86-64 Linux, unprivileged
-user and mount namespaces, procfs, detached file mounts, pidfds,
+user, mount and network namespaces, procfs, detached file mounts, pidfds,
 Landlock ABI 6 or later and seccomp filters. It resolves the glibc
 interpreter at `/lib64/ld-linux-x86-64.so.2` and expects root-owned
 `libc.so.6` and `libm.so.6` beside the resolved file. It supports no
@@ -197,6 +197,68 @@ The [direct launch results](../investigations/uen9g46f-which-linux-dependencies-
 cover one private role. A host file that exists and a missing file
 must both give `ENOENT` outside the child's four files. Check effective
 and permitted capabilities are empty.
+
+## Compare Linux service providers
+
+Use the same four trusted x86-64 glibc programs from
+[sophia-services](https://github.com/sophia-org/sophia-services)
+in each run. Keep the [WM host requirements](#compare-the-direct-linux-wm).
+Providers need the interpreter, `libc.so.6` and `libgcc_s.so.1`.
+The loader must find these in the private root. A program with another
+dependency or a Nix store interpreter needs separate qualification.
+
+Build `sophia-cli` with `experimental-linux-services` to try
+`session run --service-launch=native` in a disposable Session. The
+choice covers all configured providers. Omitting the option or choosing
+`--service-launch=bubblewrap` selects the named endpoint. The WM choice
+is independent. A profile without providers needs no provider launcher.
+A failed launch uses the usual three retry delays and stays on the
+selected backend. Restore the ordinary choice by restarting Session
+without the option.
+
+Session gives each native provider a launch channel and a connected
+9P stream. The service, supervisor and live reservation must match
+before the export accepts the stream. Factotum still authenticates it.
+The child gets a private network namespace. Only Network also gets a
+host socket, opened afresh with its stream. One provider handoff takes
+the entire companion slot. A WM stream, pixel source, issuer or separate
+host socket cannot share it.
+
+| Provider | Extra access inside the private root |
+| --- | --- |
+| System | Read `/proc/stat` and `/proc/meminfo`. |
+| Battery | List a synthetic `/sys/class/power_supply` and read the same individual files Session selected for Bubblewrap. The directory exists even when empty. |
+| Network | Query the host through the inherited route socket. It can reveal addresses and routes. Never log them. |
+| Volume | Connect through the sound server directory at `/pulse`. The host socket carries more authority than a volume slider. Grant it only to the trusted provider. |
+
+Set `SOPHIA_TEST_PROVIDERS` to an absolute directory containing
+`sophia-system`, `sophia-battery`, `sophia-network` and `sophia-volume`.
+Use a fresh runtime directory so that no test reaches a live sound server.
+Run the child probe and the real providers as an ordinary user.
+
+```sh
+(
+    set -eu
+    : "${SOPHIA_TEST_PROVIDERS:?select the provider directory}"
+    export SOPHIA_TEST_PROVIDERS
+    XDG_RUNTIME_DIR=$(mktemp -d)
+    export XDG_RUNTIME_DIR
+    trap 'rmdir "$XDG_RUNTIME_DIR"' EXIT
+    cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+        --features experimental-linux-services,experimental-linux-wm \
+        --test linux_providers -- --include-ignored --test-threads=1
+    cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+        --features native-session,experimental-linux-services \
+        service_provider::tests::native -- --ignored --test-threads=1
+)
+```
+
+Require the same publication, lock withdrawal, restart and recovery
+on both launchers. The sound fixture accepts a connection and leaves
+the request unanswered. Check for `Waiting`. Repeat with a disposable
+audio server before accepting actions. A host without a battery only
+tests the empty view. Repeat with a battery and charger before accepting
+physical readings. Keep the installed login on its existing settings.
 
 ## Try the private WM in a normal Linux Session
 

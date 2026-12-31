@@ -332,7 +332,10 @@ impl ProcessSupervisor {
         let Some(managed) = &self.child else {
             return Ok(None);
         };
-        #[cfg(feature = "experimental-linux-wm")]
+        #[cfg(any(
+            feature = "experimental-linux-wm",
+            feature = "experimental-linux-services"
+        ))]
         if let ProcessHandle::LinuxDirect(child, pidfd) = &managed.child {
             // Pinned at spawn. The direct child is the only authorized peer.
             if managed.reaped || child.id() != managed.peer_pid {

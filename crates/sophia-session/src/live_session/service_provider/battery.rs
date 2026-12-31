@@ -5,26 +5,8 @@ use std::path::{Path, PathBuf};
 
 use sophia_runtime::{ProtectionDomainSpec, ProtectionFilesystemManifest, ProtectionPath};
 
-pub(super) const SUPPLIES: &str = "/sys/class/power_supply";
-/// Far more than any laptop has.
-const MAX_SUPPLIES: usize = 16;
-const BATTERY: [&str; 14] = [
-    "type",
-    "scope",
-    "present",
-    "status",
-    "capacity",
-    "energy_now",
-    "energy_full",
-    "charge_now",
-    "charge_full",
-    "voltage_now",
-    "time_to_empty_now",
-    "time_to_empty_avg",
-    "time_to_full_now",
-    "time_to_full_avg",
-];
-const CHARGER: [&str; 3] = ["type", "scope", "online"];
+pub(super) use sophia_runtime::power_supply::SUPPLIES;
+use sophia_runtime::power_supply::{BATTERY, CHARGER, MAX_SUPPLIES};
 
 /// The files to bind, or none when the host has no battery of its own. Those of
 /// mice, headsets and other devices are left out.
@@ -77,6 +59,11 @@ pub(super) fn grant(
 ) -> Result<ProtectionDomainSpec, String> {
     let files = files(root).map_err(|error| error.to_string())?;
     if files.is_empty() {
+        #[cfg(feature = "experimental-linux-services")]
+        if domain.native_provider().is_some() {
+            // The native root always creates the empty supply directory.
+            return Ok(domain);
+        }
         return domain
             .read_only_filesystem(SUPPLIES, ProtectionFilesystemManifest::new())
             .map_err(|error| error.to_string());

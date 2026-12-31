@@ -31,6 +31,8 @@ pub(crate) const SERVICE_PROVIDER_AUDIENCE: u64 = 11;
 
 /// Keep the lease until the supervisor has dropped or reaped its child.
 pub(crate) struct Started {
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+    pub provider_stream: Option<sophia_runtime::ProviderStream>,
     pub supervisor: ProcessSupervisor,
     pub registration: Registration,
     pub factory: Box<dyn FileAuthenticationFactory>,
@@ -84,7 +86,9 @@ pub(crate) enum ApplicationStartup {
 pub(crate) struct Startup {
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     pub(crate) wm_stream: Option<sophia_runtime::WmStreamHandoff>,
-    /// For the `network` provider alone.
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+    provider_stream: Option<sophia_runtime::ProviderStream>,
+    /// For the named `network` provider alone.
     pub(crate) host_network: Option<sophia_runtime::HostNetwork>,
     #[cfg(all(
         feature = "experimental-panel-loan",
@@ -201,6 +205,8 @@ impl Startup {
             retain_sheet_authority: false,
             #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
             wm_stream: None,
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+            provider_stream: None,
             host_network: None,
             supervisor: Some(supervisor),
             spawning: None,
@@ -521,9 +527,29 @@ impl Startup {
                 if self.host_network.is_some() && self.has_other_companion() {
                     return Err("the host network socket cannot accompany another handoff".into());
                 }
+                #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+                let provider = self
+                    .supervisor
+                    .as_ref()
+                    .and_then(|supervisor| supervisor.launch_spec().protection_domain.as_ref())
+                    .and_then(|domain| domain.native_provider());
+                #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+                if provider.is_some() && (self.has_other_companion() || self.host_network.is_some())
+                {
+                    return Err("native provider cannot accompany another handoff".into());
+                }
                 let channel = launches
                     .take_channel(registration, now)
                     .map_err(|e| format!("role channel: {e:?}"))?;
+                #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+                let channel = if let Some(service) = provider {
+                    let (channel, stream) =
+                        channel.for_provider(service).map_err(|e| e.to_string())?;
+                    self.provider_stream = Some(stream);
+                    channel
+                } else {
+                    channel
+                };
                 let channel = match self.host_network.take() {
                     Some(socket) => socket.attach(channel).map_err(|error| error.to_string())?,
                     None => channel,
@@ -618,6 +644,8 @@ impl Startup {
                 let pull = self.finish_pull()?;
                 self.finished = true;
                 Ok(Some(Started {
+                    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+                    provider_stream: self.provider_stream.take(),
                     supervisor: self.supervisor.take().expect("started role"),
                     registration,
                     factory: Box::new(factory),

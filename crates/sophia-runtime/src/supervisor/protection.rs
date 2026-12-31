@@ -13,7 +13,13 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
-#[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
+#[cfg(all(
+    target_os = "linux",
+    any(
+        feature = "experimental-linux-wm",
+        feature = "experimental-linux-services"
+    )
+))]
 mod linux;
 #[cfg(all(
     target_os = "linux",
@@ -26,6 +32,8 @@ mod private_role;
 ))]
 use private_role::validate_private_wm;
 mod owned_filesystem;
+#[cfg(target_os = "linux")]
+pub mod power_supply;
 use owned_filesystem::OwnedProtectionFilesystem;
 pub use owned_filesystem::{ProtectionFilesystemEntry, ProtectionFilesystemManifest};
 
@@ -353,6 +361,8 @@ pub enum ProtectionBackendKind {
     Bubblewrap,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     LinuxWmProbe,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+    LinuxProvider(sophia_protocol::service_files::ServiceId),
     #[cfg(all(target_os = "macos", feature = "procage-headless"))]
     ProcageProvider(sophia_protocol::service_files::ServiceId),
     #[cfg(all(target_os = "macos", feature = "experimental-procage-wm"))]
@@ -450,6 +460,7 @@ pub(crate) fn spawn_protected_with_io(
             || key == LAUNCH_AUTH_FD_ENV
             || key == "SOPHIA_PIXEL_SOURCE_FD"
             || key == "PROBE_ROLE_FD"
+            || key == crate::supervisor::SERVICE_FD_ENV
             || key == SERVICE_HOST_FD_ENV
     }) {
         return Err(ProtectionDomainLaunchError::ReservedEnvironment);
@@ -461,6 +472,20 @@ pub(crate) fn spawn_protected_with_io(
         return Err(ProtectionDomainLaunchError::Spawn(
             "launch channel has multiple companions".into(),
         ));
+    }
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
+    if matches!(domain.backend, ProtectionBackendKind::LinuxProvider(_))
+        || channel
+            .as_ref()
+            .is_some_and(|channel| channel.provider.is_some())
+    {
+        return linux::provider(
+            process,
+            launch,
+            domain,
+            channel,
+            stderr.is_some() || pipes.is_some() || exec_gate.is_some(),
+        );
     }
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     if domain.backend == ProtectionBackendKind::LinuxWmProbe
@@ -538,6 +563,7 @@ pub(crate) fn spawn_protected_with_io(
                     channel.reservation,
                     domain,
                     sophia_linux_peer::SingleProcess::WindowManager,
+                    None,
                 );
             }
             configured = configured.env("PROBE_ROLE_FD", stream.as_raw_fd().to_string());

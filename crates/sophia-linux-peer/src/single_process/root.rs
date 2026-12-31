@@ -5,7 +5,7 @@ use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
@@ -17,6 +17,7 @@ struct Mount {
     inode: u64,
     target: CString,
     directory: bool,
+    data: bool,
 }
 
 impl Mount {
@@ -29,6 +30,9 @@ impl Mount {
             inode: metadata.ino(),
             target: CString::new(target.as_os_str().as_encoded_bytes())?,
             directory: metadata.is_dir(),
+            data: target.starts_with("proc")
+                || target.starts_with("sys")
+                || target == Path::new("pulse"),
         })
     }
 
@@ -100,12 +104,23 @@ impl Root {
                     root.dirs.insert(CString::new(dir)?);
                 }
                 for path in paths {
+                    let relative = path
+                        .strip_prefix("/sys/class/power_supply")
+                        .map_err(|_| io::ErrorKind::InvalidInput)?;
+                    if relative.components().count() != 2 {
+                        return Err(io::ErrorKind::InvalidInput.into());
+                    }
                     root.read_only(path)?;
                 }
             }
             SingleProcess::Volume(path) => {
-                let directory = File::open(path)?;
-                if !directory.metadata()?.is_dir() {
+                let directory = File::options()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+                    .open(path)?;
+                let mode = directory.metadata()?;
+                // SAFETY: scalar credential query in the parent.
+                if mode.uid() != unsafe { libc::geteuid() } || mode.mode() & 0o022 != 0 {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
                 root.mounts
@@ -134,7 +149,10 @@ impl Root {
             self.dirs
                 .insert(CString::new(dir.as_os_str().as_encoded_bytes())?);
         }
-        let file = File::open(path)?;
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)?;
         if !file.metadata()?.is_file() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -188,7 +206,7 @@ impl Root {
                     check(libc::mkdir(dir.as_ptr(), 0o700))?;
                 }
                 for (tree, mount) in trees.iter().zip(&self.mounts) {
-                    bind(*tree, &mount.target, mount.directory)?;
+                    bind(*tree, mount)?;
                 }
                 check(libc::chroot(c".".as_ptr()))?;
                 check(libc::chdir(c"/".as_ptr()))?;
@@ -227,12 +245,13 @@ fn write_map(path: &CStr, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn bind(tree: i32, name: &CStr, directory: bool) -> io::Result<()> {
-    let target = name.as_ptr();
+fn bind(tree: i32, mount: &Mount) -> io::Result<()> {
+    let target = mount.target.as_ptr();
+    let noexec = if mount.data { libc::MS_NOEXEC } else { 0 };
     // SAFETY: private, empty tmpfs, fixed relative destinations and a live
     // descriptor. Bind the file itself, never the parent directory.
     unsafe {
-        if directory {
+        if mount.directory {
             check(libc::mkdir(target, 0o700))?;
         } else {
             let fd = libc::open(target, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600);
@@ -254,7 +273,12 @@ fn bind(tree: i32, name: &CStr, directory: bool) -> io::Result<()> {
             null(),
             target,
             null(),
-            libc::MS_BIND | libc::MS_REMOUNT | libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV,
+            libc::MS_BIND
+                | libc::MS_REMOUNT
+                | libc::MS_RDONLY
+                | libc::MS_NOSUID
+                | libc::MS_NODEV
+                | noexec,
             null(),
         ))
     }

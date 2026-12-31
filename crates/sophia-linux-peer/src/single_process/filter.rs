@@ -151,8 +151,8 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
         instruction(LOAD, std::mem::offset_of!(seccomp_data, nr) as u32, 0, 0),
     ];
     // The loader needs openat and execve. Landlock limits the inodes.
-    // No socket creation, descriptor passing, fork, threads or signalling
-    // another process. The inherited streams need only ordinary byte I/O.
+    // The common profile allows byte I/O on inherited streams. Only the
+    // sound provider can create sockets, limited below to local streams.
     for call in [
         SYS_execve,
         SYS_close,
@@ -202,6 +202,18 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
     if !matches!(profile, SingleProcess::WindowManager) {
         extra.extend([SYS_getpeername, SYS_newfstatat, SYS_statx]);
         ioctls.push(FIONBIO as u32);
+        // The 9P client clears both timeouts before polling. The sound
+        // client sets them for requests. Refuse every other socket option.
+        code.extend([
+            instruction(EQUAL, SYS_setsockopt as u32, 0, 7),
+            instruction(LOAD, args + 8, 0, 0),
+            instruction(EQUAL, SOL_SOCKET as u32, 0, 3),
+            instruction(LOAD, args + 16, 0, 0),
+            instruction(EQUAL, SO_RCVTIMEO as u32, 2, 0),
+            instruction(EQUAL, SO_SNDTIMEO as u32, 1, 0),
+            instruction(BPF_RET | BPF_K, DENY, 0, 0),
+            instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+        ]);
     }
     match profile {
         SingleProcess::WindowManager | SingleProcess::System => {}
@@ -227,7 +239,7 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
                 instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
                 instruction(BPF_RET | BPF_K, DENY, 0, 0),
             ]);
-            extra.extend([SYS_connect, SYS_setsockopt]);
+            extra.push(SYS_connect);
         }
     }
     for call in extra {

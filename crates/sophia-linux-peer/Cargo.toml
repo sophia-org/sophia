@@ -7,7 +7,8 @@ rust-version.workspace = true
 authors.workspace = true
 
 [features]
-experimental-linux-wm = ["linux-raw-sys/landlock", "linux-raw-sys/ptrace"]
+experimental-linux-wm = ["experimental-linux-direct"]
+experimental-linux-direct = ["linux-raw-sys/landlock", "linux-raw-sys/ptrace"]
 # Kernel adapter for the private Runtime queue lifetime test.
 queue-test = []
 experimental-panel-exchange = ["dep:linux-raw-sys", "dep:rustix", "dep:sophia-ring-transport", "rustix/fs"]

@@ -60,6 +60,7 @@ pub(super) fn spawn(
     reservation: LaunchReservation,
     domain: &ProtectionDomainSpec,
     profile: sophia_linux_peer::SingleProcess,
+    network: Option<std::os::fd::OwnedFd>,
 ) -> Result<ProtectedProcess, Error> {
     let uid = rustix::process::geteuid().as_raw();
     if uid == 0 || uid != rustix::process::getuid().as_raw() {
@@ -90,7 +91,7 @@ pub(super) fn spawn(
             if wm {
                 "PROBE_ROLE_FD"
             } else {
-                "SOPHIA_SERVICE_9P_FD"
+                crate::supervisor::SERVICE_FD_ENV
             },
             role.as_raw_fd().to_string(),
         )
@@ -99,8 +100,26 @@ pub(super) fn spawn(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, launch.into(), Some(role.into()))
+    if matches!(profile, sophia_linux_peer::SingleProcess::Volume(_)) {
+        command.env("PULSE_SERVER", "unix:/pulse/native");
+    }
+    if let Some(network) = network {
+        command.env(super::SERVICE_HOST_FD_ENV, network.as_raw_fd().to_string());
+        sophia_linux_peer::inherit_network_provider_on_exec(
+            &mut command,
+            launch.into(),
+            role.into(),
+            network,
+        )
         .map_err(failed)?;
+    } else {
+        sophia_linux_peer::inherit_launch_fds_on_exec(
+            &mut command,
+            launch.into(),
+            Some(role.into()),
+        )
+        .map_err(failed)?;
+    }
     sophia_linux_peer::restrict_single_process_on_exec(
         &mut command,
         &executable,
@@ -129,3 +148,8 @@ pub(super) fn spawn(
         },
     })
 }
+
+#[cfg(feature = "experimental-linux-services")]
+mod provider;
+#[cfg(feature = "experimental-linux-services")]
+pub(super) use provider::provider;

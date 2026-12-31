@@ -1242,7 +1242,7 @@ kernel policy or WSL distribution changed.
 | Debian 13.8 | `6.12.122+deb13-amd64` | 2.41 | 6 | 0.12.0 |
 | Arch | `7.3.11-arch1-2` | 2.44 | 11 | 0.13.1 |
 
-The [direct launcher](../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs)
+The [direct launcher](../../../crates/sophia-runtime/src/supervisor/protection/linux.rs)
 resolved the interpreter under `/usr/lib` on Void and Arch, and under
 `/usr/lib/x86_64-linux-gnu` on Debian. The original Bubblewrap command
 hid Debian's interpreter symlink. It now uses `usr/lib64` when the
@@ -1333,7 +1333,7 @@ proves that a client exited voluntarily.
 
 2026-12-30. The native launcher rejected the installed WM because
 root owned it. Sophia `153c5e9f0` accepts the caller or root as the
-owner of the <a href="../../../crates/sophia-runtime/src/supervisor/protection/linux_wm.rs">WM image</a>.
+owner of the <a href="../../../crates/sophia-runtime/src/supervisor/protection/linux.rs">WM image</a>.
 The caller still runs unprivileged. The interpreter and libraries
 must belong to root. The file type, mode, capability and inode
 checks still apply. A regression test reproduced the refusal with
@@ -1537,7 +1537,7 @@ predate this correction.
 
 ### Current resumption
 
-The experimental switch affects the WM only. Other roles still use
+The `--wm-launch` switch affects the WM only. Other roles still use
 their existing launchers. The user and build must remain trusted.
 The [installed login checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#verify-an-installed-login)
 now include all three launchers through greetd on the x13. Both private

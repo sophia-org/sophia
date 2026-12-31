@@ -28,6 +28,9 @@ use crate::launch_authentication::{
 };
 
 mod battery;
+mod transport;
+pub(super) use transport::Launcher;
+use transport::Transport;
 mod volume;
 
 fn service_id(name: ServiceName) -> ServiceId {
@@ -62,11 +65,11 @@ pub(super) struct ServiceProviders {
 }
 
 impl ServiceProviders {
-    /// Each provider gets a namespace, and an endpoint directory beside `base`.
+    /// Each provider gets a namespace. Named endpoints also get a directory beside `base`.
     pub(super) fn prepare(
         selections: &[sophia_config::ServiceProviderConfig],
         base: &Path,
-        bubblewrap: &Path,
+        launcher: &Launcher,
         mut namespace: impl FnMut() -> Result<sophia_protocol::NamespaceId, &'static str>,
         endpoint: impl Fn() -> EndpointBudget,
     ) -> Result<Self, Box<dyn std::error::Error>> {
@@ -79,7 +82,7 @@ impl ServiceProviders {
                     selection,
                     host.clone(),
                     &base.with_extension(format!("service-{name}")),
-                    bubblewrap,
+                    launcher,
                     namespace()?,
                     endpoint(),
                 )
@@ -132,7 +135,7 @@ struct ServiceProvider {
     // Fields drop in order. Reap the child before closing its stream at
     // logout. A failed launch still revokes the connection at once in retire.
     state: State,
-    transport: ServiceFileTransport,
+    transport: Transport,
     spec: ProcessLaunchSpec,
     policy: LaunchPolicy,
     endpoint: EndpointBudget,
@@ -166,24 +169,11 @@ impl ServiceProvider {
         selection: &sophia_config::ServiceProviderConfig,
         service: HostServices,
         directory: &Path,
-        bubblewrap: &Path,
+        launcher: &Launcher,
         namespace: sophia_protocol::NamespaceId,
         endpoint: EndpointBudget,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let transport = ServiceFileTransport::bind(
-            directory,
-            rustix::process::geteuid().as_raw(),
-            ServiceAccess::Provider(service_id(selection.service)),
-            ServiceFileLimits::default(),
-            service.clone(),
-        )?;
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ServiceProvider])?
-            .bubblewrap_path(bubblewrap)
-            .path(ProtectionPath::read_only(directory))?;
-        let spec = ProcessLaunchSpec::new(&selection.executable)
-            .env(SOPHIA_SERVICE_9P_SOCKET_ENV, transport.socket_path())
-            .process_group()
-            .protection_domain(domain);
+        let (transport, spec) = launcher.prepare(selection, &service, directory)?;
         Ok(Self {
             name: selection.service,
             service,
@@ -214,22 +204,17 @@ impl ServiceProvider {
             State::Starting(mut startup) => match startup.poll(launches, wake, now) {
                 Ok(None) => State::Starting(startup),
                 Ok(Some(started)) => {
-                    let authorized =
-                        self.transport
-                            .authorize(&started.supervisor, started.factory, now);
-                    let child = Child {
-                        supervisor: started.supervisor,
-                        _lease: started.lease,
-                    };
+                    let registration = started.registration;
+                    let (child, authorized) = self.authorize(started, now);
                     match authorized {
                         Ok(()) => State::Running {
                             child,
-                            registration: started.registration,
+                            registration,
                             negotiated: false,
                         },
                         Err(error) => {
                             let reason = error.to_string();
-                            self.retire(child, started.registration, &reason, now, launches)
+                            self.retire(child, registration, &reason, now, launches)
                         }
                     }
                 }
@@ -310,7 +295,7 @@ impl ServiceProvider {
         // A fresh socket each time, so that no answer meant for an earlier launch waits
         // in it.
         let network = match self.name {
-            ServiceName::Network => match HostNetwork::open() {
+            ServiceName::Network if self.transport.named() => match HostNetwork::open() {
                 Ok(socket) => Some(socket),
                 Err(error) => {
                     return match self.failed(&error.to_string(), now) {
