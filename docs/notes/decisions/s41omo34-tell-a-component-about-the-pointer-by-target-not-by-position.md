@@ -2,7 +2,7 @@
 id: s41omo34
 date: 2026-12-30
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, input]
 ---
 # Tell a component about the pointer by target, not by position
@@ -44,7 +44,7 @@ under t492.
 
 ## Decision
 
-Proposed. Nothing here is accepted or built. The text below includes the
+Nothing here is built. The text below includes the
 corrections from a review on 2026-12-30 by the agent that built Lom's pull
 client, read against `7021d8126`.
 
@@ -124,7 +124,7 @@ is cancelled, when:
   released, the VT switches or input saturates;
 - the output or the device goes away.
 
-A surface that takes no input, such as the overlay proposed under t537, is
+A surface that takes no input, such as the overlay under t537, is
 treated as absent. Revocation of the endpoint clears the state and sends
 nothing, as the specification already says.
 
@@ -242,7 +242,7 @@ D. **The fallback.** If the measurement fails, amend the pull
 
 ## Acceptance and connections
 
-Not accepted. The reviewer agrees with choices A to D as recommended. The [plan](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+niltempus accepted this on 2026-12-30 with the choices as recommended. The basis is one model for the four component records of that day: what a component may learn or cover follows Sophia's accepted contracts, what the user sees follows the conventions that panel shells already follow, and sizes, counts and timeouts are defaults that may change without a successor record. He accepted the disclosure stated above: Hyprland gives every client the pointer's coordinates inside its own surface without a grant, and this gives less. Choices A, B and C are taken as recommended. Acceptance is conditional on the measurement in the open question, and choice D waits for it. No wire, SDK or code change precedes that result. The [plan](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
 owns the exit and [todo.md](../../../todo.md) the state of t535 and t040. The
 [investigation](../investigations/itav5tja-what-native-shell-components-lack-for-a-toolkit-drawn-desktop-shell.md)
 holds the evidence that led here. [Content shells](../../content-shell.md#input-and-dismissal)

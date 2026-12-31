@@ -2,7 +2,7 @@
 id: k3v8qd2m
 date: 2026-12-30
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, protocol]
 ---
 # Admit an input-transparent overlay and raise two component content limits
@@ -36,7 +36,7 @@ targets, shared by the panel and its popout. A `FrameCommit` record may be
 
 ## Decision
 
-Propose one new negotiated revision with three changes. The
+One new negotiated revision with three changes. The
 [allocation ledger](../../../protocol/sophia-shell-allocations.md) assigns its
 number, capability bit and role value when the work is accepted. Existing
 revisions keep their limits. They must, because the SDK's
@@ -186,8 +186,7 @@ Tests required before this is complete:
 
 ## Acceptance and connections
 
-Proposed on 2026-12-30 for niltempus to decide. No wire, SDK or code change
-precedes acceptance. The findings above come from reading the source. No test
+niltempus accepted this on 2026-12-30 with the choices as recommended. The basis is one model for the four component records of that day: what a component may learn or cover follows Sophia's accepted contracts, what the user sees follows the conventions that panel shells already follow, and sizes, counts and timeouts are defaults that may change without a successor record. He accepted the risk stated above of a picture over a real control: on Hyprland any program can open a click-through overlay of any size, and this one needs a grant and is bounded. The findings above come from reading the source. No test
 was run for this record.
 
 Current contracts: [content surfaces](../../content-shell.md),

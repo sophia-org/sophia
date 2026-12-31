@@ -2,12 +2,12 @@
 id: x755bnfr
 date: 2026-12-30
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, services, shell, configuration]
 ---
 # Serve a shared theme and component settings through the services role
 
-**Proposed. niltempus has not accepted it, and nothing here is built.**
+**Accepted on 2026-12-30. Nothing here is built.**
 
 ## Context
 
@@ -155,7 +155,7 @@ say why.
 
 ## Acceptance and connections
 
-Not accepted. After acceptance the order is the contract, layout and golden
+niltempus accepted this on 2026-12-30 with the choices as recommended. The basis is one model for the four component records of that day: what a component may learn or cover follows Sophia's accepted contracts, what the user sees follows the conventions that panel shells already follow, and sizes, counts and timeouts are defaults that may change without a successor record. That covers 64 KiB, switching one after another, no recipe readers for now, settings in the same revision and the raised services limit. After acceptance the order is the contract, layout and golden
 records, both SDKs, Session, and then a client. The investigation lists the
 tests. `settings` adds one: a component never receives another's file.
 
