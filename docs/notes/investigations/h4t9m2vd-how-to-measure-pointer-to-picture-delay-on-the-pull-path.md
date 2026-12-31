@@ -174,6 +174,8 @@ client lives on a branch of the client's repository.
 
    The two points fit the trial configuration at 1920x1080 and scale 1. For
    another width W they are `W-40,12` and `W-188,85`.
+   `MODE` picks the listed mode nearest to the given rate, within 0.5 Hz. The
+   report prints the exact rate that Session recorded.
 4. Try the chain with one short cell, about a minute:
 
    ```sh
@@ -203,7 +205,8 @@ client lives on a branch of the client's repository.
    Use `--surfaces popout` for the popout cells and `--surfaces bar,popout` for
    the cells where both change.
 
-Each session ends by itself. Switching away from the VT stops the clicks, and
+Each session ends by itself, and the runner stops at the first one that fails.
+Ctrl+Alt+Backspace ends a session early. Switching away from the VT stops the clicks, and
 the cell then reports missing clicks and is void. On its own VT the click
 script runs as:
 

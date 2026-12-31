@@ -23,6 +23,8 @@
 #                 on elogind or systemd: LIBSEAT_BACKEND=logind XDG_SEAT=seat0
 #                 XDG_VTNR=3 XDG_SESSION_ID=the id of the login on that VT
 set -eu
+# Sophia refuses configuration that others can write.
+umask 022
 fail() { echo "session.sh: $*" >&2; exit 1; }
 [ $# -ge 3 ] || fail 'usage: session.sh SETTINGS NEW-DIRECTORY CELL:CLICKS:QUIET-SECONDS ...'
 [ "$(id -u)" = 0 ] || fail 'root required for the control groups'
@@ -58,11 +60,14 @@ drop() {
         sleep 0.1
     done
     find "$base" -depth -type d -exec rmdir {} \;
+    [ ! -e "$base" ] || { echo "session.sh: $base could not be removed" >&2; return 1; }
 }
 clicker=
+ran=
 finish() {
     if [ -n "$clicker" ]; then kill "$clicker" 2>/dev/null || :; fi
-    drop
+    drop || :
+    echo "session.sh: finished cells:${ran:- none}"
 }
 trap finish EXIT
 trap 'exit 1' INT TERM HUP
@@ -131,6 +136,9 @@ for spec; do
     wait "$clicker" || :
     clicker=
     drop
+    # Give the VT back at once; the later cells would fail the same way.
+    [ "$result" = 0 ] || fail "session $cell failed; see the end of $log"
+    ran="$ran $cell"
     if [ -f "$log" ]; then
         python3 -B "$here/join.py" "$log" --surfaces "$surfaces" | tee "$dir/result" || :
     fi
