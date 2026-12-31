@@ -91,6 +91,7 @@ fn pointer(
             y: 90.0,
         }),
         stack,
+        None,
         false,
     )
 }
@@ -193,6 +194,23 @@ fn a_press_on_a_component_above_a_popout_dismisses_it_and_activates_nothing() {
         pointer(&mut state, &stack[1..], 250.0, false),
         Outcome::Consumed
     );
+}
+
+#[test]
+fn a_component_drawn_over_a_popout_is_outside_it() {
+    let mut bar = component(1, 0);
+    bar.popouts.push(sophia_engine::PresentedContentPopout {
+        allocation: bar.allocations[0].0,
+        parent: ContentAllocationId {
+            id: 9,
+            generation: 1,
+        },
+        surface_index: 1,
+    });
+    let stack = [bar, component(2, 50)];
+    let press = |x| pointer(&mut ContentCaptureState::default(), &stack, x, true);
+    assert_eq!(press(20.0), Outcome::Captured);
+    assert!(matches!(press(75.0), Outcome::OutsideDismiss(_)));
 }
 
 #[test]

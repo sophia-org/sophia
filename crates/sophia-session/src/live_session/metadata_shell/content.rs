@@ -160,6 +160,7 @@ pub(super) struct LiveContentSession {
     sheet_retirement: Option<Box<sheet::Retirement>>,
     requested: bool,
     input_requested: bool,
+    launcher_open: bool,
     panel_limit: Option<u16>,
     pub(super) component_reservation: Option<sophia_config::ShellComponentReservation>,
     facts_generation: u64,
@@ -192,6 +193,7 @@ impl LiveContentSession {
         Self {
             requested,
             input_requested,
+            launcher_open: false,
             panel_limit,
             #[cfg(all(
                 feature = "experimental-panel-loan",
@@ -469,13 +471,15 @@ impl LiveContentSession {
             target_has_atomic = "64"
         )))]
         let handled = false;
+        let popouts_closed = self.launcher_open || runtime.session_lock().is_some();
         while !handled && let Some((_, request)) = transport.next_content_allocation_request() {
             if request.operation == 3 {
                 transport.release_content_allocation(request.allocation_request_id)?;
                 continue;
             }
-            let covered_popout = request.role == 2 && runtime.session_lock().is_some();
-            if covered_popout || self.actions.dismissal_expired(request.prior, now) {
+            if request.role == 2 && popouts_closed
+                || self.actions.dismissal_expired(request.prior, now)
+            {
                 transport.reject_content_allocation(
                     request.allocation_request_id,
                     sophia_runtime::ContentAllocationError::AllocationLost,
@@ -494,10 +498,9 @@ impl LiveContentSession {
                 }
             }
         }
-        // Unlock restores the retained scene, so no popout may stay in it.
-        if runtime.session_lock().is_some()
-            && let Some(grant) = transport.content_grant()
-        {
+        // Unlock restores the retained scene, so no popout may stay in it. An
+        // open launcher ends one too, and it does not return afterwards.
+        if popouts_closed && let Some(grant) = transport.content_grant() {
             self.actions
                 .dismiss_covered(grant, &transport.content_allocation_snapshots(), now);
         }

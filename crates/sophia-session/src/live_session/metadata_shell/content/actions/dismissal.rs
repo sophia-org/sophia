@@ -82,7 +82,7 @@ impl ContentActionLedger {
         Ok(notification_sent.then_some(event_id))
     }
 
-    /// A lock cover ends every popout now, including one already waiting for
+    /// A lock cover or an open launcher ends every popout now, including one already waiting for
     /// its owner. The invalidated allocation is the owner's notification.
     pub(in crate::live_session::metadata_shell) fn dismiss_covered(
         &mut self,
@@ -135,6 +135,14 @@ impl ContentActionLedger {
 }
 
 impl super::super::LiveContentSession {
+    /// While a launcher is open this component may neither keep nor open a popout.
+    pub(in crate::live_session::metadata_shell) fn close_popouts_while(
+        &mut self,
+        launcher_open: bool,
+    ) {
+        self.launcher_open = launcher_open;
+    }
+
     pub(in crate::live_session::metadata_shell) fn issue_presented_dismissal(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,

@@ -310,6 +310,7 @@ fn retired_left_launcher_cannot_activate_on_the_surviving_scaled_panel() {
             },
             Some(Point { x, y: 0.25 }),
             bindings,
+            None,
             false,
         )
     };

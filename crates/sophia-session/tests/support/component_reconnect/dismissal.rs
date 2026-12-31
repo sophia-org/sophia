@@ -145,6 +145,7 @@ fn button(
         },
         Some(point),
         &h.backend.runtime().input_projections()[0].content,
+        None,
         false,
     )
 }
@@ -435,6 +436,36 @@ fn an_opening_launcher_ends_an_open_popout_without_waiting_for_its_owner() {
         "the popout is still allocated: {left:?}"
     );
     expect_lost(&mut h, key, &mut peer, &child);
+    let binding = h.backend.runtime().input_projections()[0]
+        .content
+        .iter()
+        .find(|binding| binding.grant == key.grant)
+        .expect("the bar stays on screen")
+        .clone();
+    assert!(binding.popouts.is_empty());
+    let request = ContentAllocationRequest {
+        allocation_request_id: 3,
+        role: 2,
+        parent: child.parent,
+        parent_presentation_epoch: binding.presentation_epoch,
+        anchor_parent_rect: child.acknowledged_anchor,
+        desired_width: 1,
+        ..wire::panel_request(key.grant, OUTPUT, 1)
+    };
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(t, &mut peer, ShellContentRecord::AllocationRequest(request))
+        })
+        .unwrap();
+    h.service();
+    h.owner
+        .with_service(key, |_, t| {
+            let ShellContentRecord::AllocationResult(refused) = wire::read(t, &mut peer).1 else {
+                panic!("a refusal")
+            };
+            assert_eq!((refused.allocation_request_id, refused.status), (3, 2));
+        })
+        .unwrap();
     assert_eq!(
         h.owner.phase(key).unwrap(),
         ComponentConnectionPhase::Connected
