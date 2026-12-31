@@ -82,8 +82,12 @@ impl ShellPackage {
             add(&mut root, &path, &file, true)?;
             root.readable.push(file);
         }
-        let root = root.inputs(&profile)?;
+        let mut root = root.inputs(&profile)?;
         let rules = filter::filesystem(program, &loader, &[], &root.readable)?;
+        // The program and interpreter receive execute permission separately,
+        // but must stay pinned as long as the libraries and fonts.
+        root.readable.push(program.try_clone()?);
+        root.readable.push(loader);
         install(command, profile, root, rules, dirs.into_iter().collect())
     }
 }

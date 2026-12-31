@@ -73,8 +73,13 @@ pub fn restrict_single_process_on_exec(
     }
     #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
     {
-        let root = root::Root::new(program, loader, libraries, &profile)?;
+        let mut root = root::Root::new(program, loader, libraries, &profile)?;
         let rules = filter::filesystem(program, loader, libraries, &root.readable)?;
+        // Command may outlive every caller-owned image. Keep the original
+        // inodes pinned through the child's detached mount checks.
+        for file in [program, loader].into_iter().chain(libraries) {
+            root.readable.push(file.try_clone()?);
+        }
         install(command, profile, root, rules, Vec::new())
     }
 }

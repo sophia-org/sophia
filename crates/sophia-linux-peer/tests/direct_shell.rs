@@ -16,7 +16,7 @@ use std::{
     os::{
         fd::{AsFd, AsRawFd, OwnedFd},
         unix::{
-            fs::OpenOptionsExt,
+            fs::{MetadataExt, OpenOptionsExt},
             net::{UnixListener, UnixStream},
         },
     },
@@ -92,6 +92,22 @@ fn run(substitute: Option<&str>, panel: bool) {
         .env("PANEL", if panel { "1" } else { "0" });
     inherit_launch_fds_on_exec(&mut command, child.into(), Some(writer)).unwrap();
     restrict_single_process_on_exec(&mut command, &image, &loader, &libraries, profile).unwrap();
+    // Drop the preparer's handles before spawn. The deferred child hook
+    // must own a live descriptor for each mount source independently.
+    let images: Vec<_> = [image, loader]
+        .into_iter()
+        .chain(libraries)
+        .map(|file| {
+            let meta = file.metadata().unwrap();
+            (meta.dev(), meta.ino())
+        })
+        .collect();
+    let held: Vec<_> = fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|entry| fs::metadata(entry.ok()?.path()).ok())
+        .map(|meta| (meta.dev(), meta.ino()))
+        .collect();
+    assert!(images.iter().all(|id| held.contains(id)));
     if let Some(name) = substitute {
         let path = dir.join(name);
         fs::remove_file(&path).unwrap();
