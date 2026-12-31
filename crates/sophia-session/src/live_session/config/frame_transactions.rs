@@ -25,6 +25,37 @@ pub(super) fn parse(args: &[String], native: bool) -> Result<bool, Box<dyn std::
     Ok(true)
 }
 
+/// Serve the bar draft shell revision 20. The bar must offer exactly that.
+pub(super) fn parse_shell_r20(
+    args: &[String],
+    native: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let built = cfg!(all(
+        feature = "native-session",
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ));
+    parse_option(
+        args,
+        "--experimental-shell-r20",
+        "--native-scanout and a build with native-session and experimental-target-pointer",
+        native && built,
+    )
+}
+
+pub(super) fn validate_shell_r20(
+    selected: &[sophia_config::ShellComponentConfig],
+) -> Result<(), Box<dyn std::error::Error>> {
+    if !selected
+        .iter()
+        .any(|entry| entry.role == sophia_config::ShellComponentRole::Bar)
+    {
+        return Err("--experimental-shell-r20 requires an independent bar".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn eligible_bar(entry: &sophia_config::ShellComponentConfig) -> bool {
     entry.role == sophia_config::ShellComponentRole::Bar
         && match entry.gpu {
