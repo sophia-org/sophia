@@ -28,7 +28,7 @@ SDK checkouts on the reading machine were older, so newer commits on the SDK
 remotes were not read. The client is Lom at `11d0125`, whose base `b8e22f1` is
 the commit pinned for release `niltempus-9151749b60886c305c21`.
 
-## What ships by default
+## Defaults at the first reading on 2026-12-30
 
 **C SDK.** The default target builds `libsophia-9p.a` and
 `libsophia-desktop.a`. `install` copies them, their pkg-config files and the
@@ -228,9 +228,26 @@ With Rust 1.96.1 the shell client library passed offline `cargo check` with
 default features and with defaults disabled on ARM64 macOS, ARM64 Linux,
 x86-64 Linux and x86-64 FreeBSD. Only x86-64 Linux ran the panel guests.
 
+### Import and public build on 2026-12-31
+
+Sophia `2e1aee010` imported the two trees above. The full Linux check on
+`fd5439cc6` exited 0 on Bean. Its 1,019 Rust test summaries reported
+12,202 passes, 390 ignored and no failures. The log digest was
+`b0714ea40863ae568f92e54537b8c948854be2983032a7219e9ea8bd6599c437`.
+The existing portal deprecation and ring manifest warning remained.
+The service reader-loss test passed despite a child panic at
+`service_peer.rs:112`. Bean had no graphics device.
+
+After publication, the Mini rebuilt the separate Rust client for Linux
+x86-64 from the [public repository](https://github.com/sophia-org/sophia-desktop-sdk-rs/commit/0db8f731a67a31720add9b101a2de3da60771a50).
+The manifest and lock changed only the Git address. Cargo resolved all
+ten Sophia crates to the same commit and produced an ELF with SHA-256
+`59e9304319dd7bea89c3521b9cc46f714086e6d3728a7b5e31c3bd9d360db43e`.
+That build checked public resolution and linking. The guest evidence
+above belongs to the earlier build from a local Git address.
+
 ### Limits
 
-These guests did not run the Nix package or a physical desktop. Neither
-showed cancellation of the first bar offer or a commit refused exactly at
-stream expiry. The separate Rust build used the local Git
-repository. No run here tests fetching a released revision from a public host. The one-output limit still applies.
+The guests did not run the Nix package or a physical desktop. Neither
+showed cancellation of the first bar offer or a commit refused exactly
+at stream expiry. The one-output limit still applies.

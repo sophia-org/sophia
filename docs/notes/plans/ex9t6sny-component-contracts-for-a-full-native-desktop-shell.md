@@ -63,11 +63,16 @@ This plan allocates no revision, capability bit or record number.
 repositories. Depends on t461. Assigned on 2026-12-31 to the agent that
 published the SDKs for t539.
 
-The current pixel path is private in name. Lom already uses it from the public
-Rust SDK as a source dependency. The C adapters are built only by special
-targets with socket-pair controls. On the Session side the path is a
-non-default Cargo feature and runs on Linux x86-64 only. The Nix default
-package enables the pull feature; the popout is in a separate package.
+On 2026-12-31 Sophia imported the two SDKs in `2e1aee010`. The installed
+C library and the Rust SDK with its default features support the revision
+19 bar and popout profile on Linux x86-64. Both independent clients passed
+the [guest comparison](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#independent-bar-clients-on-2026-12-31).
+The [developer guide](../../building-on-sophia.md#a-bar-with-an-optional-popout)
+lists the exact masks and the Session build each requires.
+
+The package change below remains open. The guests used a cross-built
+Session with `native-pixel-popout`. Neither Cargo's defaults nor the
+default Nix package changed in the SDK import.
 
 A read on 2026-12-30 found that the pull bar presents on exactly one output.
 The profile record names one output, the runtime joins one panel, and the
