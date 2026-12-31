@@ -40,7 +40,8 @@ case	policy-during-replacement	a v2 policy invoke under the same condition	as ve
 case	both-opened	a connection opens commands and then v2/commands	the second open is refused
 case	api-both	a connection reads api and v2/api and then opens v2/commands	accepted; the version is fixed at the third open
 case	delegated-root	an operator connection looks for v2	absent
-case	root-listing	a listing of the host root on a v2 host	the version 1 entries and one more, v2
+case	root-listing	a listing of the host root on a v2 host	the version 1 entries in their order, then v2
+case	root-listing-without-v2	a listing of the host root on a host that does not serve version 2	exactly the version 1 entries; the admin oracle's five-entry check passes unchanged
 case	without-wm	invoke of a component row while the WM is being replaced	served as usual
 case	deadline-after-claim	the command deadline passes after the claim, while another popout is being withdrawn	indeterminate
 case	revoked	the component's grant was revoked, list unchanged	unavailable revoked

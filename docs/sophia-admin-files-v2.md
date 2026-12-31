@@ -16,8 +16,14 @@ Version 2 is a directory `v2` beside the version 1 files in the host root. It
 holds its own `api`, `info`, `commands`, `status` and `ctl`. The version 1
 files do not move and do not change: the `api` line, the catalog, its
 generation, its count of at most 259 rows and its 39,432 bytes stay as they
-are, and they never list a component command. A listing of the root shows one
-new entry, `v2`. That is the only thing a version 1 client can notice.
+are, and they never list a component command. A host lists `v2` in its root
+only when it serves version 2, after the existing entries, as it lists the
+optional files only when they are present. That entry is the only thing a
+version 1 client can notice, and a client that checks the listing exactly
+will fail on it. One such check exists: the admin oracle
+(`tools/9p-oracle/cmd/admin-oracle/main.go`) requires exactly five entries.
+It keeps its run against a host without version 2 and gains a second run
+against one with it.
 
 The delegated command root has no `v2`. Its only new owner would be denied
 there, and an operator would see component names that it can never use.
