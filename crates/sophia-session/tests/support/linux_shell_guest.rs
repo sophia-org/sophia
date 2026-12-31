@@ -128,11 +128,27 @@ fn direct_launcher_logs_out_then_a_fault_kills_its_replacement() {
 #[test]
 #[ignore = "requires two supplied, packaged pull producers in the disposable shell guest"]
 fn packaged_pull_pair_shares_session_but_has_separate_leaves() {
+    run_pair(false);
+}
+
+#[test]
+#[ignore = "requires a packaged pair and a panel with a clock and system reader in the guest"]
+fn panel_reads_services_and_presents_beside_the_launcher() {
+    run_pair(true);
+}
+
+fn run_pair(with_reader: bool) {
+    let services = HostServices::new(false);
     let root = Scratch::new();
     let mut auth = factotum::Fixture::new();
     let mut owner = ShellComponentProcesses::new().unwrap();
     let bar = ShellComponentConfig {
         id: "panel".into(),
+        services: if with_reader {
+            vec![ServiceName::System]
+        } else {
+            vec![]
+        },
         role: ShellComponentRole::Bar,
         executable: "/usr/bin/bar-test".into(),
         config: Some("/etc/panel.kdl".into()),
@@ -169,6 +185,20 @@ fn packaged_pull_pair_shares_session_but_has_separate_leaves() {
                 auth.coordinator.endpoint(),
             )
             .unwrap();
+        if !selection.services.is_empty() {
+            owner
+                .grant_services(
+                    slot,
+                    ServiceGrant {
+                        host: services.clone(),
+                        services: vec![ServiceId::System],
+                        actions: vec![],
+                    },
+                    &root.0.join("reader"),
+                    auth.coordinator.endpoint(),
+                )
+                .unwrap();
+        }
         plans.push((slot, plan(selection)));
     }
     let groups = Path::new("/cg/lab");
@@ -217,8 +247,17 @@ fn packaged_pull_pair_shares_session_but_has_separate_leaves() {
         peers.push(pid);
         keys.push(key);
     }
-    let deadline = Instant::now() + Duration::from_millis(250);
-    while Instant::now() < deadline {
+    let start = Instant::now();
+    let mut facts = false;
+    let mut digests = Vec::new();
+    let mut presented = None;
+    loop {
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "bar stalled after {} frames with {} readers",
+            digests.len(),
+            services.state().system.readers()
+        );
         auth.tick();
         let visit = owner.visit_authenticated(
             65536,
@@ -233,6 +272,24 @@ fn packaged_pull_pair_shares_session_but_has_separate_leaves() {
         );
         let failures = owner.turn_connected();
         assert!(failures.iter().all(Option::is_none), "{failures:?}");
+        if with_reader {
+            let now = owner.connections().content_clock_msec();
+            let drew = owner
+                .with_connection(keys[0], |wire| {
+                    super::super::native_bar_guest::drive(wire, now, &mut facts, &mut digests)
+                })
+                .unwrap();
+            if drew && digests.len() >= 2 && services.state().system.readers() == 1 {
+                presented.get_or_insert_with(Instant::now);
+            }
+            if presented.is_some_and(|time| time.elapsed() >= Duration::from_millis(25)) {
+                assert_eq!(services.state().system.readers(), 1);
+                eprintln!("active system-readers=1 frames={}", digests.len());
+                break;
+            }
+        } else if start.elapsed() >= Duration::from_millis(250) {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(1));
     }
     for ((key, pid), leaf) in keys.iter().zip(&peers).zip(["p1", "p2"]) {
@@ -278,6 +335,7 @@ fn packaged_pull_pair_shares_session_but_has_separate_leaves() {
         }
         std::thread::sleep(Duration::from_millis(1));
     }
+    assert_eq!(services.state().system.readers(), 0);
     for leaf in ["p1", "p2"] {
         assert_eq!(
             fs::read_to_string(groups.join(leaf).join("pids.current"))

@@ -82,10 +82,27 @@ static void empty(const char *path)
     CHECK(f && fgets(line, sizeof line, f) && !strcmp(line, "populated 0\n") && fclose(f) == 0);
 }
 
+#define MENU_TEST "live_session::metadata_shell::content::native_service::native_launcher_guest::"
+#define SHELL_TEST "shell_component_processes::authentication::tests::linux_shell_request::guest::"
+#if defined(SOPHIA_DIRECT_PAIRED_MENU_TEST)
+#define GUEST_TEST MENU_TEST "paired::menu_input_while_the_panel_is_drawing"
+#elif defined(SOPHIA_DIRECT_BAR_TEST)
+#define GUEST_TEST SHELL_TEST "panel_reads_services_and_presents_beside_the_launcher"
+#elif defined(SOPHIA_DIRECT_MENU_TEST)
+#define GUEST_TEST MENU_TEST "direct_pull_menu_opens_draws_and_exits"
+#elif defined(SOPHIA_DIRECT_SHELL_PAIR_TEST)
+#define GUEST_TEST SHELL_TEST "packaged_pull_pair_shares_session_but_has_separate_leaves"
+#elif defined(SOPHIA_DIRECT_SHELL_TEST)
+#define GUEST_TEST SHELL_TEST "direct_launcher_logs_out_then_a_fault_kills_its_replacement"
+#else
+#define GUEST_TEST MENU_TEST "guest_bemenu_opens_draws_and_exits"
+#define WRAPPED_GUEST
+#endif
+
 int main(int argc, char **argv)
 {
     if (getpid() != 1) return 2;
-#if defined(SOPHIA_DIRECT_SHELL_TEST) || defined(SOPHIA_DIRECT_SHELL_PAIR_TEST) || defined(SOPHIA_DIRECT_MENU_TEST)
+#ifndef WRAPPED_GUEST
     (void)argc;
     (void)argv;
 #else
@@ -134,27 +151,8 @@ int main(int argc, char **argv)
         CHECK(freopen("/dev/null", "r", stdin) != NULL);
         dprintf(1, "launcher guest=%s uid=%d lock=%lu\n", host.release, getuid(),
                 (unsigned long)lock.rlim_cur);
-#if defined(SOPHIA_DIRECT_MENU_TEST)
-        execl("/owner", "/owner", "--exact",
-              "live_session::metadata_shell::content::native_service::native_launcher_guest::"
-              "direct_pull_menu_opens_draws_and_exits",
+        execl("/owner", "/owner", "--exact", GUEST_TEST,
               "--ignored", "--nocapture", "--test-threads=1", NULL);
-#elif defined(SOPHIA_DIRECT_SHELL_PAIR_TEST)
-        execl("/owner", "/owner", "--exact",
-              "shell_component_processes::authentication::tests::linux_shell_request::guest::"
-              "packaged_pull_pair_shares_session_but_has_separate_leaves",
-              "--ignored", "--nocapture", "--test-threads=1", NULL);
-#elif defined(SOPHIA_DIRECT_SHELL_TEST)
-        execl("/owner", "/owner", "--exact",
-              "shell_component_processes::authentication::tests::linux_shell_request::guest::"
-              "direct_launcher_logs_out_then_a_fault_kills_its_replacement",
-              "--ignored", "--nocapture", "--test-threads=1", NULL);
-#else
-        execl("/owner", "/owner", "--exact",
-              "live_session::metadata_shell::content::native_service::native_launcher_guest::"
-              "guest_bemenu_opens_draws_and_exits",
-              "--ignored", "--nocapture", "--test-threads=1", NULL);
-#endif
         CHECK(0);
     }
     /* Reap orphans as well. An unreaped one would keep its leaf occupied. */
