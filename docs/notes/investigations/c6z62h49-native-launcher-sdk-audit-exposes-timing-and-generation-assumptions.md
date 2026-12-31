@@ -190,3 +190,14 @@ cargo test --locked --offline -p sophia-session --lib --features native-session 
   reconnect_tests::picker reconnect_tests::coordination launcher_input_routing \
   session_lock_route_tests session_question_route_tests
 ```
+
+### Linux integration check
+
+On 2026-12-31 the offline `cargo xtask check` on Bean passed at
+`e1c76ea2e941df8cc5ca9544b5d9a702888f7f61`, tree
+`0f160de96f25fd60f38baa7102230c2e8d8ae536`. The 1,028 test groups
+reported 12,251 passes, zero failures and 419 ignored tests. The merge
+kept the executable sources of the two final guest runs. The gate had no
+physical scanout device. The Mini holds the log at
+`~/.local/state/sophia/t548-p5/gate-e1c76ea2e/gate.log`, SHA-256
+`0bc4303131fdd0b58a1f7efb14ef95fdd443287f8d2713b392bd69f0ec487229`.
