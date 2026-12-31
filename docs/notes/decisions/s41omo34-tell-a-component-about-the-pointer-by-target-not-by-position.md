@@ -276,7 +276,10 @@ decision left open. None changes a numbered point above.
 
 - **Hover has one source.** A client's hover state is the last hover record
   it received. A press, its end, steps and an action never change it. Point 4
-  holds as written: Session makes hover current before each of them.
+  holds as written. Session makes hover current before a press, before
+  steps, before an activation that follows no press, and before the end of
+  a press released inside its target. The end of a press released outside or
+  cancelled, a dismissal and a cancel need none.
 - **Acknowledgement is bounded.** Hover, drag and steps records each carry a
   sequence of their own, and one ack covers every earlier record of its kind.
   Late and repeated acks do nothing. At most five hover records are
