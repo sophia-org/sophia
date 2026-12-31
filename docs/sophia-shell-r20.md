@@ -116,8 +116,11 @@ is zero unless `CONTENT_OVERLAY` was selected. A client refuses an object that
 breaks either rule or one of these:
 
 - each permission is 0 or 1;
-- `drag_axis_steps` and `drag_max_rate_millihz` are both nonzero when
-  `drag_granted` is 1 and both zero otherwise;
+- `drag_granted` is 1 only when `press_granted` is 1;
+- `drag_axis_steps` and `drag_max_rate_millihz` are both zero when
+  `drag_granted` is 0. Otherwise the first is from 16 to 4096, and the second
+  is from 1000 to 240000 and a multiple of 1000, so that 60000 means 60
+  values a second;
 - the three remaining overlay fields are zero when `max_overlays` is 0. When it
   is 1, `max_overlay_extent_px` is 1 to 1024, `max_overlay_bytes` is 1 to
   1048576 and `overlay_lifetime_ms` is 1000 to 10000.
@@ -138,3 +141,185 @@ continues while that target stays unchanged. This is the rule in
 point 9 says that hover ends, and a press or drag is cancelled, when a popout
 opens, "for everything outside it". For hover that includes the owner's own
 bar. For a press or drag it means other components only.
+
+## Pointer records
+
+This section applies only when `TARGET_POINTER` was selected. It carries out
+[s41omo34](notes/decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md).
+Every record names a presented target. None carries a coordinate, a motion
+history, a device or a seat. The allocation owner assigned the record
+kinds in the layout.
+
+### What a target asks for
+
+The reserved word at offset 44 of a target row becomes `pointer_flags`.
+
+| Flag | Permission in Limits | The target receives |
+| --- | --- | --- |
+| `HOVER` | `hover_granted` | `PointerHover` |
+| `PRESS` | `press_granted` | `PointerPress`, `PointerPressEnd`, and `Action` of kind 4 for the secondary button |
+| `STEPS_VERTICAL`, `STEPS_HORIZONTAL` | `press_granted` | `PointerSteps` |
+| `DRAG_X`, `DRAG_Y` | `drag_granted`, and `PRESS` on the same row | `PointerDrag` |
+
+A flag whose permission is denied makes the commit malformed. Session does
+not ignore it. A row sets step flags or drag flags, not both.
+
+A row with a drag flag is a drag target. It receives a press, values and one
+end, and no `Action` of any kind, including kind 4 for the secondary button.
+Its `action_id` stays nonzero and unused. Every other
+target still receives `Action` of kind 1 on a primary release inside it, as at
+revision 19. A component without `press_granted` receives exactly what it
+receives today.
+
+### Order
+
+All of these records and `Action` take their `event_id` from one counter, so a
+client can order them. A `PointerPress`, a `PointerSteps` and an `Action` each
+name their target, and each also says that the pointer is on it. A client that
+receives one takes that target as hovered, if the target has `HOVER`, and
+ignores any `PointerHover` with a lower `event_id`. Session drops a hover
+value for the same target that was still waiting. No hover record has to be
+sent first, so a press never waits for an acknowledgement.
+
+### Acknowledgement
+
+`PointerHover`, `PointerDrag` and `PointerSteps` are acknowledged with
+`PointerAck`. Each kind is counted apart.
+
+- **Ordinary records.** At most one of a kind is unacknowledged. A newer value
+  replaces the one waiting in Session.
+- **Ends, from standing room.** One hover end, which is state none with a
+  reason from 2 to 8, and one final drag value may be sent while an ordinary
+  record of that kind is still unacknowledged. Session keeps that room free
+  at all times, outside `max_pending_actions`.
+- **After an end.** While a hover end is unacknowledged Session sends no
+  `PointerHover` at all. A later end changes nothing for the client, which
+  already holds none, so it is not sent. Never more than two hover records
+  are outstanding, and the last one sent is none. A client that stops
+  acknowledging is therefore left holding no target, and never a stale one.
+- **What an ack covers.** A `PointerAck` names one `event_id` and
+  acknowledges that record and every earlier one of the same kind. An id at
+  or below one already acknowledged is accepted and changes nothing, so a
+  late or a repeated ack does no harm. An id that Session never sent as one
+  of these kinds is fatal.
+- **Nothing waits for an ack.** A lock, a withdrawal and a revocation
+  proceed whether or not the client has acknowledged anything.
+
+### Hover
+
+`PointerHover` gives the current state: over one target, or over none. It is
+not a stream. A sweep across many targets may deliver only the last.
+
+- A repaint that keeps a target's id, generation and bounds sends nothing. A
+  client matches by target id and generation, not by candidate generation.
+- While a press is held, hover names the pressed target or none. The client
+  can then drop a pressed look when the pointer is dragged off.
+- Hover follows the presented picture. When a surface appears, moves or
+  leaves under a still pointer, Session works the state out again and sends
+  it without motion.
+- A surface that takes no input, such as an overlay, is treated as absent.
+
+### Press
+
+`PointerPress` says that the primary button went down on a target with
+`PRESS`. Exactly one `PointerPressEnd` follows it, with the same `press_id`
+and one outcome: released inside the target, released outside it, or
+cancelled with a reason.
+
+Neither record is acknowledged, and neither takes a place in the action
+ledger. A button can be held for longer than `action_ack_timeout_ms`. When
+the release is inside a target that is not a drag target, one `Action` of
+kind 1 follows the end, and its deadline starts then.
+
+Session admits a press only when it has room for the press, its end, the
+`Action` and that action's possible `Cancel`. A press on a drag target also
+needs every earlier `PointerDrag` to be acknowledged. Otherwise Session
+consumes the press and sends none of them.
+
+A release of the secondary button inside a target with `PRESS` that is not a
+drag target sends one `Action` of kind 4, with no press record. It is acknowledged with `ActionAck`
+as kind 1 is. Only one button is tracked at a
+time.
+
+### Drag
+
+During a press on a drag target, `PointerDrag` gives the pointer's place along
+each declared axis. A value runs from 0 to `drag_axis_steps`, clamped at both
+ends, and an undeclared axis is 0. Session sends no more than
+`drag_max_rate_millihz / 1000` values in a second.
+
+The last value of a press has `final` set. It comes from standing room and is
+outside the rate, so it is sent at once, before the `PointerPressEnd`, even
+when a value was sent a moment earlier or is still unacknowledged.
+
+The target is the track. A press continues across a repaint while the grant,
+output, output transform, interaction generation, allocation and its
+rectangles, scale generation, and the target's id, generation, action and
+bounds all match, and while the target is in every presented frame. The
+picture inside the target may change freely. A target missing from one frame
+ends the press as cancelled.
+
+### Steps
+
+`PointerSteps` gives whole wheel steps over a target with a step flag: a
+vertical and a horizontal count, each from -16 to 16, not both zero. It
+carries no raw delta. Movement while one is unacknowledged stays in a count
+bounded at 16 for each axis. While a popout is open, steps
+outside it go nowhere.
+
+The existing `WheelSteps` record keeps its meaning for bar indicators at
+revisions 10 and 14, with `IndicatorStep`, which ties a step to a WM action. This
+record has no such reply.
+
+### Ends
+
+Hover goes to none, and a held press ends as cancelled, when:
+
+| Reason | Cause |
+| --- | --- |
+| 1 | the pointer left the target (hover only; a press ends by its release) |
+| 2 | the target or its surface was replaced, moved or withdrawn |
+| 3 | a popout or the launcher was presented, or a popout's dismissal was issued, as set out below |
+| 4 | the launcher took focus |
+| 5 | an application or a WM gesture took the pointer |
+| 6 | the output policy or topology changed, the WM policy restarted, the seat was released, the VT switched or input saturated |
+| 7 | the output or the device went away |
+| 8 | the session locked |
+
+Session keeps standing room for one hover end, one `PointerPressEnd` and one
+final `PointerDrag`, outside `max_pending_actions`, so that these ends can
+always be sent.
+
+A transient is judged when it is presented, not at the next pointer event.
+A presented popout ends hover on everything outside it, in every component,
+and cancels a press held in another component. A press held on an unchanged
+target of the popout's own component continues, as
+[the transient rule](notes/decisions/p7n4xw9c-let-one-component-at-a-time-hold-interactive-transients.md)
+says, and hover for that component then names the pressed target or none. A
+presented launcher ends hover and cancels a held press in every other
+component. A dismissal ends hover inside the popout at once, without waiting
+for its owner. A press that closes another component's transient is consumed: the
+target under it receives no press. After the button is released and the
+closed surface has left the presented picture, Session works hover out again,
+and it may then name that target.
+
+Under a lock the grant stays live. Session sends the ends before the cover,
+from the standing room. It sends no pointer record while locked. After unlock
+it sends the current hover as a new state. Unlock restores the last presented
+picture, so a hovered or pressed look drawn before the lock shows until the
+client's first commit after unlock.
+
+Revoking the endpoint clears all of this state and sends nothing.
+
+### What a component can learn
+
+A component with `hover_granted` can learn where the pointer is inside its
+own surface, by moving its targets between commits. A drag target that covers
+a surface gives a position for the length of a press, at the precision and
+rate that Limits states. The component learns nothing outside its surface,
+nothing where another surface covers it, and nothing while locked.
+
+### Not in this revision
+
+Local coordinates, modifier keys, a press record for any button but the
+primary, touch, a second seat and a cursor shape chosen by the component.
