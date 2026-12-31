@@ -734,6 +734,7 @@ fn validate_setting(
         .contains(&name),
         DesktopAuthority::Shortcut => crate::shortcut_candidate::SETTINGS.contains(&name),
         DesktopAuthority::Session => [
+            "wallpaper",
             "exclude-gpu",
             "application",
             "terminal",
@@ -838,6 +839,7 @@ fn setting_key(authority: DesktopAuthority, node: &KdlNode) -> Result<String, De
             "named",
             "shell-component",
             "service-provider",
+            "wallpaper",
             "exclude-gpu",
         ]
         .contains(&node.name().value())

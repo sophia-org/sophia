@@ -798,7 +798,7 @@ fn bounded_u64(
     Ok(value)
 }
 
-fn parse_rgb(value: &str) -> Result<Rgb8, ConfigParseError> {
+pub(crate) fn parse_rgb(value: &str) -> Result<Rgb8, ConfigParseError> {
     let Some(hex) = value.strip_prefix('#') else {
         return schema_error("chrome color must use #RRGGBB");
     };
