@@ -55,7 +55,11 @@ a plain Cargo build, on without the popout for the packaged desktop.
 in a guest (`tools/probes/t461/linux/pull/shell.sh`). A bar with a popout
 exists only against a socket pair (`src/tests/panel_pair_test.c`) and against
 golden records (`tests/support/panel_pair.rs`). No independent C or Rust
-client presents a bar and a popout against a live Session. The `sophia-agent`
+client built from the installed SDK libraries presents a bar and a popout
+against a live Session. Lom does: the
+[host checks](nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
+record its calendar popout at the crunch login and in guest boots of the
+assembled desktop. The `sophia-agent`
 launcher takes a WM, a layout and an application, and has no option that
 starts a shell component (`tools/disposable_agent.py`, checked against its
 `--help`). Its build is pinned at `ede5d5085`, from before the pull path was
@@ -140,9 +144,12 @@ or against any exit. It says only what to expect before a trial.
 
 ## Who needs the second output
 
-No trial on two monitors should run until these are settled. Evidence from the
-earlier pixel path, or from any other transport, does not count as acceptance
-of the pull desktop.
+The gap is specific: t101 and t081 ask for a native panel on every output,
+and a bar on the pull path cannot present one. No trial of that acceptance on
+two monitors should run until it is settled, and evidence from the earlier
+pixel path, or from any other transport, does not count for it. Lock checks
+and access diagnostics on two outputs have requirements of their own, given
+last in this list, and are not held back by this gap.
 
 - **t101 and t081.** Their exits ask for two outputs on the installed release
   and for native panel presentation on every output
@@ -169,6 +176,7 @@ of the pull desktop.
 
 - Anything newer than the vendored SDK import.
 - Whether the C pair code builds inside the default archive.
-- Whether any live run has shown a popout.
+- Whether an independent client built from the installed SDK libraries has
+  shown a popout in a live run. Lom's popout is recorded, as above.
 - What a user sees when the pull bar refuses two outputs, beyond the expected
   behavior read above.
