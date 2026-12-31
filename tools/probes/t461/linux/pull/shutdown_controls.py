@@ -1,7 +1,7 @@
 """No guest execution. Check exact shell exit records independently of workload."""
 from contextlib import redirect_stdout
 from io import StringIO
-from desktop_check import shutdown, require
+from desktop_check import guest_health, shutdown, require
 
 stop = "sophia_live_session_lifecycle schema=1 status=stopping_frontend"
 bar = "sophia_shell_component schema=1 status=process_exited slot=0 connection_epoch=1 exit=success"
@@ -41,3 +41,22 @@ reject("orphan", "teardown orphan=123 status=0\n" + good)
 reject("no proof", good.replace(proof, ""))
 reject("extra exit", good + bar.replace("slot=0", "slot=2") + "\n")
 reject("duplicate stop", stop + "\n" + good)
+
+
+delay = ("libinput error: event1  - QEMU Virtio Keyboard: client bug: "
+         "event processing lagging behind by 39ms, your system is too slow")
+report = StringIO()
+with redirect_stdout(report):
+    guest_health(good + delay + "\n")
+require(report.getvalue() == "input latency observation " + delay + "\n", "lost delay")
+for fault in ["Kernel panic", "init failed", "panicked", "BUG:", "Oops:", "out of memory"]:
+    for log in [delay + "\n" + fault, fault + "\n" + delay, delay + " " + fault,
+                fault + " " + delay, delay.replace("39ms", fault)]:
+        with redirect_stdout(StringIO()):
+            try:
+                guest_health(log)
+            except ValueError as error:
+                require(str(error) == "guest fault", "unexpected refusal")
+            else:
+                raise AssertionError(log)
+print("Recorded keyboard delay and rejected all 30 adjacent or interleaved faults")

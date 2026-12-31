@@ -245,9 +245,22 @@ def verify(folder, mode):
     verify_log(folder, mode, (folder/"console").read_text(errors="replace"))
 
 
+def guest_health(log):
+    # libinput calls a slow keyboard dispatch a "client bug". Record the
+    # delay and still reject any other fault, even on the same line.
+    fault = re.compile("Kernel panic|init failed|panicked|BUG:|Oops:|out of memory", re.I)
+    delayed = re.compile(
+        r"libinput error: event[0-9]+  - QEMU Virtio Keyboard: client bug: "
+        r"event processing lagging behind by [0-9]+ms, your system is too slow"
+    )
+    for line in log.splitlines():
+        if fault.search(line):
+            require(delayed.fullmatch(line), "guest fault")
+            print("input latency observation", line)
+
+
 def verify_log(folder, mode, log):
-    require(not re.search("Kernel panic|init failed|panicked|BUG:|Oops:|out of memory", log, re.I),
-            "guest fault")
+    guest_health(log)
     active, stop = shutdown(log)
     rows = samples(log)
     target = "session" if mode == "focus" else mode.removeprefix("boot-")
