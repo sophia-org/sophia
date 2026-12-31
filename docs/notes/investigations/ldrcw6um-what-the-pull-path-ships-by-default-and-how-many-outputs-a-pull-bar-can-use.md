@@ -96,6 +96,48 @@ allocation per output with its reservation" among what the bar must do
 (`docs/sophia-shell-files.md:1333`). No note records the loss on the pull
 path.
 
+## A second output with a pull bar, as read
+
+Read on 2026-12-30 at Sophia `4ee5691ad` and Lom `11d0125`. No monitor was
+attached and nothing was run, so every statement here is what the code is
+expected to do.
+
+**At startup with two outputs.** Session publishes facts for both outputs.
+The client refuses and exits (Lom `src/service.rs:382-387`). Session records
+`sophia_shell_component schema=1 status=start_failed` with the slot and a
+cause, and goes on (`crates/sophia-session/src/live_session/component_service.rs:266-290`).
+Failures and the next retry time are kept for each component slot
+(`live_session/metadata_shell/component_session.rs:105-119`), and the retries
+are spaced out with a `start_backoff` record. So the bar is expected to be
+absent and retried at widening intervals for as long as two outputs are
+active. The launcher's slot is not charged.
+
+**While a pull bar is running.** A change of topology is a rebuild. The owner
+loop pauses shell presentation first
+(`live_session/owner_loop/topology_phase.rs:222-234`), which stops every
+component and not the bar alone
+(`component_session.rs`, `set_presentation_available` and `stop_all`). After
+the new topology settles, the components start again. The launcher is
+expected to return. The bar then meets the startup case above. If a changed
+set of facts ever reaches a running client without a rebuild, the client ends
+with "content output facts changed; restart required" (Lom
+`src/service/observations.rs:112-115`) and is started again by the same
+policy.
+
+**Containment.** The loss is expected to stay with the bar's slot once the
+rebuild has settled. Two limits on that statement:
+
+- The rebuild interrupts every component, so the launcher is stopped and
+  started once at the moment the monitor appears.
+- The pause runs under the owner loop's error return
+  (`live_session/owner_loop.rs:904-905`). A stop or a revocation that fails
+  there ends the loop. Whether either can fail in this case was not read.
+
+Not read: what the work area does while the bar is absent, whether the retry
+interval has a ceiling, whether the bar returns by itself when the second
+monitor leaves, and what Session shows the user. None of this is evidence for
+or against any exit. It says only what to expect before a trial.
+
 ## Who needs the second output
 
 No trial on two monitors should run until these are settled. Evidence from the
@@ -105,14 +147,14 @@ of the pull desktop.
 - **t101 and t081.** Their exits ask for two outputs on the installed release
   and for native panel presentation on every output
   ([plan](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)).
-  The installed release cannot do that for the bar. Their owner must either
-  wait for a pull path with a panel on each output, or have niltempus change
-  the exit. Lom's t006 and t008 are the peer tasks.
+  The installed release cannot do that for the bar. The role that coordinates their release and proof
+  must either wait for a pull path with a panel on each output, or have
+  niltempus change the exit. Lom's t006 and t008 are the peer tasks.
 - **t492.** The old ring may go only when no supported client or installed
   desktop still needs it
   ([plan](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t492)).
-  A desktop with two monitors still needs it for the bar. Its owner must name
-  the per-output panel as a condition, or record that it is dropped.
+  A desktop with two monitors still needs it for the bar. The same coordinating role must name the per-output panel as a
+  condition, or record that it is dropped.
 - **t537, stage 2.** "More than one target for a component, and a source sized
   to its targets" is the nearest existing scope. A panel on each output is not
   in its accepted stage 1 and has not been added to stage 2. Adding it is a
@@ -128,4 +170,5 @@ of the pull desktop.
 - Anything newer than the vendored SDK import.
 - Whether the C pair code builds inside the default archive.
 - Whether any live run has shown a popout.
-- What a user sees when the pull bar refuses two outputs.
+- What a user sees when the pull bar refuses two outputs, beyond the expected
+  behavior read above.
