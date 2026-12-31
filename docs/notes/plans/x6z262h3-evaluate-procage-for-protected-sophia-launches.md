@@ -54,7 +54,9 @@ separate from the physical desktop and the platform application adapter.
    enforceable stock launch options separately. Keep the desktop profile
    in its own repository.
 2. **FreeBSD.** Test a descriptor-based Capsicum launch in the disposable
-   VM on Crunch. Keep the physical installation detached.
+   VM on Crunch. Keep the physical installation detached during that
+   trial. Native development on Crunch follows the [Linux 0.1 handoff
+   to the x13](queue-01-critical-path.md#handoff-to-freebsd-development).
 3. **Linux.** Follow the [Bubblewrap retirement plan](#retire-bubblewrap-on-linux)
    alongside the ports. Verify recovery and rollback on the installed system.
 4. **macOS.** Defer AppKit until after the two native ports. Run Sophia
