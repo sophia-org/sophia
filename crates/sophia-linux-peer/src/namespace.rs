@@ -112,18 +112,20 @@ impl Namespace {
 }
 
 /// Re-execute a trusted test driver as namespace init. The driver still
-/// has to construct its filesystem and drop its last namespace capability
-/// before running any workload. Never use this for desktop roles.
+/// has to construct its filesystem and drop its last namespace capabilities
+/// before running any workload: SYS_ADMIN, and SETFCAP when it is UID 0. Never use this for desktop roles.
 pub fn isolate(command: &mut Command) -> io::Result<()> {
     if command.get_program() != std::env::current_exe()?.as_os_str() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     prepare(command);
+    // SAFETY: a scalar credential query. The namespace keeps this uid.
+    let root = unsafe { libc::getuid() } == 0;
     // SAFETY: post-fork calls only use stack buffers and raw Linux APIs.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
             loopback()?;
-            policy::mount_capability()
+            policy::mount_capability(root)
         });
     }
     Ok(())
