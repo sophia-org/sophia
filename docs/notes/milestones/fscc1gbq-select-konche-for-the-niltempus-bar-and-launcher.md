@@ -32,8 +32,9 @@ The [first native login on Crunch](../investigations/uen9g46f-which-linux-depend
 used a Konche bar with a Bemenu launcher. The [launcher trial](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#typing-during-launcher-startup)
 compared two launchers. Neither qualifies the new pair.
 
-The [launcher SDK and integration](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550),
-[package checks](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
+The [selected desktop](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#konche-in-both-roles-on-niltempus-master)
+at Niltempus `931b0d4cb` passed the launcher integration checks in
+disposable guests. The [package checks](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
 and [installed workflows](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081)
 remain open in the [release queue](../../../todo.md). Retain the per-output,
 recovery, latency and soak requirements. Rerun affected login checks on the

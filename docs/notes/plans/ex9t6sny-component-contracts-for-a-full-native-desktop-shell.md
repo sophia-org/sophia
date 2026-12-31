@@ -132,6 +132,13 @@ selection. Keep both alternatives out of the default closure. Retain
 [package verification](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
 and the installed checks as separate exits.
 
+**Result, 2026-12-31.** Niltempus master `931b0d4cb` selects Konche
+for both roles. The [package and guest results](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#konche-in-both-roles-on-niltempus-master)
+cover the two public SDK consumers, independent role restarts, launcher
+input and closure checks. A configured program that cannot start still
+holds typing for the opening deadline. The operator's login, multiple
+monitors and rollback remain separate release checks.
+
 ### t535
 
 **Pointer input on a component's own surface.** Owner: Engine input and Session

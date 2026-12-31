@@ -270,7 +270,7 @@ The SHA-256 of `SHA256SUMS` is
 `f04debc74b16aed193d28aec515d2be0c685dd986d902c9430153a3b9612ad64`.
 
 The [desktop exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550)
-still requires the selected Niltempus package with the matched Sophia
+required the selected Niltempus package with the matched Sophia
 and SDK revisions. The guest comparison cannot establish an installed login.
 
 ### A desktop that drew but failed at logout
@@ -336,3 +336,76 @@ with zero nonzero exports. Requesting `--direct-overlay-proof` on the
 latter still failed for lack of a lit sample. These substitutions test
 the two fixes separately. The final packaged login still needs its own
 check.
+
+### Konche in both roles on Niltempus master
+
+On 2026-12-31 Niltempus advanced from `dbe11cacc` to signed
+`931b0d4cb97f7d3a14e5844357ae9a7a7340ddf2`. Release
+`niltempus-b629c4c2a77c0b78cbf5` pins Sophia `164a19669`, Konche
+`985dd2fe1`, Quickshell `397b0c089`, the focus client `3c7a5ab4e` and
+the public C and Rust SDKs `eb74b371e` and `141d86edf`. The desktop
+executable has SHA-256
+`18b67db310f4f2995f774bd72e170efb71a421baf47ee40e8e0a68a9531323e8`.
+
+The package matched all 95 installed checksums and all nine reviewed
+client digests. The registered hashes and sizes matched all 292 paths
+in Konche's closure. The desktop closure contained 322 paths, with no
+Lom, Bemenu or Bubblewrap. The bar and launcher use the same Quickshell
+build in separate processes with separate grants. The profile kept the
+previous grants. Niltempus rejected stale clients in paths, symlinks,
+profile selections and closure entries. Both projects remain available
+separately. The repository check still found `HAGIA_POLICY_CHECKPOINT`
+in `tools/puredarwin/session.py` at both the parent and the new tip.
+
+Nine disposable guests ran the package on a 1280 × 800 virtual display
+with injected input. Three desktop drives passed. In the launcher,
+typing `gam` left Gamma Terminal as the only match and `gamzz` left
+no matches. Enter and a click each launched the selection. Escape and
+closing a started application returned typing to the previous window.
+
+| Guest profile | Observation |
+| --- | --- |
+| Both Konche roles | 35 checks passed. Killing the launcher open or closed renewed its connection and grant. Killing the bar kept the launcher usable. Both processes survived lock and unlock. |
+| No launcher selected | Six checks passed. One immediate refusal and no lost letter. |
+| No bar selected | Six checks passed. |
+| No service grants on the bar | Seven checks passed. |
+| Programs swapped between roles | Four checks passed. Session refused the swap. |
+| Launcher selected but executable absent | Four checks passed. The immediate typing check failed. The selected role had 5.27 seconds to restart and letters during that interval were lost. |
+
+The last result reproduces the bounded wait for a configured role.
+Two additional typing guests used the earlier guest base with this
+package's Sophia and, for the Konche run, its launcher. Konche and
+the Bemenu control each passed 39 checks. All eleven guests returned
+status zero, drained the login group and powered down. The 184 files
+on Crunch are in
+`~/.local/state/sophia/development-evidence/t550-package-931b0d4cb`.
+The SHA-256 of `SHA256SUMS` is
+`fe2b27fd96578f5e95eeed953ee4a7b0915dac4a375670d3672c82a003a88d29`.
+
+### Retrying a cancelled bar frame
+
+A wake for an unrelated event could restart a full second of waiting.
+Quickshell `397b0c089` limits the next wait to the remaining retry
+interval. A due retry gets one immediate turn. A locked guest with a
+clock change at the minute boundary supplied enough cancellations to
+measure this. The drive and the 1.1 second limit were fixed in advance.
+
+| Konche | Cancelled frames | Retries before unlock | Delays | Over the limit |
+| --- | ---: | ---: | ---: | ---: |
+| `f9cb2eb` | 15 | 14 | 1.141–1.312 s | 14 |
+| `985dd2f` | 18 | 17 | 0.993–1.008 s | 0 |
+
+Untimed rows inherit the preceding timestamp and can be off by 80 ms.
+The first correct picture after unlocking took 1.233 s and 0.808 s
+respectively, one observation each. The earlier six-lock drives saw
+three old retries and one new retry. A further old run saw no
+cancellations. The two minute-boundary runs replaced five planned
+drives. All five completed guests are retained alongside the logout
+and launcher controls in
+`~/.local/state/sophia/development-evidence/t550-logout-launcher-retry-20261231`
+on Crunch. The SHA-256 of `SHA256SUMS` is
+`92f76616b4c75306f42ea34c553c185c1ebd936903015c08bbd6f3535ae3c382`.
+
+These results cover the [launcher integration](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550).
+The [installed login](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
+still needs the operator's keyboard, monitors, GPU and rollback check.

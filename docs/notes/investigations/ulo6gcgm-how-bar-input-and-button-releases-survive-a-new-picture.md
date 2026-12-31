@@ -106,10 +106,11 @@ correct picture for each unlock case, in milliseconds.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | C, idle | 2.80 | 3.28 | 3.08 | 1008.7 | 1004.8 | 886.8 |
 | Rust, idle | 2.93 | 3.36 | 2.87 | 1007.2 | 1177.5 | 1223.0 |
-| Rust, eight busy loops | 5.42 | 6.45 | 5.00 | 1014.9 | 1193.6 | 824.5 |
+| C, eight busy loops | 4.54 | 6.01 | 4.34 | 1018.17 | 1203.44 | 1137.87 |
+| Rust, eight busy loops | 5.42 | 6.45 | 5.00 | 1014.95 | 1193.55 | 824.50 |
 
-Three refreshes took 40 ms. The guest motion figures and the loaded
-run are for comparison only. Every idle unlock had to fit within one
+Three refreshes took 40 ms. The guest motion figures and both loaded
+runs are for comparison only. Every idle unlock had to fit within one
 second plus six refreshes (1080 ms). Rust missed that mark with the
 pointer resting on the bar and away from it. C met it in the full
 idle run. An earlier short C run took 1128.2 ms after motion. The
@@ -126,8 +127,34 @@ the driver required two lock messages in a fixed order.
 
 Crunch holds the original consoles under
 `~/dev/tmp-p6-m2p-published-2/kit/out/published-1231-1651-*/`.
-The [t535 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
-still needs recovery within the mark and measurements on real hardware.
+The C repeat under load used the corrected ordering check. Its record
+is `load-1231-1738-c`. Both loaded clients exceeded 1080 ms at rest.
+C also exceeded it away from the bar.
+
+### Waiting only until the retry deadline
+
+Private measurement clients on the same Sophia revision limited their
+sleep to the remaining retry interval. They also made one early attempt
+on a new bar hover. That second change was specific to the measurement
+clients. The ordinary SDK examples do not combine the popout and hover
+targets in this way.
+
+| Idle client and binary prefix | Bar hover | Popout hover | Drag | Moved onto bar | Resting on bar | Away from bar |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C `85dd64286`, `fa82f5ef` | 2.82 | 3.21 | 2.89 | 7.42 | 11.81 | 948.53 |
+| Rust `817856c58`, `df0977ca` | 2.98 | 3.32 | 2.93 | 7.18 | 13.08 | 986.95 |
+
+All times are milliseconds. Each counted run linked 600 motions and 15
+unlocks to pictures. Both sets passed the three image checks and drained
+on exit. The deliberately late client missed the same four marks in
+each set. The corrected reader gave the same figures on Crunch and on
+copies verified by checksum. Only the last column isolates the change
+to the sleep interval. Neither modified client was run under load.
+Crunch retains these runs under `~/dev/tmp-p6-m2p-held/kit/out/`.
+
+The [Konche retry comparison](c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#retrying-a-cancelled-bar-frame)
+checks the selected desktop separately. The [t535 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+still needs measurements on the release clients and physical hardware.
 
 ## Connections
 
