@@ -412,12 +412,11 @@ impl NativeEvidenceSnapshot {
         self.cleanup_pending |= next.cleanup_pending;
     }
 
-    /// With `windows` in the session, some picture must have had light in it.
-    /// The desktop without any is black.
-    pub fn clean(&self, windows: bool) -> bool {
+    /// The bounded pixel samples can all precede the first visible frame.
+    /// They say nothing about whether the owner drained its submissions.
+    pub fn clean(&self) -> bool {
         self.submissions > 0
             && self.retirements > 0
-            && (self.nonzero_exports > 0 || !windows)
             && self.submit_failures == 0
             && self.retire_failures == 0
             && self.callback_rejected == 0
@@ -426,6 +425,58 @@ impl NativeEvidenceSnapshot {
             && self.page_flip_phase_rejections == 0
             && !self.in_flight
             && !self.cleanup_pending
+    }
+}
+
+/// A proof needs light somewhere in the session. Only a steady topology
+/// also needs it on one of the heads still present at completion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum NativePixelProof {
+    NotRequired,
+    Session,
+    SessionAndCurrentHeads,
+}
+
+impl super::PersistentXtermSessionConfig {
+    pub(super) fn native_pixel_proof(&self, windows: bool, replaced: bool) -> NativePixelProof {
+        // Some proofs run in normal desktop mode without a startup watchdog.
+        // A runtime limit alone does not request one. M4 requires terminal-exec,
+        // which already selects the non-normal startup proof path.
+        let requested = self.startup_proof_requested()
+            || self.firefox_proof_requested()
+            || self.shell_proof_restart_after_visible.is_some()
+            || self.wm_public_fault_after.is_some()
+            || self.wm_public_restart_after_action.is_some()
+            || self.output_proof_readback
+            || self.output_proof_peer_loss_after_apply
+            || self.direct_cursor_proof
+            || self.direct_overlay_proof;
+        if !windows || !requested {
+            NativePixelProof::NotRequired
+        } else if replaced {
+            NativePixelProof::Session
+        } else {
+            NativePixelProof::SessionAndCurrentHeads
+        }
+    }
+}
+
+impl NativePixelProof {
+    pub(super) fn check_session(self, totals: &NativeEvidenceSnapshot) -> Result<(), &'static str> {
+        if self != Self::NotRequired && totals.nonzero_exports == 0 {
+            return Err("native session pixel proof missing: no nonzero exports");
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_heads(
+        self,
+        exports: impl IntoIterator<Item = usize>,
+    ) -> Result<(), &'static str> {
+        if self == Self::SessionAndCurrentHeads && !super::native_session_exported_pixels(exports) {
+            return Err("no native output exported nonzero pixels");
+        }
+        Ok(())
     }
 }
 

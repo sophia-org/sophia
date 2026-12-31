@@ -644,7 +644,7 @@
         return Err("persistent Present resources did not retire exactly once".into());
     }
     if native_evidence.enabled()
-        && (!native_totals.clean(runtime_max_surfaces > 0) || native_in_flight || native_cleanup_pending
+        && (!native_totals.clean() || native_in_flight || native_cleanup_pending
             || native_evidence.unsettled_owners != 0 || native_evidence.settlement_failures != 0)
     {
         return Err(format!(
@@ -653,6 +653,13 @@
             native_totals.page_flip_phase_rejections,
             native_evidence.unsettled_owners,
         ).into());
+    }
+    let pixel_proof = config.native_pixel_proof(
+        runtime_max_surfaces > 0,
+        physical_output_topology_replaced,
+    );
+    if native_evidence.enabled() {
+        pixel_proof.check_session(&native_totals)?;
     }
     if let Some(native_scanout) = native_scanout.as_ref() {
         crate::session_println!(
@@ -719,12 +726,8 @@
                 "one or more native outputs did not present and retire independently".into(),
             );
         }
-        if runtime_max_surfaces > 0 && !native_session_exported_pixels(
-            native_scanout.heads.iter().map(|head| head.nonzero_exports),
-        ) && !physical_output_topology_replaced
-        {
-            return Err("no native output exported nonzero pixels".into());
-        }
+        pixel_proof.check_heads(native_scanout.heads.iter().map(|head| head.nonzero_exports))?;
+
         crate::session_println!(
             "sophia_live_native_completion schema=1 status=verified profile={} publication_generation={} initial_generation={} heads={}",
             if physical_output_topology_replaced {

@@ -28,7 +28,7 @@ fn replacements_preserve_disjoint_history_and_immediate_exit() {
     session.close(&successful(2, 0), "completion");
     let totals = session.snapshot(None);
     assert_eq!((totals.submissions, totals.retirements), (602, 594));
-    assert!(totals.clean(true));
+    assert!(totals.clean());
     assert_eq!(session.epoch, 7);
 }
 
@@ -49,26 +49,130 @@ fn previous_failures_and_unsettled_ownership_cannot_be_repaired_by_replacement()
     session.open("seat_resume");
     session.close(&successful(200, 199), "completion");
     let totals = session.snapshot(None);
-    assert!(!totals.clean(true) && !totals.clean(false));
+    assert!(!totals.clean());
     assert_eq!(totals.submit_failures, 1);
     assert_eq!(totals.callback_rejected, 2);
     assert_eq!(session.unsettled_owners, 1);
     assert!(totals.in_flight && totals.cleanup_pending);
 }
 
-#[test]
-fn only_a_session_without_windows_may_stay_black() {
-    let black = NativeEvidenceSnapshot {
+// Guest 162542. All three bounded readbacks saw black during the fade.
+// The 145 export attempts below count exports, not framebuffer reads.
+fn dark_start() -> NativeEvidenceSnapshot {
+    NativeEvidenceSnapshot {
+        submissions: 143,
+        retirements: 142,
+        callback_accepted: 142,
+        mixed_exports: 145,
+        export_attempts: 145,
         nonzero_exports: 0,
-        ..successful(5, 5)
-    };
-    assert!(black.clean(false));
-    assert!(!black.clean(true));
-    let never_shown = NativeEvidenceSnapshot {
-        retirements: 0,
-        ..black
-    };
-    assert!(!never_shown.clean(false));
+        ..Default::default()
+    }
+}
+
+fn desktop() -> super::super::PersistentXtermSessionConfig {
+    super::super::PersistentXtermSessionConfig::from_args(&[
+        "--no-config".into(),
+        "--no-input".into(),
+        "--session-mode=normal".into(),
+        "--session-app=terminal=/usr/bin/xterm".into(),
+        "--session-start=terminal".into(),
+        "--max-runtime-ms=30000".into(),
+    ])
+    .unwrap()
+}
+
+#[test]
+fn a_clean_desktop_can_log_out_after_three_black_samples() {
+    let totals = dark_start();
+    assert!(super::super::independent_native_output_presented(
+        totals.submissions,
+        totals.retirements,
+        totals.callback_accepted,
+        true,
+    ));
+    assert!(totals.clean());
+    let mut config = desktop();
+    assert!(!config.startup_proof_requested());
+    let ordinary = config.native_pixel_proof(true, false);
+    assert_eq!(ordinary.check_session(&totals), Ok(()));
+    assert_eq!(ordinary.check_heads([totals.nonzero_exports]), Ok(()));
+    assert_eq!(totals.nonzero_exports, 0);
+
+    config.startup_ready_timeout = Some(Duration::from_secs(2));
+    assert!(config.startup_proof_requested());
+    let proof = config.native_pixel_proof(true, false);
+    assert!(proof.check_session(&totals).is_err());
+    assert!(proof.check_heads([totals.nonzero_exports]).is_err());
+    assert_eq!(
+        config.native_pixel_proof(false, false),
+        NativePixelProof::NotRequired
+    );
+}
+
+#[test]
+fn a_missing_retirement_or_cleanup_debt_fails_regardless_of_pixel_proof() {
+    for mut totals in [dark_start(), successful(143, 142)] {
+        assert!(totals.clean());
+        totals.cleanup_pending = true;
+        assert!(!totals.clean());
+        totals.cleanup_pending = false;
+        totals.retirements = 0;
+        assert!(!totals.clean());
+    }
+}
+
+#[test]
+fn a_replaced_head_does_not_erase_the_session_proof_requirement() {
+    let mut config = desktop();
+    config.direct_overlay_proof = true;
+    let lit = successful(143, 142);
+    for replaced in [false, true] {
+        let proof = config.native_pixel_proof(true, replaced);
+        assert!(proof.check_session(&dark_start()).is_err());
+        assert!(proof.check_session(&lit).is_ok());
+        assert!(proof.check_heads([0, 1]).is_ok());
+        assert_eq!(proof.check_heads([0, 0]).is_ok(), replaced);
+    }
+}
+
+#[test]
+fn normal_mode_proof_controls_still_require_a_lit_sample() {
+    use super::super::{PublicPolicyFaultPoint, WmActionId};
+
+    let plain = desktop();
+    macro_rules! requires_light {
+        ($field:ident, $value:expr) => {{
+            let mut config = plain.clone();
+            config.$field = $value;
+            assert!(!config.startup_proof_requested());
+            assert_eq!(
+                config.native_pixel_proof(true, false),
+                NativePixelProof::SessionAndCurrentHeads,
+                stringify!($field)
+            );
+        }};
+    }
+    requires_light!(direct_cursor_proof, true);
+    requires_light!(direct_overlay_proof, true);
+    requires_light!(output_proof_readback, true);
+    requires_light!(output_proof_peer_loss_after_apply, true);
+    requires_light!(
+        wm_public_fault_after,
+        Some(PublicPolicyFaultPoint::Prepared)
+    );
+    requires_light!(
+        wm_public_restart_after_action,
+        Some(WmActionId::from_raw(1))
+    );
+    requires_light!(shell_proof_restart_after_visible, Some(1));
+    requires_light!(firefox_m8_proof, true);
+    requires_light!(firefox_m10_proof, true);
+    requires_light!(firefox_m10_rendering_proof, true);
+    requires_light!(firefox_m10_dialog_proof, true);
+    requires_light!(firefox_m10_primary_proof, true);
+    requires_light!(firefox_m10_selection_proof, true);
+    requires_light!(firefox_m10_lifecycle_proof, true);
 }
 
 #[test]
