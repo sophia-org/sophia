@@ -81,10 +81,6 @@ fn start(plan: &Plan) -> Result<u8, String> {
 /// namespace locks the mounts made so far.
 fn map_root() -> std::io::Result<()> {
     let (uid, gid) = (rustix::process::getuid(), rustix::process::getgid());
-    if uid.is_root() {
-        // Mapping uid 0 again needs CAP_SETFCAP, which isolation did not keep.
-        return Err(std::io::Error::other("the caller already is uid 0"));
-    }
     nix::sched::unshare(
         nix::sched::CloneFlags::CLONE_NEWUSER | nix::sched::CloneFlags::CLONE_NEWNS,
     )?;

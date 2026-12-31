@@ -58,17 +58,23 @@ pub(super) fn restrict(filter: &[sock_filter]) -> io::Result<()> {
     }
 }
 
-/// Only the test driver's own init needs to mount after exec. Do not let
-/// UID 0 recover other capabilities across the helper exec.
-pub(super) fn mount_capability() -> io::Result<()> {
+/// Only the test driver's own init needs to mount after exec. One that already
+/// is UID 0 also needs SETFCAP to map it again. Do not let UID 0 recover other
+/// capabilities across the helper exec.
+pub(super) fn mount_capability(root: bool) -> io::Result<()> {
     const SYS_ADMIN: u32 = 21;
-    let bit = 1u32 << SYS_ADMIN;
+    const SETFCAP: u32 = 31;
+    let bits = 1u32 << SYS_ADMIN | u32::from(root) << SETFCAP;
     let header = [0x2008_0522_u32, 0];
-    let sets = [bit, bit, bit, 0u32, 0, 0];
+    let sets = [bits, bits, bits, 0u32, 0, 0];
     // SAFETY: fixed Linux capability v3 header and two 32-bit sets.
     unsafe {
         check(prctl(PR_SET_SECUREBITS, 3, 0, 0, 0))?;
         check(syscall(SYS_capset, header.as_ptr(), sets.as_ptr()) as i32)?;
-        check(prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_RAISE, SYS_ADMIN, 0, 0))
+        check(prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_RAISE, SYS_ADMIN, 0, 0))?;
+        if root {
+            check(prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_RAISE, SETFCAP, 0, 0))?;
+        }
+        Ok(())
     }
 }

@@ -186,6 +186,25 @@ mod kernel {
                 &format!("{uid}\n{uid}\n"),
             );
         }
+        // Each level can start another one that maps uid 0 again.
+        let inner = format!("/xtask namespace {SYSTEM} --map-root --chdir / --");
+        let innermost = format!("{inner} grep CapEff /proc/self/status");
+        let script = format!("{inner} id -u; {innermost} | tr -s '\\t' ' '");
+        says(
+            &shell(&format!("{outer} --map-root"), &script),
+            "0\nCapEff: 0000000080000000\n",
+        );
+        // Without --map-root a program that already is uid 0 keeps nothing.
+        let plain = format!("/xtask namespace {SYSTEM} --chdir / --");
+        let script = format!("{plain} grep -E 'Cap(Prm|Eff|Amb)' /proc/self/status");
+        let none = shell(&format!("{outer} --map-root"), &script);
+        assert_eq!(
+            String::from_utf8_lossy(&none.stdout)
+                .matches("0000000000000000")
+                .count(),
+            3,
+            "{none:?}"
+        );
         let kept = shell(
             &format!("{SYSTEM} --map-root"),
             "grep CapEff /proc/self/status | tr -s '\\t' ' '",
