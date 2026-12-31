@@ -50,42 +50,44 @@ fn live(f: &Fixture) -> u64 {
 #[test]
 #[ignore = "requires the comparison host and SOPHIA_TEST_PROVIDERS"]
 fn system_locks_restarts_and_withdraws_before_logout() {
-    compare(ServiceName::System, |mut f| {
-        let host = f.provider.service.clone();
-        f.until("no demand", |p| {
-            p.service.state().system.demand().is_some_and(|d| !d.active)
-        });
-        let first = live(&f);
-        assert!(!available(&f.provider));
-        host.state().system.set_readers(1, f.now());
-        f.until("system readings", available);
-        let Available(facts) = host.state().system.current().1 else {
-            unreachable!()
-        };
-        assert!(facts.logical_cpus.is_some() && facts.memory.is_some());
-        host.state().set_locked(true, f.now());
-        assert!(!available(&f.provider));
-        assert!(!host.state().system.demand().unwrap().active);
-        f.turn();
-        host.state().set_locked(false, f.now());
-        f.until("fresh system readings", available);
-        assert_eq!(live(&f), first);
+    compare(ServiceName::System, check_system);
+}
 
-        let State::Running { child, .. } = &mut f.provider.state else {
-            unreachable!()
-        };
-        child.supervisor.request_termination().unwrap();
-        assert!(f.delay() <= Duration::from_secs(1));
-        assert!(!available(&f.provider));
-        assert!(host.state().system.demand().is_none());
-        f.until("replacement", available);
-        assert_ne!(live(&f), first);
-        f.provider.transport.withdraw_for_shutdown(f.now());
-        assert!(!available(&f.provider));
-        let mut open = false;
-        f.provider.transport.visit_poll_fds(|_| open = true);
-        assert!(open);
+fn check_system(mut f: Fixture) {
+    let host = f.provider.service.clone();
+    f.until("no demand", |p| {
+        p.service.state().system.demand().is_some_and(|d| !d.active)
     });
+    let first = live(&f);
+    assert!(!available(&f.provider));
+    host.state().system.set_readers(1, f.now());
+    f.until("system readings", available);
+    let Available(facts) = host.state().system.current().1 else {
+        unreachable!()
+    };
+    assert!(facts.logical_cpus.is_some() && facts.memory.is_some());
+    host.state().set_locked(true, f.now());
+    assert!(!available(&f.provider));
+    assert!(!host.state().system.demand().unwrap().active);
+    f.turn();
+    host.state().set_locked(false, f.now());
+    f.until("fresh system readings", available);
+    assert_eq!(live(&f), first);
+
+    let State::Running { child, .. } = &mut f.provider.state else {
+        unreachable!()
+    };
+    child.supervisor.request_termination().unwrap();
+    assert!(f.delay() <= Duration::from_secs(1));
+    assert!(!available(&f.provider));
+    assert!(host.state().system.demand().is_none());
+    f.until("replacement", available);
+    assert_ne!(live(&f), first);
+    f.provider.transport.withdraw_for_shutdown(f.now());
+    assert!(!available(&f.provider));
+    let mut open = false;
+    f.provider.transport.visit_poll_fds(|_| open = true);
+    assert!(open);
 }
 
 #[test]
@@ -108,35 +110,39 @@ fn a_wider_environment_prevents_an_otherwise_working_provider_from_starting() {
 #[test]
 #[ignore = "requires the comparison host and SOPHIA_TEST_PROVIDERS"]
 fn network_answers_with_the_host_route_socket() {
-    compare(ServiceName::Network, |mut f| {
-        let host = f.provider.service.clone();
-        host.state().network.set_readers(1, f.now());
-        f.until("network readings", |p| {
-            matches!(p.service.state().network.current().1, Available(_))
-        });
-        live(&f);
-        host.state().network.set_readers(0, f.now());
-        assert_eq!(host.state().network.current().1, Waiting);
+    compare(ServiceName::Network, check_network);
+}
+
+fn check_network(mut f: Fixture) {
+    let host = f.provider.service.clone();
+    host.state().network.set_readers(1, f.now());
+    f.until("network readings", |p| {
+        matches!(p.service.state().network.current().1, Available(_))
     });
+    live(&f);
+    host.state().network.set_readers(0, f.now());
+    assert_eq!(host.state().network.current().1, Waiting);
 }
 
 #[test]
 #[ignore = "requires the comparison host and SOPHIA_TEST_PROVIDERS"]
 fn battery_distinguishes_an_empty_directory_from_no_access() {
-    compare(ServiceName::Battery, |mut f| {
-        let host = f.provider.service.clone();
-        host.state().battery.set_readers(1, f.now());
-        f.until("battery report", |p| {
-            p.service.state().battery.current().0 > 1
-        });
-        live(&f);
-        let report = host.state().battery.current().1;
-        if std::fs::read_dir(battery::SUPPLIES).is_ok_and(|mut entries| entries.next().is_none()) {
-            assert_eq!(report, Unsupported);
-        } else {
-            assert!(matches!(report, Unsupported | Available(_)));
-        }
+    compare(ServiceName::Battery, check_battery);
+}
+
+fn check_battery(mut f: Fixture) {
+    let host = f.provider.service.clone();
+    host.state().battery.set_readers(1, f.now());
+    f.until("battery report", |p| {
+        p.service.state().battery.current().0 > 1
     });
+    live(&f);
+    let report = host.state().battery.current().1;
+    if std::fs::read_dir(battery::SUPPLIES).is_ok_and(|mut entries| entries.next().is_none()) {
+        assert_eq!(report, Unsupported);
+    } else {
+        assert!(matches!(report, Unsupported | Available(_)));
+    }
 }
 
 #[test]
@@ -216,31 +222,59 @@ pub(super) fn reader(
 #[test]
 #[ignore = "requires SOPHIA_TEST_PROVIDERS and an empty private XDG_RUNTIME_DIR"]
 fn volume_reaches_a_disposable_sound_socket_and_reports_waiting() {
-    use std::os::unix::{fs::DirBuilderExt, net::UnixListener};
-    compare(ServiceName::Volume, |mut f| {
-        let directory = volume::directory().unwrap();
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&directory)
-            .unwrap();
-        let path = directory.join("native");
-        let server = UnixListener::bind(&path).unwrap();
-        server.set_nonblocking(true).unwrap();
+    compare(ServiceName::Volume, check_volume);
+}
 
-        let host = f.provider.service.clone();
-        let _reader = reader(&host, vec![ServiceId::Volume]);
-        assert_eq!(host.state().volume().readers(), 1);
-        f.until("volume report", |p| {
-            p.service.state().volume().current().0 > 1
-        });
-        live(&f);
-        // No audio service or credentials are needed. Leave the request unanswered.
-        let _connection = server
-            .accept()
-            .expect("the provider reached the private socket");
-        assert_eq!(host.state().volume().current().1, Waiting);
-        drop(f);
-        std::fs::remove_file(path).unwrap();
-        std::fs::remove_dir(directory).unwrap();
+fn check_volume(mut f: Fixture) {
+    use std::os::unix::{fs::DirBuilderExt, net::UnixListener};
+    let directory = volume::directory().unwrap();
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&directory)
+        .unwrap();
+    let path = directory.join("native");
+    let server = UnixListener::bind(&path).unwrap();
+    server.set_nonblocking(true).unwrap();
+
+    let host = f.provider.service.clone();
+    let _reader = reader(&host, vec![ServiceId::Volume]);
+    assert_eq!(host.state().volume().readers(), 1);
+    f.until("volume report", |p| {
+        p.service.state().volume().current().0 > 1
     });
+    live(&f);
+    // No audio service or credentials are needed. Leave the request unanswered.
+    let _connection = server
+        .accept()
+        .expect("the provider reached the private socket");
+    assert_eq!(host.state().volume().current().1, Waiting);
+    drop(f);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(directory).unwrap();
+}
+
+/// A separate selection for the isolated guest. Keep the ordinary
+/// two-launcher comparison independent of the package fixture.
+pub(super) fn check_packages() {
+    let bin = Path::new("/usr/bin");
+    assert_eq!(
+        std::env::var_os("SOPHIA_TEST_PROVIDERS").as_deref(),
+        Some(bin.as_os_str())
+    );
+    assert!(
+        !Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH)
+            .try_exists()
+            .unwrap()
+    );
+    for (service, check) in [
+        (ServiceName::System, check_system as fn(Fixture)),
+        (ServiceName::Battery, check_battery),
+        (ServiceName::Network, check_network),
+        (ServiceName::Volume, check_volume),
+    ] {
+        let name = service.as_str();
+        assert!(bin.join(format!("sophia-{name}.sophia-elf")).is_file());
+        check(fixture(service, &Launcher::Native));
+        eprintln!("packaged provider {name} passed");
+    }
 }
