@@ -505,6 +505,7 @@ impl LiveProductionVisualRuntime {
                     },
                     |content| content.transform,
                 ),
+                unpresented: None,
             },
         );
         let composition = super::super::output_composition::OutputComposition {

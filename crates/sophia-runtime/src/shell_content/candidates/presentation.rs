@@ -195,7 +195,7 @@ impl ContentCandidateStore {
         if self.stream_owns(output, candidate_generation) {
             return Err(ContentCandidateError::Stale);
         }
-        self.renderer_failed_inner(output, candidate_generation)
+        self.reject_submitted(output, candidate_generation, ContentReason::RendererFailed)
     }
 
     /// Queue a terminal using the owner's current clock; output transfer returns credit.
@@ -209,13 +209,27 @@ impl ContentCandidateStore {
         if !self.revoked {
             self.time(now)?;
         }
-        self.renderer_failed_inner(output, candidate_generation)
+        self.reject_submitted(output, candidate_generation, ContentReason::RendererFailed)
     }
 
-    fn renderer_failed_inner(
+    /// The session lock's cover was shown before this submission could be.
+    pub fn submission_cancelled_at(
         &mut self,
         output: ContentOutputId,
         candidate_generation: u64,
+        now: u64,
+    ) -> Result<(), ContentCandidateError> {
+        if !self.revoked {
+            self.time(now)?;
+        }
+        self.reject_submitted(output, candidate_generation, ContentReason::Cancelled)
+    }
+
+    fn reject_submitted(
+        &mut self,
+        output: ContentOutputId,
+        candidate_generation: u64,
+        reason: ContentReason,
     ) -> Result<(), ContentCandidateError> {
         let candidate = self
             .submitted
@@ -235,7 +249,7 @@ impl ContentCandidateStore {
                 candidate_generation,
                 output,
                 3,
-                ContentReason::RendererFailed,
+                reason,
                 0,
                 0,
                 0,
