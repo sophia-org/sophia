@@ -381,7 +381,6 @@ impl LiveApplicationLaunches {
                         let paths = sophia_runtime::ConfinedXApplicationLaunch {
                             executable: "/usr/bin/true".into(),
                             args: Vec::new(),
-                            bubblewrap: config.bubblewrap.clone(),
                             group_directory: layout.group_directory(group.map_or(
                                 socket_directories::ClientGroup::Shared,
                                 socket_directories::ClientGroup::Confined,
@@ -517,7 +516,6 @@ impl LiveApplicationLaunches {
                         },
                         objects,
                     ),
-                    bubblewrap: config.bubblewrap.clone(),
                     host_control: config.control_socket.clone(),
                     host_inspection: config.inspection_socket.clone(),
                 },

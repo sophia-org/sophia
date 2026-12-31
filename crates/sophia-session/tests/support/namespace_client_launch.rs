@@ -86,7 +86,7 @@ impl Fixture {
             launch: ProcessLaunchSpec::new("/usr/bin/sleep")
                 .arg("30")
                 .protection_domain(
-                    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                    ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                         .unwrap(),
                 ),
             recipe: LoadedNamespaceRecipe::load(
@@ -330,7 +330,7 @@ fn failed_executable_reclaims_its_publication_and_slot() {
     let mut request = f.request();
     request.launch = ProcessLaunchSpec::new("/definitely-absent-t318-executable")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
         );
     let mut pending = f
         .service

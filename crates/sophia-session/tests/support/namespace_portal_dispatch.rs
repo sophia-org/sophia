@@ -297,7 +297,7 @@ fn run_boundary(boundary: &str) {
         .arg(&report)
         .env("SOPHIA_TEST_PORTAL_BOUNDARY", boundary)
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                 .unwrap()
                 .path(ProtectionPath::read_only(&executable))
                 .unwrap()
@@ -313,7 +313,7 @@ fn run_boundary(boundary: &str) {
             .arg("--output")
             .arg(report.with_extension("pam"))
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                     .unwrap()
                     .path(ProtectionPath::read_write(&reports))
                     .unwrap(),

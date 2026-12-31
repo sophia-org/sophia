@@ -88,7 +88,7 @@ fn a_c_program_reads_what_its_recipe_grants_and_only_while_it_does() {
         .arg(r#"exec "$0" 2>&1"#)
         .arg(&program)
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                 .unwrap()
                 .path(ProtectionPath::read_only(&program))
                 .unwrap(),
