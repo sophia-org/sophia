@@ -139,6 +139,11 @@ does not change.
   held when the lease began, are not a fresh press. Without a lease Escape
   is routed as today.
 
+  Clarified on 2026-12-31, while the contract was drafted: an undecided hold
+  does not keep the popout open. A fresh bare Escape aborts the hold without
+  firing its binding and closes the popout. Only a pending sequence takes
+  the Escape and leaves the popout up.
+
 **Repeat.** A held key repeats for text, movement and deletion, at the rate
 and delay of the keyboard settings. Accept and the field kinds do not repeat.
 At most one repeat is unacknowledged. The next is made only after its

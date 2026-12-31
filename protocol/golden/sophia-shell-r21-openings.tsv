@@ -1,0 +1,57 @@
+# Draft. Cases for selection, Limits and NAMED_OPENINGS at revision 21. kind (case or refuse), name, state, input, result
+case	select-none	offer 21 to 21, required 0x30040781	-	welcome 0x30040783; Limits 312 bytes, last 16 zero
+case	select-all	required 0x3f0040781	-	welcome 0x3f0040783
+case	select-openings-only	required 0x130040781	-	welcome 0x130040783; max_named_openings 8, keys_granted 0, opening_claim_ms 0
+refuse	select-at-20	offer 20 to 20 with bit 32	-	attach ends; no revision 21 bit is valid at revision 20
+refuse	select-bit-34	required 0x430040781	-	attach ends
+refuse	limits-claim-without-keys	both bits, keys_granted 0, opening_claim_ms 1000	-	client refuses the object and closes
+refuse	limits-openings-7	NAMED_OPENINGS, max_named_openings 7	-	client refuses the object and closes
+case	list-of-two	NAMED_OPENINGS	NamedOpenings(calendar=1, volume=2)	list in force, version 1; no reply
+case	list-empty	a list in force	NamedOpenings(count 0)	no names; a new version
+case	list-before-bar	nothing presented	NamedOpenings(calendar=1)	accepted; a request is not sent until the bar is presented
+case	list-identical	calendar=1 in force	the same count and entries with another transaction	no change and no new version
+case	list-coalesced	a list taken less than the interval ago	two different records in the interval	the first waits, the second replaces it, one new version at the interval
+refuse	list-nine	-	count 9	malformed; connection ends
+refuse	list-name-33	-	a name of 33 bytes	malformed
+refuse	list-name-empty	-	count 1 with an empty name	malformed
+refuse	list-name-slash	-	name bar/calendar	malformed
+refuse	list-repeated-name	-	calendar=1, calendar=2	malformed
+refuse	list-repeated-number	-	calendar=1, volume=1	malformed
+refuse	list-number-zero	-	calendar=0	malformed
+refuse	list-tail-not-zero	-	count 1 and bytes in the second place	malformed
+refuse	list-without-bit	NAMED_OPENINGS not selected	NamedOpenings	unknown record; connection ends
+case	key-opens	bar presented, calendar=1	key bound to component:bar/calendar	Action(kind 5, action_id 1, target 0 0, the bar's presentation); after ActionAck(1) the bar asks for its popout
+case	ack-echo	an Opening pending	ActionAck(target 0 0, action_id 1, disposition 1)	accepted
+refuse	ack-wrong-number	an Opening with action_id 1 pending	ActionAck(action_id 2)	refused as an ack that matches no action is today
+case	ack-stale	the bar replaced its list after the request was sent	ActionAck(disposition 2)	accepted; nothing opens
+case	unknown-name-key	calendar=1	key bound to component:bar/clock	nothing sent; logged
+case	toggle-own-popout	the bar's own popout open	key	Action(kind 5); the popout is not withdrawn by Session
+case	other-popout-open	another component's popout open	key	that popout is withdrawn, then Action(kind 5)
+case	opens-nothing	another component's popout open	key; the bar acknowledges and asks for nothing	the other popout stays closed
+case	launcher-open	launcher open	key	nothing sent; the launcher stays
+case	locked	locked	key	nothing sent; nothing at unlock
+case	not-presented	bar connected, nothing presented	key	nothing sent
+case	second-while-pending	an Opening pending	key again	nothing sent
+case	ledger-full	max_pending_actions places taken	key	nothing sent
+case	no-ack	an Opening sent	no ActionAck by action_ack_timeout_ms	Action(kind 3, the same event_id, target 0 0, the same action_id), no ack needed; a caller reads indeterminate
+case	popout-judged-ordinarily	Opening acknowledged, launcher opens before the popout request	AllocationRequest(role 2)	refused as any popout is while the launcher is open
+case	opening-with-pointer	TARGET_POINTER too, hover over A	key	Action(kind 5) with no PointerHover before it; hover state unchanged
+case	kind-4-without-pointer	NAMED_OPENINGS only	secondary button on a target	no Action of kind 4
+case	list-equal-discards-waiting	calendar=1 in force, a different record waiting	a record equal to the list in force	the waiting record is discarded; no new version
+case	list-first-at-once	a new connection	its first NamedOpenings	taken at once; Submitted as for any candidate record
+case	cancel-on-lock	an Opening unacknowledged	lock	Action(kind 3) for it; nothing at unlock
+case	cancel-on-allocation-end	an Opening unacknowledged	the bar's allocation ends	Action(kind 3) for it
+control	repaint-keeps-opening	an Opening unacknowledged	the bar commits a new picture	no cancel; the ack is still accepted
+case	late-ack-after-cancel	an Opening cancelled at its deadline	ActionAck(disposition 1) for it	no effect; no association is created
+case	cancel-credit	an Opening sent with the queue otherwise full	its deadline passes	Action(kind 3) is still sent, from the credit reserved with the Opening
+case	number-survives	calendar=1, volume=2 accepted	NamedOpenings(calendar=1, clock=3)	accepted; calendar keeps 1
+refuse	number-reused-other-name	calendar=1, volume=2 accepted	NamedOpenings(calendar=1, clock=2)	malformed
+refuse	name-returns-old-number	calendar=1 accepted, then a list without it	NamedOpenings(calendar=1)	malformed
+case	name-returns-fresh-number	calendar=1, volume=2 accepted, then a list without calendar	NamedOpenings(volume=2, calendar=3)	accepted
+refuse	name-renumbered-lower	calendar=5 accepted	NamedOpenings(calendar=4)	malformed; a changed number is a new entry
+refuse	number-from-replaced-record	A(calendar=1) in force, B(calendar=1, clock=2) replaced while waiting by C	C is NamedOpenings(calendar=1, volume=2)	malformed; 2 was spent by B
+case	coalesced-chain-valid	A(calendar=1) in force, B(calendar=1, clock=2) waiting	C is NamedOpenings(calendar=1, clock=2, volume=3)	accepted; clock survives from B; C takes effect at the interval
+case	late-action-after-list-change	Action(kind 5, action_id 1) sent, the component has since dropped calendar	the component reads the Action	ActionAck(disposition 2); number 1 can name nothing else
+case	crossing-retained	Action(kind 5, action_id 1) sent, it crosses NamedOpenings(calendar=1, clock=3)	the component reads the Action; Session reads the list	ActionAck(disposition 1) for calendar; the list takes effect without waiting for the ack
+case	coalescing-trace	A(calendar=1) in force at t0, interval 1000	B(calendar=1, clock=2) at 200, C(calendar=1, clock=2, volume=3) at 400, D(calendar=1) at 600	B waits, C replaces B, D equals the list in force and discards C; no new version; a later clock needs a number above 3
+case	list-equal-other-order	calendar=1, volume=2 in force	NamedOpenings(volume=2, calendar=1)	equal; no new version

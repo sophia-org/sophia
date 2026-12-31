@@ -1,0 +1,69 @@
+# Draft. Admin version 2 lines. kind (accept or refuse), name, line without its LF, note
+accept	api	v2 api admin read=api,info,commands,status write=ctl	exact
+accept	command-policy	v2 command policy 8:next tab	as version 1 with the v2 prefix
+accept	command-component	v2 command component bar 8:calendar	-
+accept	command-component-longest	v2 command component aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 32:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	122 bytes with LF
+accept	invoke-component	v2 invoke 7 11 31 component bar 8:calendar	-
+accept	outcome-completed	v2 outcome 7 11 31 completed 0:	-
+refuse	v1-prefix-in-v2	v1 command component bar 8:calendar	version 1 has no such owner
+refuse	slash-name	v2 command component 12:bar/calendar	two tokens are required
+refuse	counted-id	v2 command component 3:bar 8:calendar	the id is bare
+refuse	id-65-bytes	v2 command component aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1:x	-
+refuse	opening-33-bytes	v2 command component bar 33:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	-
+refuse	opening-with-space	v2 command component bar 6:my cal	alphabet
+refuse	wrong-count	v2 command component bar 7:calendar	count must equal the bytes before LF
+refuse	catalog-292	v2 catalog 31 292	over 291 rows
+refuse	component-before-session	rows: component bar calendar, then session logout	owner order
+refuse	unsorted-openings	rows: bar volume, then bar calendar	ASCII order within a component
+refuse	duplicate	rows: bar calendar twice	-
+refuse	ninth-opening	rows: nine openings for one id	-
+case	v1-unchanged	a host that serves v2, read through the version 1 files	bytes equal the version 1 fixtures; no component row; generation does not move when a list is replaced
+case	downgrade	a version 2 client on a host without the v2 directory	uses version 1; no component commands
+case	stale-after-replace	snapshot at generation 31, the bar replaces its list, invoke with 31	stale
+case	locked	invoke of a listed component command while locked	unavailable locked; nothing happens at unlock
+case	launcher-open	invoke while the launcher is open	unavailable launcher
+case	pending	second invoke for the same component while one is pending	overloaded
+refuse	empty-id	v2 command component  8:calendar	the id has at least one byte
+refuse	opening-empty	v2 command component bar 0:	the opening has at least one byte
+refuse	fifth-component	rows: openings for five ids	at most four components
+case	not-running-before-reread	component lost after the snapshot, invoke of its row	stale
+case	bar-not-presented	component connected and list unchanged, the bar has nothing presented	unavailable absent
+case	ack-stale	another popout was withdrawn for the request, then the component acknowledges it as stale	unavailable declined; the withdrawn popout does not return
+case	no-ack	the request was sent and the component misses its deadline	indeterminate
+case	lost-after-send	the component is lost after the request was sent	indeterminate
+case	lock-after-send	a lock is taken after the request was sent and before the acknowledgement	indeterminate
+case	stop-after-send	Session stops after the request was sent	indeterminate
+case	deadline-before-claim	the command deadline passes while the request is still queued behind another, before the claim	timed-out; nothing was withdrawn or sent
+case	identical-list	a component publishes the same list again	the generation does not rise
+case	logout-during-replacement	a v2 session logout is invoked with a snapshot that a list replacement has since outdated	completed, not stale
+case	policy-during-replacement	a v2 policy invoke under the same condition	as version 1 would end it, not stale
+case	both-opened	a connection opens commands and then v2/commands	the second open is refused
+case	api-both	a connection reads api and v2/api and then opens v2/commands	accepted; the version is fixed at the third open
+case	delegated-root	an operator connection looks for v2	absent
+case	root-listing	a listing of the host root on a v2 host	the version 1 entries in their order, then v2
+case	root-listing-without-v2	a listing of the host root on a host that does not serve version 2	exactly the version 1 entries; the admin oracle's five-entry check passes unchanged
+case	without-wm	invoke of a component row while the WM is being replaced	served as usual
+case	deadline-after-claim	the command deadline passes after the claim, while another popout is being withdrawn	indeterminate
+case	revoked	the component's grant was revoked, list unchanged	unavailable revoked
+case	stopping	invoke while the session is stopping	unavailable stopping
+case	locked-and-stale	locked, and the list changed since the snapshot	stale; order 2 comes before order 5
+case	name-reused	a name left the list and returned before the invoke	stale
+case	other-component-replaces	a later revision with two advertising components: one replaces its list, then a row of the other from the older snapshot is invoked	served, not stale; not reachable at shell revision 21, where only a bar advertises
+case	error-is-not-absence	v2/api fails with an error other than absence	the client reports it and does not use version 1
+case	no-replay	an invoke ends as indeterminate	the client does not repeat it in either version
+case	version-across-reattach	a connection fixed to version 2 sends Tversion and attaches again	still version 2; an open of the version 1 commands fails
+case	cli-spelling	sophia msg component bar/calendar	writes v2 invoke with tokens bar and 8:calendar
+case	never-in-snapshot	a well-formed invoke for bar and an opening that the snapshot never held	unavailable unknown
+case	wrong-generation	an invoke whose GENERATION is not the connection's snapshot	stale
+case	deadline-wins-over-order	the deadline passes for a queued command that would have been stale or locked	timed-out
+case	no-credit-before-claim	another component's popout is open and no queue credit is free	overloaded; the other popout stays
+case	reconnect-without-relaunch	the bar reconnects on the same process and publishes the same names, then an older row is invoked	stale
+case	neutral-files	a connection reads profile and agent, then opens v2/commands	accepted
+case	lock-during-withdrawal	claimed, another popout is being withdrawn, a lock is taken before the request is sent	the request is never sent, also not after unlock; indeterminate at settlement or at the command deadline, whichever is first
+case	disconnect-during-withdrawal	claimed, another popout is being withdrawn, the component's connection is lost and a new one attaches	the request is never sent to the new connection; indeterminate at settlement or at the command deadline, whichever is first
+case	lost-before-claim	the component's connection is lost before the claim and none replaces it	stale
+case	revoked-but-connected	the component is connected and its grant was revoked	unavailable revoked
+case	deadline-during-stalled-withdrawal	claimed, the withdrawal of another popout stalls past the command deadline	indeterminate at the deadline; the ticket and its custody are kept until the withdrawal settles; the outcome is not written again and the request is not sent
+case	list-replaced-during-withdrawal	claimed, the component replaces its list while another popout is being withdrawn	the request is not sent; indeterminate
+case	revoked-during-withdrawal	claimed, the component's grant is revoked while another popout is being withdrawn	the request is not sent; indeterminate
+case	presentation-lost-during-withdrawal	claimed, the bar loses its presentation and gains a new one while another popout is being withdrawn	the request is not sent to the new presentation; indeterminate

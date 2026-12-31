@@ -1,0 +1,32 @@
+// Draft. No host serves version 2. sophia-admin-files-v1.kdl is unchanged.
+// Text: docs/sophia-admin-files-v2.md. Served under the directory "v2" of
+// the host root only. The first open of a file other than api fixes a
+// connection to one version.
+// Tokens and spacing follow version 1 unless stated here.
+protocol "sophia_admin_v2" line-bytes=512 catalog-bytes=44296 directory="v2" {
+    token "name" min-bytes=1 max-bytes=128
+    token "detail" min-bytes=0 max-bytes=256
+    token "owner" "policy" "session" "component"
+    token "outcome" "committed" "completed" "unchanged" "rejected" "stale" "denied" "unavailable" "overloaded" "timed-out" "indeterminate"
+    // Bare, no count: [A-Za-z0-9_-]+.
+    token "component-id" min-bytes=1 max-bytes=64
+    // Counted like name: [A-Za-z0-9_-]+.
+    token "opening" min-bytes=1 max-bytes=32
+
+    line "api" "admin" "read=api,info,commands,status" "write=ctl" file="api"
+    line "info" "session_low" "session_high" "connection" "command_ms" "frame_ms" "idle_ms" file="info"
+    line "invoke" "connection" "request" "generation" "owner" "name" file="ctl" owners="policy session"
+    line "invoke" "connection" "request" "generation" "component" "component-id" "opening" file="ctl"
+    line "ready" "connection" file="status"
+    line "pending" "connection" "request" "generation" file="status"
+    line "outcome" "connection" "request" "generation" "outcome" "detail" file="status"
+
+    // Exactly count command lines. Owner order is policy, session, component;
+    // then ASCII name, or ASCII component-id and then ASCII opening.
+    line "catalog" "generation" "count" file="commands" max-count=291
+    line "command" "owner" "name" file="commands" owners="policy session" max-policy=256
+    line "command" "component" "component-id" "opening" file="commands" max-component=32 max-per-component=8
+    token "session-operation" "logout" "reload-profile" "restart-wm"
+    // Never produced for owner component.
+    outcomes-excluded owner="component" "committed" "unchanged" "rejected"
+}

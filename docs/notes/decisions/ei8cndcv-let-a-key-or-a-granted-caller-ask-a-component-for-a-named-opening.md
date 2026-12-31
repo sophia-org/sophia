@@ -96,13 +96,25 @@ Session resolves the key. The WM does not see it and cannot delay it, as for
 the lock key. The component learns that an opening was requested. It does not
 learn which key, or whether a key or a caller asked.
 
+Clarified on 2026-12-31: one case tells it apart. A component that holds
+the key grant of [207bij6b](207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md)
+receives a key lease when a key asked and none when a caller did, so it
+learns that much. It still does not learn which key.
+
 ### 5. A caller on the control path
 
 The command catalog gains a third owner, `component`. Each advertised opening
 of a running component appears as one command named `ID/NAME`. A caller
 invokes it as any other command, with the existing outcomes: `completed` when
-the component acknowledged, and `unavailable`, `overloaded`, `timed-out` or
-`denied` otherwise.
+the component acknowledged, and `unavailable`, `overloaded`, `timed-out`,
+`indeterminate`, `stale` or `denied` otherwise.
+
+Clarified on 2026-12-31, while the contract was drafted: `timed-out` keeps
+its existing meaning, a deadline that passed before the request was
+dispatched. A request that was sent and not answered is `indeterminate`,
+because the component may have acted, and a caller must not repeat it. An
+acknowledgement that declines the request is `unavailable`. The
+[admin draft](../../sophia-admin-files-v2.md) has the full order.
 
 `completed` means that the component was asked and answered. It does not mean
 that anything is shown.
