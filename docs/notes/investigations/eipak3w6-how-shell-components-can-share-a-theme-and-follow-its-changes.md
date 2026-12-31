@@ -125,8 +125,9 @@ session {
   the watcher reports a change on Linux.
 - The grant ends with the launch or the reader connection.
 
-An individual component's own settings stay in `config`. This design does not
-let them change without a relaunch.
+A theme alone does not let a component's own `config` change without a relaunch.
+The [proposed decision](../decisions/x755bnfr-serve-a-shared-theme-and-component-settings-through-the-services-role.md)
+adds a second object for that.
 
 ### This needs a decision record
 
