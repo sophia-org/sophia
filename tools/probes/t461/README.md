@@ -81,12 +81,18 @@ probe=tools/probes/t461/linux/pull
 bash "$probe/applications.sh" "$colour_c" "$colour_rs" "$focus"
 bash "$probe/applications.sh" --bar "$lom" "$seconds_config"
 bash "$probe/launcher.sh" "$bemenu" /usr/share/fonts/TTF/DejaVuSansMono.ttf
+bash "$probe/launcher.sh" --named-bar "$slider_rs"
 ```
 
 Require both pictures per client, the recorded role and supervisor
 outcomes and empty launch groups. The launcher also has to reopen under
 the original process before a fresh launch. These runs supply the
 display and do not change the running desktop.
+
+`--named-bar` takes the Rust SDK's `sophia-panel-rs` built with
+`experimental-target-pointer`. It starts that bar beside two supplied outputs
+and requires it on the one its connector names, also after the primary moves.
+An absent connector falls back to the primary. An ambiguous one is refused.
 
 ### Pressure admission
 

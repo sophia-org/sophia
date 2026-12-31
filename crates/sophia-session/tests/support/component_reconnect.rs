@@ -108,6 +108,8 @@ struct Harness {
     config: PersistentXtermSessionConfig,
     wm: Option<LiveWmSession>,
     lock: crate::session_lock::SessionLockState,
+    /// Without a service. A supervised test swaps in its own.
+    coordinator: crate::launch_authentication::LaunchCoordinator,
     /// Gate 4 C3b: how often `service` ran, the witnessed call's iteration.
     #[cfg(all(
         feature = "experimental-combined-frame-job",
@@ -226,6 +228,10 @@ impl Harness {
             .unwrap(),
             wm: None,
             lock: Default::default(),
+            coordinator: crate::launch_authentication::LaunchCoordinator::new(
+                Default::default(),
+                crate::live_session::tests::lock_provider_factotum::namespaces(),
+            ),
             #[cfg(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",
@@ -518,10 +524,7 @@ impl Harness {
             &self.config,
             Path::new("/nonexistent-t100-xauthority"),
             &mut None,
-            &mut crate::launch_authentication::LaunchCoordinator::new(
-                Default::default(),
-                crate::live_session::tests::lock_provider_factotum::namespaces(),
-            ),
+            &mut self.coordinator,
             &crate::live_session::OwnerWake::new().unwrap(),
             &mut crate::live_session::LiveApplicationLaunches::default(),
             #[cfg(all(
@@ -555,10 +558,7 @@ impl Harness {
             &self.config,
             Path::new("/nonexistent-t100-xauthority"),
             &mut None,
-            &mut crate::launch_authentication::LaunchCoordinator::new(
-                Default::default(),
-                crate::live_session::tests::lock_provider_factotum::namespaces(),
-            ),
+            &mut self.coordinator,
             &crate::live_session::OwnerWake::new().unwrap(),
             &mut crate::live_session::LiveApplicationLaunches::default(),
             None,
