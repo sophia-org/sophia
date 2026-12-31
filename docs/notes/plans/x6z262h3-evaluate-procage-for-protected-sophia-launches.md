@@ -459,7 +459,7 @@ filesystem that permits execution.
     cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
         --features native-session,experimental-linux-lock,experimental-linux-services \
         'lock_provider::tests::authentication::direct::' \
-        -- --include-ignored --test-threads=1
+        -- --include-ignored --skip direct_cpu_renderer_replaces_its_worker --test-threads=1
 )
 ```
 
@@ -470,6 +470,28 @@ Reject a changed listener or config, extra grants and GPU substitution.
 The [x13 trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-lock-renderer)
 uses a supplied lock object. Repeat with packaged Kleis, its libraries
 and fonts, and an attended lock and unlock before changing the default.
+
+### Check the CPU lock worker
+
+Run the [worker test](../../../crates/sophia-session/tests/support/lock_provider_direct.rs)
+separately in a disposable guest. Supply a renderer that uses a worker
+thread and a config that selects a solid, opaque `#13579b` frame on the
+CPU. Use absolute paths and put the Session test binary in the current
+directory. For a store build include the [role list](#check-packaged-linux-roles).
+
+```sh
+SOPHIA_TEST_LOCK_RENDERER=/usr/bin/cpu-lock \
+SOPHIA_TEST_LOCK_RENDERER_CONFIG=/etc/renderer.kdl \
+./session --ignored --nocapture --test-threads=1 \
+    direct_cpu_renderer_replaces_its_worker_and_preserves_the_frame
+```
+
+Require one pass. Both authenticated processes must have a worker and
+deliver the expected 128 by 96 pixels. Confirm the original is alive
+before revocation and exits without owner polling. Only after this
+deliberate disconnect may the renderer report connection loss with
+exit code 1. Require a new registration and PID, then compare both
+frames with the original bytes. Keep the C peer's exit checks intact.
 
 ## Check packaged Linux roles
 
@@ -482,9 +504,9 @@ It cannot add names or provide two files with the same basename.
 
 | Role | Permitted library names |
 | --- | --- |
-| WM | `libc.so.6`, `libm.so.6` |
+| WM or CPU lock | `libc.so.6`, `libm.so.6` |
 | Broker | `libc.so.6`, `libgcc_s.so.1` |
-| Output or CPU lock | `libc.so.6` |
+| Output | `libc.so.6` |
 
 Set the ELF interpreter and runpath to the reviewed store paths at link
 time. Only the program and its loader may execute. A standalone program
@@ -493,7 +515,8 @@ list must end the attempt. See the [provider checks](#check-packaged-linux-provi
 for the four service profiles. Application trees have separate rules.
 
 Build the [test peer](../../../crates/sophia-runtime/tests/support/linux_role_peer.c)
-with `LIBDIR` defined as the quoted absolute directory of the store libc.
+with `-pthread` and `LIBDIR` defined as the quoted absolute directory
+of the store libc. Use glibc 2.34 or later with pthreads in libc.
 Install it as `/usr/bin/role-test` with a list for that loader and libc.
 Place readable files at `/etc/hidden` and `$LIBDIR/unlisted` outside the
 child. Give copies of the program separate lists in the same guest.
@@ -508,7 +531,11 @@ Build the [Runtime test](../../../crates/sophia-runtime/tests/linux_packaged_rol
 with `cargo test --locked --offline -p sophia-runtime --features experimental-linux-lock --test linux_packaged_roles --no-run`.
 Run its executable as an ordinary user in the guest with
 `--include-ignored --test-threads=1`. Require three passes. The peer
-checks its files and channels. It does not speak 9P.
+checks its files and channels. Only the lock peer may start a thread
+and signal it through an initially empty, nonblocking, close-on-exec
+eventfd. Its worker must fail to fork or open an IPv4 socket. The
+peer also checks that a socket pair and other counter modes fail.
+It does not speak 9P.
 
 For the [Session run](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#packaged-linux-roles),
 build the Session library tests with `native-session,experimental-linux-lock`.

@@ -2196,3 +2196,50 @@ The full Bean gate covered `4656f5531`, before these changes. The guest
 checks used a supplied scene and lock object. They leave the installed
 WM reload, Kleis, physical outputs, PAM and the older report-file
 timeout under load unproved.
+
+## A CPU worker in the direct Linux lock renderer
+
+2026-12-31. The Mini ran the [worker check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-cpu-lock-worker)
+at `9eb8d9b27` in two fresh x86-64 QEMU boots. Both used one image
+with Linux `6.18.71_1`, a supplied lock object and no Bubblewrap,
+drives, host shares or network card. The test ran as UID 1000.
+
+The niltempus pull profile at `d0cc4b3` pins Kleis `192c6cb43`. Its
+CPU path still starts a worker with two eventfds. The normal build
+links GBM, EGL and GLES. For this experiment a private copy replaced
+the GPU shim with functions that exit 117 on any call and omitted the
+graphics libraries. The CPU renderer, worker, configuration reader and
+vendored SDK came from the pinned source. Nim 2.4.4 cross-compiled it
+with Zig, ORC, `useMalloc`, `-d:release` and `--opt:none`. Its list
+pinned the glibc 2.44-25 interpreter, libc and libm.
+
+In both boots the renderer ran with two tasks and submitted a solid
+128 by 96 image through the sealed channel. The test compared all
+49,152 bytes with the configured opaque color `#13579b`. It checked
+the live pidfd, invalidated Factotum and waited without polling the
+owner. The renderer exited with status 1 after revocation. The
+successor registered under a new PID and connection epoch 2. Both its
+pixels and the retained first image matched the expected bytes.
+
+The separate C SDK peer passed its original 4 by 4 pattern and clean
+exit checks. Each boot recorded both missing-program controls, then
+five successful executions, no failed executions or lost events and
+empty cgroups on exit. In another guest all three Runtime checks
+passed. The lock worker signaled an eventfd but could neither fork
+nor open an IPv4 socket. The lock peer could not create a socket
+pair or change the counter flags or initial value. The WM, metadata
+broker and output peer could create neither a thread nor that counter.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| CPU-only renderer | `8ba491df866811862a7c0ab49b6b64d7ce86c1b277adc2381c101352b74a25ac` |
+| Interpreter | `e2e9975273f65f7cb730f4fcc8a9a5aae62763b6263de877a8b896311819d7b6` |
+| Session image | `d5d4053b2a5ba962c0e01d1852901c97af029179e4235c731936caafcf7a3f2f` |
+| Runtime image | `327de826770e1a7dce139ac0f7391be265d076cc56ee78dc72a004f81e02106c` |
+
+The optimized CPU-only build crashed with SIGSEGV. In a guest without
+Sophia's launcher, both speed and size builds crashed in `parseKdl`
+before connecting. The unoptimized build read the same file and reached
+the deliberately absent socket. This resembles the Hagia failure above.
+The cause remains open. These tests do not qualify the shipped renderer,
+animation, GPU access, display coverage, PAM or an attended unlock.
