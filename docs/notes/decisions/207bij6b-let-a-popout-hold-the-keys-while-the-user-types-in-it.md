@@ -69,9 +69,13 @@ and the popout that answers it presents a key-taking target. The component
 receives the same record whether a key or a caller asked, so Session keeps
 the link itself. When it sends a request that a key caused, it records one
 association for that request, privately. The component's popout request
-names the opening request that it answers. Session accepts that once, from
-the same component and connection, after the acknowledgement and before a
-short deadline. The lease starts when that allocation is first presented.
+names the event id of the opening request that it answers. Session checks
+that id against the one association it holds, and accepts it once, from the
+same component and connection, after the acknowledgement and before a short
+deadline. Order in time proves nothing: a popout request that names no id, a
+stale id, an id already used or the id of a caller's request never starts a
+lease. Any other popout request from the component in the meantime drops the
+association, so a matching one that comes after it starts none either. The lease starts when that allocation is first presented.
 Keys typed before then go to the application. The association is dropped unused when
 the acknowledgement or the presentation is late, when another request
 supersedes it, when the popout closes, at a lock and when the component is
@@ -270,8 +274,10 @@ Tests required before this is complete:
   no key reach the application;
 - the switcher, the reference sheet and a WM capture opened during a lease,
   and a shortcut that moves window focus;
-- a popout request that names no opening request, a used one and an expired
-  one;
+- a popout request that names no opening request, a used one, an expired
+  one and a caller's;
+- an acknowledgement, then an unrelated popout request, then a late matching
+  one, which gets no lease;
 - a client that stops acknowledging while a key is held, after which the
   bar still runs;
 - an application's key held when the lease begins, and a key held across a
