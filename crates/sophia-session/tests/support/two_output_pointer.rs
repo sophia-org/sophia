@@ -54,7 +54,30 @@ fn route_on_two_outputs(
     let mut second = projection(neighbour.then_some(beside).into_iter().collect());
     second.output = outputs[1].id;
     second.epoch = 9;
-    let projections = [first, second];
+    route_presented_outputs(
+        events,
+        state,
+        pointer,
+        &layout,
+        &outputs,
+        &[first, second],
+        None,
+    )
+}
+
+fn route_presented_outputs(
+    events: Vec<InputEventPacket>,
+    state: &mut ApplicationRouteLeaseState,
+    pointer: &mut SessionPointerPlacement,
+    layout: &PersistentLiveLayout,
+    outputs: &[sophia_engine::HeadlessOutput],
+    projections: &[sophia_backend_live::LivePresentedInputProjection],
+    captures: Option<&mut sophia_engine::ContentCaptureState>,
+) -> TwoOutputBatch {
+    let primary = projections
+        .iter()
+        .find(|p| p.output == outputs[0].id)
+        .unwrap();
     let (sender, receiver) = sync_channel(32);
     let (release_sender, release_receiver) = sync_channel(8);
     let (mut repeat, keymap) = super::test_key_repeat_parts();
@@ -63,7 +86,7 @@ fn route_on_two_outputs(
         &InputFocusState::new(),
         &[],
         // As the owner loop passes them: the first output's own.
-        &projections[0].layers,
+        &primary.layers,
         &layout.presentation_roles,
         &layout.client_routes,
         &sender,
@@ -90,12 +113,12 @@ fn route_on_two_outputs(
         Some(state),
         None,
         None,
-        None,
+        captures,
         Some(&release_sender),
-        Some(projections[0].output),
-        projections[0].epoch,
-        Some(&projections),
-        Some(&outputs),
+        Some(primary.output),
+        primary.epoch,
+        Some(projections),
+        Some(outputs),
         None,
         None,
         Some(&mut PendingLeaseInput::default()),
@@ -221,4 +244,219 @@ fn a_drag_along_an_overhanging_window_ends_at_its_outputs_edge() {
             Some(ApplicationRouteLeaseReadiness::Releasing)
         );
     }
+}
+
+// One connection, the same target number on both outputs, and two different
+// allocations. The bar is 24 logical units high on each. Only the lower
+// output is scaled, so its target starts at pixel 40 rather than pixel 20.
+fn presented_bar(
+    head: sophia_engine::HeadlessOutput,
+    viewport: Rect,
+) -> sophia_backend_live::LivePresentedInputProjection {
+    use sophia_engine::{
+        PresentedContentBinding, PresentedContentTarget, PresentedContentTransform,
+    };
+    use sophia_protocol::{
+        ContentAllocationId, ContentGrant, ContentLogicalRect, ContentOutputId, ContentPixelRect,
+    };
+    let grant = ContentGrant {
+        connection_epoch: 3,
+        content_grant_epoch: 4,
+    };
+    let output = ContentOutputId {
+        id: head.id.raw(),
+        generation: 1,
+    };
+    let allocation = ContentAllocationId {
+        id: output.id,
+        generation: 1,
+    };
+    let logical = ContentLogicalRect {
+        x: 0,
+        y: 0,
+        width: viewport.width.try_into().unwrap(),
+        height: 24,
+    };
+    let pixel = ContentPixelRect {
+        x: 0,
+        y: 0,
+        width: head.size.width.try_into().unwrap(),
+        height: 24 * head.scale,
+    };
+    let mut scene = projection(Vec::new());
+    scene.output = head.id;
+    scene.epoch = 5 + output.id;
+    let mut binding = PresentedContentBinding {
+        grant,
+        output,
+        candidate_generation: 1,
+        presentation_epoch: scene.epoch,
+        interaction_generation: 1,
+        transform: PresentedContentTransform {
+            viewport,
+            layout_generation: 1,
+        },
+        authority_current: true,
+        targets: vec![PresentedContentTarget {
+            pointer: Default::default(),
+            continuity: None,
+            scale_generation: 1,
+            grant,
+            output,
+            candidate_generation: 1,
+            presentation_epoch: scene.epoch,
+            interaction_generation: 1,
+            allocation,
+            allocation_logical: logical,
+            allocation_pixel: pixel,
+            target_id: 7,
+            target_generation: 1,
+            action_id: 9,
+            bounds_px: ContentPixelRect {
+                x: (20 * head.scale).try_into().unwrap(),
+                width: 20 * head.scale,
+                ..pixel
+            },
+        }],
+        popouts: Vec::new(),
+        allocations: vec![(allocation, logical, pixel)],
+    };
+    sophia_engine::reconcile_content_continuity(None, &mut binding);
+    scene.content.push(binding);
+    scene
+}
+
+fn stacked_outputs() -> ([sophia_engine::HeadlessOutput; 2], [Rect; 2]) {
+    let upper = Rect {
+        x: 0,
+        y: 0,
+        width: 1280,
+        height: 720,
+    };
+    let lower = Rect {
+        x: 160,
+        y: 720,
+        width: 960,
+        height: 540,
+    };
+    let heads =
+        [(1, upper, 1), (2, lower, 2)].map(|(id, viewport, scale)| sophia_engine::HeadlessOutput {
+            id: OutputId::from_raw(id),
+            size: Size {
+                width: viewport.width * scale,
+                height: viewport.height * scale,
+            },
+            scale: scale.try_into().unwrap(),
+        });
+    (heads, [upper, lower])
+}
+
+fn click_stacked(
+    outputs: &[sophia_engine::HeadlessOutput],
+    bounds: &[Rect],
+    projections: &[sophia_backend_live::LivePresentedInputProjection],
+    x: f64,
+    y: f64,
+) -> PhysicalInputRouteReport {
+    let mut events = click_at(x);
+    events.push(event(
+        3,
+        InputEventKind::PointerButton {
+            button: 272,
+            pressed: false,
+        },
+        x,
+    ));
+    for packet in &mut events {
+        packet.global_position = Some(Point { x, y });
+    }
+    let mut pointer = SessionPointerPlacement::default();
+    pointer.set_output_bounds(bounds.to_vec());
+    let (report, delivered, releases) = route_presented_outputs(
+        events,
+        &mut ApplicationRouteLeaseState::default(),
+        &mut pointer,
+        &PersistentLiveLayout::default(),
+        outputs,
+        projections,
+        Some(&mut sophia_engine::ContentCaptureState::default()),
+    );
+    assert!(delivered.is_empty());
+    assert_eq!(releases, 0);
+    report
+}
+
+#[test]
+fn stacked_bars_select_the_presented_output_before_applying_its_scale() {
+    let (outputs, bounds) = stacked_outputs();
+    let upper = presented_bar(outputs[0], bounds[0]);
+    let lower = presented_bar(outputs[1], bounds[1]);
+    let upper_target = upper.content[0].targets.as_slice();
+    let lower_target = lower.content[0].targets.as_slice();
+    for projections in [[&upper, &lower], [&lower, &upper]] {
+        let projections = projections.map(Clone::clone);
+        for (x, y, expected) in [
+            (20.0, 0.0, upper_target),
+            (40.0, 0.0, &[]),
+            (180.0, 719.0, &[]),
+            (179.5, 720.0, &[]),
+            (180.0, 720.0, lower_target),
+            (199.5, 743.5, lower_target),
+            (200.0, 720.0, &[]),
+            (180.0, 744.0, &[]),
+        ] {
+            let report = click_stacked(&outputs, &bounds, &projections, x, y);
+            assert_eq!(
+                report.content_activations, expected,
+                "({x},{y}), first projection {:?}",
+                projections[0].output
+            );
+            assert!(report.content_dismissals.is_empty());
+        }
+    }
+}
+
+#[test]
+fn stacked_lower_output_without_a_retired_projection_borrows_nothing() {
+    let (outputs, bounds) = stacked_outputs();
+    let upper = presented_bar(outputs[0], bounds[0]);
+    let report = click_stacked(&outputs, &bounds, &[upper], 180.0, 720.0);
+    assert!(report.content_activations.is_empty());
+    assert!(report.content_dismissals.is_empty());
+    assert!(report.policy_inputs.is_empty(), "no hover on the primary");
+    assert_eq!(report.chrome_events_consumed, 0);
+    assert_eq!(report.pointer_buttons_suppressed_no_target, 2);
+}
+
+#[test]
+fn stacked_lower_bar_click_only_dismisses_the_upper_popout() {
+    let (outputs, bounds) = stacked_outputs();
+    let mut upper = presented_bar(outputs[0], bounds[0]);
+    let lower = presented_bar(outputs[1], bounds[1]);
+    let owner = &mut upper.content[0];
+    let (parent, mut logical, mut pixel) = owner.allocations[0];
+    let allocation = sophia_protocol::ContentAllocationId {
+        id: 3,
+        generation: 1,
+    };
+    logical.y = 24;
+    pixel.y = 24;
+    owner.allocations.push((allocation, logical, pixel));
+    owner.popouts.push(sophia_engine::PresentedContentPopout {
+        allocation,
+        parent,
+        surface_index: 1,
+    });
+    let expected = sophia_engine::PresentedContentDismissal {
+        grant: owner.grant,
+        output: owner.output,
+        candidate_generation: owner.candidate_generation,
+        presentation_epoch: owner.presentation_epoch,
+        interaction_generation: owner.interaction_generation,
+        allocation,
+    };
+    let report = click_stacked(&outputs, &bounds, &[lower, upper], 180.0, 720.0);
+    assert_eq!(report.content_dismissals, [expected]);
+    assert!(report.content_activations.is_empty());
+    assert_eq!(report.pointer_buttons_suppressed_no_target, 0);
 }
