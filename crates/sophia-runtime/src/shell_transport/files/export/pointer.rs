@@ -2,9 +2,18 @@
 //! these records are not in `ShellFileKind`.
 use super::*;
 use sophia_protocol::shell_r20::TARGET_POINTER;
-use sophia_protocol::shell_r20::pointer::{PointerAck, PointerEvent};
+use sophia_protocol::shell_r20::pointer::{AckKind, PointerAck, PointerEvent, PointerValue};
 
 const ACK_KIND: u16 = 283;
+
+/// The highest sequence of each kind that the journal took. The client can
+/// have read no later record, whatever is still queued.
+#[derive(Default)]
+pub(super) struct Appended {
+    hover: u64,
+    drag: u64,
+    steps: u64,
+}
 
 pub(super) fn is_ack(bytes: &[u8]) -> bool {
     bytes.get(6..8) == Some(&ACK_KIND.to_le_bytes())
@@ -22,7 +31,15 @@ impl ShellFiles {
         if !self.serves_pointer() {
             return Err(Errno::EACCES);
         }
-        self.journal.append_pointer(event)
+        let at = self.journal.append_pointer(event)?;
+        let appended = &mut self.pointer_appended;
+        match event.value {
+            PointerValue::Hover { sequence, .. } => appended.hover = sequence,
+            PointerValue::Drag { sequence, .. } => appended.drag = sequence,
+            PointerValue::Steps { sequence, .. } => appended.steps = sequence,
+            _ => {}
+        }
+        Ok(at)
     }
 
     /// Takes the staged acknowledgement into custody with its receipt. Its
@@ -47,17 +64,22 @@ impl ShellFiles {
             .journal
             .append(ShellFileKind::Submitted, &body, false)?;
         self.take_custody(submit, sequence);
-        self.inbound.push_back(Inbound::PointerAck(ack));
+        let appended = match ack.kind {
+            AckKind::Hover => self.pointer_appended.hover,
+            AckKind::Drag => self.pointer_appended.drag,
+            AckKind::Steps => self.pointer_appended.steps,
+        };
+        self.inbound.push_back(Inbound::PointerAck(ack, appended));
         Ok(())
     }
 
-    pub(in crate::shell_transport) fn take_pointer_ack(&mut self) -> Option<PointerAck> {
+    pub(in crate::shell_transport) fn take_pointer_ack(&mut self) -> Option<(PointerAck, u64)> {
         let at = self
             .inbound
             .iter()
-            .position(|item| matches!(item, Inbound::PointerAck(_)))?;
+            .position(|item| matches!(item, Inbound::PointerAck(..)))?;
         match self.inbound.remove(at) {
-            Some(Inbound::PointerAck(ack)) => Some(ack),
+            Some(Inbound::PointerAck(ack, appended)) => Some((ack, appended)),
             _ => unreachable!("selected acknowledgement"),
         }
     }
