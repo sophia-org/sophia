@@ -87,9 +87,7 @@ def flags_ok(flags, bit, hover, press, drag):
         return False
     if flags & HOVER and not hover or flags & (PRESS | STEPS) and not press:
         return False
-    if flags & DRAG and not (drag and flags & PRESS):
-        return False
-    return not (flags & STEPS and flags & DRAG)
+    return not flags & DRAG or bool(drag and flags & PRESS)
 
 
 def limits_ok(hover, press, drag, steps, rate):
@@ -281,6 +279,10 @@ class Session:
             return
         full = len(self.actions) + self.dismissals >= self.places and not flags & DRAG
         slow = bool(flags & DRAG and self.outstanding(2))
+        if self.broken == "step-blocks-drag":
+            slow |= bool(flags & DRAG and self.outstanding(3))
+        if self.broken == "refused-press-drops-steps" and slow:
+            self.count = [0, 0]
         only = HOVER if self.broken != "three-blocks-every-press" else PRESS
         crowded = self.hover and flags & only and (self.told == key or only == PRESS) and self.outstanding(1) > 2
         if self.broken == "admit-at-three":
@@ -295,6 +297,8 @@ class Session:
         self.held, self.held_flags, self.place = key, flags, int(not flags & DRAG)
         self.press_id += 1
         self.send("PointerPress", target=list(key), press_id=self.press_id)
+        if flags & DRAG and self.broken != "drag-keeps-steps":
+            self.count = [0, 0]
         self.drag_value()
 
     def up(self):
@@ -343,6 +347,8 @@ class Session:
         if self.locked or not self.reachable(self.pointer) or not flags & STEPS:
             return
         if self.held and self.held != key and self.broken != "steps-elsewhere-during-press":
+            return
+        if self.held and self.held_flags & DRAG and self.broken != "steps-during-drag":
             return
         for axis, (steps, flag) in enumerate(((vertical, STEPS_V), (horizontal, STEPS_H))):
             if flags & flag:
@@ -636,6 +642,8 @@ def problems(trace, finished=False):
                     fail(line, "steps out of range or on an undeclared axis")
             if held and key != held:
                 fail(line, "steps for another target during a press")
+            if held and held_flags & DRAG:
+                fail(line, "steps during a drag")
             if not any(r["steps"]) or not current:
                 fail(line, "empty steps, or hover is not current before them")
         elif r["kind"] in (1, 4):
@@ -746,6 +754,7 @@ def scenarios():
 def rulings():
     """Rulings of 2026-12-31 on points that the golden cases leave open."""
     h, p, hp, hpd = dict(hover=1), dict(press=1), dict(hover=1, press=1), dict(hover=1, press=1, drag=1)
+    pd, both = dict(press=1, drag=1), {"A": PX | STEPS_V}
     all_three = OVER_THREE + "mark; "
     return {
         "b-replaced-under-still-pointer": (h, {"A": HOVER}, "move A; ack_all; mark; commit next; ack_all", "none 2; over A"),
@@ -769,6 +778,17 @@ def rulings():
         "f-press-with-hover-at-three": (hp, {"A": HP, "B": HP}, all_three + "down; up", ""),
         "f-press-without-hover-needs-its-place": (hp | {"places": 1}, {"A": HP, "B": HP, "C": PRESS},
                                                   all_three + "move C; down; up", "none 1"),
+        "g-steps-and-drag-on-one-target": (pd, both, "move A 10; wheel 1; ack_all; down; up",
+                                           "steps 1,0; press A; drag 10; drag 10 final; end 1"),
+        "g-outstanding-step-allows-drag": (pd, both, "move A 10; wheel 1; mark; down; outstanding 3 1; ack 3 1; outstanding 3 0; up",
+                                           "press A; drag 10; drag 10 final; end 1"),
+        "g-waiting-steps-discarded-at-drag": (pd, both, "move A 10; wheel 1; wheel 2; mark; down; up; ack_all; wait 20",
+                                              "press A; drag 10; drag 10 final; end 1"),
+        "g-wheel-dropped-during-drag": (pd, both, "move A 10; down; mark; wheel 3; up; ack_all; wait 20", "drag 10 final; end 1"),
+        "g-fresh-steps-after-drag": (pd, both, "move A 10; wheel 1; down; wheel 3; up; mark; wheel 2; outstanding 3 1; ack 3 1",
+                                     "steps 2,0"),
+        "g-refused-drag-keeps-waiting-steps": (pd, both, "move A 10; down; up; wheel 1; wheel 2; mark; down; up; ack 3 1",
+                                               "steps 2,0"),
         "action-cancel-repeats-its-event": (p, {"A": PRESS}, "move A; down; up; mark; cancel_action; down; up",
                                             "act 3 A; press A; end 1; act 1 A"),
     }
@@ -824,8 +844,12 @@ def run(limits, targets, script):
     return s, "; ".join(shown)
 
 
-# The first 74 lines of the golden table, as frozen at 61e376da4. Later rows only add to them.
-FROZEN = 74, "e1b4a6371ac646eb0142539c9b0c80c2836e3172aafe1b700d298672b0d46fbb"
+# The golden table as frozen at 61e376da4 and again at 665dd714f: lines and SHA-256.
+# Later rows only add to it, with one exception. The ruling that a target may take both
+# steps and drag removed this refusal, so it is put back before hashing.
+FROZEN = ((74, "e1b4a6371ac646eb0142539c9b0c80c2836e3172aafe1b700d298672b0d46fbb"),
+          (93, "4980950128d6a4a1578421d0d4bb5f5b2449119792286b4332883dc47341ada8"))
+REMOVED = 62, "refuse\tsteps-and-drag\t0 1 1\tPRESS DRAG_X STEPS_VERTICAL\tboth on one row\tcommit malformed\n"
 
 # These golden cells describe the outcome in words or leave out records that
 # precede it, so the kinds in the text cannot be compared one for one.
@@ -841,13 +865,13 @@ def named(cell):
 
 
 def in_brief(cell):
-    """The records of a ruling's cell, in the form that brief() gives."""
+    """The records of a ruling's cell, in the form that brief() gives. A press with no name is A's."""
     cell = re.sub(r"\bno [^;,]*", "", cell)
     forms = ((r"PointerHover\(over (?:new )?(\w)\)", "over {}"), (r"PointerHover\(none, reason (\d)\)", "none {}"),
-             (r"PointerPress\((\w)\)", "press {}"), (r"PointerPressEnd\(outcome 3, reason (\d)\)", "end 3:{}"),
-             (r"PointerPressEnd\(outcome (\d)\)", "end {}"), (r"PointerDrag\(x (\d+), final 1\)", "drag {} final"),
+             (r"PointerPress\b(?:\((\w)\))?", "press {}"), (r"PointerPressEnd\(outcome 3, reason (\d)\)", "end 3:{}"),
+             (r"PointerPressEnd\(outcome (\d)\)", "end {}"), (r"PointerDrag\(x (\d+), final 1\)", "drag {} final"), (r"PointerDrag\(x (\d+)\)", "drag {}"),
              (r"PointerSteps\((\d), (\d)\)", "steps {},{}"), (r"Action\(kind (\d)", "act {}"))
-    found = [(m.start(), text.format(*m.groups())) for form, text in forms for m in re.finditer(form, cell)]
+    found = [(m.start(), text.format(*(g or "A" for g in m.groups()))) for form, text in forms for m in re.finditer(form, cell)]
     assert len(found) == len(named(cell)), cell
     return [text for _, text in sorted(found)]
 
@@ -863,9 +887,13 @@ def in_flags(cell):
 
 def check_golden():
     lines = GOLDEN.read_text().splitlines(keepends=True)
-    assert hashlib.sha256("".join(lines[: FROZEN[0]]).encode()).hexdigest() == FROZEN[1], "a frozen row changed"
-    added = [line.rstrip("\n").split("\t") for line in lines[FROZEN[0] :]]
-    rows = [line.rstrip("\n").split("\t") for line in lines[: FROZEN[0]] if not line.startswith("#")]
+    assert REMOVED[1] not in lines, "the withdrawn refusal is back"
+    first = FROZEN[0][0] - 1
+    added = [line.rstrip("\n").split("\t") for line in lines[first:]]
+    rows = [line.rstrip("\n").split("\t") for line in lines[:first] if not line.startswith("#")]
+    lines.insert(*REMOVED)
+    for count, digest in FROZEN:
+        assert hashlib.sha256("".join(lines[:count]).encode()).hexdigest() == digest, "a frozen row changed"
     cases = {r[1]: r for r in rows if r[0] != "refuse"}
     known = scenarios()
     assert cases.keys() == known.keys(), cases.keys() ^ known.keys()
@@ -896,7 +924,17 @@ def check_golden():
     drags = [r for r in run(*known["drag-rate"][:3])[0].out if r.get("send") == "PointerDrag"]
     assert 55 <= len(drags[:-1]) <= 61 and drags[-1]["final"], len(drags)
 
-    malformed = {r[1]: r[4].split("(")[0] for r in added if r[0] == "refuse"}
+    both = PX | STEPS_V  # flags, bit, hover, press, drag
+    denied = {"g-without-press-grant": (both, 1, 0, 0, 1), "g-without-drag-grant": (both, 1, 0, 1, 0),
+              "g-without-press": (both & ~PRESS, 1, 0, 1, 1), "g-without-bit": (both, 0, 0, 1, 1)}
+    assert flags_ok(both, 1, 0, 1, 1) and not any(flags_ok(*c) for c in denied.values())
+    for row in [r for r in added if r[1] in denied]:
+        flags, bit, *given = denied.pop(row[1])
+        assert row[0] == "refuse" and "malformed" in row[5] and in_flags(row[3]) == {"A": flags}, row
+        assert not bit or row[2].split() == [str(g) for g in given], row
+    assert not denied, denied.keys()
+
+    malformed = {r[1]: r[4].split("(")[0] for r in added if r[0] == "refuse" and r[1][:2] != "g-"}
     assert malformed == {"none-reason-0": "PointerHover", "cancelled-0": "PointerPressEnd", "cancelled-1": "PointerPressEnd"}
     table = {(name, case): (data, good) for case, name, data, good in vectors()}
     for case, name in malformed.items():
@@ -909,7 +947,7 @@ def check_golden():
     refused = {r[1] for r in rows if r[0] == "refuse"}
     commits = {  # flags, bit, hover, press, drag
         "flag-without-bit": (HOVER, 0, 1, 1, 1), "hover-flag-denied": (HOVER, 1, 0, 1, 0),
-        "drag-without-press": (DRAG_X, 1, 0, 1, 1), "steps-and-drag": (PX | STEPS_V, 1, 0, 1, 1),
+        "drag-without-press": (DRAG_X, 1, 0, 1, 1),
         "unknown-flag": (64, 1, 1, 1, 1), "press-flag-denied": (PRESS, 1, 1, 0, 0),
         "steps-flag-denied": (STEPS_V, 1, 1, 0, 0), "drag-flag-denied": (PX, 1, 1, 1, 0),
         "drag-row-without-press-grant": (PX, 1, 0, 0, 1),
@@ -988,12 +1026,15 @@ BROKEN = """no-flush no-over-at-release ordinary-ignores-acks required-ignores-a
 outside-is-inside secondary-on-track drag-press-ignores-acks no-rate no-clamp lock-keeps-hover ack-goes-back
 no-retry steps-survive admit-without-place none-without-reason cancel-without-reason replaced-directly
 steps-elsewhere-during-press press-outlives-flags lost-hover-is-silent final-before-over
-three-blocks-every-press cancel-has-new-event cancel-lowers-the-mark cancel-names-another-target""".split()
+three-blocks-every-press cancel-has-new-event cancel-lowers-the-mark cancel-names-another-target steps-during-drag drag-keeps-steps step-blocks-drag refused-press-drops-steps""".split()
 # These need a particular input, or show only as a missing or stale record.
 NEEDS_INPUT = {"no-retry": "still-pointer-reported-after-ack", "steps-survive": "steps-count-dropped-on-leave",
                "outside-is-inside": "press-release-outside", "admit-without-place": "press-no-room",
                "ack-goes-back": "late-ack-accepted", "no-rate": "drag-rate",
-               "three-blocks-every-press": "f-press-without-hover-at-three"}
+               "three-blocks-every-press": "f-press-without-hover-at-three",
+               "step-blocks-drag": "g-outstanding-step-allows-drag",
+               "drag-keeps-steps": "g-waiting-steps-discarded-at-drag",
+               "refused-press-drops-steps": "g-refused-drag-keeps-waiting-steps"}
 
 
 def check_crossing():
@@ -1044,8 +1085,8 @@ def main(args):
         check_golden()
         check_crossing()
         check_random()
-        print(f"ok: 6 layouts, {len(table)} record vectors, {len(scenarios())} ordered cases, 15 refusals, "
-              f"{len(rulings())} ruling cases, 3 byte refusals, "
+        print(f"ok: 6 layouts, {len(table)} record vectors, {len(scenarios())} ordered cases, 14 refusals, "
+              f"{len(rulings())} ruling cases with 7 refusals, "
               f"4000 random runs, {len(BROKEN)} broken rules noticed")
     else:
         print(__doc__, file=sys.stderr)
