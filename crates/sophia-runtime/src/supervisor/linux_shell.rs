@@ -1,7 +1,7 @@
 //! Files reserved for one Linux pull component. The original socket handles
 //! stay with the Session attempt. Preparing inputs borrows those handles and
 //! holds the selected configuration open until the request is discarded.
-//! This comparison takes no launch channel, starts no child and grants no GPU.
+//! Only the owner of the launch channel and the pixel gate can start a child.
 use rustix::fs::{Mode, OFlags};
 use std::fs::{File, Metadata};
 use std::io;
@@ -200,3 +200,8 @@ impl<'a> ShellInputs<'a> {
         Ok(())
     }
 }
+
+#[cfg(feature = "experimental-linux-shell")]
+mod files;
+#[cfg(feature = "experimental-linux-shell")]
+pub(super) use files::Files;

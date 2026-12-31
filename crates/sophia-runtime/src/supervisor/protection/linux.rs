@@ -189,3 +189,16 @@ pub(super) use lock::lock;
 pub(super) use named::broker;
 #[cfg(feature = "experimental-linux-output")]
 pub(super) use named::output;
+
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-linux-shell"
+))]
+mod shell;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-linux-shell"
+))]
+pub(super) use shell::shell;

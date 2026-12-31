@@ -7,7 +7,7 @@ mod inside_process;
 mod launch_channel;
 mod launch_custody;
 #[cfg(all(
-    feature = "test-support",
+    any(feature = "test-support", feature = "experimental-linux-shell"),
     feature = "native-pixel-pull",
     target_os = "linux",
     target_arch = "x86_64"
