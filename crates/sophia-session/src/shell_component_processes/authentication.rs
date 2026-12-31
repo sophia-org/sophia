@@ -137,6 +137,44 @@ impl ComponentAuthentication {
 }
 
 impl ShellComponentProcesses {
+    /// Look up the reader on this attempt's own authentication record. A reader
+    /// never becomes another inherited launch companion.
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn reserved_shell_reader(
+        &self,
+        key: ComponentConnectionKey,
+        principal: u64,
+        role: &str,
+    ) -> Result<Option<&Path>, &'static str> {
+        let slot = self
+            .slots
+            .get(key.slot)
+            .filter(|slot| slot.key == Some(key) && !slot.retained())
+            .ok_or("shell attempt is not available")?;
+        let auth = slot
+            .authentication
+            .as_ref()
+            .ok_or("shell authentication is absent")?;
+        let recipe = &auth.recipe;
+        if recipe.policy.role != ProtectionDomainRole::MetadataShell
+            || recipe.policy.principal != principal
+            || recipe.policy.audience != principal
+            || recipe.uname != b"shell"
+            || recipe.aname != role.as_bytes()
+        {
+            return Err("shell launch identity does not match the component");
+        }
+        Ok(auth
+            .services
+            .as_ref()
+            .map(|reader| reader.transport.socket_path()))
+    }
+
     pub(crate) fn authenticated_supervisor(
         &self,
         key: ComponentConnectionKey,

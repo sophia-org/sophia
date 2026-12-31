@@ -133,6 +133,33 @@ impl Trial {
 }
 
 impl ShellComponentConnections {
+    /// A reserved endpoint belongs to one component, including across retries.
+    #[cfg(all(
+        test,
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn reserved_shell_socket(
+        &self,
+        key: ComponentConnectionKey,
+        selected: &sophia_config::ShellComponentConfig,
+    ) -> Result<&Path, ComponentConnectionError> {
+        self.require_phase(key, ComponentConnectionPhase::Reserved)?;
+        let connection = &self.connections[key.slot];
+        // prepare_native_pull switches the owner away from shell.sock. The
+        // ordinary listener stays open for later attempts and must stay hidden.
+        let socket = connection.transport.socket_path();
+        if connection.id != selected.id
+            || connection.role != selected.role
+            || connection.wire != selected.transport
+            || socket.file_name() != Some(std::ffi::OsStr::new("t533.9p"))
+        {
+            return Err(ComponentConnectionError::InvalidSelection);
+        }
+        Ok(socket)
+    }
+
     #[cfg(all(
         target_os = "linux",
         target_arch = "x86_64",

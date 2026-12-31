@@ -16,6 +16,14 @@ mod services;
 #[path = "authenticated_component_custody.rs"]
 mod custody;
 
+#[cfg(all(
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "linux_shell_request.rs"]
+mod linux_shell_request;
+
 fn owner(launches: &LaunchCoordinator) -> (ShellComponentProcesses, std::path::PathBuf) {
     let directory = std::env::temp_dir().join(format!(
         "shell-launch-{}-{}",

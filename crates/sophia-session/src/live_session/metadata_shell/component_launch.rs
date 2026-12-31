@@ -13,6 +13,15 @@ type LaunchResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 const WORK_STATS_ENV: &str = "SOPHIA_SHELL_WORK_STATS";
 
+// Private request comparison only. No Linux shell backend is selectable yet.
+#[cfg(all(
+    test,
+    feature = "native-pixel-pull",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(crate) mod linux;
+
 mod tests;
 
 /// Operator-selected launch policy, never negotiated from a client request.
