@@ -3,7 +3,7 @@ use super::{BTreeSet, ProtectionDomainRole};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProtectionBackendKind {
-    Bubblewrap,
+    LinuxNamespace,
     #[cfg(all(
         target_os = "linux",
         target_arch = "x86_64",

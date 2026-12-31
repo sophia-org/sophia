@@ -2,7 +2,7 @@
 use super::ProtectionDomainLaunchError;
 #[cfg(target_os = "linux")]
 use super::protection::parse_single_child_pid;
-use super::protection::wait_for_bubblewrap_peer;
+use super::protection::wait_for_namespace_peer;
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,7 @@ impl InsideProcess {
         }
     }
 
-    /// Only Bubblewrap starts a protection domain, and it runs on Linux alone.
+    /// Only Linux namespace monitor starts a protection domain, and it runs on Linux alone.
     #[cfg(not(target_os = "linux"))]
     pub(super) fn hold(_: &mut Child, _: u32) -> Result<Option<Self>, ProtectionDomainLaunchError> {
         Err(ProtectionDomainLaunchError::Spawn(
@@ -92,7 +92,7 @@ pub(super) fn hold_started(
     launcher: &mut Child,
 ) -> Result<(u32, Option<InsideProcess>), ProtectionDomainLaunchError> {
     let process = launcher.id();
-    let started = wait_for_bubblewrap_peer(launcher, process)
+    let started = wait_for_namespace_peer(launcher, process)
         .and_then(|pid| Ok((pid, InsideProcess::hold(launcher, pid)?)));
     if started.is_err() {
         abandon(launcher, InsideProcess::hold);
@@ -100,7 +100,7 @@ pub(super) fn hold_started(
     started
 }
 
-/// A Bubblewrap launch without a supervisor. Dropped, it ends the program
+/// A Linux namespace monitor launch without a supervisor. Dropped, it ends the program
 /// inside first and then the launcher.
 #[derive(Debug)]
 pub struct ProtectedChild {

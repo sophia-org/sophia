@@ -1,4 +1,4 @@
-//! The private WM and its Bubblewrap control must request the same resources.
+//! The private WM and its Linux namespace monitor control must request the same resources.
 use super::*;
 
 pub(super) fn validate_private_wm(
@@ -13,8 +13,8 @@ pub(super) fn validate_private_wm(
     )
     .path(ProtectionPath::read_only(&launch.program))
     .map_err(|_| ProtectionDomainLaunchError::InvalidBinding(launch.program.clone().into()))?;
-    // Only Session's Bubblewrap control may select a wrapper.
-    if domain.backend == ProtectionBackendKind::Bubblewrap {
+    // Only Session's Linux namespace monitor control may select a wrapper.
+    if domain.backend == ProtectionBackendKind::LinuxNamespace {
         expected.bubblewrap = domain.bubblewrap.clone();
     }
     if process != SupervisedProcessKind::WindowManager

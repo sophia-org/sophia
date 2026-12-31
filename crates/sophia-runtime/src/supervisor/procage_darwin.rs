@@ -212,7 +212,7 @@ pub(super) fn spawn(
         ProtectionBackendKind::ProcageProvider(_) => {
             (private_policy(spec, domain, private)?, SERVICE_FD_ENV)
         }
-        ProtectionBackendKind::Bubblewrap => return Err(failed("wrong backend")),
+        ProtectionBackendKind::LinuxNamespace => return Err(failed("wrong backend")),
     };
     #[cfg(sophia_puredarwin)]
     let (pid, handle) = {
@@ -253,7 +253,7 @@ pub(super) fn spawn(
                 &spec.environment,
                 &policy,
             ),
-            ProtectionBackendKind::Bubblewrap => return Err(failed("wrong backend")),
+            ProtectionBackendKind::LinuxNamespace => return Err(failed("wrong backend")),
         }
         .map_err(failed)?;
         (child.id(), ProcessHandle::Procage(child))

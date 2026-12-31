@@ -162,7 +162,7 @@ impl OutputFileTransport {
     }
 
     /// Protected peers require the supervisor's checked parent relationship;
-    /// opening a numeric PID alone cannot prove that bubblewrap still owns it.
+    /// opening a numeric PID alone cannot prove that the monitor still owns it.
     pub fn authorize_supervised_process(
         &mut self,
         supervisor: &crate::ProcessSupervisor,
@@ -309,7 +309,7 @@ impl OutputFileTransport {
     pub(crate) fn test_replace_expected_pid(&mut self, pid: u32) {
         self.endpoint
             .authorize_protected_peer(&ProtectionDomainEvidence {
-                backend: crate::ProtectionBackendKind::Bubblewrap,
+                backend: crate::ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: pid,
                 roles: [PolicyRole::Output.domain_role()].into(),

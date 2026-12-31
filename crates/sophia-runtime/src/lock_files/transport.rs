@@ -247,7 +247,7 @@ impl LockFileTransport {
     }
 
     /// A protected provider requires the supervisor's checked parent
-    /// relationship; a numeric PID alone cannot prove bubblewrap owns it.
+    /// relationship; a numeric PID alone cannot prove the monitor owns it.
     pub fn authorize_supervised_process(
         &mut self,
         supervisor: &crate::ProcessSupervisor,

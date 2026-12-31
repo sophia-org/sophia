@@ -6,7 +6,6 @@ pub use sophia_containment::{
 use sophia_containment::{paths_overlap, validate_binding_path, validate_role_composition};
 
 use std::collections::BTreeSet;
-use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Component, Path, PathBuf};
@@ -14,9 +13,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 
 mod backend;
-mod version;
-pub use version::bubblewrap_version;
-use version::{bubblewrap_version_prepared, parse_bubblewrap_version};
 #[cfg(all(
     target_os = "linux",
     any(
@@ -25,6 +21,7 @@ use version::{bubblewrap_version_prepared, parse_bubblewrap_version};
     )
 ))]
 mod linux;
+mod namespace;
 pub use backend::{ProtectionBackendKind, ProtectionDomainEvidence};
 mod owned_filesystem;
 #[cfg(target_os = "linux")]
@@ -40,11 +37,7 @@ pub use owned_filesystem::{ProtectionFilesystemEntry, ProtectionFilesystemManife
 pub const DEFAULT_BUBBLEWRAP_PATH: &str = "/usr/bin/bwrap";
 /// Stable local hostname used by protected applications and their Xauthority records.
 pub const PROTECTION_DOMAIN_HOSTNAME: &str = "sophia-domain";
-/// A host's Nix store. Programs built there load their interpreter and
-/// libraries from it, so every domain sees it read-only when it exists.
-const NIX_STORE: &str = "/nix/store";
-const BUBBLEWRAP_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
-const MINIMUM_BUBBLEWRAP_VERSION: (u32, u32, u32) = (0, 11, 2);
+const NAMESPACE_STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProtectionPath {
@@ -92,9 +85,8 @@ impl ProtectionDevice {
 
     /// Require `source` to retain an identity validated by its policy owner.
     ///
-    /// The launcher checks it again immediately before spawning Bubblewrap.
-    /// This narrows startup replacement races but does not claim atomic device
-    /// pinning across Bubblewrap's later pathname resolution.
+    /// The launcher checks it again when pinning the file. The child verifies the
+    /// detached mount against the same identity before exposing the device.
     pub fn required_at_exact(
         source: impl Into<PathBuf>,
         destination: impl Into<PathBuf>,
@@ -166,12 +158,19 @@ pub struct ProtectionDomainSpec {
 }
 
 impl ProtectionDomainSpec {
-    pub fn bubblewrap(
+    pub fn linux_namespace(
         roles: impl IntoIterator<Item = ProtectionDomainRole>,
     ) -> Result<Self, ProtectionDomainSpecError> {
         let roles = roles.into_iter().collect::<BTreeSet<_>>();
         validate_role_composition(&roles)?;
-        Ok(Self::new(ProtectionBackendKind::Bubblewrap, roles))
+        Ok(Self::new(ProtectionBackendKind::LinuxNamespace, roles))
+    }
+
+    // Removed along with the remaining constructor callers during the migration.
+    pub fn bubblewrap(
+        roles: impl IntoIterator<Item = ProtectionDomainRole>,
+    ) -> Result<Self, ProtectionDomainSpecError> {
+        Self::linux_namespace(roles)
     }
 
     /// Experimental single-process WM. Grant the candidate and checkpoint
@@ -413,7 +412,7 @@ pub(crate) fn spawn_protected_with_io(
         });
     }
     #[cfg(all(target_os = "macos", feature = "procage-headless"))]
-    if domain.backend != ProtectionBackendKind::Bubblewrap {
+    if domain.backend != ProtectionBackendKind::LinuxNamespace {
         if stderr.is_some()
             || pipes.is_some()
             || exec_gate.is_some()
@@ -598,21 +597,26 @@ pub(crate) fn spawn_protected_with_io(
         } else {
             extra
         };
-        let mut command = bubblewrap_command(&configured, domain, prepare_launch_host)?;
+        let mut command = namespace_command(&configured, domain, |command| {
+            if let Some(gate) = exec_gate {
+                gate.install(command);
+            }
+        })?;
         sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, channel.child.into(), extra)
             .map_err(|error| ProtectionDomainLaunchError::Spawn(error.to_string()))?;
         command
     } else {
-        bubblewrap_command(launch, domain, |_| {})?
+        namespace_command(launch, domain, |command| {
+            if let Some(gate) = exec_gate {
+                gate.install(command);
+            }
+        })?
     };
     if let Some(stderr) = stderr {
         command.stderr(Stdio::from(stderr));
     }
     if let Some([stdin, stdout]) = pipes {
         command.stdin(stdin).stdout(stdout).stderr(Stdio::null());
-    }
-    if let Some(gate) = exec_gate {
-        gate.install(&mut command);
     }
     let mut child = command
         .spawn()
@@ -626,7 +630,7 @@ pub(crate) fn spawn_protected_with_io(
         inside,
         launch_reservation: reservation,
         evidence: ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid,
             peer_pid,
             roles: domain.roles.clone(),
@@ -634,90 +638,20 @@ pub(crate) fn spawn_protected_with_io(
     })
 }
 
-fn prepare_launch_host(command: &mut Command) {
-    command.env_clear();
-    sophia_linux_peer::cloexec_inherited_fds_on_exec(command);
-}
-
-/// The unspawned Bubblewrap command for one domain: every check
-/// `spawn_protected_with_io` makes after the role, the argument list, the process
-/// group and the stdio nulling. The role check stays with the caller.
-/// `prepare_host` applies the caller's launch restrictions to both the
-/// version probe and the final command; existing roles leave them unchanged.
-pub(crate) fn bubblewrap_command(
+pub(crate) fn namespace_command(
     launch: &ProcessLaunchSpec,
     domain: &ProtectionDomainSpec,
-    prepare_host: fn(&mut Command),
+    prepare_host: impl FnOnce(&mut Command),
 ) -> Result<Command, ProtectionDomainLaunchError> {
-    if domain.backend != ProtectionBackendKind::Bubblewrap {
-        return Err(ProtectionDomainLaunchError::Spawn(
-            "expected Bubblewrap domain".into(),
-        ));
-    }
-    let program = PathBuf::from(&launch.program);
-    if !program.is_absolute() || !program.is_file() {
-        return Err(ProtectionDomainLaunchError::InvalidExecutable(program));
-    }
-    for binding in &domain.paths {
-        if !binding.source.exists() {
-            return Err(ProtectionDomainLaunchError::InvalidBinding(
-                binding.source.clone(),
-            ));
-        }
-    }
-    for device in &domain.devices {
-        let current = std::fs::symlink_metadata(&device.source).ok();
-        let unchanged = current.as_ref().is_some_and(|metadata| {
-            metadata.file_type().is_char_device()
-                && device.identity.as_ref().is_some_and(|identity| {
-                    metadata.dev() == identity.filesystem_device
-                        && metadata.ino() == identity.inode
-                        && metadata.rdev() == identity.device_number
-                })
-        });
-        if !unchanged {
-            return Err(ProtectionDomainLaunchError::InvalidBinding(
-                device.source.clone(),
-            ));
-        }
-    }
-    // Never a name looked up on PATH: the launcher runs exactly the file the
-    // trusted configuration named.
-    let bubblewrap = &domain.bubblewrap;
-    let executable = std::fs::metadata(bubblewrap)
-        .is_ok_and(|metadata| metadata.is_file() && metadata.mode() & 0o111 != 0);
-    if !bubblewrap.is_absolute() || !executable {
+    if domain.bubblewrap != Path::new(DEFAULT_BUBBLEWRAP_PATH) {
         return Err(ProtectionDomainLaunchError::InvalidBubblewrap(
-            bubblewrap.clone(),
+            domain.bubblewrap.clone(),
         ));
     }
-    let observed_version = bubblewrap_version_prepared(bubblewrap.as_os_str(), prepare_host)?;
-    let parsed_version = parse_bubblewrap_version(&observed_version)
-        .ok_or_else(|| ProtectionDomainLaunchError::UnsupportedVersion(observed_version.clone()))?;
-    if parsed_version < MINIMUM_BUBBLEWRAP_VERSION {
-        return Err(ProtectionDomainLaunchError::UnsupportedVersion(
-            observed_version,
-        ));
-    }
-
-    let args = bubblewrap_arguments(launch, domain, &program, visible_store())?;
-    let mut command = Command::new(&domain.bubblewrap);
-    command.args(args);
-    if launch.process_group {
-        command.process_group(0);
-    }
-    if launch.null_stdin || !domain.inherited_fds.contains(&0) {
-        command.stdin(Stdio::null());
-    }
-    if !domain.inherited_fds.contains(&1) {
-        command.stdout(Stdio::null());
-    }
-    if !domain.inherited_fds.contains(&2) {
-        command.stderr(Stdio::null());
-    }
-    prepare_host(&mut command);
-    Ok(command)
+    namespace::command(launch, domain, prepare_host)
 }
+
+pub(crate) use namespace_command as bubblewrap_command;
 
 fn required_role(process: SupervisedProcessKind) -> ProtectionDomainRole {
     match process {
@@ -733,225 +667,14 @@ fn required_role(process: SupervisedProcessKind) -> ProtectionDomainRole {
     }
 }
 
-/// The bubblewrap flags one network policy requires.
-///
-/// Kept in this backend rather than on `ProtectionNetworkAccess`, because the
-/// policy is backend-neutral by design and `--unshare-net` is a bubblewrap
-/// spelling of it. A Landlock-based backend would satisfy the same `Denied` with
-/// a handled-access mask instead, and `docs/pnut-evaluation.md` names that as the
-/// intended second occupant of this seam.
-fn network_arguments(network: ProtectionNetworkAccess) -> Vec<OsString> {
-    match network {
-        ProtectionNetworkAccess::Denied => vec!["--unshare-net".into()],
-    }
-}
-
-/// The store to show read-only, when the host has a real one. A symlink is
-/// not followed: the binding must name the directory the loader resolves.
-fn visible_store() -> Option<&'static Path> {
-    let store = Path::new(NIX_STORE);
-    std::fs::symlink_metadata(store)
-        .is_ok_and(|metadata| metadata.is_dir())
-        .then_some(store)
-}
-
-// Both layouts stay inside the existing read-only /usr grant. Never copy
-// an arbitrary host symlink into the sandbox.
-fn lib64_target(link: Option<&Path>) -> &'static str {
-    match link {
-        Some(path) if path == Path::new("usr/lib64") || path == Path::new("/usr/lib64") => {
-            "usr/lib64"
-        }
-        _ => "usr/lib",
-    }
-}
-
-fn bubblewrap_arguments(
-    launch: &ProcessLaunchSpec,
-    domain: &ProtectionDomainSpec,
-    program: &Path,
-    store: Option<&Path>,
-) -> Result<Vec<OsString>, ProtectionDomainLaunchError> {
-    // A working directory names an already visible directory. It never adds
-    // a host bind; Bubblewrap refuses an absent path inside the sandbox.
-    let working_directory = launch
-        .working_directory
-        .as_deref()
-        .unwrap_or(Path::new("/"));
-    if !working_directory.is_absolute()
-        || working_directory
-            .components()
-            .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
-    {
-        return Err(ProtectionDomainLaunchError::InvalidWorkingDirectory(
-            working_directory.into(),
-        ));
-    }
-    // A grant at, above or inside the store would replace or shadow part of
-    // it, possibly writable; the store stays exactly the host's, read-only.
-    if let Some(store) = store
-        && let Some(binding) = domain
-            .paths
-            .iter()
-            .find(|binding| paths_overlap(&binding.destination, store))
-    {
-        return Err(ProtectionDomainLaunchError::InvalidBinding(
-            binding.destination.clone(),
-        ));
-    }
-    let mut args: Vec<OsString> = vec![
-        "--unshare-user".into(),
-        "--unshare-ipc".into(),
-        "--unshare-pid".into(),
-    ];
-    // In the slot the literal `--unshare-net` used to occupy, so the emitted
-    // command line is byte-identical and this change is provably inert. The
-    // flag and the field agreed only because the enum has one variant, and
-    // nothing made them: a second variant would have been accepted by the
-    // builder and dropped here, which is the shape of the fail-open the Pnut
-    // audit found -- a network policy whose configuration never reached
-    // enforcement. This is the one isolation claim the spec lets a caller
-    // state, so it is the one that has to be read back.
-    args.extend(network_arguments(domain.network()));
-    args.extend([
-        "--unshare-uts".into(),
-        "--unshare-cgroup".into(),
-        "--disable-userns".into(),
-        "--assert-userns-disabled".into(),
-        "--new-session".into(),
-        "--die-with-parent".into(),
-        "--as-pid-1".into(),
-        "--cap-drop".into(),
-        "ALL".into(),
-        "--hostname".into(),
-        PROTECTION_DOMAIN_HOSTNAME.into(),
-        "--clearenv".into(),
-        "--ro-bind".into(),
-        "/usr".into(),
-        "/usr".into(),
-        "--symlink".into(),
-        "usr/bin".into(),
-        "/bin".into(),
-        "--symlink".into(),
-        "usr/lib".into(),
-        "/lib".into(),
-        "--symlink".into(),
-        lib64_target(std::fs::read_link("/lib64").ok().as_deref()).into(),
-        "/lib64".into(),
-        "--dir".into(),
-        "/etc".into(),
-        "--ro-bind".into(),
-        "/etc/ld.so.cache".into(),
-        "/etc/ld.so.cache".into(),
-        "--proc".into(),
-        "/proc".into(),
-        "--dev".into(),
-        "/dev".into(),
-        "--tmpfs".into(),
-        "/tmp".into(),
-        "--dir".into(),
-        "/run".into(),
-        "--dir".into(),
-        "/home".into(),
-    ]);
-
-    let mut created = BTreeSet::new();
-    created.extend([
-        PathBuf::from("/etc"),
-        PathBuf::from("/run"),
-        PathBuf::from("/home"),
-    ]);
-    if let Some(store) = store {
-        append_parent_directories(&mut args, &mut created, store, false)?;
-        args.extend(["--ro-bind".into(), store.into(), store.into()]);
-    }
-    if !program.starts_with("/usr/") && !store.is_some_and(|store| program.starts_with(store)) {
-        append_parent_directories(&mut args, &mut created, program, true)?;
-        args.extend(["--ro-bind".into(), program.into(), program.into()]);
-    }
-    for binding in &domain.paths {
-        append_parent_directories(
-            &mut args,
-            &mut created,
-            &binding.destination,
-            binding.source.is_file(),
-        )?;
-        let option = match binding.access {
-            ProtectionPathAccess::ReadOnly => "--ro-bind",
-            ProtectionPathAccess::ReadWrite => "--bind",
-        };
-        args.extend([
-            option.into(),
-            binding.source.as_os_str().to_owned(),
-            binding.destination.as_os_str().to_owned(),
-        ]);
-    }
-    for device in &domain.devices {
-        append_parent_directories(&mut args, &mut created, &device.destination, true)?;
-        args.extend([
-            "--dev-bind".into(),
-            device.source.as_os_str().to_owned(),
-            device.destination.as_os_str().to_owned(),
-        ]);
-    }
-    for (key, value) in &launch.environment {
-        if !launch.removed_environment.contains(key) {
-            args.extend(["--setenv".into(), key.clone(), value.clone()]);
-        }
-    }
-    args.extend(["--setenv".into(), "PATH".into(), "/usr/bin".into()]);
-    for key in &launch.removed_environment {
-        args.extend(["--unsetenv".into(), key.clone()]);
-    }
-    args.extend([
-        "--chdir".into(),
-        working_directory.as_os_str().to_owned(),
-        "--".into(),
-        program.as_os_str().to_owned(),
-    ]);
-    args.extend(launch.args.iter().cloned());
-    Ok(args)
-}
-
-fn append_parent_directories(
-    args: &mut Vec<OsString>,
-    created: &mut BTreeSet<PathBuf>,
-    destination: &Path,
-    destination_is_file: bool,
-) -> Result<(), ProtectionDomainLaunchError> {
-    if !destination.is_absolute() || destination == Path::new("/") {
-        return Err(ProtectionDomainLaunchError::InvalidBinding(
-            destination.to_path_buf(),
-        ));
-    }
-    let parent = if destination_is_file {
-        destination.parent()
-    } else {
-        Some(destination)
-    };
-    let mut parents = parent
-        .into_iter()
-        .flat_map(Path::ancestors)
-        .filter(|path| *path != Path::new("/"))
-        .map(Path::to_path_buf)
-        .collect::<Vec<_>>();
-    parents.reverse();
-    for parent in parents {
-        if created.insert(parent.clone()) {
-            args.extend(["--dir".into(), parent.into_os_string()]);
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn wait_for_bubblewrap_peer(
+pub(super) fn wait_for_namespace_peer(
     child: &mut Child,
     supervisor_pid: u32,
 ) -> Result<u32, ProtectionDomainLaunchError> {
     let children = PathBuf::from(format!(
         "/proc/{supervisor_pid}/task/{supervisor_pid}/children"
     ));
-    let deadline = std::time::Instant::now() + BUBBLEWRAP_STARTUP_TIMEOUT;
+    let deadline = std::time::Instant::now() + NAMESPACE_STARTUP_TIMEOUT;
     loop {
         if let Some(status) = child
             .try_wait()
