@@ -46,6 +46,8 @@ sophia-9p-authority = { path = "../sophia-9p-authority" }
 
 [features]
 experimental-linux-services = ["native-session", "sophia-session/experimental-linux-services"]
+experimental-linux-lock = ["experimental-linux-output", "sophia-session/experimental-linux-lock"]
+experimental-linux-output = ["experimental-linux-broker", "sophia-session/experimental-linux-output"]
 experimental-linux-broker = ["experimental-linux-wm", "sophia-session/experimental-linux-broker"]
 experimental-linux-wm = ["native-session", "sophia-session/experimental-linux-wm"]
 native-pixel-popout = ["native-pixel-pull", "sophia-session/native-pixel-popout"]

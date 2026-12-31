@@ -8,6 +8,17 @@ use std::io::{Read, Write};
 #[test]
 #[ignore = "requires the prepared generic SOPHIA_OUTPUT_NATIVE_PROOF_PEER"]
 fn native_proof_peer_uses_session_supervision_and_owner_settlement() {
+    stages(false);
+}
+
+#[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
+#[test]
+#[ignore = "requires the prepared generic SOPHIA_OUTPUT_NATIVE_PROOF_PEER"]
+fn native_proof_peer_uses_direct_output_and_owner_settlement() {
+    stages(true);
+}
+
+fn stages(direct: bool) {
     let peer = PathBuf::from(
         std::env::var_os("SOPHIA_OUTPUT_NATIVE_PROOF_PEER")
             .expect("prepare the generic C proof peer first"),
@@ -20,12 +31,12 @@ fn native_proof_peer_uses_session_supervision_and_owner_settlement() {
         "commit-restore",
         "apply-await-termination",
     ] {
-        exercise(&peer, stage);
+        exercise(&peer, stage, direct);
     }
 }
 
-fn exercise(peer: &Path, stage: &str) {
-    let mut rig = rig(&format!("native-session-{stage}"));
+fn exercise(peer: &Path, stage: &str, direct: bool) {
+    let mut rig = rig(if direct { "direct" } else { "control" });
     let mut auth = factotum::Fixture::new();
     let wake = sophia_wake::Wake::new().unwrap();
     // Replace the numeric test-owner service with the production launch recipe.
@@ -49,6 +60,11 @@ fn exercise(peer: &Path, stage: &str) {
         pam_service: "fixture".into(),
         user: "fixture".into(),
     });
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
+    if direct {
+        config.wm_launch = WmLaunch::Native;
+        config.bubblewrap = "/usr/bin/false".into();
+    }
     config.output_process = Some(peer.to_str().unwrap().to_owned());
     config.output_process_args = vec![
         format!("--stage={stage}"),
@@ -91,7 +107,10 @@ fn exercise(peer: &Path, stage: &str) {
     let mut effects = 0;
     let mut rollback = None;
     loop {
-        assert!(Instant::now() < deadline, "Session stage {stage} timed out");
+        assert!(
+            Instant::now() < deadline,
+            "Session stage {stage} timed out (direct={direct})"
+        );
         auth.tick();
         rig.public()
             .output_service
@@ -113,6 +132,11 @@ fn exercise(peer: &Path, stage: &str) {
                     .into_iter()
                     .collect()
             );
+            if direct {
+                assert_eq!(supervisor.child_id(), Some(pid));
+            } else {
+                assert_ne!(supervisor.child_id(), Some(pid));
+            }
             if let Some(previous) = peer_pid {
                 assert_eq!(previous, pid, "output proof must keep its launch");
             }

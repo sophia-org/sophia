@@ -24,18 +24,26 @@ impl PreparedOutputTransport {
             1,
             sophia_protocol::output_files::OutputFileLimits::default(),
         )?;
-        let domain = sophia_runtime::ProtectionDomainSpec::bubblewrap([
-            sophia_runtime::ProtectionDomainRole::OutputAuthority,
-        ])?
-        .bubblewrap_path(&config.bubblewrap)
-        .path(sophia_runtime::ProtectionPath::read_only(directory))?;
-        let mut spec = ProcessLaunchSpec::new(process)
-            .env(
-                sophia_runtime::SOPHIA_OUTPUT_9P_SOCKET_ENV,
-                transport.socket_path(),
-            )
-            .process_group()
-            .protection_domain(domain);
+        let spec = ProcessLaunchSpec::new(process).process_group();
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
+        let launch = config.wm_launch;
+        #[cfg(not(all(target_os = "linux", feature = "experimental-linux-output")))]
+        let launch = WmLaunch::Bubblewrap;
+        let mut spec = match launch {
+            #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
+            WmLaunch::Native => spec.protection_domain(
+                sophia_runtime::ProtectionDomainSpec::linux_output(&transport)?,
+            ),
+            _ => {
+                let domain = sophia_runtime::ProtectionDomainSpec::bubblewrap([
+                    sophia_runtime::ProtectionDomainRole::OutputAuthority,
+                ])?
+                .bubblewrap_path(&config.bubblewrap)
+                .path(sophia_runtime::ProtectionPath::read_only(directory))?;
+                spec.env(sophia_runtime::SOPHIA_OUTPUT_9P_SOCKET_ENV, transport.socket_path())
+                    .protection_domain(domain)
+            }
+        };
         for argument in &config.output_process_args {
             spec = spec.arg(argument)
         }
