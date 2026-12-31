@@ -26,6 +26,8 @@ impl InheritedProvider {
         let connection = ServiceConnection::adopt(
             stream,
             &ServiceAccess::Provider(service),
+            // Providers publish facts. They never submit a component's Session question.
+            None,
             ServiceFileLimits::default(),
             host,
             login.as_mut(),
