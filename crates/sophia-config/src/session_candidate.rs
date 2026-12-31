@@ -42,6 +42,8 @@ pub struct DesktopSessionCandidate {
     /// The application that asks for passphrases. As above, a wrong entry is its reason.
     pub passphrase: Option<Result<String, String>>,
     pub wallpapers: Vec<DesktopWallpaper>,
+    /// The selected profile may opt in to the user's wallpaper settings.
+    pub user_wallpaper: bool,
     pub components: crate::DesktopComponents,
     pub applications: Vec<crate::DesktopApplication>,
     /// Exact udev ID_PATH values; output exclusions do not imply GPU admission.
@@ -226,6 +228,7 @@ pub fn prepare_desktop_session_candidate(
         agent_access: None,
         passphrase: None,
         wallpapers: Vec::new(),
+        user_wallpaper: false,
         components: crate::DesktopComponents::default(),
         applications: Vec::new(),
         excluded_gpus: std::collections::BTreeSet::new(),
@@ -233,7 +236,8 @@ pub fn prepare_desktop_session_candidate(
     for value in &candidate.values {
         let node = single_node(&value.encoded)?;
         match node.name().value() {
-            "wallpaper" => wallpaper::add(&mut prepared.wallpapers, &node, WallpaperMode::Exact)?,
+            "wallpaper" => wallpaper::add(&mut prepared.wallpapers, &node)?,
+            "user-wallpaper" => prepared.user_wallpaper = wallpaper::opt_in(&node)?,
             "exclude-gpu" => {
                 if prepared.excluded_gpus.len() >= 16
                     || !prepared.excluded_gpus.insert(excluded_gpu(&node)?)
