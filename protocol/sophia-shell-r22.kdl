@@ -21,6 +21,9 @@ profile "sophia-shell-r22" revision=22 base="sophia-shell-r21" {
 // The first Linux host supports the base and TARGET_POINTER only.
 // The wire ceiling stays three. Reserve two complete paired sets before
 // exec. Each set has one helper, one source and four destinations.
+// Refuse the whole launch before exec if either set cannot be funded.
+// Release partial reservations once. An exposed source without a final
+// custody receipt stays charged until Session ends.
 // Only one popout can be open on the connection.
 launch "sophia-shell-r22" proposed=#true {
     sources min=1 max=3 bytes=4194304
@@ -133,7 +136,7 @@ control "pixel-pull-v1" revision=22 proposed=#true {
     }
     // SP1O, SP1Q and SP1R keep their layouts. One loan is outstanding for
     // each source. Offer numbers are one series for the connection.
-    offer "SP1O" source="resolved-from-binding" outstanding="per-source" sequence="connection" stale-binding="ESTALE"
+    offer "SP1O" source="resolved-from-binding" outstanding="per-source" sequence="connection" unissued-binding="EINVAL" stale-binding="ESTALE"
 }
 
 // One frame stream for each bound output. A commit carries, in order, that

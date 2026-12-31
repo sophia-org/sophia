@@ -1,8 +1,8 @@
 # Draft. Cases for selection, the launch shape, Limits and the one-output projection at revision 22. Names with m and a number are rows of the decision test matrix. kind (case or refuse), name, state, input, result
 case	select-none	launch selects several outputs	offer 22 to 22, required 0x430040781	welcome 0x430040783; Limits 328 bytes
-case	select-all	launch selects several outputs	required 0x7f0040781	welcome 0x7f0040783
+case	select-all	launch selects several outputs, host supports all four extensions	required 0x7f0040781	welcome 0x7f0040783
 case	select-pointer-only	launch selects several outputs	required 0x470040781	welcome 0x470040783
-case	select-openings-and-keys	launch selects several outputs	required 0x730040781	welcome 0x730040783
+case	select-openings-and-keys	launch selects several outputs, host supports all four extensions	required 0x730040781	welcome 0x730040783
 refuse	select-without-34	launch selects several outputs	offer 22 to 22, required 0x30040781	attach ends
 refuse	select-34-at-21	launch selects several outputs	offer 21 to 21, required 0x430040781	attach ends; bit 34 is valid at no earlier revision
 refuse	select-range-21-22	launch selects several outputs	offer 21 to 22, required 0x430040781	attach ends; both ends of the range are 22
@@ -29,9 +29,11 @@ case	legacy-pinned	legacy bar on the primary; the named output appears later	the
 refuse	shape-from-first-offer	existing entry	the component offers 22, is refused, and offers 22 again after the retry interval	refused again; the shape follows the profile only
 case	selection-changed-while-running	a legacy bar running	the profile gains the several-outputs selection	the running bar continues; the next launch reserves the set
 refuse	source-after-exec	attached at 22	the component asks for another source by any record	no record exists for it; an unknown record ends the connection
-case	select-overlay-budget	launch selects several outputs, profile grants the overlay, three sources, launcher present	required 0x7f0040781	welcome 0x7f0040783; 60882944 bytes of 67108864 charged; 6225920 left
+case	select-overlay-budget	launch selects several outputs, host supports all four extensions, profile grants the overlay, three sources, launcher present	required 0x7f0040781	welcome 0x7f0040783; 60882944 bytes of 67108864 charged; 6225920 left
 refuse	fourth-bar-never-fits	the same reservation	a fourth source of three extents, 12595200 bytes	not reserved; max_bar_sources stays 3
 case	linux-two-sources	first Linux host, launcher present, one display at launch	offer 22 22, required 0x430040781	welcome 0x430040783; Limits max_bar_sources 2; 54579200 bytes charged, 12529664 left
 case	linux-with-pointer	first Linux host	offer 22 22, required 0x470040781	welcome 0x470040783; grants checked separately
 refuse	linux-unsupported-extension	first Linux host	offer 22 22, required 0x4b0040781	attach ends; no partial selection
 refuse	linux-unsupported-combination	first Linux host	offer 22 22, required 0x7f0040781	attach ends; no downgrade to pointer only
+refuse	linux-partial-reservation	first Linux host, room for one paired set only	launch with outputs "each"	refuse the whole launch before exec and release partial reservations once
+refuse	linux-source-custody-lost	first Linux host, launcher present, other charges settled, both exposed sources lack final custody receipts on each failed attempt	retry after each of two failures	46116864 bytes free after the first loss allows a retry, 37720064 after the second refuses the next launch before exec

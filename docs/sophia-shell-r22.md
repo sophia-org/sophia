@@ -89,9 +89,10 @@ interval applies.
 A change of the selection in the profile takes effect at the next launch of
 the component. It does not end a running one.
 
-A launch under the second shape that cannot reserve its first source is
-refused whole. Nothing is launched, and whatever it had reserved is
-released at once, since no process received it.
+Before launching a bar on several outputs, Session must reserve the whole
+chosen set of sources and destinations. If any reservation fails, Session
+refuses the launch before exec and releases each partial reservation once.
+No process received a source.
 
 ## Sources and bytes
 
@@ -116,6 +117,13 @@ extent of 4 MiB costs 4,198,400 bytes. The account has 67,108,864 bytes.
 | Both sources with their destinations | 10 | 41,984,000 |
 | Both plus the launcher's three extents | 13 | 54,579,200 |
 | Remaining after the launcher | | 12,529,664 |
+
+A replacement cannot start while the previous attempt still holds both
+sets. If Session cannot confirm custody of an exposed source, the source
+stays charged until Session ends. With the launcher present and the other
+charges settled, one such loss of two sources leaves 46,116,864 bytes,
+enough for a fresh pair of sets. A second loss leaves 37,720,064 bytes,
+so Session must refuse the next attempt.
 
 A third independent set of five extents would exceed this account. The
 wire ceiling allows a host with other resources to fund three. A host
@@ -368,12 +376,12 @@ change of `OutputBindings`. It matches every row to a grant it holds and
 never infers a grant from a read.
 
 An `SP1O` names an allocation, its output and their generations.
-Its `topology` is the binding generation. Session resolves those identities
-to one current row and copies only from the source it bound to that row.
-A different binding's generation cannot select another source for the
-same allocation. Refuse that mismatch with `ESTALE` before requesting a
-copy. As in [allocation](#allocation), zero or a generation above the
-last issued is malformed. A Retiring or retired generation is stale.
+Its `topology` is the binding generation. Apply the [allocation](#allocation)
+precedence before requesting any copy. First reject zero or a generation
+above the last issued on this connection as malformed (`EINVAL`). A Retiring
+or retired generation, or a generation that names a different binding for
+this allocation and output, gives `ESTALE`. Session copies only from the
+source bound to the matching current row.
 
 There is no source field in `SP1O`. A client must paint in the source
 identified by discovery. Session can check the offer's identities and
