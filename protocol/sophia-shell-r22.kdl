@@ -85,6 +85,9 @@ rebind "SP1O" field="topology" carries="binding_generation"
 //   within the connection and is never used twice. A source number appears
 //   in at most one row.
 object "OutputBindings" max-bytes=1024 proposed=#true
+// bindings_revision never wraps: exhaustion ends the connection. Outputs and
+// OutputBindings are announced together or not at all: room for both
+// ObjectPublished records is checked before either qid is spent.
 // bindings_revision is 1 at first and rises by one. facts_generation is
 // that of the Outputs this was built from, which is published first.
 body-prefix "OutputBindings" size=48 {

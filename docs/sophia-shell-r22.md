@@ -246,6 +246,27 @@ count of its own. `bindings_revision` (*proposed*) is 1 in the first
 and `Outputs`, and never announces an `OutputBindings` for facts it has
 not announced.
 
+`bindings_revision` does not wrap. When the next value would pass the
+largest one, Session ends the connection (*proposed*), as the shell contract
+does when a connection runs out of indicator set numbers ("Exhaustion ends
+the connection"). It publishes no further `OutputBindings` first, and the
+bindings are settled as for any connection that ends.
+
+Neither object is a journal record. Each is announced by one
+`ObjectPublished` event, which is an ordinary record, and the shell contract
+checks an announcement's journal room before a qid is spent. For the pair,
+Session checks before it spends either qid that both announcements fit:
+two more records within the 192 ordinary places, and their bytes within the
+ordinary byte limit. The two objects and the two announcements then commit
+together, `Outputs` first. With room for one only, it publishes neither and
+tries again on a later pass, so a client never reads an `Outputs` whose
+bindings cannot follow. The journal progress timeout covers the owed pair.
+An `OutputBindings` published alone, for a binding that changed under
+unchanged facts, needs room for its one announcement and waits in the same
+way. The largest `OutputBindings` is 808 bytes, 48 and 19 rows of 40, within
+the 1024 bytes of the object. That is the size of the object and takes no
+journal bytes.
+
 A client uses the `OutputBindings` with the highest revision and the
 `Outputs` of the same `facts_generation`. An `OutputBindings` that names
 newer facts than the client has read means the `Outputs` announcement is
