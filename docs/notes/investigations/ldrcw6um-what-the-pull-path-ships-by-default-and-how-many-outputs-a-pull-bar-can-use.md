@@ -16,10 +16,10 @@ trial on two monitors, how many outputs can a bar on that path present on?
 
 ## Current resumption
 
-The first reading on 2026-12-30 covered the sources alone. The
-[guest comparison](#independent-bar-clients-on-2026-12-31) answers the
-questions about the two SDKs. The [second output](#who-needs-the-second-output)
-remains outside that comparison.
+The [independent clients](#independent-bar-clients-on-2026-12-31) and
+[packaged Session](#nix-package-comparison-on-2026-12-31) passed on one
+virtual output. The [second output](#who-needs-the-second-output) remains
+outside those comparisons.
 
 ## Evidence
 
@@ -251,3 +251,48 @@ above belongs to the earlier build from a local Git address.
 The guests did not run the Nix package or a physical desktop. Neither
 showed cancellation of the first bar offer or a commit refused exactly
 at stream expiry. The one-output limit still applies.
+
+## Nix package comparison on 2026-12-31
+
+At `1ab08e86e`, on Sophia `a5cf22564`, Nix resolved the default and
+`sophia-pull-popout` to one derivation. The named `sophia-pull` used a
+different derivation. Both builds ran on Crunch with one job and four
+cores. Nothing was installed. The SHA-256 digests identify the packaged
+`bin/sophia` in each guest.
+
+| Output | SHA-256 |
+| --- | --- |
+| Default | `65739ae85340ed8b252a37b7e382b3728fb52e6e4fe6044889ea5b056b797b5e` |
+| `sophia-pull` | `1032c931c7c86f269a77f570f24916ed8a9a8bcfdf696fd067d5f0af07e4669e` |
+
+Four disposable guests used one virtual 1280 by 800 output. The records
+under `~/dev/tmp-t534/nix/out` on Crunch contain the package path, input
+digests, steps, console and screenshots for each run.
+
+- `default-c-095126` and `default-rs-095154` used the same C and external
+  Rust binaries as the earlier comparison. Each presented the bar and
+  popout, closed it by click and by dismissal, locked and unlocked.
+  Capture 8b showed the corrected marker without input. Four picture
+  cancellations under memory pressure preceded recovery of both surfaces.
+  Each client and desktop exited successfully and drained.
+- `default-baronly-095224` offered `0x10040781` on each of three launches.
+  Each failed negotiation with `MissingCapability` and released its endpoint.
+  No bar was granted or presented. The desktop remained up without an
+  on-screen warning, then exited with code zero and drained.
+- `pull-baronly-095236` used the same bar-only binary, SHA-256
+  `8f756492ff0760bea1d64f26703392b54b2c1f3dff9b587b35d85c504bf2bf76`.
+  The named package granted and showed the bar. The client exited
+  successfully and the desktop returned zero.
+
+The refusal run's original `steps` ends in `FAILED`. The driver treated
+the refused client's exit as a failure while waiting for desktop logout.
+The saved console records that logout. The offline check in
+`review/check_refusal.py` (SHA-256
+`b8f1e0255de0029560cf24cf47755fe52132b3c803e3252c3bd92a78b24f7a10`)
+verified the identities, refusals, releases, absent picture and shutdown.
+It rejected 15 altered records and the real positive control. A separate
+read of all 24 screenshots matched the recorded pixel counts and bounds.
+No guest was repeated to replace the original verdict.
+
+These runs did not exercise a physical screen, a second output or the
+remaining [t538 cases](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t538).

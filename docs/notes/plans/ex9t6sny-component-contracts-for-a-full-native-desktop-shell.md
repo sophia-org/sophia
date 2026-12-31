@@ -70,9 +70,8 @@ the [guest comparison](../investigations/ldrcw6um-what-the-pull-path-ships-by-de
 The [developer guide](../../building-on-sophia.md#a-bar-with-an-optional-popout)
 lists the exact masks and the Session build each requires.
 
-The package change below remains open. The guests used a cross-built
-Session with `native-pixel-popout`. Neither Cargo's defaults nor the
-default Nix package changed in the SDK import.
+The first guests used a cross-built Session with `native-pixel-popout`.
+The SDK import left both Cargo and Nix defaults unchanged.
 
 A read on 2026-12-30 found that the pull bar presents on exactly one output.
 The profile record names one output, the runtime joins one panel, and the
@@ -89,16 +88,14 @@ its popout. A read of the source that day found that a Session build accepts
 exactly one bar profile and compares the offered mask for equality. The
 change therefore replaces the profile that the default package serves: it
 accepts `0x30040781` and no longer `0x10040781`, and a client that offers
-only the older mask is refused. niltempus approved it in that form. It is a
-change to the Nix package alone, with no new task row, no change to a Cargo
-default and no change to a default profile. The agent that owns this task
-makes it after the SDK merges, as a separate change.
+only the older mask is refused. niltempus approved it in that form.
 
-It is not yet built. Before it is accepted, the package itself is built and
-run with the C and the Rust example client, each presenting the bar and its
-popout, and with a client that offers only the older mask, which must be
-refused. Accepted with it: t538 stays open with two exit cases unproven, and
-nothing beyond daily use has been checked on hardware.
+The separate [Nix package comparison](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#nix-package-comparison-on-2026-12-31)
+at `1ab08e86e` met this exit on 2026-12-31. Both examples passed on
+the default package. The same bar-only client was refused there and
+presented its bar on `sophia-pull`. The change leaves Cargo defaults and
+the desktop profile alone. The physical checks and two outstanding
+[t538](#t538) cases remain separate.
 
 Exit: the component pull profile is stated as supported or as replaced, with
 its revision and masks, the hosts it runs on and whether Session ships it by

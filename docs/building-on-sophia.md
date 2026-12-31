@@ -638,10 +638,15 @@ Session chooses its bar profile at build time. There is no fallback.
 | `native-pixel-pull` | `0x10040781` | No |
 | `native-pixel-popout` | `0x30040781` | Yes |
 
-The [Nix flake](../flake.nix) defaults to `sophia-pull-popout`, which
-these examples need. It refuses a bar that requires `0x10040781`. For
-that bar, choose `sophia-pull`. Neither feature is a Cargo default.
-Session must launch the client with a bar grant.
+The [Nix flake](../flake.nix) builds the same package for the default
+output and `sophia-pull-popout`. Both examples below need this build.
+Neither feature is a Cargo default. Session must give the client a bar grant.
+
+**Before upgrading**, check the mask your bar offers. If it offers only
+`0x10040781`, select `sophia-pull` explicitly or update the bar first.
+The default package refuses that offer with `MissingCapability` and retries
+with backoff. The desktop can then run without a bar or an on-screen
+warning. Opening a popout is optional even when the bar offers both surfaces.
 
 - The [C example](../vendor/c-desktop-sdk/source/examples/panel/main.c)
   uses the installed `sophia_shell_panel.h` and the
