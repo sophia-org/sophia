@@ -77,7 +77,8 @@ impl ShellComponentTransport {
     }
 
     pub(super) fn serves_pointer(&self) -> bool {
-        self.capabilities & TARGET_POINTER != 0
+        // The capabilities outlive the connection; the grant does not.
+        self.content_grant.is_some() && self.capabilities & TARGET_POINTER != 0
     }
 
     /// What this connection's Limits permit: nothing before the negotiation,

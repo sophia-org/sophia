@@ -33,14 +33,15 @@ pub(super) const POINTER: u64 = 1 << 30;
 /// Draft revision 20 of the paired bar. Without an extension its mask is the
 /// one of revision 19.
 pub(super) const R20_REVISION: u16 = 20;
-/// The extensions this host serves in full. A selected one promises every
-/// record of it, so `TARGET_POINTER` stays out until all of them work.
+/// The extensions that a client can select. Only a bar that the operator put on
+/// revision 20 gets here. The transport serves every pointer record, and Session
+/// decides when to send one.
 #[cfg(all(
     feature = "experimental-target-pointer",
     target_os = "linux",
     target_arch = "x86_64"
 ))]
-const IMPLEMENTED: u64 = 0;
+const IMPLEMENTED: u64 = POINTER;
 
 /// The paired bar at revision 19 or 20, with or without pointer events.
 pub(super) fn paired_bar(caps: u64) -> bool {
