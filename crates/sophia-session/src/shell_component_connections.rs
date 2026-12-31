@@ -235,6 +235,12 @@ pub struct ShellComponentConnections {
     cursor: usize,
     connections_have_dock: bool,
     frame_transactions: bool,
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    shell_r20: Option<sophia_runtime::ContentPointerPermissions>,
     #[cfg(feature = "experimental-native-frame-transaction")]
     frame_terminal_only: bool,
     #[cfg(feature = "experimental-native-frame-transaction")]
@@ -273,6 +279,12 @@ impl ShellComponentConnections {
             cursor: 0,
             connections_have_dock: false,
             frame_transactions: false,
+            #[cfg(all(
+                feature = "experimental-target-pointer",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            shell_r20: None,
             #[cfg(feature = "experimental-native-frame-transaction")]
             frame_terminal_only: false,
             #[cfg(feature = "experimental-native-frame-transaction")]
@@ -293,6 +305,29 @@ impl ShellComponentConnections {
     /// Other roles retain ordinary negotiation; each epoch still needs peer opt-in.
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub fn enable_frame_transactions(&mut self) -> Result<(), ComponentConnectionError> {
+        self.require_unstarted_bar()?;
+        self.frame_transactions = true;
+        Ok(())
+    }
+
+    /// Serve the bar draft shell revision 20 instead of 19, from its first
+    /// attempt. Off unless the operator asks. `pointer` is what the profile allows.
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn enable_shell_r20(
+        &mut self,
+        pointer: sophia_runtime::ContentPointerPermissions,
+    ) -> Result<(), ComponentConnectionError> {
+        self.require_unstarted_bar()?;
+        self.shell_r20 = Some(pointer);
+        Ok(())
+    }
+
+    #[cfg(feature = "experimental-native-frame-transaction")]
+    fn require_unstarted_bar(&self) -> Result<(), ComponentConnectionError> {
         if self
             .connections
             .iter()
@@ -307,7 +342,6 @@ impl ShellComponentConnections {
         {
             return Err(ComponentConnectionError::InvalidSelection);
         }
-        self.frame_transactions = true;
         Ok(())
     }
 
@@ -484,6 +518,18 @@ impl ShellComponentConnections {
             count,
             frame_with_edge,
         );
+        #[cfg(all(
+            feature = "experimental-target-pointer",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        let nominal = {
+            let mut nominal = nominal;
+            if self.shell_r20.is_some() && connection.role == ShellComponentRole::Bar {
+                limits::raise_to_r20(&mut nominal);
+            }
+            nominal
+        };
         self.epochs.collect();
         let budget = self.epochs.reconnect_budget(profile);
         let allowance = content_reconnect_allowance(&nominal, budget)?;

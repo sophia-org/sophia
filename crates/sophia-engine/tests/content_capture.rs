@@ -9,6 +9,7 @@ use sophia_protocol::{
 
 fn target(candidate: u64, presentation: u64) -> PresentedContentTarget {
     PresentedContentTarget {
+        pointer: Default::default(),
         continuity: sophia_engine::ContentTargetContinuity::mint(),
         scale_generation: 1,
         grant: ContentGrant {

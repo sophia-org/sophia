@@ -101,6 +101,7 @@ fn candidate(output: HeadlessOutput, store: &mut ContentResourceStore) -> LiveSh
             resource: lease.into(),
         }],
         targets: vec![PresentedContentTarget {
+            pointer: Default::default(),
             continuity: ContentTargetContinuity::mint(),
             scale_generation: 1,
             grant: GRANT,

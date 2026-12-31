@@ -77,6 +77,16 @@ impl ContentCandidateStore {
         self.streams.shown = Some([None; 2]);
     }
 
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(crate) fn set_drag_axis_steps(&mut self, steps: u16) {
+        self.drag_axis_steps = steps;
+    }
+
+    #[cfg(all(test, feature = "experimental-target-pointer"))]
+    pub(crate) fn drag_axis_steps(&self) -> u16 {
+        self.drag_axis_steps
+    }
+
     fn allowed_surface_count(&self, n: usize) -> bool {
         n == 1 || (self.streams.shown.is_some() && n == 2)
     }
@@ -359,6 +369,7 @@ impl ContentCandidateStore {
                 surfaces: Vec::new(),
                 placements: Vec::new(),
                 targets: Vec::new(),
+                target_flags: Vec::new(),
             },
         );
         Ok(())

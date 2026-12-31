@@ -62,6 +62,22 @@ impl ShellComponentConnections {
                     policy,
                 );
             }
+            #[cfg(all(
+                feature = "experimental-target-pointer",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            if self.shell_r20.is_some()
+                && connection.role == ShellComponentRole::Bar
+                && !connection
+                    .trial
+                    .as_ref()
+                    .and_then(|trial| trial.pull.as_ref())
+                    .is_some_and(|panel| panel.supports_popout())
+            {
+                // Its limits were reserved for 20. Never serve them at another.
+                return Err(ShellTransportError::UnsupportedRevision);
+            }
             #[cfg(feature = "experimental-panel-transfer")]
             if connection.trial.is_some() {
                 crate::session_eprintln!(
@@ -72,6 +88,10 @@ impl ShellComponentConnections {
                 if let Some(trial)=connection.trial.as_ref().filter(|t| t.pull.is_some()) {
                     #[cfg(feature="native-pixel-pull")]
                     if trial.pull.as_ref().is_some_and(|panel| panel.supports_popout()) {
+                        #[cfg(feature = "experimental-target-pointer")]
+                        if let Some(pointer) = self.shell_r20.filter(|_| connection.role == ShellComponentRole::Bar) {
+                            return connection.transport.begin_r20_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy,pointer);
+                        }
                         return connection.transport.begin_popout_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy);
                     }
                     return connection.transport.begin_pull_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy,trial.retained);

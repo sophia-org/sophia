@@ -635,3 +635,129 @@ fn explicit_component_edge_is_enforced_in_logical_units_before_allocation() {
     assert_eq!(admitted.pixel.y, 152);
     assert_eq!(admitted.allowed_reservation_extent, 48);
 }
+
+fn project_pointer_rows(
+    bundle: &ContentRenderBundle,
+) -> Result<LiveShellContentFrame, &'static str> {
+    project_render_bundle(
+        bundle,
+        HeadlessOutput {
+            id: OutputId::from_raw(OUTPUT.id),
+            size: Size {
+                width: 1920,
+                height: 1080,
+            },
+            scale: 1,
+        },
+        OUTPUT,
+        &[allocation()],
+    )
+}
+
+fn pointer_bundle() -> ContentRenderBundle {
+    let mut bundle = render_bundle();
+    bundle.targets = (0..3_u16)
+        .map(|index| ContentTarget {
+            surface_index: 0,
+            action_kind: 1,
+            target_id: 3 - u64::from(index),
+            target_generation: 1,
+            action_id: 9,
+            bounds_px: ContentPixelRect {
+                x: i32::from(index) * 10,
+                y: 0,
+                width: 10,
+                height: 8,
+            },
+        })
+        .collect();
+    bundle.target_flags = vec![0; 3];
+    bundle
+}
+
+#[test]
+fn projection_pointer_flags_follow_their_target_in_candidate_order() {
+    use sophia_engine::ContentPointerPolicy;
+    use sophia_runtime::content_target_flags::*;
+    let mut bundle = pointer_bundle();
+    bundle.drag_axis_steps = 256;
+    bundle.target_flags = vec![
+        PRESS | DRAG_X | STEPS_VERTICAL,
+        0,
+        HOVER | PRESS | STEPS_HORIZONTAL | DRAG_Y,
+    ];
+    let frame = project_pointer_rows(&bundle).unwrap();
+    let [track, ordinary, vertical] = frame.targets.as_slice() else {
+        panic!("expected all three targets");
+    };
+    assert_eq!(
+        [track.target_id, ordinary.target_id, vertical.target_id],
+        [3, 2, 1]
+    );
+    assert_eq!(
+        track.pointer,
+        ContentPointerPolicy {
+            press: true,
+            drag_x: true,
+            steps_vertical: true,
+            drag_axis_steps: 256,
+            ..Default::default()
+        }
+    );
+    assert_eq!(ordinary.pointer, ContentPointerPolicy::default());
+    assert_eq!(
+        vertical.pointer,
+        ContentPointerPolicy {
+            hover: true,
+            press: true,
+            drag_y: true,
+            steps_horizontal: true,
+            drag_axis_steps: 256,
+            ..Default::default()
+        }
+    );
+}
+
+#[test]
+fn projection_pointer_flags_do_not_add_authority_to_legacy_targets() {
+    let frame = project_pointer_rows(&pointer_bundle()).unwrap();
+    assert_eq!(frame.targets.len(), 3);
+    assert!(
+        frame
+            .targets
+            .iter()
+            .all(|row| row.pointer == Default::default())
+    );
+}
+
+#[test]
+fn projection_pointer_flags_must_have_one_word_per_target() {
+    let mut bundle = pointer_bundle();
+    for count in [0, 2, 4] {
+        bundle.target_flags = vec![0; count];
+        assert_eq!(
+            project_pointer_rows(&bundle).err(),
+            Some("content target and pointer flag counts differ")
+        );
+    }
+}
+
+#[test]
+fn projection_pointer_flags_refuse_invalid_tracks() {
+    use sophia_runtime::content_target_flags::{DRAG_X, PRESS};
+    let mut bundle = pointer_bundle();
+    for (flags, steps) in [
+        (DRAG_X, 256),
+        (PRESS | DRAG_X, 0),
+        (PRESS | DRAG_X, 15),
+        (PRESS | DRAG_X, 4097),
+        (1 << 6, 0),
+    ] {
+        bundle.target_flags[1] = flags;
+        bundle.drag_axis_steps = steps;
+        assert_eq!(
+            project_pointer_rows(&bundle).err(),
+            Some("invalid content pointer policy")
+        );
+    }
+}

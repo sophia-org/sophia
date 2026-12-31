@@ -22,6 +22,7 @@ impl super::super::LiveContentSession {
 
 pub(super) fn target() -> PresentedContentTarget {
     PresentedContentTarget {
+        pointer: sophia_engine::ContentPointerPolicy::default(),
         continuity: sophia_engine::ContentTargetContinuity::mint(),
         scale_generation: 1,
         grant: ContentGrant {

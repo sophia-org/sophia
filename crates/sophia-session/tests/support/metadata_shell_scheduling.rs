@@ -64,6 +64,7 @@ fn session_with_config(root: &Path, config: Option<std::path::PathBuf>) -> Shell
         transport: Default::default(),
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],

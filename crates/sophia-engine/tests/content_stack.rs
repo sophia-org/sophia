@@ -50,6 +50,7 @@ fn component(epoch: u64, x: i32) -> PresentedContentBinding {
         },
         authority_current: true,
         targets: vec![PresentedContentTarget {
+            pointer: Default::default(),
             continuity: None,
             scale_generation: 1,
             grant,
@@ -427,3 +428,6 @@ fn popouts_opened_between_events_end_every_press_but_their_owners() {
         );
     }
 }
+
+#[path = "support/content_pointer.rs"]
+mod pointer;

@@ -140,7 +140,7 @@ impl ShellFiles {
                 let mut receivers =
                     vec![(s.sites[0], p.grant.scope, p.receiver.wrap(Stream::Pull))];
                 if let Some(child) = p.popout {
-                    if self.capabilities != crate::shell_transport::negotiation_panel::PAIRED_BAR {
+                    if !crate::shell_transport::negotiation_panel::paired_bar(self.capabilities) {
                         return Err(Errno::EACCES.into());
                     }
                     let target = SurfaceId::new(1, 1);
@@ -156,8 +156,7 @@ impl ShellFiles {
                         ..p.grant.scope
                     };
                     receivers.push((dormant, scope, child.wrap(Stream::Pull)));
-                } else if self.capabilities == crate::shell_transport::negotiation_panel::PAIRED_BAR
-                {
+                } else if crate::shell_transport::negotiation_panel::paired_bar(self.capabilities) {
                     return Err(Errno::EACCES.into());
                 }
                 receivers

@@ -50,6 +50,10 @@ mod output_file_transport;
     all(target_os = "macos", feature = "experimental-private-wm-test")
 ))]
 pub mod owned_ring_protocol;
+mod panel_r20;
+#[cfg(feature = "experimental-target-pointer")]
+pub use panel_r20::ContentPointerPermissions;
+pub use panel_r20::content_target_flags;
 #[cfg(target_os = "linux")]
 pub mod passphrase;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -102,6 +106,10 @@ mod tracing;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/support/shell_file_peer.rs"]
 pub(crate) mod raw_file_test_peer;
+
+#[cfg(all(test, feature = "experimental-target-pointer"))]
+#[path = "../tests/support/r20_frame.rs"]
+mod r20_test_frame;
 
 mod prelude {
     pub(crate) use core::fmt;

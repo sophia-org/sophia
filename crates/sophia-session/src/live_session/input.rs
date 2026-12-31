@@ -361,6 +361,8 @@ struct PhysicalInputRoutingContext<'a> {
     pending_lease_input: &'a mut PendingLeaseInput,
     chrome_captures: &'a mut sophia_engine::ChromeCaptureState,
     descriptor_captures: &'a mut sophia_engine::PresentedChromeCaptureState,
+    #[cfg(feature = "experimental-target-pointer")]
+    bar_input: Option<component_service::pointer::BarInput<'a>>,
     content_captures: &'a mut sophia_engine::ContentCaptureState,
     reference_capture: &'a mut sophia_engine::ReferenceSheetCapture,
     launcher_capture: &'a mut sophia_engine::LauncherCapture,
@@ -460,6 +462,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         repaint_due,
         motion_held_since,
         frame_interval,
+        ..
     } = context;
     if let Some(lock) = session_lock {
         return locked::route_locked_input(
@@ -532,7 +535,11 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         Some(application_route_leases),
         Some(chrome_captures),
         Some(descriptor_captures),
-        Some(content_captures),
+        ContentRouting {
+            captures: Some(content_captures),
+            #[cfg(feature = "experimental-target-pointer")]
+            bar_input: context.bar_input,
+        },
         Some(route_lease_release_sender),
         input_output,
         input_presentation_epoch,

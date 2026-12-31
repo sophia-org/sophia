@@ -351,3 +351,45 @@ fn component_transport_refuses_unknown_repeated_and_typed_values() {
         );
     }
 }
+
+#[test]
+fn each_pointer_permission_is_the_bars_own_and_denied_unless_named() {
+    let fixture = Profile::new();
+    let load = |role: &str, settings: &str| {
+        let body = format!(
+            r#"shell-component "panel" "{role}" {{ executable "/opt/panel"; {settings}; }};"#
+        );
+        load_prepared_desktop_profile(Some(&fixture.write(&body, true)), ConfigGeneration::INITIAL)
+            .map(|loaded| {
+                let pointer = loaded.candidates.session.components.shell_components[0].pointer;
+                [pointer.hover, pointer.press, pointer.drag]
+            })
+            .ok()
+    };
+    for (settings, granted) in [
+        ("gpu \"denied\"", [false; 3]),
+        ("pointer-hover #true", [true, false, false]),
+        (
+            "pointer-press #true; pointer-hover #false",
+            [false, true, false],
+        ),
+        ("pointer-drag #true", [false, false, true]),
+    ] {
+        assert_eq!(load("bar", settings), Some(granted), "{settings}");
+    }
+    for refused in [
+        "pointer-hover",
+        "pointer-hover 1",
+        "pointer-hover \"true\"",
+        "pointer-hover #true #true",
+        "pointer-hover on=#true",
+        "pointer-hover #true; pointer-hover #true",
+        "pointer-steps #true",
+    ] {
+        assert_eq!(load("bar", refused), None, "{refused}");
+    }
+    for role in ["application-launcher", "descriptor"] {
+        assert!(load(role, "pointer-press #false").is_some(), "{role}");
+        assert_eq!(load(role, "pointer-press #true"), None, "{role}");
+    }
+}

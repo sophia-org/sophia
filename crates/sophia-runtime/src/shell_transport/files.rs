@@ -422,7 +422,25 @@ impl ShellFileWire {
         body: &[u8],
         credited: bool,
     ) -> Result<bool, ShellTransportError> {
-        match self.export_mut().append_event(kind, body, credited) {
+        let appended = self.export_mut().append_event(kind, body, credited);
+        self.appended(appended)
+    }
+
+    /// As [`Self::append`], for a revision 20 pointer record.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(super) fn append_pointer(
+        &mut self,
+        event: sophia_protocol::shell_r20::pointer::PointerEvent,
+    ) -> Result<bool, ShellTransportError> {
+        let appended = self.export_mut().append_pointer(event);
+        self.appended(appended)
+    }
+
+    fn appended(
+        &mut self,
+        result: Result<u64, sophia_9p::Errno>,
+    ) -> Result<bool, ShellTransportError> {
+        match result {
             Ok(_) => {
                 self.publication_pending = true;
                 self.server.wake().wake();

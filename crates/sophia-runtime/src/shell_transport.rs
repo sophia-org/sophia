@@ -99,6 +99,12 @@ mod indicator_responses;
 pub(crate) mod outbound;
 mod outbox;
 mod owned_copy;
+#[cfg(feature = "experimental-target-pointer")]
+mod pointer;
+#[cfg(feature = "experimental-target-pointer")]
+pub use pointer::{
+    ContentPointerCount, ContentPointerMessage, ContentPointerPlace, ContentPointerProgress,
+};
 mod publication;
 mod reference;
 pub use reference::ShellReferenceCandidateEvent;
@@ -213,6 +219,8 @@ pub struct ShellComponentTransport {
     tab_state: descriptor_state::DescriptorState<sophia_protocol::ShellTabSnapshot>,
     reference_state: reference::ReferenceState,
     launcher_state: launcher::LauncherState,
+    #[cfg(feature = "experimental-target-pointer")]
+    pointer: pointer::PointerState,
     connection_epoch: u64,
     reserved_limits: Option<ContentLimits>,
     content_grant: Option<ContentGrant>,
@@ -253,6 +261,8 @@ impl ShellComponentTransport {
             tab_state: descriptor_state::DescriptorState::default(),
             reference_state: reference::ReferenceState::default(),
             launcher_state: launcher::LauncherState::default(),
+            #[cfg(feature = "experimental-target-pointer")]
+            pointer: pointer::PointerState::default(),
             connection_epoch: 0,
             reserved_limits: None,
             content_grant: None,
@@ -338,6 +348,10 @@ impl ShellComponentTransport {
         self.tab_state = descriptor_state::DescriptorState::default();
         self.reference_state = reference::ReferenceState::default();
         self.launcher_state = launcher::LauncherState::default();
+        #[cfg(feature = "experimental-target-pointer")]
+        {
+            self.pointer = pointer::PointerState::default();
+        }
         self.content_grant = None;
         self.content_limits = None;
         self.reserved_limits = None;
@@ -537,6 +551,8 @@ impl ShellComponentTransport {
         if closed {
             self.peer_closed = true;
         }
+        #[cfg(feature = "experimental-target-pointer")]
+        self.apply_pointer_acks()?;
         Ok(())
     }
 
@@ -630,6 +646,14 @@ impl ShellComponentTransport {
                 // backing charges. The next owner turn has the mutable store
                 // and journals this FIFO head before any later announcement.
                 return Ok(false);
+            }
+            #[cfg(feature = "experimental-target-pointer")]
+            if let outbound::OutboundRecord::Pointer(event) = &queued.record {
+                if !files.append_pointer(*event)? {
+                    return Ok(false);
+                }
+                output.pop_front();
+                continue;
             }
             let (kind, body) = queued.record.native()?;
             if queued.resource_settlement {

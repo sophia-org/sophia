@@ -204,6 +204,8 @@ struct PersistentXtermSessionConfig {
     frame_terminal_only: bool,
     #[cfg_attr(not(feature = "experimental-native-frame-transaction"), allow(dead_code))]
     frame_lean: bool,
+    #[cfg_attr(not(feature = "experimental-target-pointer"), allow(dead_code))]
+    shell_r20: bool,
     shell_gpu_mode: sophia_config::ShellGpuMode,
     shell_proof_restart_after_visible: Option<u32>,
     wm_interface: sophia_config::ExternalWmInterface,

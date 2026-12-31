@@ -135,6 +135,7 @@ experimental-linux-output = ["experimental-linux-broker", "sophia-runtime/experi
 experimental-linux-broker = ["experimental-linux-wm", "sophia-runtime/experimental-linux-broker"]
 experimental-linux-wm = ["sophia-runtime/experimental-linux-wm"]
 native-pixel-popout = ["native-pixel-pull"]
+experimental-target-pointer = ["native-pixel-popout", "sophia-runtime/experimental-target-pointer"]
 native-pixel-pull = ["experimental-resident-transfer", "experimental-native-frame-transaction", "sophia-9p-authority/native-pixel-pull", "sophia-runtime/native-pixel-pull"]
 assistant-login = ["native-session"]
 remote-login = ["native-session", "dep:zeroize"]

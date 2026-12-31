@@ -141,6 +141,19 @@ impl ShellComponentProcesses {
         self.connections.enable_frame_transactions()
     }
 
+    /// Serve the bar draft shell revision 20, before reserving any attempt.
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn enable_shell_r20(
+        &mut self,
+        pointer: sophia_runtime::ContentPointerPermissions,
+    ) -> Result<(), ComponentConnectionError> {
+        self.connections.enable_shell_r20(pointer)
+    }
+
     pub fn new() -> Result<Self, ComponentConnectionError> {
         Ok(Self {
             connections: ShellComponentConnections::new()?,

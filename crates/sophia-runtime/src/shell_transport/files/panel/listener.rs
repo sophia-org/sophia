@@ -152,7 +152,7 @@ impl ShellComponentTransport {
         let grant = self.content_grant().ok_or_else(refused)?;
         if !crate::shell_transport::negotiation_panel::pull_profile(self.capabilities)
             || lane.supports_popout()
-                != (self.capabilities == crate::shell_transport::negotiation_panel::PAIRED_BAR)
+                != crate::shell_transport::negotiation_panel::paired_bar(self.capabilities)
             || !self.authentication_required
             || self.peer_closed
             || lane.grant.scope.connection != grant.connection_epoch

@@ -77,15 +77,7 @@ impl ShellComponentTransport {
     ) -> ShellContentAccounting {
         let epoch_accounting = epochs.accounting();
         let (bulk_records, bulk_bytes) = epochs.bulk_occupancy(self.store_grant);
-        let reserved = epochs.control_occupancy(self.store_grant)
-            + self.action_cancellations.len()
-            + usize::from(self.indicator_response.is_some())
-            + usize::from(self.catalog_response.is_some())
-            + self.native_control.credits()
-            + self.descriptor_state.response_credits
-            + self.tab_state.response_credits
-            + self.reference_state.response_credits
-            + self.launcher_state.response_credits;
+        let reserved = self.reserved_credits(epochs);
         let controls = reserved - bulk_records + self.fifo_controls();
         let negotiating = usize::from(self.negotiation.is_some());
         let (snapshot_reserved_bytes, snapshot_retained_bytes) = match &self.wire {

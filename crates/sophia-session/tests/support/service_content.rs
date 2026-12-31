@@ -38,6 +38,7 @@ impl Root {
             transport: ShellTransportSelection::NineP2000L,
             services: services.to_vec(),
             service_actions: Vec::new(),
+            pointer: Default::default(),
         }
     }
 
