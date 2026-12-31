@@ -34,6 +34,7 @@ impl Peer {
             "launch_auth",
             "shell_files",
             "shell_session",
+            "native_session",
             "image_channel",
             "image_producer",
         ]

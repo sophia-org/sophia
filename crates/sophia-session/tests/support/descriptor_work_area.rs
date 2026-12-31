@@ -95,7 +95,7 @@ fn protected_c_descriptor_work_area_changes_only_after_matching_presentation() {
     let scratch = process::Scratch::new();
     let executable = process::compile(
         &scratch.0,
-        &["nine_p", "shell_files", "shell_session"],
+        &["nine_p", "shell_files", "shell_session", "native_session"],
         "descriptor_work_area_peer.c",
     );
     let surface = SurfaceId::new(1, 1);
