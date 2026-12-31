@@ -47,7 +47,7 @@ impl ContentCaptureState {
                 return change;
             }
             let why = previous.invalidated.or_else(|| {
-                if dismissing || transient.is_some_and(|top| top != (old.grant, old.allocation)) {
+                if dismissing || transient.is_some_and(|(owner, _)| owner != old.grant) {
                     return Some(ContentPointerCause::Transient);
                 }
                 let present = bindings.iter().any(|b| {
@@ -58,6 +58,9 @@ impl ContentCaptureState {
                 });
                 if !present {
                     return Some(ContentPointerCause::Replaced);
+                }
+                if transient.is_some_and(|(_, allocation)| allocation != old.allocation) {
+                    return Some(ContentPointerCause::Transient);
                 }
                 // An ordinary sweep from A to B within a component replaces
                 // its one pending over directly. There is no intervening none.

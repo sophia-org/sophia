@@ -199,10 +199,7 @@ fn dismissal_blocks_hover_until_release_and_withdrawal_in_either_order() {
     for released_first in [false, true] {
         let mut b = popout(hover());
         b.targets[0].pointer.hover = true;
-        let mut closed = b.clone();
-        closed.popouts.clear();
-        closed.targets.truncate(1);
-        closed.allocations.truncate(1);
+        let closed = closed_bar(&b);
         let mut s = ContentCaptureState::default();
         enter(&mut s, &b);
         let down = send(&mut s, &b, 20.0, primary(true));
@@ -225,10 +222,7 @@ fn dismissal_blocks_hover_until_release_and_withdrawal_in_either_order() {
 fn a_press_on_the_owner_keeps_hover_only_until_release() {
     let mut b = popout(hover());
     b.targets[0].pointer.hover = true;
-    let mut before = b.clone();
-    before.popouts.clear();
-    before.targets.truncate(1);
-    before.allocations.truncate(1);
+    let before = closed_bar(&b);
     let mut s = ContentCaptureState::default();
     assert_eq!(
         send(&mut s, &before, 20.0, primary(true))
@@ -288,4 +282,154 @@ fn a_target_without_hover_clears_the_last_over_even_on_press_refusal() {
     let up = send(&mut s, &b, 180.0, primary(false));
     assert_eq!(up.event, None);
     assert_eq!(up.disposition, Disposition::Consumed);
+}
+
+fn closed_bar(b: &PresentedContentBinding) -> PresentedContentBinding {
+    let mut closed = b.clone();
+    closed.popouts.clear();
+    closed.targets.truncate(1);
+    closed.allocations.truncate(1);
+    closed
+}
+
+#[test]
+fn a_dismissed_popout_cannot_take_a_second_press_while_still_visible() {
+    let b = popout(hover());
+    let mut s = ContentCaptureState::default();
+    enter(&mut s, &b);
+    send(&mut s, &b, 20.0, primary(true));
+    send(&mut s, &b, 20.0, primary(false));
+    for kind in [
+        Motion,
+        primary(true),
+        primary(false),
+        button(0x111, true),
+        button(0x111, false),
+        wheel(120, 0),
+    ] {
+        let r = send(&mut s, &b, 140.0, kind);
+        assert_eq!(r.event, None, "{kind:?}");
+        assert_eq!(r.disposition, Disposition::Consumed);
+        assert_eq!(r.hover, ContentHoverChange::default());
+    }
+}
+
+#[test]
+fn a_dismissing_press_still_held_across_lock_keeps_hover_off_the_bar() {
+    let mut b = popout(hover());
+    b.targets[0].pointer.hover = true;
+    let closed = closed_bar(&b);
+    let mut s = ContentCaptureState::default();
+    send(&mut s, &b, 20.0, primary(true));
+    s.cancel_content_pointer(seat());
+    assert_eq!(refresh(&mut s, &closed, 20.0).hover.over, None);
+    let release = send(&mut s, &closed, 20.0, primary(false));
+    assert_eq!(release.disposition, Disposition::Consumed);
+    assert_eq!(release.hover.over.as_ref(), Some(&closed.targets[0]));
+    assert_eq!(release.event, None);
+}
+
+#[test]
+fn leaving_or_losing_a_held_bar_target_under_its_own_popout_has_its_own_cause() {
+    for replace in [false, true] {
+        let mut b = popout(hover());
+        b.targets[0].pointer.hover = true;
+        let mut s = ContentCaptureState::default();
+        send(&mut s, &closed_bar(&b), 20.0, primary(true));
+        s.popouts_opened(OpenedPopouts::Of(b.grant));
+        assert_eq!(
+            refresh(&mut s, &b, 20.0).hover,
+            ContentHoverChange::default()
+        );
+        if replace {
+            let mut next = b.clone();
+            next.targets[0].target_generation += 1;
+            reconcile_content_continuity(Some(&b), &mut next);
+            let r = refresh(&mut s, &next, 20.0);
+            assert_eq!(r.hover.clear, Some((b.grant, Cause::Replaced)));
+            assert!(matches!(
+                r.event,
+                Some(Event::End {
+                    outcome: Outcome::Cancelled(Cause::Replaced),
+                    ..
+                })
+            ));
+        } else {
+            let r = send(&mut s, &b, 140.0, Motion);
+            assert_eq!(r.hover.clear, Some((b.grant, Cause::Left)));
+            assert_eq!(r.hover.over, None);
+            let up = send(&mut s, &b, 20.0, primary(false));
+            assert_eq!(up.disposition, Disposition::Activated(b.targets[0].clone()));
+            assert_eq!(up.hover.clear, Some((b.grant, Cause::Transient)));
+        }
+    }
+}
+
+#[test]
+fn a_covered_release_settles_only_its_exact_button_and_still_waits_for_withdrawal() {
+    let mut b = popout(hover());
+    b.targets[0].pointer.hover = true;
+    let closed = closed_bar(&b);
+    let device = DeviceId::from_raw(2);
+    for removed in [false, true] {
+        let mut s = ContentCaptureState::default();
+        send(&mut s, &b, 20.0, primary(true));
+        s.cancel_content_pointer(seat());
+        s.observe_covered_release(SeatId::from_raw(2), device, 0x110);
+        s.observe_covered_release(seat(), DeviceId::from_raw(3), 0x110);
+        s.observe_covered_release(seat(), device, 0x111);
+        assert_eq!(s.content_hover(seat()), None);
+        let mut probe = s.clone();
+        assert_eq!(refresh(&mut probe, &closed, 20.0).hover.over, None);
+        if removed {
+            s.remove_device(device);
+        } else {
+            s.observe_covered_release(seat(), device, 0x110);
+        }
+        assert_eq!(s.content_hover(seat()), None);
+        assert_eq!(refresh(&mut s, &b, 140.0).hover.over, None);
+        assert_eq!(send(&mut s, &b, 140.0, primary(true)).event, None);
+        assert_eq!(send(&mut s, &b, 140.0, primary(false)).event, None);
+        assert_eq!(
+            refresh(&mut s, &closed, 20.0).hover.over.as_ref(),
+            Some(&closed.targets[0])
+        );
+    }
+}
+
+#[test]
+fn silent_release_never_changes_quarantine() {
+    let mut s = ContentCaptureState::default();
+    let b = popout(hover());
+    let device = DeviceId::from_raw(2);
+    let limit = sophia_engine::MAX_CONTENT_SUPPRESSED_BUTTONS_PER_SEAT as u32;
+    for code in 0..=limit {
+        send(&mut s, &b, 140.0, button(code, true));
+    }
+    assert!(s.holds_motion(seat(), device));
+    s.observe_covered_release(seat(), device, limit);
+    assert!(s.holds_motion(seat(), device));
+}
+
+#[test]
+fn held_click_without_press_records_still_limits_hover_and_steps() {
+    let mut b = popout(Policy {
+        press: false,
+        ..hover()
+    });
+    b.targets[2].pointer.hover = true;
+    let mut s = ContentCaptureState::default();
+    let down = send(&mut s, &b, 140.0, primary(true));
+    assert_eq!(down.disposition, Disposition::Captured);
+    assert_eq!(down.event, None);
+    assert_eq!(down.hover.over.as_ref(), Some(&b.targets[1]));
+    let off = send(&mut s, &b, 180.0, wheel(120, 0));
+    assert_eq!(off.hover.clear, Some((b.grant, Cause::Left)));
+    assert_eq!(off.hover.over, None);
+    assert_eq!(off.event, None);
+    let on = send(&mut s, &b, 140.0, wheel(120, 0));
+    assert!(matches!(on.event, Some(Event::Steps { vertical: 1, .. })));
+    let up = send(&mut s, &b, 140.0, primary(false));
+    assert_eq!(up.event, None);
+    assert_eq!(up.disposition, Disposition::Activated(b.targets[1].clone()));
 }
