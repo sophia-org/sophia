@@ -266,6 +266,51 @@ cover one private role. A host file that exists and a missing file
 must both give `ENOENT` outside the child's four files. Check effective
 and permitted capabilities are empty.
 
+## Check Linux application lifetime
+
+Run as an ordinary user on x86-64 Linux with user, PID, IPC, mount and
+network namespaces, procfs, pidfds and `close_range`. No display,
+application installation or elevated privileges are needed.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-linux-peer \
+    --test application_tree -- --ignored --skip fixture --test-threads=1
+```
+
+The parent launches the skipped fixture itself in a private namespace.
+Require eight passes. A detached helper must have a different session
+ID. Both the main process and the helper must be gone after retirement.
+Check ordinary exits separately from signals, and require a surviving
+sibling after cancellation. A missing kernel facility fails the trial.
+
+The [first run](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-application-descendants)
+covers process lifetime only. Keep the single-process profiles unchanged.
+No application may run through the trial in place of its admitted domain.
+
+### Check a direct X client and a helper
+
+On x86-64 Void with glibc, `dash`, `xprop` and their shared libraries
+installed, run the [private X cases](../../../crates/sophia-linux-peer/tests/support/application_x.rs)
+as an ordinary user. The monitor needs `open_tree` and `move_mount`.
+No X server is required. Both listeners and all Xauthority data belong
+to the test. Use one thread and an executable, private temporary directory.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-linux-peer \
+    --features experimental-linux-direct --test application_root
+cargo-slot sophia cargo test --locked --offline -p sophia-linux-peer \
+    --features experimental-linux-direct --test application_tree \
+    -- --ignored --skip fixture --test-threads=1
+```
+
+Require one root check and twelve tree checks. The direct and helper
+connections must carry different group cookies on the same display number
+in separate roots. Require both processes in the cancelled tree to go
+away while the other group remains usable. An X setup refusal is intentional.
+The [two runs](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#a-direct-x-client-and-a-helper)
+cover the setup request and retirement. Successful X setup, a window and
+Session policy admission remain separate checks.
+
 ## Compare the Linux metadata broker
 
 Build both binaries with `sophia-cli/experimental-linux-broker`.

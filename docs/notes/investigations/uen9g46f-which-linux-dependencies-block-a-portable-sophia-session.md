@@ -1549,6 +1549,103 @@ Factotum. Keep Bubblewrap as the default and preserve the stock
 PureDarwin refusal. Coordinate the inherited descriptor with the pixel
 source owner before integration. Never combine the two handoffs.
 
+## Linux application descendants
+
+On 2026-12-30 the [lifetime trial](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-linux-application-lifetime)
+at `3571a7185` passed all eight cases on Crunch, x86-64 Linux
+`6.18.71_1`, as UID 1000. The Mini built the test with Rust 1.96.1.
+The executable had SHA-256
+`10248610fc98dbff29444da0bb1e1981c20b3d6684d17c337f8d2a10e0f9d6cf`
+on both machines. No display or login was involved.
+
+The owner cloned a monitor with a pidfd and a new PID namespace. The
+monitor became PID 1. It installed a private procfs, dropped its
+capabilities and forked the fixed workload. The child stopped at a
+gate before exec. From the host the owner found the monitor's only
+child, opened its pidfd and checked that it was still the only child.
+Every workload saw itself as PID 2. That number would be ambiguous
+outside its namespace.
+
+The workload forked a helper. The helper started a new session,
+forked again and exited. The survivor ignored TERM and was adopted
+by PID 1. Host observations confirmed two different session IDs.
+The monitor could reap that helper while the workload was still
+alive. When the workload exited first, leaving the monitor ended
+the namespace and took the detached helper with it.
+
+| Operation | Observation |
+| --- | --- |
+| Close the gate without release | The fork child exited 125 before exec. No workload greeting arrived. |
+| Cancel the held launch | The monitor died on signal 9. The owner observed the child exit through its pidfd. |
+| Exit the workload with 0, 17 or 137 | The monitor returned the exact wait status over a private socket and exited successfully. |
+| Request logout | The cooperative workload exited 0. The other stayed alive through a 25 ms observation, then died on signal 9. Its wait status differed from exit 137. |
+| Cancel one of two launches | Both of its descendants disappeared. The other workload remained responsive and returned 24. |
+| End the creating thread or drop the owner | The monitor and both descendants disappeared in each case. |
+
+The monitor closed its copy of the workload rendezvous before waiting.
+The report socket was close-on-exec. The owner waited for the monitor
+before accepting the reported status. It checked exit readiness and
+`ESRCH` on the held process descriptors. A lost monitor cannot stand
+in for a successful application exit.
+
+### What an application launcher still needs
+
+The test starts only its own executable. Its private user, mount, IPC,
+network and PID namespaces do not furnish an application filesystem.
+It does not authorize a program, confer a portal grant, authenticate a
+peer or prove resource limits. No production path selects this monitor.
+
+- [Session selection](../../../crates/sophia-session/src/namespace_launch/selection.rs)
+  owns the recipe and distinguishes shared X, confined X, observer and
+  native clients. A confined application needs its admitted group and
+  cookie. The monitor identity can account for a launch but cannot
+  authenticate the application's 9P connection.
+- [The caller-owned X command](../../../crates/sophia-runtime/src/supervisor/confined_x_application.rs)
+  validates the grant and returns an unspawned command. Its caller owns
+  reaping. A replacement needs an owner for the entire tree even when
+  the parent starts helpers in another session.
+- Before either can change, prove the selected executable and loader,
+  group socket and cookie, font files, private writable paths, portal
+  and network policy with the actual program and its helpers. Check
+  cross-group refusal, resource accounting and revocation separately.
+  Preserve the existing host launch as an explicit choice.
+
+### A direct X client and a helper
+
+On 2026-12-31 two sequential headless runs on x13 (x86-64 Void,
+Linux 6.18.71_1) each passed one root test, eight lifetime controls and
+four X tests at `095af262d`. The Mini cross-compiled the Linux tests with
+Rust 1.96.1. SHA-256 on both machines matched for
+`application_root` (`1401d3bde279bd7969c369e9fd9d8f3f7576f46b197a0e03ee2d2a818e355bfc`)
+and `application_tree` (`1b89db669b05069eb6ee77aa83f35de48a1b0b8b9843a93ac703946d559ad9f5`).
+
+Before dropping capabilities, PID 1 installed the root from `40b4fd7d3`.
+The monitor kept the files pinned through installation. The parent
+rechecked each name and pinned descriptor before releasing PID 2.
+The first two runs failed to reach the X socket. The loader searched
+`/usr/lib64`, while the root contained the selected libraries at `/lib`.
+The fixed `LD_LIBRARY_PATH=/lib` used for single processes resolved this.
+
+Two groups used display 235 with different private sockets and synthetic
+cookies. A direct `xprop -root` connected with the leader PID. In the
+other group, the peer was a child of `dash`. Both clients sent the
+expected X11 setup request to their own listener. Neither contacted the
+unselected listener. The helper path also checked for a writable private
+scratch file, read-only data and cookie, and absence of selected host and
+sibling paths.
+
+Cancelling the second group ended its leader and helper. The first
+remained connected and exited 1 when its listener refused X setup.
+In another run the leader mapped its helper's refusal to exit 29, which
+the monitor reported unchanged. Replacing the socket, cookie or data
+file before mounting or while held prevented launch. Making the held
+cookie world-readable also prevented launch.
+
+Only the test selects these fixed commands. It deliberately refuses X
+setup after reading the request. It does not exercise a live display,
+Session admission, an application syscall policy, process limits,
+fonts, portal or network grants. The default launcher is unchanged.
+
 ## Linux service providers on inherited streams
 
 2026-12-30. The [provider comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-linux-service-providers)
