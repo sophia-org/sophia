@@ -71,6 +71,17 @@ fn child() {
 }
 
 #[test]
+fn ordinary_directory_grants_cannot_populate_dev() {
+    let mut root = Namespace::new("sophia-domain", Path::new("/")).unwrap();
+    let directory = env::temp_dir();
+    for path in ["/dev/input", "/dev/proof_inventory"] {
+        let error = root.bind(&directory, Path::new(path), false).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+    root.bind(&directory, Path::new("/data"), false).unwrap();
+}
+
+#[test]
 #[ignore = "requires unprivileged Linux user and mount namespaces"]
 fn role_runs_with_only_its_grants() {
     let dir = env::temp_dir().join(format!("sophia-role-{}", std::process::id()));

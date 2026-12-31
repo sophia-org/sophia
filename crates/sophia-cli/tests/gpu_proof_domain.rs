@@ -70,14 +70,23 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
                 ))
                 .unwrap();
         }
-        if matches!(case, "input" | "x11" | "runtime") {
+        // /dev accepts individual device grants only. Use inert devices to
+        // reach the proof's own exclusions without opening any input device.
+        if case == "input" {
+            domain = domain
+                .device(ProtectionDevice::required_at(
+                    "/dev/null",
+                    "/dev/input/event0",
+                ))
+                .unwrap();
+        }
+        if matches!(case, "x11" | "runtime") {
             let empty = root.join("empty");
             fs::create_dir_all(&empty).unwrap();
             domain = domain
                 .path(ProtectionPath::read_only_at(
                     &empty,
                     match case {
-                        "input" => "/dev/input",
                         "x11" => "/tmp/.X11-unix",
                         _ => "/run/user",
                     },
@@ -85,17 +94,16 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
                 .unwrap();
         }
         if case == "overflow" {
-            let crowded = root.join("crowded");
-            fs::create_dir(&crowded).unwrap();
+            // Null devices pass the generic device check. The proof must
+            // still reject an inventory larger than its 64-entry limit.
             for id in 0..65 {
-                fs::write(crowded.join(id.to_string()), []).unwrap();
+                domain = domain
+                    .device(ProtectionDevice::required_at(
+                        "/dev/null",
+                        format!("/dev/proof_inventory/{id}"),
+                    ))
+                    .unwrap();
             }
-            domain = domain
-                .path(ProtectionPath::read_only_at(
-                    &crowded,
-                    "/dev/proof_inventory",
-                ))
-                .unwrap();
         }
         // The fixture declares its stdio: nothing ambient from whatever launched
         // the test reaches the proof, whose own descriptor check would refuse a
