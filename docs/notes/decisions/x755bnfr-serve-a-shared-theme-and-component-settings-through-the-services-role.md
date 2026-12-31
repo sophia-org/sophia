@@ -62,7 +62,7 @@ checks only that the source is a regular file within the size limit.
 | --- | --- |
 | Journal of 64 records and 4,096 bytes | **Unchanged.** It carries only the existing small `ObjectPublished` announcement, never the contents |
 | Whole record of 1,024 bytes | **Exceeded by these two objects only.** Each gets its own limit |
-| Eight services | Reached. Six exist, so these take the last two places |
+| Eight services | **Raised to 16.** Six exist and these make eight, while Bluetooth, brightness, media and a tray are still to come under t110 |
 
 Each object is one record: the usual 32-byte header, a short body with a version
 number and a length, then the bytes. A reader opens the file and reads it at
@@ -70,6 +70,12 @@ increasing offsets, as it reads any 9P file. The open pins one whole version, so
 a later one cannot mix with it. Candidates, events and all other objects keep
 the limit of 1,024 bytes. `limits` still reports 1024, because it is the same in
 every revision, so the contract states the new limit.
+
+The journal has room for 16 services. An `ObjectPublished` record is 56 bytes,
+and a reader holds at most one unacknowledged for each service. With the two
+records from negotiation, 40 and 48 bytes, that is 18 of 64 records and 984 of
+4,096 bytes, before any action results. Raising the number adds no service and
+grants nothing.
 
 The version number for `theme` is the same for every reader. The object
 generation stays separate for each connection, as it is now.
@@ -131,7 +137,8 @@ and a component cannot draw over the lock.
   that already reads host services uses the same one.
 - Both SDKs must accept a larger record for these two objects only. Clients of
   earlier revisions keep every rule they had.
-- The services limit of eight is then used up. A further service must raise it.
+- The services limit rises once, in this revision, so the next four services do
+  not each need to change it.
 - Two components can show different versions for a while, or until the operator
   corrects a file that one of them cannot use.
 - A host without a watcher needs `reload-profile` after an edit.
