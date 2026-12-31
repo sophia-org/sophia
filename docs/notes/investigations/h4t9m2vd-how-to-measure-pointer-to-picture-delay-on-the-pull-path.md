@@ -13,7 +13,7 @@ tags: [investigation, shell, input, performance]
 lets a component draw its own hover look. It stands only if the delay from
 pointer to changed picture is acceptable on the
 [pull path](../../sophia-shell-pull-v1.md). No measurement exists. This note
-fixes the procedure before any run. Nothing has been run yet.
+fixes the procedure and the pass mark before any run on hardware.
 
 ## A click can stand in for hover
 
@@ -34,7 +34,7 @@ All times come from `CLOCK_MONOTONIC` on one machine.
 
 | Point | Source | Exists |
 | --- | --- | --- |
-| T0, release injected | The uinput injector takes the time just before it writes the release | Needs adding |
+| T0, release injected | `click.py` takes the time just before it writes the release | Yes |
 | T1, action issued | `sophia_shell_action_receipt status=issued`: `event_id`, `monotonic_usec` | Yes |
 | T2, client has it | Trial client: `event_id`, time | Trial patch |
 | T3, commit sent | Trial client: `candidate_generation`, the newest `event_id` it shows, stream id, time | Trial patch |
@@ -117,40 +117,104 @@ Never drop a sample silently. List missing, void and unmatched clicks. A cell
 with more than one percent of them is void and is run again after the cause is
 known.
 
-Agree on the pass mark before the run. I propose p95 of T4 - T0 for A and B,
-idle and busy:
+niltempus set the pass mark on 2026-12-30, before any run. It applies to T4 - T0
+for A and B, idle and busy:
 
-| Worst of the four | Meaning |
-| --- | --- |
-| At most 50 ms | Client-drawn hover stands |
-| Over 50 and up to 100 ms | niltempus decides after trying it |
-| Over 100 ms | Use the fallback in the t535 record |
+- **p95 within three refresh periods of the display under test passes.** That
+  is 50 ms at 60 Hz. The pull path as read takes up to two refreshes, and one
+  is margin.
+- **Above that there is no automatic fallback.** niltempus tries hover on the
+  real machine with the numbers and decides.
 
-These marks are a judgment. 50 ms is three refreshes at 60 Hz.
+State every result in refreshes as well as milliseconds, and record the refresh
+rate of each run.
 
 ## Where to run
 
 1. **A disposable guest first.** This proves the records, matching and
    controls. Its times do not count, because it renders in software and has
    no real display clock.
-2. **Then real hardware.** Use the machine and display that niltempus names.
-   This takes over the display and needs a pull build there, so it needs their
-   explicit permission. Stop builds and other heavy work first.
+2. **Then crunch**, which niltempus chose for the hardware run. Use an isolated
+   test session on its own VT, never the daily desktop, at a time they agree
+   to. Stop builds and other heavy work first.
 
-A [virtual device](wq3n8fkz-which-physical-acceptance-rows-a-virtual-device-could-drive.md)
-must exist before Session opens its seat.
+## How to run it on hardware
 
-## Preparation still needed
+`tools/probes/action_delay/` holds the parts:
 
-- The injector must move the pointer to a point, send a release, and print T0.
-  Sophia's own injector left the tree in `2d69924a9`, with the desktop
-  assembly tools. Its last version here already recorded an injection time
-  from the monotonic clock, but had no option for a click or vertical motion.
-  Check the copy that replaced it before writing anything.
-- The trial patch to the client.
-- A small script that joins the two logs and prints the report. Test it on a
-  made-up log with a known answer, one missing completion and one fallback
-  timestamp.
+| File | Does |
+| --- | --- |
+| `session.sh` | Runs one short session per cell on the current VT, with the launch scope a pull build needs, and removes the scope after |
+| `click.py` | Clicks one point and records T0 |
+| `join.py` | Joins the records and prints the report. `tools/tests/action_delay_test.py` checks it against made-up logs |
+
+The kernel input device is niltempus's `tools/probes/uinput_desktop.py`, used
+from that repository. It stops when its VT leaves the foreground. The trial
+client lives on a branch of the client's repository.
+
+1. Build the trial client from its branch. Take Sophia and the window manager
+   from a release built with `native-pixel-popout`. Nothing is installed.
+2. Log in on a free text VT, such as tty3, and note `$XDG_SESSION_ID`.
+3. Write a settings file. The header of `session.sh` explains each line.
+
+   ```sh
+   VT=tty3
+   RUN_AS=ACCOUNT
+   PROGRAMS=RELEASE/target/release
+   WM=$PROGRAMS/WINDOW-MANAGER
+   CLIENT=TRIAL-CLIENT
+   CLIENT_CONFIG=TRIAL-CONFIGURATION
+   PROBES=NILTEMPUS-CHECKOUT/tools/probes
+   CONNECTOR=DP-1
+   MODE=1920x1080@60
+   BAR_AT=1880,12
+   POPOUT_AT=1732,85
+   EXTRA_ENV="LIBSEAT_BACKEND=logind XDG_SEAT=seat0 XDG_VTNR=3 XDG_SESSION_ID=ID"
+   ```
+
+   The two points fit the trial configuration at 1920x1080 and scale 1. For
+   another width W they are `W-40,12` and `W-188,85`.
+4. Try the chain with one short cell, about a minute:
+
+   ```sh
+   sudo sh tools/probes/action_delay/session.sh SETTINGS ~/hover-try bar:25:0
+   ```
+
+5. Run both passes, with the order of cells reversed in the second. A pass
+   takes about 32 minutes, and each count includes the 20 clicks that
+   `join.py` discards:
+
+   ```sh
+   sudo sh tools/probes/action_delay/session.sh SETTINGS ~/hover-1 \
+       bar:220:60 bar-delay:120:0 popout:220:0 both:220:0 \
+       bar-busy:220:0 popout-busy:220:0 both-busy:220:0
+   sudo sh tools/probes/action_delay/session.sh SETTINGS ~/hover-2 \
+       both-busy:220:0 popout-busy:220:0 bar-busy:220:0 \
+       both:220:0 popout:220:0 bar:220:0
+   ```
+
+6. Report each cell over both passes:
+
+   ```sh
+   python3 tools/probes/action_delay/join.py --surfaces bar \
+       ~/hover-1/bar/console ~/hover-2/bar/console
+   ```
+
+   Use `--surfaces popout` for the popout cells and `--surfaces bar,popout` for
+   the cells where both change.
+
+Each session ends by itself. Switching away from the VT stops the clicks, and
+the cell then reports missing clicks and is void. On its own VT the click
+script runs as:
+
+```sh
+PYTHONPATH=NILTEMPUS-CHECKOUT/tools/probes python3 \
+    tools/probes/action_delay/click.py --isolated-session --vt tty3 \
+    --size 1920,1080 --at 1880,12 --clicks 220 --gap 1.0 1.5
+```
+
+`session.sh` does this itself. The virtual device proves the software path
+only and is no physical input acceptance.
 
 ## Connections
 

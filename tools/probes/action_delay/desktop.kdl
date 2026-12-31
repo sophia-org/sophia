@@ -1,0 +1,38 @@
+schema 1
+policy {
+    layout scroller
+    gaps 8
+    view-count 3
+}
+shell {
+    enabled #true
+    content #true
+    content-input #true
+    panel 24
+}
+session {
+    window-manager "@wm@"
+    shell-component "bar" "bar" {
+        executable "@client@"
+        config "@config@"
+        transport "9p2000.L"
+        gpu "denied"
+        reservation "top" 24
+    }
+    startup
+}
+input {
+    inherit-sophia #true
+    pointer { accel-profile "flat"; }
+}
+output {
+    availability "adaptive"
+    inherit-sophia #false
+    named "@connector@" {
+        enabled #true
+        focus-at-startup #true
+        mode "@mode@"
+        vrr 0
+    }
+}
+broker { enabled #false; }
