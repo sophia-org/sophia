@@ -166,6 +166,7 @@ impl Default for GlobalQuarantine {
 enum PointerSource {
     Device(DeviceId),
     Departed,
+    Quarantined,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -191,7 +192,9 @@ pub enum ContentPointerDisposition {
 }
 
 impl ContentCaptureState {
-    fn quarantines_motion(&self, device: DeviceId) -> bool {
+    /// Input saturation blocks this device, independently of any press
+    /// captured by another device on the same seat.
+    pub fn quarantines_motion(&self, device: DeviceId) -> bool {
         self.global_quarantine.is_some() || self.quarantined.contains_key(&device)
     }
 
@@ -211,11 +214,30 @@ impl ContentCaptureState {
     /// Record placed motion even when another route consumes it. This
     /// neither resolves a target nor produces feedback under a cover.
     pub fn observe_pointer_motion(&mut self, seat: SeatId, device: DeviceId) {
+        // Placement has already moved the cursor. Keeping the previous
+        // device here would let a refresh use the new point on its behalf.
+        if self.quarantines_motion(device) {
+            self.quarantine_position(seat);
+        } else {
+            self.record_source(seat, PointerSource::Device(device));
+        }
+    }
+
+    fn record_source(&mut self, seat: SeatId, source: PointerSource) {
         if self.pointer_sources.len() < MAX_CONTENT_CAPTURE_SEATS
             || self.pointer_sources.contains_key(&seat)
         {
-            self.pointer_sources
-                .insert(seat, PointerSource::Device(device));
+            self.pointer_sources.insert(seat, source);
+        }
+    }
+
+    fn quarantine_position(&mut self, seat: SeatId) {
+        self.record_source(seat, PointerSource::Quarantined);
+        if let Some(hover) = self.hovered.get_mut(&seat) {
+            hover.invalidated = Some(ContentPointerCause::Interrupted);
+        }
+        if let Some(wheel) = self.wheels.get_mut(&seat) {
+            wheel.invalidated = true;
         }
     }
 
@@ -300,6 +322,7 @@ impl ContentCaptureState {
             .count();
         if seat_count >= MAX_CONTENT_SUPPRESSED_BUTTONS_PER_SEAT {
             self.quarantine(device, button, true);
+            self.quarantine_position(seat);
             return;
         }
         self.suppressed.insert((seat, device, button));
@@ -352,6 +375,10 @@ impl ContentCaptureState {
         }
         global_button(&mut global, button, pressed);
         self.global_quarantine = Some(global);
+        self.revoke_targets();
+        for source in self.pointer_sources.values_mut() {
+            *source = PointerSource::Quarantined;
+        }
     }
 
     fn route_existing_sequence(
@@ -365,10 +392,22 @@ impl ContentCaptureState {
                 .quarantines_motion(device)
                 .then_some(ContentPointerDisposition::Consumed);
         };
+        // Entries recorded before overflow still owe their exact releases.
+        let key = (seat, device, button);
+        let suppressed = if pressed {
+            self.suppressed.contains(&key)
+        } else {
+            self.suppressed.remove(&key)
+        };
         if let Some(global) = &mut self.global_quarantine {
             global_button(global, button, pressed);
             if !global.clears_only_on_reset && global.pressed.iter().all(|count| *count == 0) {
                 self.global_quarantine = None;
+            }
+            // This release can also settle a bit recorded before the
+            // quarantine grew to cover all devices.
+            if !pressed && self.quarantined.contains_key(&device) {
+                self.quarantine(device, button, false);
             }
             return Some(ContentPointerDisposition::Consumed);
         }
@@ -376,13 +415,7 @@ impl ContentCaptureState {
             self.quarantine(device, button, pressed);
             return Some(ContentPointerDisposition::Consumed);
         }
-        if self.suppressed.contains(&(seat, device, button)) {
-            if !pressed {
-                self.suppressed.remove(&(seat, device, button));
-            }
-            return Some(ContentPointerDisposition::Consumed);
-        }
-        None
+        suppressed.then_some(ContentPointerDisposition::Consumed)
     }
 }
 

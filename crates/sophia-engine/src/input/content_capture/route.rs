@@ -235,7 +235,8 @@ impl ContentCaptureState {
         let Some(capture) = self.captures.remove(&seat) else {
             return result(Disposition::Consumed);
         };
-        if !released {
+        // Global quarantine already counted every button down at overflow.
+        if !released && self.global_quarantine.is_none() {
             self.remember_suppressed(seat, capture.device, capture.button);
         }
         capture.finish(Outcome::Cancelled(cause), Disposition::Cancelled)
@@ -249,6 +250,7 @@ impl ContentCaptureState {
         bindings: &[PresentedContentBinding],
         popout_elsewhere: Option<&PresentedContentBinding>,
     ) -> ContentPointerInput {
+        let position = position.filter(|_| !self.position_quarantined(seat));
         let hit = Hit::new(position, bindings, popout_elsewhere);
         let mut input = if let Some(capture) = self.captures.get(&seat)
             && let Err(cause) = hit.current(capture)
@@ -269,13 +271,14 @@ impl ContentCaptureState {
         hit: &Hit<'_>,
         application_owned: bool,
     ) -> ContentPointerInput {
-        if kind == InputEventKind::PointerMotion && !self.quarantines_motion(device) {
+        let blocked = self.quarantines_motion(device);
+        if kind == InputEventKind::PointerMotion && !blocked {
             self.observe_pointer_motion(seat, device);
         }
         let mut input = if let Some(disposition) = self.route_existing_sequence(seat, device, kind)
         {
             // A dismissing release can be the last barrier to hover.
-            if !self.dismissals.contains_key(&seat) {
+            if !blocked && !self.dismissals.contains_key(&seat) {
                 return result(disposition);
             }
             result(disposition)
@@ -288,8 +291,33 @@ impl ContentCaptureState {
         } else {
             self.start(seat, device, kind, hit)
         };
+        // This packet can start quarantine or be the release that ends it.
+        // Neither is a new position, a wheel step or a drag sample.
+        if blocked || self.quarantines_motion(device) {
+            self.quarantine_position(seat);
+            if let Some(capture) = self.captures.get_mut(&seat)
+                && (capture.device == device || self.global_quarantine.is_some())
+            {
+                let released = capture.device == device
+                    && matches!(kind, InputEventKind::PointerButton { button, pressed: false } if button == capture.button);
+                if capture.reports_press() || released {
+                    input = self.cancel(seat, Cause::Interrupted, released);
+                } else {
+                    // A legacy click still consumes its matching release.
+                    capture.invalidated = Some(Cause::Interrupted);
+                }
+            }
+        }
         self.observe(seat, hit, Some((device, kind)), &mut input);
         input
+    }
+
+    fn position_quarantined(&self, seat: SeatId) -> bool {
+        self.global_quarantine.is_some()
+            || match self.pointer_sources.get(&seat) {
+                Some(source) => *source == PointerSource::Quarantined,
+                None => self.pointer_sources.len() >= MAX_CONTENT_CAPTURE_SEATS,
+            }
     }
 
     fn start(
@@ -310,9 +338,9 @@ impl ContentCaptureState {
         // without motion. A wheel can supply the first input on a seat.
         if down.is_some()
             || matches!(kind, InputEventKind::PointerAxis { .. })
-                && !matches!(
+                && matches!(
                     self.pointer_sources.get(&seat),
-                    Some(PointerSource::Device(_))
+                    None | Some(PointerSource::Departed)
                 )
         {
             self.observe_pointer_motion(seat, device);
@@ -420,6 +448,9 @@ impl ContentCaptureState {
         };
         if release {
             let mut capture = self.captures.remove(&seat).expect("held press");
+            if hit.position.is_some() {
+                self.observe_pointer_motion(seat, device);
+            }
             capture.update_drag(hit.position);
             if !hit
                 .target
@@ -466,6 +497,7 @@ impl ContentCaptureState {
         let held = self.captures.get(&seat);
         let on_target = hit.target.filter(|t| {
             !dismissing
+                && !self.position_quarantined(seat)
                 && t.continuity.is_some()
                 && held.is_none_or(|capture| content_target_continues(t, &capture.target))
         });
