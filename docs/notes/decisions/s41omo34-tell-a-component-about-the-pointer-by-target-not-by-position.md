@@ -1,0 +1,205 @@
+---
+id: s41omo34
+date: 2026-12-30
+kind: adr
+status: proposed
+tags: [adr, shell, input]
+---
+# Tell a component about the pointer by target, not by position
+
+## Context
+
+A shell component learns one thing from the pointer. When the primary button is
+released inside a target it declared, it receives a coordinate-free `Action`.
+It cannot highlight the item under the pointer, show a pressed button, open a
+context menu, scroll a list or move a slider. Lom documents the missing hover
+and pressed styling, and its next accepted steps need them.
+[t535](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+asks for a decision before any contract changes.
+
+Most of the design exists. [Target-resolved input](../../target-resolved-input.md#event-classes-pacing-and-failure)
+specifies a normalized value for a continuous target, with one stream for each
+seat and one replaceable pending value. It specifies local coordinates only
+under a separate revocable capability. It specifies hover and pressed feedback
+as looks that Engine selects among, committed in advance, so that the client is
+told nothing. It lists continuous shell targets as open. None of this reaches a
+component today.
+
+Four facts from the current source shape the choice. A reviewer who built
+Lom's pull client reported them on 2026-12-30, and I checked the first two.
+
+- The [pull profile](../../sophia-shell-pull-v1.md) carries one full placement
+  for each surface. Engine has no second look to select.
+- A capture survives a repaint only while the target's identity, generation,
+  action, bounds, allocation and scale stay equal.
+- Actions share one journal, bounded by `max_pending_actions`, and each expires
+  if it is not acknowledged. Motion cannot use that queue.
+- A pull commit carries one changed picture after a full repaint, with one loan
+  outstanding. Feedback drawn by the client is therefore slower than feedback
+  selected by Engine.
+
+`WheelSteps` under t040 is specified for bar indicators at exactly revision 10.
+No crate implements it, and that revision's pixel path is being retired under
+t492.
+
+## Decision
+
+Proposed. Nothing here is accepted or built.
+
+**1. Tell the client which target, never where.** A component may learn that
+the pointer entered or left one of its own presented targets, and that a button
+went down or came up on one. Every record names an exact presented target and
+generation. None carries a coordinate, a motion history, a device or a seat.
+
+**2. The client draws its own hover and pressed looks.** On the pull path the
+component repaints from `Enter`, `Leave`, `Press` and `Release`. The
+precommitted alternatives stay specified and unused. They need a second
+placement that the pull profile does not have. This choice stands only if the
+measured delay from motion to picture is acceptable. See the first open
+question.
+
+**3. Hover is a state, not a stream.** Session holds one replaceable value for
+each connection and seat: the target the pointer is over now, or none. A sweep
+across ten targets may deliver only the last. The client sees the current
+state and not the path. This follows the replaceable slot already specified
+for continuous targets, and it keeps a fast pointer from filling a queue.
+
+**4. Press and release are ordered records.** They are admitted only when
+their end can also be delivered, as the specification requires for a capture.
+A press is always followed by exactly one of `Release` inside the target,
+`Release` outside it, or `Cancel`. The existing `Action` is unchanged and still
+means an activation.
+
+**5. A drag carries a normalized value.** A target may declare one or two axes.
+During a capture the client receives the pointer's place along each axis as a
+fraction of the target's extent, clamped at the ends. The stream follows the
+existing specification: one for each seat, one pending value, a flush on the
+pacing tick, and room reserved for the final value and the end. The target is
+the track. A thumb that moves cannot be the target, because a target whose
+bounds change ends its own capture.
+
+**6. Scroll becomes whole steps on any target that asks.** The `WheelSteps`
+rules extend from bar indicators to any target that declares it accepts steps,
+on the vertical and the horizontal axis. The bound of sixteen steps, the single
+unacknowledged event and the absence of raw deltas stay. t535 then owns scroll,
+and t040 folds into it and keeps its identity and anchor.
+
+**7. Three grants, each denied by default.** `hover`, `press` and `drag` are
+separate, and each needs `content-input`. Scroll goes with `press`. A profile
+can allow a bar to highlight without allowing it to follow a drag.
+
+**8. Every hover and press ends.** The end is `Leave`, `Release` or `Cancel`,
+in order, on: the pointer leaving, the target or surface being replaced or
+withdrawn, output loss and device removal. Enter and leave follow the presented
+snapshot, so a surface that appears or moves under a still pointer produces
+them without motion. Revocation of the endpoint clears the state and sends
+nothing, as the specification already says.
+
+A surface that takes no input, such as the overlay proposed under t537, is
+treated as absent. An open popout ends hover on everything outside it, because
+the next press there dismisses the popout and activates nothing.
+
+**9. A lock clears pointer state.** On lock, Session discards hover, press and
+drag for every component. On unlock it sends one reset before any other input
+record, and the client repaints its default look. The second open question
+covers the picture that is restored before that repaint.
+
+Left out of this version, on purpose:
+
+- local coordinates. The capability mechanism stays specified and unused;
+- modifier keys. They would tell a component about the keyboard while an
+  application has focus;
+- buttons other than the primary, apart from the choice below;
+- touch and a second seat's pointer;
+- a cursor shape chosen by the component.
+
+## What this discloses
+
+A component with `hover` learns the pointer's place inside its own surface to
+the grain of its targets. The [threat model](../../target-resolved-input.md#data-minimization-threat-model)
+already warns that a client can cut its surface into many small targets. Two
+existing bounds limit that: 64 targets for a candidate, and delivery only for
+presented targets. The contract must add a bound on how small a target that
+asks for hover may be, and must set it from what real panels need. I propose
+no number here.
+
+The component learns nothing outside its surface, nothing while another
+surface covers it, and nothing while locked.
+
+## Alternatives
+
+- **Engine-selected looks, as specified.** The client would be told nothing,
+  which is the stronger position, and feedback would not wait for a client
+  repaint. It needs the pull profile to carry two or three placements for a
+  surface and to budget their memory. It also cannot express feedback that
+  depends on client state, such as a tooltip. This is the fallback if the
+  measured delay of choice 2 is too high.
+- **Local coordinates under a capability.** This is what a widget toolkit
+  expects and needs the least client change. It discloses the most and makes
+  every component a consumer of a motion stream. It can be added later for one
+  target at a time without undoing this decision.
+- **A general event stream for the surface.** Refused by the content contract,
+  which says an extension cannot become an ambient input feed for a toolkit.
+- **Leave it as it is.** Components stay with click-only targets, and Lom's
+  accepted steps for hover, wheel and sliders cannot proceed.
+
+## Consequences
+
+- Hover and pressed styling, context menus by choice A below, list scrolling
+  and sliders become possible for a native component.
+- A toolkit that hit-tests its own widgets cannot use this directly. Its
+  adapter must declare a target for each interactive item and turn target
+  records back into its own events. Free-form pointer use, such as drawing on
+  a canvas, stays impossible.
+- Engine gains state for hover, for a press that is not yet an activation, and
+  for a second button if choice A is taken. Other buttons are suppressed during
+  a capture today.
+- Session gains a replaceable slot for each connection and seat beside the
+  action journal.
+- The shell layout, golden records and both SDKs change together, and an
+  independent C client and a Rust client must read the same records.
+
+## Open questions
+
+1. **Is client-drawn hover fast enough on the pull path?** Measure the delay
+   from pointer motion to the changed picture with Lom's bar and popout before
+   acceptance. A hover change on both surfaces takes two commits today.
+2. **What is on screen at unlock?** Unlock restores the last picture with its
+   original receipt, so a hovered or pressed look drawn before the lock
+   returns until the client repaints. Either that frame is accepted, or
+   Session must hold a component's surface back at unlock until it commits
+   after the reset. The second is a change to the lock path and needs the
+   reviewer of that path to say what it costs.
+3. **What may a repaint change during a drag?** The present rule ends the
+   capture if the target's bounds, allocation or scale change. The contract
+   must say that the picture inside the target may change freely.
+
+## Choices for niltempus
+
+A. **A second button.** Deliver a release of the secondary button inside a
+   target as an activation of a second kind, with no press record. I recommend
+   yes, because context menus on bar items are ordinary. It costs new Engine
+   state.
+
+B. **Scroll.** Fold t040 into t535 as described in point 6, or keep t040 as
+   the owner of wheel steps and leave scroll out of this record. I recommend
+   folding, since t040's text is tied to a revision that is being retired.
+
+C. **A cursor shape for each target.** A target could name one of the existing
+   cursor roles in its committed scene, and Engine would draw it. That
+   discloses nothing. I recommend leaving it out of this version and recording
+   it as a sentence in t535.
+
+D. **The fallback.** If the measurement in question 1 fails, amend the pull
+   profile for Engine-selected looks, or accept slower hover. I recommend
+   deciding this after the number exists.
+
+## Acceptance and connections
+
+Not accepted. The [plan](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+owns the exit and [todo.md](../../../todo.md) the state of t535 and t040. The
+[investigation](../investigations/itav5tja-what-native-shell-components-lack-for-a-toolkit-drawn-desktop-shell.md)
+holds the evidence that led here. [Content shells](../../content-shell.md#input-and-dismissal)
+and [target-resolved input](../../target-resolved-input.md) are the contracts
+this would amend. t536, keys and text, follows this record and is not decided
+by it.

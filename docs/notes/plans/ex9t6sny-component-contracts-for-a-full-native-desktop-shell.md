@@ -79,6 +79,8 @@ released inside a declared target. It cannot highlight what the pointer is
 over, tell a press from a release, see another button or follow a drag. Lom
 documents the lack of hover styling.
 
+The proposed record is [s41omo34](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md).
+
 This is not a blank decision. [Target-resolved input](../../target-resolved-input.md#event-classes-pacing-and-failure)
 already specifies three parts and lists continuous shell targets as open:
 
@@ -202,8 +204,17 @@ covers it. Nothing found in Session closes a popout when the launcher opens.
 Exit: a stated rule for which transient surfaces may be open together and what
 closes each, held by Engine. Components exchange no messages. Tests cover a
 launcher opened over a popout, a press on another component, a press on the
-bar itself while its popout is open, two popout owners, Escape once t536
-allows it, and a popout whose owner has stopped answering.
+bar itself while its popout is open, a press on another output, two popout
+owners, Escape once t536 allows it, a popout whose owner has stopped
+answering, and a withdrawal deferred by a busy renderer while the component
+still runs.
+
+A second finding from reading: while the launcher holds focus, pointer routing
+considers only the launcher's surface, so an open popout stays up and no press
+dismisses it. The first three gaps need no wire change, so this task can start
+before t537. Proposed records, both on branch `t537/component-surfaces` at
+`a4e15797a` and not yet on master: `p7n4xw9c` for this rule and `k3v8qd2m` for
+stage 1 of t537.
 
 ### t539
 
