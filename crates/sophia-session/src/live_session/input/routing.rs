@@ -59,6 +59,84 @@ impl<'a> From<Option<&'a mut sophia_engine::ContentCaptureState>> for ContentRou
     }
 }
 
+// The same top layers that consume a physical packet also obscure
+// stationary content. A tab bar only occupies space outside application layers.
+fn chrome_at(
+    scene: &sophia_backend_live::LivePresentedInputProjection,
+    point: sophia_protocol::Point,
+) -> bool {
+    let contains = |r: sophia_protocol::Rect| {
+        point.x >= f64::from(r.x)
+            && point.y >= f64::from(r.y)
+            && point.x < f64::from(r.x.saturating_add(r.width))
+            && point.y < f64::from(r.y.saturating_add(r.height))
+    };
+    scene.descriptor_occlusion.is_some_and(contains)
+        || scene.chrome_occlusion.is_some_and(contains)
+        || scene.chrome_targets.iter().any(|t| contains(t.geometry))
+        || scene
+            .descriptor_targets
+            .iter()
+            .any(|t| contains(t.geometry))
+        || (scene.tab_occlusions.iter().copied().any(contains)
+            && !scene.layers.iter().any(|layer| contains(layer.geometry)))
+}
+
+impl ContentRouting<'_> {
+    /// The cover owns this packet, but the original press still has to end.
+    /// A previous idle turn may already have sent the cancellation.
+    fn finish_covered_release(
+        &mut self,
+        event: &sophia_protocol::InputEventPacket,
+        _reason: u16,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(state) = self.captures.as_deref_mut() {
+            let _cancel = state.cancel_content_pointer(event.seat);
+            #[cfg(feature = "experimental-target-pointer")]
+            if let Some(bar) = &mut self.bar_input {
+                bar.deliver(state, event.seat, &_cancel, _reason)?;
+            }
+            state.consume_covered_pointer(event.seat, event.device, event.kind);
+        }
+        Ok(())
+    }
+}
+
+/// A newly presented launcher can take the pointer away from an indicator
+/// or switcher. End just that button without activating the covered target.
+fn release_covered_chrome(
+    event: &sophia_protocol::InputEventPacket,
+    indicator: Option<&mut sophia_engine::ChromeCaptureState>,
+    switcher: Option<&mut sophia_engine::PresentedChromeCaptureState>,
+) -> Result<bool, String> {
+    let sophia_protocol::InputEventKind::PointerButton {
+        button,
+        pressed: false,
+    } = event.kind
+    else {
+        return Ok(false);
+    };
+    if let Some(state) = indicator
+        && state
+            .capture(event.seat)
+            .is_some_and(|c| c.device == event.device && c.button == button)
+    {
+        state.route_captured(event.seat, event.device, event.kind, None, None, 0, &[]);
+        return Ok(true);
+    }
+    if let Some(state) = switcher
+        && state
+            .capture(event.seat)
+            .is_some_and(|c| c.device == event.device && c.button == button)
+    {
+        state
+            .route_captured(event.seat, event.device, event.kind, None, None, 0, &[])
+            .map_err(|err| format!("failed to retire covered switcher press: {err:?}"))?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn route_input_events_with_launcher<'content>(
     events: Vec<sophia_protocol::InputEventPacket>,
@@ -106,11 +184,7 @@ fn route_input_events_with_launcher<'content>(
     frame_interval: std::time::Duration,
     mut policy_presentation: Option<PolicyPresentedInputRouting<'_>>,
 ) -> Result<PhysicalInputRouteReport, Box<dyn std::error::Error>> {
-    let ContentRouting {
-        captures: mut content_captures,
-        #[cfg(feature = "experimental-target-pointer")]
-        mut bar_input,
-    } = content.into();
+    let mut content = content.into();
     let mut report = PhysicalInputRouteReport {
         ingress_saturation: RoutedInputIngressSaturation::default(),
         events: events.len(),
@@ -292,9 +366,9 @@ fn route_input_events_with_launcher<'content>(
             sophia_protocol::InputEventKind::DeviceRemoved => {
                 // Its release may never come, and a held click takes every
                 // pointer event on the seat until it does.
-                if let Some(state) = content_captures.as_deref_mut() {
+                if let Some(state) = content.captures.as_deref_mut() {
                     #[cfg(feature = "experimental-target-pointer")]
-                    if let Some(bar) = &mut bar_input
+                    if let Some(bar) = &mut content.bar_input
                         && let Some(cancel) = state.departing_pointer_input(event.seat,event.device)
                     {
                         bar.deliver(state, event.seat, &cancel, 7)?;

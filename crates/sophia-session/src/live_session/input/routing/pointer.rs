@@ -46,10 +46,37 @@
                     router.pointer_activity(event.seat, now_msec);
                     take_shortcut_outputs(shortcuts.as_deref_mut(), &mut report);
                 }
+                // The matching up is part of a sequence already admitted by
+                // content. A focus change cannot drop it and strand a drag.
+                let content_release = matches!(kind,
+                    sophia_protocol::InputEventKind::PointerButton { button, pressed: false }
+                        if content.captures.as_deref().is_some_and(|state|
+                            state.owes_content_release(event.seat, event.device, button)));
+                let closed = matches!(routing_mode, PhysicalInputRoutingMode::Suppressed
+                    | PhysicalInputRoutingMode::ShortcutsOnly | PhysicalInputRoutingMode::CursorOnly);
+                let launcher_active = launcher.as_ref().is_some_and(|(capture, _)| capture.active());
+                #[cfg(feature = "experimental-target-pointer")]
+                let launcher_active = launcher_active
+                    || content.bar_input.as_ref().is_some_and(|bar| bar.launcher_presented());
+                let sheet = reference_capture.as_deref().is_some_and(|capture| capture.active());
+                if (closed || launcher_active || sheet)
+                    && release_covered_chrome(&event, chrome_captures.as_deref_mut(), descriptor_captures.as_deref_mut())?
+                {
+                    report.chrome_captures_cancelled += 1;
+                    report.chrome_events_consumed += 1;
+                    discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind);
+                    continue;
+                }
+                if content_release && (closed || sheet || launcher.as_ref().is_some_and(|(c, _)| c.active() && !c.native_active())) {
+                    content.finish_covered_release(&event, if closed { 6 } else if sheet { 3 } else { 4 })?;
+                    report.chrome_events_consumed += 1;
+                    discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind);
+                    continue;
+                }
                 if !control_plane_applied && let Some((capture,_))=launcher.as_mut() {
                     if capture.active() && !capture.native_active() && matches!(kind,sophia_protocol::InputEventKind::PointerMotion){
                         let focused=focus.focused_surface(event.seat);
-                        let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false,content_captures.as_deref_mut());
+                        let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false,content.captures.as_deref_mut());
                         record_pointer_boundary_placement(&mut report, kind, placement);
                     }
                     let(consumed,input)=capture.route(&event,None,pointer.position(),false,false);
@@ -62,7 +89,7 @@
                     if consumed {
                         if matches!(kind,sophia_protocol::InputEventKind::PointerMotion) {
                             let focused=focus.focused_surface(event.seat);
-                            let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false,content_captures.as_deref_mut());
+                            let (_, placement)=place_pointer_event_for_routing(&mut event,focused,input_layers,pointer,false,content.captures.as_deref_mut());
                             record_pointer_boundary_placement(&mut report, kind, placement);
                         }
                         discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
@@ -99,12 +126,6 @@
                     && !joins_held_press
                     && !holds_lease
                     && pointer_focus_handoff.is_some();
-                // The matching up is part of a sequence already admitted by
-                // content. A focus change cannot drop it and strand a drag.
-                let content_release = matches!(kind,
-                    sophia_protocol::InputEventKind::PointerButton { button, pressed: false }
-                        if content_captures.as_deref().is_some_and(|state|
-                            state.owes_content_release(event.seat, event.device, button)));
                 if routing_mode == PhysicalInputRoutingMode::CursorOnly
                     || routing_mode == PhysicalInputRoutingMode::ControlPlaneOnly
                         && !(joins_held_press || press_in_gap || released && holds_lease || content_release)
@@ -125,7 +146,7 @@
                             input_layers,
                             pointer,
                             false,
-                            content_captures.as_deref_mut(),
+                            content.captures.as_deref_mut(),
                         );
                         record_pointer_boundary_placement(&mut report, kind, placement);
                     }
@@ -138,7 +159,7 @@
                     input_layers,
                     pointer,
                     pointer_buttons_only,
-                    content_captures.as_deref_mut(),
+                    content.captures.as_deref_mut(),
                 );
                 record_pointer_boundary_placement(&mut report, kind, placement);
                 if !route_event {
@@ -221,12 +242,25 @@
                     event.seat, application_route_leases.as_deref(),
                     pointer_focus_handoff.as_deref(), floating_gesture.as_deref(),
                 );
+                // A release must settle the original press before an occluding
+                // switcher, indicator or tab can consume it by geometry alone.
+                if content_release && native_focus.is_none() && !application_owned
+                    && (launcher_active || descriptor_captures.as_deref().is_some_and(|s| s.capture(event.seat).is_some())
+                        || chrome_captures.as_deref().is_some_and(|s| s.capture(event.seat).is_some())
+                        || input_projections.into_iter().flatten().find(|p| Some(p.output) == input_output)
+                            .zip(event.global_position).is_some_and(|(scene, point)| chrome_at(scene, point)))
+                {
+                    content.finish_covered_release(&event, 3)?;
+                    report.chrome_events_consumed += 1;
+                    discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind);
+                    continue;
+                }
                 // A visible launcher without a focus lease takes no commands.
                 // Preserve the release debt even if it closes before button up.
                 #[cfg(feature = "experimental-target-pointer")]
                 if native_focus.is_none() && !application_owned
-                    && bar_input.as_ref().is_some_and(|bar| bar.launcher_presented())
-                    && let Some(state) = content_captures.as_deref_mut()
+                    && content.bar_input.as_ref().is_some_and(|bar| bar.launcher_presented())
+                    && let Some(state) = content.captures.as_deref_mut()
                 {
                     state.consume_covered_pointer(event.seat, event.device, kind);
                     report.chrome_events_consumed = report.chrome_events_consumed.saturating_add(1);
@@ -349,7 +383,7 @@
                     && !control_plane_applied && !application_owned
                     && content_binding.first().is_some_and(|binding| binding.authority_current);
                 if pointer_routing_enabled
-                    && let Some(state) = content_captures.as_deref_mut()
+                    && let Some(state) = content.captures.as_deref_mut()
                     && (!launcher_wheel || state.holds_motion(event.seat, event.device))
                 {
                     #[cfg(feature = "experimental-target-pointer")]
@@ -365,7 +399,7 @@
                         application_owned,
                     );
                     #[cfg(feature = "experimental-target-pointer")]
-                    let handled = if let Some(bar) = &mut bar_input {
+                    let handled = if let Some(bar) = &mut content.bar_input {
                         // This packet may start quarantine or settle its last button.
                         let reason = if quarantined || state.quarantines_motion(event.device) { 6 } else { 5 };
                         bar.deliver(state, event.seat, &input, reason)?

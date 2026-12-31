@@ -10,26 +10,6 @@ use sophia_engine::{
 };
 use sophia_protocol::{Point, SeatId};
 
-// The same top layers that consume a physical packet also obscure
-// stationary content. A tab bar only occupies space outside application layers.
-fn chrome_at(scene: &LivePresentedInputProjection, point: Point) -> bool {
-    let contains = |r: sophia_protocol::Rect| {
-        point.x >= f64::from(r.x)
-            && point.y >= f64::from(r.y)
-            && point.x < f64::from(r.x.saturating_add(r.width))
-            && point.y < f64::from(r.y.saturating_add(r.height))
-    };
-    scene.descriptor_occlusion.is_some_and(contains)
-        || scene.chrome_occlusion.is_some_and(contains)
-        || scene.chrome_targets.iter().any(|t| contains(t.geometry))
-        || scene
-            .descriptor_targets
-            .iter()
-            .any(|t| contains(t.geometry))
-        || (scene.tab_occlusions.iter().copied().any(contains)
-            && !scene.layers.iter().any(|layer| contains(layer.geometry)))
-}
-
 pub(in crate::live_session) struct PointerTurn<'a> {
     pub launcher: &'a LauncherCapture,
     pub application: bool,
@@ -68,7 +48,7 @@ impl PointerTurn<'_> {
         if self.modal
             || here
                 .zip(position)
-                .is_some_and(|(scene, point)| chrome_at(scene, point))
+                .is_some_and(|(scene, point)| crate::live_session::chrome_at(scene, point))
         {
             return Some((captures.cancel_content_pointer(seat), 3));
         }

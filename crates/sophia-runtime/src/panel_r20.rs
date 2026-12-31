@@ -4,7 +4,7 @@
 use sophia_protocol::ContentLimits;
 
 /// The words of `ContentRenderBundle::target_flags`. They exist in every
-/// build, so a reader needs no feature; the pinned SDK does not have them.
+/// build. The negotiated path checks them against the SDK below.
 pub mod content_target_flags {
     pub const HOVER: u32 = 1;
     pub const PRESS: u32 = 2;

@@ -114,8 +114,8 @@ fn route_presented_outputs(
         None,
         None,
         Some(state),
-        None,
-        None,
+        Some(&mut sophia_engine::ChromeCaptureState::default()),
+        Some(&mut sophia_engine::PresentedChromeCaptureState::default()),
         captures,
         Some(&release_sender),
         Some(primary.output),
@@ -467,3 +467,165 @@ fn stacked_lower_bar_click_only_dismisses_the_upper_popout() {
 #[cfg(feature = "experimental-target-pointer")]
 #[path = "pointer_turn.rs"]
 mod pointer_turn;
+
+/// A release can arrive on the same turn as a cover or after the owner
+/// already cancelled the press. It must neither activate nor eat the next press.
+#[test]
+fn a_covered_release_settles_the_original_button_before_the_next_press() {
+    use PhysicalInputRoutingMode::{ControlPlaneOnly, CursorOnly, Full, ShortcutsOnly};
+    let (heads, rects) = stacked_outputs();
+    let scene = presented_bar(heads[0], rects[0]);
+    for mode in [Full, ControlPlaneOnly, ShortcutsOnly, CursorOnly] {
+        for descriptor in [false, true] {
+            for cancelled in [false, true] {
+                let mut covered = scene.clone();
+                if descriptor {
+                    covered.descriptor_occlusion = Some(rects[0]);
+                } else {
+                    covered.chrome_occlusion = Some(rects[0]);
+                }
+                let mut pointer = SessionPointerPlacement::default();
+                pointer.set_output_bounds(rects.to_vec());
+                let mut captures = sophia_engine::ContentCaptureState::default();
+                let mut route = |captures: &mut sophia_engine::ContentCaptureState,
+                                 serial,
+                                 pressed,
+                                 mode,
+                                 picture: &_| {
+                    let packet = event(
+                        serial,
+                        InputEventKind::PointerButton {
+                            button: 272,
+                            pressed,
+                        },
+                        25.,
+                    );
+                    let (report, delivered, _) = route_presented_outputs(
+                        vec![packet],
+                        &mut ApplicationRouteLeaseState::default(),
+                        &mut pointer,
+                        &PersistentLiveLayout::default(),
+                        (&heads, std::slice::from_ref(picture)),
+                        mode,
+                        Some(captures),
+                    );
+                    assert!(delivered.is_empty());
+                    report
+                };
+                let seat = SeatId::from_raw(1);
+                assert_eq!(
+                    route(&mut captures, 1, true, Full, &scene).chrome_captures_started,
+                    1
+                );
+                if cancelled {
+                    captures.cancel_content_pointer(seat);
+                }
+                let report = route(&mut captures, 2, false, mode, &covered);
+                assert_eq!(report.chrome_actions_activated, 0);
+                assert!(report.content_activations.is_empty());
+                assert!(
+                    !captures.owes_content_release(
+                        seat,
+                        sophia_protocol::DeviceId::from_raw(1),
+                        272
+                    ),
+                    "{mode:?} descriptor={descriptor} cancelled={cancelled}"
+                );
+                assert_eq!(
+                    route(&mut captures, 3, true, Full, &scene).chrome_captures_started,
+                    1
+                );
+                assert_eq!(
+                    route(&mut captures, 4, false, Full, &scene).content_activations,
+                    scene.content[0].targets
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_launcher_cover_retires_only_the_matching_chrome_release() {
+    let (heads, rects) = stacked_outputs();
+    let mut indicators = sophia_engine::ChromeCaptureState::default();
+    let mut switcher = sophia_engine::PresentedChromeCaptureState::default();
+    let output = heads[0].id;
+    let geometry = rects[0];
+    let button = |pressed| InputEventKind::PointerButton {
+        button: 272,
+        pressed,
+    };
+    let mut up = event(2, button(false), 25.);
+    let seat = up.seat;
+    let device = up.device;
+    let position = up.global_position;
+    let indicator = sophia_engine::IndicatorChromeHitTarget {
+        publication_generation: 1,
+        connection_epoch: 1,
+        output,
+        indicator: 1,
+        action: Some(sophia_protocol::WmActionId::from_raw(1)),
+        geometry,
+    };
+    let row = sophia_engine::PresentedChromeTarget {
+        id: sophia_engine::PresentedChromeTargetId {
+            authority_session_epoch: 5,
+            slot: 2,
+            generation: 8,
+            tab_generation: None,
+        },
+        output,
+        geometry,
+        action: sophia_protocol::ToplevelActionCapabilityRef {
+            token: 2,
+            issuer_epoch: 3,
+            issuer_revocation_epoch: 4,
+            recipient_epoch: 5,
+            target_slot: 2,
+            target_generation: 8,
+        },
+    };
+    for descriptor in [false, true] {
+        if descriptor {
+            assert_eq!(
+                sophia_engine::resolve_presented_chrome_pointer_event(
+                    &mut switcher,
+                    seat,
+                    device,
+                    button(true),
+                    position,
+                    Some(output),
+                    1,
+                    std::slice::from_ref(&row),
+                    None,
+                    false
+                )
+                .unwrap(),
+                sophia_engine::PresentedChromePointerDisposition::Captured
+            );
+        } else {
+            assert_eq!(
+                sophia_engine::resolve_chrome_pointer_event(
+                    &mut indicators,
+                    seat,
+                    device,
+                    button(true),
+                    position,
+                    Some(output),
+                    1,
+                    std::slice::from_ref(&indicator),
+                    None,
+                    false
+                )
+                .unwrap(),
+                sophia_engine::ChromePointerDisposition::Captured
+            );
+        }
+        up.device = sophia_protocol::DeviceId::from_raw(2);
+        assert!(!release_covered_chrome(&up, Some(&mut indicators), Some(&mut switcher)).unwrap());
+        up.device = device;
+        assert!(release_covered_chrome(&up, Some(&mut indicators), Some(&mut switcher)).unwrap());
+        assert!(indicators.capture(seat).is_none() && switcher.capture(seat).is_none());
+        assert!(!release_covered_chrome(&up, Some(&mut indicators), Some(&mut switcher)).unwrap());
+    }
+}

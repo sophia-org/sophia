@@ -22,7 +22,8 @@ macro_rules! drain_physical_input {
             runtime.end_presses_under_opened_popouts(&mut content_captures);
         }
         #[cfg(feature = "experimental-target-pointer")]
-        if session_lock_input.is_none() && scripting.question.is_none() && render_owners.seat_active
+        if matches!($routing_mode, PhysicalInputRoutingMode::Full | PhysicalInputRoutingMode::ControlPlaneOnly)
+            && session_lock_input.is_none() && scripting.question.is_none() && render_owners.seat_active
             && runtime.as_ref().is_some_and(|r| r.session_lock().is_none())
             && let Some(mut bar) = component_service::pointer::BarInput::new(shell_components.as_mut(), runtime.as_ref())?
         {
