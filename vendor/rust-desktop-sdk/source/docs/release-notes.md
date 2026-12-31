@@ -14,7 +14,10 @@ battery charge, and a reader receives them (Sophia t110). See the
 [guide](guides/service-session.md). Contract revision 3 adds `volume` and the
 actions that change it. Revision 4 adds `network`: the kind and
 speed of the main connection. Revision 5 adds `session` and `power`: lock, log
-out, restart and shut down. Sophia does not offer revision 5 yet.
+out, restart and shut down. Sophia serves `session`, but not `power` yet. Revision 6
+adds `theme` and `settings`, the bytes of two files that the operator names.
+Sophia does not offer revision 6 yet.
+`Service` has two new variants, so exhaustive matches need them.
 
 Adds `ShellFileKind::FocusedLabels` and the focused-window labels a revision 10
 bar receives with capability bit 22 (Sophia t043).

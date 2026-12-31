@@ -4,14 +4,16 @@
 //! Only what a client needs is here: it decodes objects and events, and
 //! encodes candidates and controls.
 
+mod contents;
 mod network;
 mod power;
 mod volume;
+pub use contents::*;
 pub use network::*;
 pub use power::*;
 pub use volume::*;
 
-/// The largest record the contract allows.
+/// The largest record the contract allows, except for `theme` and `settings`.
 pub const MAX_RECORD_BYTES: usize = 1024;
 /// The least time between two accepted `system`, `battery`, `network` or `power`
 /// snapshots.
@@ -24,8 +26,8 @@ pub const BATTERY_SILENCE_MS: u64 = 30_000;
 /// The longest a `battery` or `power` provider may wait before it submits again.
 pub const BATTERY_REFRESH_MS: u64 = 10_000;
 /// The newest revision. Battery needs revision 2, volume revision 3, network
-/// revision 4, and session and power revision 5.
-pub const REVISION: u16 = 5;
+/// revision 4, session and power revision 5, and theme and settings revision 6.
+pub const REVISION: u16 = 6;
 
 const HEADER: usize = 32;
 const LIMITS: u64 = 1;
@@ -35,6 +37,8 @@ const VOLUME: u64 = 4;
 const NETWORK: u64 = 5;
 const SESSION: u64 = 6;
 const POWER: u64 = 7;
+const THEME: u64 = 8;
+const SETTINGS: u64 = 9;
 const NEGOTIATE: u64 = 256;
 const SNAPSHOT: u64 = 257;
 const BATTERY_SNAPSHOT: u64 = 258;
@@ -92,6 +96,10 @@ pub enum Service {
     /// Session itself supplies this. It has no provider.
     Session,
     Power,
+    /// Session itself supplies this. It has no provider.
+    Theme,
+    /// The same.
+    Settings,
 }
 
 /// What Session fixed for this connection before launch.
@@ -270,6 +278,7 @@ fn open(bytes: &[u8], epoch: u64) -> Result<(u64, u64, &[u8]), Invalid> {
         VOLUME => volume::BODY,
         NETWORK => network::BODY,
         SESSION | POWER => power::BODY,
+        THEME | SETTINGS => contents::body_bytes(bytes)?,
         _ => return Err(Invalid),
     };
     check(
@@ -415,6 +424,8 @@ pub fn decode_event(bytes: &[u8], epoch: u64) -> Result<(u64, Event), Invalid> {
                 NETWORK => Service::Network,
                 SESSION => Service::Session,
                 POWER => Service::Power,
+                THEME => Service::Theme,
+                SETTINGS => Service::Settings,
                 _ => return Err(Invalid),
             };
             Event::ObjectPublished {

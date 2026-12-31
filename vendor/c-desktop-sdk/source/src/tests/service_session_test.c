@@ -56,7 +56,11 @@ struct peer {
   unsigned refusal_count, refused;
   /* `system`: its bytes, or the error an open gets. */
   unsigned char system[88], battery[64], volume[976], network[72];
-  unsigned char session[64], power[64], pinned[976];
+  unsigned char session[64], power[64];
+  unsigned char contents[2][SOPHIA_SERVICE_CONTENTS_RECORD_BYTES + 1];
+  size_t contents_size[2];
+  uint32_t contents_error[2];
+  unsigned char pinned[SOPHIA_SERVICE_CONTENTS_RECORD_BYTES + 1];
   size_t pinned_size;
   uint32_t system_error, battery_error, volume_error, network_error;
   uint32_t session_error, power_error;
@@ -195,7 +199,11 @@ static const unsigned char *object(const struct peer *p, const char *name,
              {"volume", p->volume, sizeof p->volume, p->volume_error},
              {"network", p->network, sizeof p->network, p->network_error},
              {"session", p->session, sizeof p->session, p->session_error},
-             {"power", p->power, sizeof p->power, p->power_error}};
+             {"power", p->power, sizeof p->power, p->power_error},
+             {"theme", p->contents[0], p->contents_size[0],
+              p->contents_error[0]},
+             {"settings", p->contents[1], p->contents_size[1],
+              p->contents_error[1]}};
   size_t i;
   for (i = 0; i < sizeof all / sizeof *all; ++i)
     if (!strcmp(name, all[i].name)) {
@@ -1121,6 +1129,99 @@ static void a_power_provider_performs_only_power_actions(void) {
   ask(2);
   assert(settle() == SOPHIA_SERVICE_PROTOCOL);
 }
+static unsigned char lent[2][SOPHIA_SERVICE_LENT_BYTES];
+/* A version of `size` bytes, each with the value of the version. */
+static void set_contents(unsigned service, uint64_t generation,
+                         uint64_t version, size_t size) {
+  unsigned i = service - SOPHIA_SERVICE_THEME;
+  uint64_t words[4] = {0};
+  words[0] = generation;
+  words[1] = SOPHIA_SERVICE_AVAILABLE;
+  words[2] = size;
+  words[3] = version;
+  record(R.peer.contents[i], service + 1, 0, words, 4);
+  put(R.peer.contents[i], 64 + size, 4);
+  memset(R.peer.contents[i] + 64, (int)version, size);
+  R.peer.contents_size[i] = 64 + size;
+  R.peer.contents_error[i] = 0;
+  event(&R.peer, 19, service + 1, generation, 590 + generation, 3);
+}
+static int contents_are(unsigned service, uint64_t generation,
+                        uint64_t version, size_t size) {
+  struct sophia_service_contents f;
+  uint64_t g = 0;
+  size_t i;
+  if (!sophia_service_contents(&R.session, (uint16_t)service, &g, &f) ||
+      g != generation || f.state != SOPHIA_SERVICE_AVAILABLE ||
+      f.version != version || f.size != size)
+    return 0;
+  for (i = 0; i < size; ++i)
+    if (f.bytes[i] != version)
+      return 0;
+  return 1;
+}
+static void a_reader_follows_the_theme_and_its_settings(void) {
+  enum { THEME = SOPHIA_SERVICE_THEME, SETTINGS = SOPHIA_SERVICE_SETTINGS };
+  const size_t most = SOPHIA_SERVICE_CONTENTS_BYTES;
+  struct sophia_service_contents f;
+  uint64_t g;
+  setup(READER);
+  R.peer.answer = 2u << 16 | 6;
+  start(READER);
+  assert(!settle());
+  assert(sophia_service_lend(&R.session, SOPHIA_SERVICE_SYSTEM, lent[0],
+                             sizeof lent[0]) == SOPHIA_SERVICE_INVALID);
+  assert(sophia_service_lend(&R.session, THEME, lent[0],
+                             sizeof lent[0] - 1) == SOPHIA_SERVICE_INVALID);
+  /* Without storage it is not read, and nothing is due. */
+  set_contents(THEME, 1, 1, most);
+  assert(!settle() && !R.peer.opens);
+  assert(!sophia_service_next_wake(&R.session, &g));
+  assert(!sophia_service_lend(&R.session, THEME, lent[0], sizeof lent[0]));
+  assert(sophia_service_lend(&R.session, THEME, lent[1], sizeof lent[1]) ==
+         SOPHIA_SERVICE_INVALID);
+  assert(sophia_service_lend(&R.session, SETTINGS, lent[0], sizeof lent[0]) ==
+         SOPHIA_SERVICE_INVALID);
+  assert(!sophia_service_contents(&R.session, THEME, &g, &f));
+  assert(!settle());
+  assert(contents_are(THEME, 1, 1, most) && R.peer.opens == 1);
+
+  assert(!sophia_service_lend(&R.session, SETTINGS, lent[1], sizeof lent[1]));
+  set_contents(SETTINGS, 1, 1, 0);
+  assert(!settle());
+  assert(contents_are(SETTINGS, 1, 1, 0) && contents_are(THEME, 1, 1, most));
+
+  /* The last version stays while a slow owner sends the next one. Each reply
+   * may take almost three seconds. */
+  R.peer.stall = 1;
+  set_contents(THEME, 2, 2, most);
+  assert(!settle());
+  assert(!at(START + 2900));
+  send_slice(&R.peer, R.peer.stalled, R.peer.pinned, R.peer.pinned_size);
+  assert(!settle());
+  assert(!at(START + 5800));
+  assert(contents_are(THEME, 1, 1, most));
+  R.peer.stall = 0;
+  send_slice(&R.peer, R.peer.stalled, R.peer.pinned, R.peer.pinned_size);
+  assert(!settle());
+  assert(contents_are(THEME, 2, 2, most));
+
+  /* A lock can delay a version, but does not take the last one away. */
+  R.peer.contents_error[0] = 11;
+  event(&R.peer, 19, THEME + 1, 3, 593, 3);
+  assert(!settle() && contents_are(THEME, 2, 2, most));
+  set_contents(THEME, 4, 3, 5);
+  assert(!settle() && contents_are(THEME, 4, 3, 5));
+
+  /* One byte past the limit ends the session. */
+  set_contents(THEME, 5, 4, most + 1);
+  assert(settle() == SOPHIA_SERVICE_PROTOCOL);
+  assert(!sophia_service_contents(&R.session, SETTINGS, &g, &f));
+
+  ready(PROVIDER);
+  assert(sophia_service_lend(&R.session, THEME, lent[0], sizeof lent[0]) ==
+         SOPHIA_SERVICE_INVALID);
+}
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   alarm(60);
@@ -1142,6 +1243,7 @@ int main(void) {
   actions_need_revision_3_and_a_reader();
   a_menu_acts_and_waits_for_the_person();
   a_power_provider_performs_only_power_actions();
+  a_reader_follows_the_theme_and_its_settings();
   finish();
   return 0;
 }
