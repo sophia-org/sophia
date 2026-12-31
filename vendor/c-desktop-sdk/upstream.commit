@@ -1,14 +1,14 @@
-tree dac45b865e2a7b503421e8a4e099bde12b212aa7
-parent adb599e83a37f9e8f51ae70b8707a562257d82a0
-author Mason Austin Green <mason@greenm01.net> 1798682404 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798683838 -0500
+tree 5d66f6e42ca2e7fe24c99dd5d7b94a61777195d9
+parent b57d71ad26c784cc19c5451e011d1a4f5baa1a5d
+author Mason Austin Green <mason@greenm01.net> 1798722449 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798722449 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazW8vhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJxawD/bEMPEL+dsi/jvLMsXpM5
- IQkLfeNCxDTSyWLbIejP6TQA/AvRQ+b6QnulHqQvu6RqOyk8T1rAE69z1FZST0+p
- TtYO
- =kChp
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazZTkhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGI9AQEAlSPGXJhJpS9PzgYryJqS
+ 087i1DoVjvAoeZVRzzk+pJoBAP9UAuC/IyLxA4aYE0gF7lCNqdmDJC1ZWNoPuPNL
+ lPQO
+ =Wt/z
  -----END PGP SIGNATURE-----
 
-Say that Sophia offers the theme and settings services (t539)
+Pin the published shell revision 20 draft (t535, t537)

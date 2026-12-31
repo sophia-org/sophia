@@ -1,5 +1,15 @@
 # Provenance
 
+## Shell revision 20 draft, 2026-12-31
+
+Signed Sophia merge `61e376da4e080400ad97dfbb9ef6db52206ca037` supplies the
+draft for pointer input and overlays (t535 and t537). The copies in
+`spec/` match `docs/sophia-shell-r20.md`, `protocol/sophia-shell-r20.kdl`
+and all five `protocol/golden/sophia-shell-r20-*.tsv` tables byte for byte.
+`spec/SHA256SUMS` covers all seven files.
+
+This SDK does not implement revision 20. Earlier revisions are unchanged.
+
 ## What closes a popout, 2026-12-30
 
 Signed Sophia commit `53264eb50ff4134e4dc3232277965366d8bffee3` supplies

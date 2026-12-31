@@ -99,3 +99,11 @@ allocation grant. Wait for `panel_popout_ready` before painting. On
 dismissal use `release_panel_popout` and retire the old picture in the
 bar-only scene. The separate panel frame codec accepts the pair only
 on this negotiated path.
+
+## Shell revision 20, not supported
+
+The [revision 20 draft](../spec/sophia-shell-r20.md), its
+[layout](../spec/sophia-shell-r20.kdl) and its golden tables
+`spec/golden/sophia-shell-r20-*.tsv` are pinned copies only. This SDK has no
+codec or client for them and never offers revision 20. No Sophia host
+accepts it either.
