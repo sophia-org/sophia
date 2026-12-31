@@ -1683,12 +1683,38 @@ access mode and file seals. The Rust producer also reads
 current direct profiles cannot run these clients unchanged. Qualify a
 narrow way to access the inherited source without exposing host procfs.
 
+### Hold the selected files through preparation
+
+2026-12-30. The private [Runtime check](../../../crates/sophia-runtime/src/supervisor/linux_shell.rs)
+in `87faf5b10` holds an `O_PATH` descriptor from the first capture of
+each listener. A request borrows the descriptors from its reserved
+attempt and pins the panel configuration. Runtime checks that each
+name still denotes the same device and inode with the expected type,
+owner and permissions. The open descriptors prevent inode reuse after
+unlink. They do not freeze the contents of a regular file.
+
+The x13 ran the [reservation tests](../../../crates/sophia-session/tests/support/linux_shell_request.rs)
+in a private temporary directory. All eleven passed in each of two
+builds. The Mini cross-built both with Rust 1.96.1. One used
+`native-session,native-pixel-pull`, the other
+`native-session,native-pixel-popout,experimental-linux-lock,experimental-linux-services`.
+Run the Session library tests filtered by `linux_shell_request` with
+`SOPHIA_T533_REQUIRE_PASSRIGHTS=1` and `--test-threads=1`. This requires
+a real byte-only listener.
+
+Each replacement after preparation kept the same owner and mode.
+Changing the shell listener, service reader or configuration rejected
+the panel request and left the menu request valid. Granting group
+write access also failed the check, even on the original inode.
+The comparison ended before channel handoff or process creation.
+No installed desktop, display or input device took part.
+
 ### Outstanding launch checks
 
-Runtime must pin each listener and compare the captured identity before
-spawn. Session's two observations alone cannot close the race between
-bind and capture or between preparation and use. The child must connect
-from its own PID. Keep the exact `--serve` invocation, the authenticated
+The child mount setup must use the pins and verify the mounted objects.
+A final pathname check alone cannot protect the interval between that
+check and use. The first capture still follows bind. The child must
+connect from its own PID. Keep the exact `--serve` invocation, the authenticated
 launch relay and the pixel source as the sole launch companion. Reject
 reserved environment overrides and mixed companions before consuming
 the channel and again at spawn. No shell or service endpoint needs
