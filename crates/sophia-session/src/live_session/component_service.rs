@@ -519,7 +519,11 @@ pub(super) fn service_components(
                 if draining {
                     bar.pause_placement();
                 } else {
-                    bar.place(runtime, outputs, primary_output, Instant::now())?;
+                    let selected = match (bar.pending_connector(), wm.as_ref()) {
+                        (Some(name), Some(wm)) => wm.published_connector_output(name)?.or(primary_output),
+                        _ => primary_output,
+                    };
+                    bar.place(runtime, outputs, selected, Instant::now())?;
                 }
                 if is_bar {
                     bar.service_indicators(transport, publication.as_deref(), active_output, lock)?;

@@ -226,8 +226,9 @@ impl ShellComponentSession {
             if self.fail_before_service(key)? {
                 continue;
             }
-            let role = self.plans[key.slot].selection().role;
-            let reservation = self.plans[key.slot].selection().reservation;
+            let selection = self.plans[key.slot].selection();
+            let role = selection.role;
+            let reservation = selection.reservation;
             let limit = reservation.map_or(self.panel_limit, |p| p.max_thickness);
             let input = matches!(
                 self.policy,
@@ -247,7 +248,7 @@ impl ShellComponentSession {
                     }
                     ShellComponentRole::Bar | ShellComponentRole::Edge => {
                         PanelComponentService::new(transport, limit, input).map(|service| {
-                            let service = Box::new(service.with_reservation(reservation));
+                            let service = Box::new(service.with_selection(selection));
                             if role == ShellComponentRole::Edge {
                                 ShellComponentService::Edge(service)
                             } else {

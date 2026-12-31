@@ -39,6 +39,7 @@ impl Root {
             services: services.to_vec(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            preferred_output: None,
         }
     }
 

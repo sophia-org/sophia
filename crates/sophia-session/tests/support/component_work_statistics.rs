@@ -50,6 +50,7 @@ fn only_sheet_selection_omits_serve() {
             services: Vec::new(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            preferred_output: None,
         },
         Some(24),
         None,

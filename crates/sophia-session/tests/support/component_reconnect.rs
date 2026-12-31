@@ -132,6 +132,14 @@ impl Harness {
     }
 
     fn inventory(count: usize, device: Option<LiveRenderDeviceIdentitySnapshot>) -> Self {
+        Self::inventory_on(count, device, None)
+    }
+
+    fn inventory_on(
+        count: usize,
+        device: Option<LiveRenderDeviceIdentitySnapshot>,
+        connector: Option<&str>,
+    ) -> Self {
         let root = std::env::temp_dir().join(format!(
             "t100-{}-{}",
             std::process::id(),
@@ -172,6 +180,9 @@ impl Harness {
                 services: Vec::new(),
                 service_actions: Vec::new(),
                 pointer: Default::default(),
+                preferred_output: connector
+                    .filter(|_| role == ShellComponentRole::Bar)
+                    .map(str::to_owned),
             })
             .collect();
         let mut owner = ShellComponentSession::prepare(

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 type ServiceResult<T> = Result<T, Box<dyn std::error::Error>>;
 
-/// How long a bar may wait for the desktop to name its primary output. The
+/// How long a bar may wait for the desktop to publish its output. The
 /// handshake before it has the same limit, and running out is an ordinary
 /// failure of the attempt, with the slot's spaced retry.
 const PLACEMENT_WAIT: Duration = Duration::from_secs(5);
@@ -41,6 +41,7 @@ pub struct PanelComponentService {
     pub(super) content: LiveContentSession,
     pub(super) indicators: LiveIndicatorState,
     pub(super) placement: Placement,
+    preferred_output: Option<String>,
     #[cfg(feature = "experimental-target-pointer")]
     pointer: super::content::actions::pointer::PointerState,
     next_transaction: u64,
@@ -67,6 +68,7 @@ impl PanelComponentService {
             grant,
             content: LiveContentSession::new(true, discrete_input, Some(panel_limit)),
             indicators: LiveIndicatorState::default(),
+            preferred_output: None,
             placement: if transport.is_pull_bar() {
                 Placement::Waiting { since: None }
             } else {
@@ -79,12 +81,22 @@ impl PanelComponentService {
     }
 
     /// Operator edge policy applies at allocation, not after pixels are accepted.
-    pub fn with_reservation(
+    pub(super) fn with_selection(
         mut self,
-        reservation: Option<sophia_config::ShellComponentReservation>,
+        selection: &sophia_config::ShellComponentConfig,
     ) -> Self {
-        self.content.component_reservation = reservation;
+        self.content.component_reservation = selection.reservation;
+        self.preferred_output
+            .clone_from(&selection.preferred_output);
         self
+    }
+
+    /// Resolve a configured connector only until this pull bar has its output.
+    pub(in crate::live_session) fn pending_connector(&self) -> Option<&str> {
+        match self.placement {
+            Placement::Waiting { .. } => self.preferred_output.as_deref(),
+            Placement::Every | Placement::On(_) => None,
+        }
     }
 
     fn validate(
@@ -105,14 +117,14 @@ impl PanelComponentService {
     }
 
     /// Choose this launch's output, or check that it still exists. The choice
-    /// is the committed primary. Without one, only a sole output is certain:
-    /// row order and focus never decide. Losing the output ends this launch,
+    /// is the preferred connector's logical output or the committed primary.
+    /// Row order and focus never decide. Losing the output ends this launch,
     /// and the next one chooses again.
     pub(in crate::live_session) fn place(
         &mut self,
         runtime: &mut LiveProductionVisualRuntime,
         outputs: &[HeadlessOutput],
-        primary: Option<OutputId>,
+        selected: Option<OutputId>,
         now: Instant,
     ) -> ServiceResult<()> {
         let since = match self.placement {
@@ -121,9 +133,9 @@ impl PanelComponentService {
             Placement::On(_) => return Err("bar targets a removed output".into()),
             Placement::Waiting { since } => since.unwrap_or(now),
         };
-        let chosen = match (primary, outputs) {
-            (Some(primary), _) => outputs.iter().find(|row| row.id == primary),
-            (None, [only]) => Some(only),
+        let chosen = match (selected, outputs) {
+            (Some(id), _) => outputs.iter().find(|row| row.id == id),
+            (None, [only]) if self.preferred_output.is_none() => Some(only),
             (None, _) => None,
         };
         let Some(chosen) = chosen.map(|row| row.id) else {

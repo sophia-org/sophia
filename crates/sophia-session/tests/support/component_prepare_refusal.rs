@@ -22,6 +22,7 @@ fn component(id: &str, role: ShellComponentRole, gpu: ShellGpuMode) -> ShellComp
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        preferred_output: None,
     }
 }
 

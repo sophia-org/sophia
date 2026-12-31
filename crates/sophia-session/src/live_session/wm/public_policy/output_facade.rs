@@ -119,6 +119,31 @@ impl LiveWmSession {
         self.public.as_ref()?.published_output_snapshot()
     }
 
+    /// A connector names a physical head. Only the published groups decide which
+    /// logical output owns that head, including after a mirror change.
+    fn published_connector_output(
+        &self,
+        name: &str,
+    ) -> Result<Option<sophia_protocol::OutputId>, &'static str> {
+        let Some(public) = self.public.as_ref() else { return Ok(None) };
+        let Some(authority) = public.output_authority.as_ref() else { return Ok(None) };
+        let mut chosen = None;
+        for cap in &public.output_capabilities {
+            if cap.connector_key() != name && cap.connector_name() != name {
+                continue;
+            }
+            let Some(head) = cap.head() else { continue };
+            let Some(group) = authority.published().groups.iter().find(|group| {
+                group.members.iter().any(|member| member.head.raw() == head.raw())
+            }) else { continue };
+            if chosen.is_some_and(|output| output != group.output) {
+                return Err("bar output connector is ambiguous");
+            }
+            chosen = Some(group.output);
+        }
+        Ok(chosen)
+    }
+
     fn published_primary_output(&self) -> Option<sophia_protocol::OutputId> {
         // Cadence and clock selection need one ID, not an owned copy of every
         // connector, mode and logical output on each owner pass.

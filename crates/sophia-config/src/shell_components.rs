@@ -110,6 +110,8 @@ pub struct ShellComponentConfig {
     /// Those of them that it may also change.
     pub service_actions: Vec<crate::ServiceName>,
     pub pointer: ShellPointerPermissions,
+    /// A connector for the single output of a pull bar. Never sent to the peer.
+    pub preferred_output: Option<String>,
 }
 
 /// The real path of a component's private `config`. Only a regular file is
@@ -175,6 +177,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     let mut services = None;
     let mut service_actions = None;
     let mut pointer = [None; 3];
+    let mut preferred_output = None;
     for child in children.nodes() {
         match child.name().value() {
             "executable" if executable.is_none() => {
@@ -216,6 +219,24 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
             }
             "service-actions" if service_actions.is_none() => {
                 service_actions = Some(crate::service_providers::parse_actions(child)?);
+            }
+            "output" if role == ShellComponentRole::Bar && preferred_output.is_none() => {
+                let [entry] = child.entries() else {
+                    return Err(invalid("output requires one connector name"));
+                };
+                if child.ty().is_some()
+                    || child.children().is_some()
+                    || entry.name().is_some()
+                    || entry.ty().is_some()
+                {
+                    return Err(invalid("output requires one untyped connector name"));
+                }
+                let name = entry
+                    .value()
+                    .as_string()
+                    .filter(|name| crate::output_candidate::valid_desktop_output_connector(name))
+                    .ok_or_else(|| invalid("invalid output connector name"))?;
+                preferred_output = Some(name.to_owned());
             }
             "pointer-hover" if pointer[0].is_none() => pointer[0] = Some(parse_switch(child)?),
             "pointer-press" if pointer[1].is_none() => pointer[1] = Some(parse_switch(child)?),
@@ -266,6 +287,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
         services,
         service_actions,
         pointer: ShellPointerPermissions { hover, press, drag },
+        preferred_output,
     })
 }
 

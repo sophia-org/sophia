@@ -1320,6 +1320,29 @@ is per component; the global `gpu "direct"` mode is refused here. Legacy shell
 selection arguments are refused;
 ambient `SOPHIA_SHELL_CONFIG` is not inherited by explicitly selected components.
 
+A revision 19 or 20 pull bar serves one logical output. To prefer a monitor,
+name its connector in the bar's entry.
+
+```kdl
+shell-component "panel" "bar" {
+    executable "/absolute/path/to/bar-client"
+    output "DP-2"
+}
+```
+
+Session uses the committed primary when the profile omits `output` or the
+named connector is absent. If a name matches two different logical outputs,
+the attempt fails. Qualify it with the
+[GPU identity](#gpu-admission-and-connector-identity), for example
+`output "pci-0000:03:00.0/DP-2"`. Members of a mirror group share one
+logical output. Session keeps connector names private.
+
+The bar stays on that output for this launch, even if focus or the primary
+changes. Only that output reserves space. If the output disappears, the
+next launch selects again. When several outputs exist and placement is
+still unknown, Session waits up to five seconds before retrying the launch.
+The setting applies only to a pull bar. Other roles refuse it.
+
 A bar can be allowed to show the application class of the focused window on
 each output:
 

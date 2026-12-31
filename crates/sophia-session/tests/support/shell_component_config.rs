@@ -215,6 +215,7 @@ fn component_catalog_scan_is_outer_owned_and_shutdown_cannot_restart_it() {
             services: Vec::new(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            preferred_output: None,
         });
     config.session_profile = PreparedSessionProfile::new(candidate).unwrap();
     config.application_catalog = Some(sophia_config::ApplicationCatalogConfig {

@@ -163,6 +163,7 @@ impl Desktop {
             services: Vec::new(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            preferred_output: None,
         };
         let (catalog, launches) = catalog(&root, &menu, launch);
         let auth = factotum::Fixture::new();

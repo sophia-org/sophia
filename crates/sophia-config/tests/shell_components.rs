@@ -393,3 +393,43 @@ fn each_pointer_permission_is_the_bars_own_and_denied_unless_named() {
         assert_eq!(load(role, "pointer-press #true"), None, "{role}");
     }
 }
+
+#[test]
+fn only_a_bar_may_prefer_one_output_connector() {
+    let fixture = Profile::new();
+    let load = |role: &str, settings: &str| {
+        let body = format!(
+            r#"shell-component "test" "{role}" {{ executable "/opt/test"; {settings}; }};"#
+        );
+        load_prepared_desktop_profile(Some(&fixture.write(&body, true)), ConfigGeneration::INITIAL)
+    };
+    let default = load("bar", "gpu \"denied\"").unwrap();
+    assert_eq!(
+        default.candidates.session.components.shell_components[0].preferred_output,
+        None
+    );
+    for name in ["DP-2", "pci-0000:10:00.0/HDMI-A-1"] {
+        let setting = format!(r#"output "{name}""#);
+        let profile = load("bar", &setting).unwrap();
+        let bar = &profile.candidates.session.components.shell_components[0];
+        assert_eq!(bar.preferred_output.as_deref(), Some(name));
+        for role in ["application-launcher", "descriptor", "dock", "edge"] {
+            assert!(load(role, &setting).is_err(), "{role}");
+        }
+    }
+    for invalid in [
+        "output",
+        "output 1",
+        r#"output """#,
+        r#"output "bad connector""#,
+        r#"output "gpu/DP-1""#,
+        r#"output "DP-1" "DP-2""#,
+        r#"output name="DP-1""#,
+        r#"output (connector)"DP-1""#,
+        r#"output "DP-1" {}"#,
+        r#"output "DP-1"; output "DP-2""#,
+        r#"outputs "each""#,
+    ] {
+        assert!(load("bar", invalid).is_err(), "{invalid}");
+    }
+}

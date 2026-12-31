@@ -500,3 +500,133 @@ fn only_the_loss_of_its_own_output_ends_a_pull_bar() {
         ComponentConnectionPhase::Revoked
     );
 }
+
+fn connector(
+    head: OutputId,
+    gpu: &str,
+    name: &str,
+) -> sophia_backend_live::LibdrmNativeOutputCapability {
+    use sophia_backend_live::{
+        LibdrmNativeOutputCapability, LibdrmNativeOutputTiming,
+        LibdrmNativeVrrPropertyDiscoveryStatus,
+    };
+    let mode = LibdrmNativeOutputTiming::new(64, 32, 60_000);
+    LibdrmNativeOutputCapability::new(
+        head,
+        head.raw() as u32,
+        name,
+        [mode],
+        Some(mode),
+        mode,
+        LibdrmNativeVrrPropertyDiscoveryStatus::Unsupported,
+    )
+    .unwrap()
+    .with_gpu_identity(Some(gpu))
+    .unwrap()
+    .bind_head(sophia_engine::RenderHeadId::from_raw(head.raw()))
+    .unwrap()
+}
+
+#[test]
+fn a_preferred_connector_beats_primary_and_stays_pinned_after_a_change() {
+    let heads = panel_heads();
+    for (name, right, expected) in [
+        ("HDMI-A-2", "HDMI-A-2", RIGHT),
+        ("pci-b/DP-2", "DP-2", RIGHT),
+        ("pci-a/DP-2", "DP-2", LEFT),
+        ("unplugged", "HDMI-A-2", LEFT),
+    ] {
+        let (_root, mut wm) = wm_on_both(LEFT);
+        wm.public.as_mut().unwrap().output_capabilities = vec![
+            connector(RIGHT, "pci-b", right),
+            connector(LEFT, "pci-a", "DP-2"),
+        ];
+        let mut h = Harness::inventory_on(1, None, Some(name));
+        h.backend = SessionContentFixture::new(&heads).unwrap();
+        h.wm = Some(wm);
+        let (key, mut peer) = pull_bar(&mut h);
+        h.service_on(&heads);
+        let outputs = facts(&mut h, key, &mut peer).outputs;
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0].output, content_id(expected), "{name}");
+        let other = if expected == LEFT { RIGHT } else { LEFT };
+        let wm = h.wm.as_mut().unwrap();
+        set_primary(wm, other);
+        wm.public.as_mut().unwrap().output_capabilities.clear();
+        h.service_on(&heads);
+        assert_eq!(
+            with_bar(&mut h, key, |bar| bar.placement),
+            Placement::On(expected)
+        );
+    }
+}
+
+#[test]
+fn an_ambiguous_connector_refuses_the_attempt_in_both_row_orders() {
+    let heads = panel_heads();
+    for first in [LEFT, RIGHT] {
+        let (_root, mut wm) = wm_on_both(first);
+        let second = if first == LEFT { RIGHT } else { LEFT };
+        wm.public.as_mut().unwrap().output_capabilities = vec![
+            connector(first, "pci-a", "DP-2"),
+            connector(second, "pci-b", "DP-2"),
+        ];
+        let mut h = Harness::inventory_on(1, None, Some("DP-2"));
+        h.backend = SessionContentFixture::new(&heads).unwrap();
+        h.wm = Some(wm);
+        let (key, _peer) = pull_bar(&mut h);
+        h.service_on(&heads);
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Revoked
+        );
+        assert!(h.owner.work_area_bands().is_empty());
+    }
+}
+
+#[test]
+fn a_connector_follows_its_published_mirror_group_not_a_staged_layout() {
+    let (_root, mut wm) = wm_on_both(LEFT);
+    let mut topology = snapshot(RIGHT);
+    // Both heads now mirror RIGHT. The first capability still names the
+    // output it drove before the change, and the next layout is not public.
+    let left = topology.groups.remove(0);
+    topology.groups[0].members.extend(left.members);
+    let public = wm.public.as_mut().unwrap();
+    public.output_authority = Some(LiveOutputAuthorityOwner::new(1, topology).unwrap());
+    public.output_capabilities = vec![
+        connector(LEFT, "pci-a", "DP-2"),
+        connector(RIGHT, "pci-b", "DP-2"),
+    ];
+    public.output_policy_capabilities = Some(vec![connector(LEFT, "pci-a", "HDMI-A-1")]);
+    assert_eq!(wm.published_connector_output("DP-2"), Ok(Some(RIGHT)));
+    assert_eq!(wm.published_connector_output("pci-a/DP-2"), Ok(Some(RIGHT)));
+    assert_eq!(wm.published_connector_output("HDMI-A-1"), Ok(None));
+}
+
+#[test]
+fn a_preferred_connector_waits_for_published_placement_even_with_one_available_row() {
+    let heads = panel_heads();
+    let mut h = Harness::inventory_on(1, None, Some("DP-2"));
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = pull_bar(&mut h);
+    h.service_on(&heads[..1]);
+    assert!(matches!(
+        with_bar(&mut h, key, |bar| bar.placement),
+        Placement::Waiting { since: Some(_) }
+    ));
+
+    let (_root, mut wm) = wm_on_both(LEFT);
+    wm.public.as_mut().unwrap().output_capabilities = vec![connector(RIGHT, "pci-b", "DP-2")];
+    h.wm = Some(wm);
+    h.service_on(&heads[..1]);
+    assert!(matches!(
+        with_bar(&mut h, key, |bar| bar.placement),
+        Placement::Waiting { since: Some(_) }
+    ));
+    h.service_on(&heads);
+    assert_eq!(
+        facts(&mut h, key, &mut peer).outputs[0].output,
+        content_id(RIGHT)
+    );
+}

@@ -64,6 +64,7 @@ fn unscanned() -> Harness {
             services: Vec::new(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            preferred_output: None,
         });
     h.config.session_profile = PreparedSessionProfile::new(selected).unwrap();
     h.config.application_catalog = Some(sophia_config::ApplicationCatalogConfig {
