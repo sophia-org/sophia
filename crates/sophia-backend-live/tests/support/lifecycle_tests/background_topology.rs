@@ -1,34 +1,18 @@
-//! Provisional heads use the currently adopted native mapping as the control.
+//! Background continuity across staged, committed and resumed native outputs.
 use super::*;
 
 // The CPU fixture supplies device facts for the same capture used at native setup.
-fn adopt(runtime: &mut LiveProductionVisualRuntime, target: &mut MirroredTarget) {
+pub(super) fn adopt(runtime: &mut LiveProductionVisualRuntime, target: &mut MirroredTarget) {
     let viewports = runtime.outputs.logical_viewports().collect::<Vec<_>>();
     runtime
         .rebind_applied_topology_on(target, &outputs(), &viewports)
         .unwrap();
-    for (&output, group) in &target.groups {
-        runtime.outputs.set_native_heads_for_test(
-            output,
-            target.owner,
-            group.primary_head(),
-            target
-                .head_targets(output)
-                .into_iter()
-                .map(|head| head.head),
-        );
-    }
 }
 
-fn desktop() -> (
-    LiveProductionVisualRuntime,
-    LiveProductionCpuScene,
-    LiveResolvedOutputTopology,
-) {
+fn installed() -> (LiveProductionVisualRuntime, MirroredTarget) {
     let outputs = outputs();
     let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
     let mut target = MirroredTarget::new(&outputs);
-    let viewports = runtime.outputs.logical_viewports().collect::<Vec<_>>();
     adopt(&mut runtime, &mut target);
 
     let budget = ImageBudget::new(BYTES * 2);
@@ -38,6 +22,17 @@ fn desktop() -> (
             .replace_background(&binding, 1, Some(image(&budget)))
             .unwrap();
     }
+    (runtime, target)
+}
+
+fn desktop() -> (
+    LiveProductionVisualRuntime,
+    LiveProductionCpuScene,
+    LiveResolvedOutputTopology,
+) {
+    let (runtime, target) = installed();
+    let outputs = outputs();
+    let viewports = runtime.outputs.logical_viewports().collect::<Vec<_>>();
     let topology = LiveResolvedOutputTopology {
         primary_output: outputs[0].id,
         primary_heads: target
@@ -204,8 +199,10 @@ fn missing_or_conflicting_head_evidence_never_inherits_a_background() {
 #[test]
 fn head_numbers_reused_by_another_native_owner_do_not_identify_the_old_connectors() {
     let (mut runtime, scene, candidate) = desktop();
-    let mut replacement = MirroredTarget::new(&outputs());
-    adopt(&mut runtime, &mut replacement);
+    let replacement = MirroredTarget::new(&outputs());
+    // Change the device facts alone to exercise the staged filter even
+    // before the committed filter has had a chance to drop either image.
+    replacement.supply_native_heads(&mut runtime.outputs);
     assert_staged(&runtime, &scene, &candidate, &[]);
     // A fresh binding on one output restores only that output.
     let left = runtime.background_target(outputs()[0].id).unwrap();
@@ -216,4 +213,61 @@ fn head_numbers_reused_by_another_native_owner_do_not_identify_the_old_connector
 
     runtime.suspend_revoked_native_scanout(&outputs()).unwrap();
     assert_staged(&runtime, &scene, &candidate, &[]);
+}
+
+#[test]
+fn committed_head_order_preserves_both_images_but_a_remap_clears_only_its_output() {
+    let [left, right] = outputs();
+    for change_primary in [false, true] {
+        let (mut runtime, mut target) = installed();
+        let original = outputs().map(|o| list(&runtime, o.id));
+        for indices in target.outputs.values_mut() {
+            indices.reverse();
+        }
+        adopt(&mut runtime, &mut target);
+        assert_eq!(outputs().map(|o| list(&runtime, o.id)), original);
+
+        let mut members = [target.heads[2].target.head, target.heads[3].target.head];
+        if change_primary {
+            members.reverse();
+        } else {
+            members[1] = RenderHeadId::from_raw(5);
+            target.heads[3].target.head = members[1];
+        }
+        let mut group = crate::LiveProductionMirrorGroupLifecycle::new(right.id, members).unwrap();
+        for head in members {
+            group.mark_initialized(head);
+        }
+        target.groups.insert(right.id, group);
+        adopt(&mut runtime, &mut target);
+        assert_eq!(list(&runtime, left.id), original[0]);
+        assert_eq!(list(&runtime, right.id).content_images().count(), 0);
+    }
+}
+
+#[test]
+fn a_replacement_owner_cannot_resume_with_the_previous_owners_images() {
+    let (mut runtime, _) = installed();
+    let scene = LiveProductionCpuScene::new(outputs()[0].size);
+    runtime.suspend_revoked_native_scanout(&outputs()).unwrap();
+    let mut replacement = MirroredTarget::new(&outputs());
+    let mut prepared = runtime.resumed_output_set(&outputs(), None, None).unwrap();
+    replacement.supply_native_heads(&mut prepared);
+    runtime
+        .resume_prepared_outputs_on(&mut replacement, prepared, &scene)
+        .unwrap();
+    for output in outputs() {
+        for index in 0..2 {
+            replacement.flip(output.id, index);
+        }
+        assert!(replacement.every_presented_head(output.id, |_, frame| {
+            frame
+                .compositor_display_list
+                .content_images()
+                .next()
+                .is_none()
+        }));
+        assert_eq!(list(&runtime, output.id).content_images().count(), 0);
+    }
+    replacement.teardown();
 }

@@ -330,6 +330,8 @@ fn loss_and_return_refuse_an_old_epoch_even_with_identical_geometry() {
     let outputs = outputs();
     let [a, b] = outputs;
     let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let mut initial = MirroredTarget::new(&outputs);
+    topology::adopt(&mut runtime, &mut initial);
     let budget = ImageBudget::new(BYTES + 4);
     let left = runtime.background_target(a.id).unwrap();
     let right = runtime.background_target(b.id).unwrap();
@@ -355,6 +357,7 @@ fn loss_and_return_refuse_an_old_epoch_even_with_identical_geometry() {
     let original = list(&runtime, a.id);
     let rebind = |runtime: &mut LiveProductionVisualRuntime, outputs: &[HeadlessOutput]| {
         let mut target = MirroredTarget::new(outputs);
+        target.owner = initial.owner;
         let viewports = outputs
             .iter()
             .enumerate()

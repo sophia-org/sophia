@@ -3,6 +3,25 @@
 //! No card, worker initialization, retained-image restore or KMS claim is made.
 use super::*;
 
+#[cfg(test)]
+impl MirroredTarget {
+    // Supply head identity before adoption, when the runtime decides which
+    // images still belong on this output.
+    pub(in crate::production_visual_runtime) fn supply_native_heads(
+        &self,
+        set: &mut LiveProductionOutputRuntimeSet,
+    ) {
+        for (&output, group) in &self.groups {
+            set.set_native_heads_for_test(
+                output,
+                self.owner,
+                group.primary_head(),
+                self.head_targets(output).into_iter().map(|head| head.head),
+            );
+        }
+    }
+}
+
 impl NativeTopologyTarget for MirroredTarget {
     fn adopt_output_runtimes(
         &mut self,
@@ -13,7 +32,14 @@ impl NativeTopologyTarget for MirroredTarget {
             outputs.iter().map(|o| o.id).collect::<BTreeSet<_>>(),
             self.outputs.keys().copied().collect()
         );
-        LiveProductionOutputRuntimeSet::new(outputs, committed, None)
+        let next = LiveProductionOutputRuntimeSet::new(outputs, committed, None)?;
+        #[cfg(test)]
+        let next = {
+            let mut next = next;
+            self.supply_native_heads(&mut next);
+            next
+        };
+        Ok(next)
     }
 
     fn stop_translation_motion(&mut self) {}
