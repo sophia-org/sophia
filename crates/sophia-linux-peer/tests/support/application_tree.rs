@@ -1,5 +1,5 @@
-//! Private Linux lifetime trial. Only the fixed test program may run here.
-//! This has no application file policy and cannot start a desktop client.
+//! Private Linux lifetime trial. The synthetic process workload and the
+//! fixed X client use the same monitor, pre-exec gate and wait protocol.
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
@@ -20,8 +20,18 @@ pub struct Tree {
     reaped: bool,
 }
 
+pub enum Workload {
+    Lifetime,
+    #[cfg(feature = "experimental-linux-direct")]
+    X(Box<super::application_x::Client>),
+}
+
 impl Tree {
     pub fn prepare() -> io::Result<Self> {
+        Self::prepare_for(Workload::Lifetime)
+    }
+
+    pub fn prepare_for(mut workload: Workload) -> io::Result<Self> {
         // SAFETY: read-only credential queries.
         let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
         if uid == 0 || gid == 0 {
@@ -57,7 +67,7 @@ impl Tree {
             return Err(io::Error::last_os_error());
         }
         if pid == 0 {
-            init(channel, writer)
+            init(channel, writer, owner.as_raw_fd(), &mut workload)
         }
         drop(launch);
         drop(reporter);
@@ -196,27 +206,23 @@ fn failed() -> ! {
     unsafe { libc::_exit(125) }
 }
 
-fn init(channel: i32, writer: i32) -> ! {
+fn init(channel: i32, writer: i32, owner: i32, workload: &mut Workload) -> ! {
     // SAFETY: fork child, scalar syscalls and static NUL-terminated strings.
-    // Leave one end of the launch rendezvous open at fd 3. In particular
-    // neither the monitor nor an application holds the host end of its gate.
+    // Close the host end before announcing readiness. The root pins can
+    // occupy 3 and 4, so move the gate and report only after setup.
     unsafe {
         if libc::getpid() != 1
             || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0
             || libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
-            || libc::dup2(channel, 3) != 3
-            || libc::fcntl(3, libc::F_SETFD, 0) != 0
-            || libc::dup3(writer, 4, libc::O_CLOEXEC) != 4
-            || libc::syscall(libc::SYS_close_range, 5u32, u32::MAX, 0) != 0
-            || libc::write(3, b"I".as_ptr().cast(), 1) != 1
+            || libc::close(owner) != 0
+            || libc::write(channel, b"I".as_ptr().cast(), 1) != 1
         {
             failed();
         }
         let mut ready = 0u8;
-        if libc::read(3, (&mut ready as *mut u8).cast(), 1) != 1 || ready != b'M' {
+        if libc::read(channel, (&mut ready as *mut u8).cast(), 1) != 1 || ready != b'M' {
             failed();
         }
-        // Give the fixture a procfs that contains only this launch.
         if libc::mount(
             std::ptr::null(),
             c"/".as_ptr(),
@@ -224,13 +230,33 @@ fn init(channel: i32, writer: i32) -> ! {
             libc::MS_REC | libc::MS_PRIVATE,
             std::ptr::null(),
         ) != 0
-            || libc::mount(
-                c"proc".as_ptr(),
-                c"/proc".as_ptr(),
-                c"proc".as_ptr(),
-                libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
-                std::ptr::null(),
-            ) != 0
+        {
+            failed();
+        }
+        match workload {
+            Workload::Lifetime => {
+                if libc::mount(
+                    c"proc".as_ptr(),
+                    c"/proc".as_ptr(),
+                    c"proc".as_ptr(),
+                    libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                    std::ptr::null(),
+                ) != 0
+                {
+                    failed();
+                }
+            }
+            #[cfg(feature = "experimental-linux-direct")]
+            Workload::X(client) => {
+                if client.install().is_err() {
+                    failed();
+                }
+            }
+        }
+        if libc::dup2(channel, 3) != 3
+            || libc::fcntl(3, libc::F_SETFD, 0) != 0
+            || libc::dup3(writer, 4, libc::O_CLOEXEC) != 4
+            || libc::syscall(libc::SYS_close_range, 5u32, u32::MAX, 0) != 0
         {
             failed();
         }
@@ -249,6 +275,14 @@ fn init(channel: i32, writer: i32) -> ! {
                 || permit != b'G'
             {
                 failed();
+            }
+            // Never hand a real program the gate or the status channel.
+            #[cfg(feature = "experimental-linux-direct")]
+            if let Workload::X(client) = workload {
+                if libc::close(3) != 0 || libc::close(4) != 0 {
+                    failed();
+                }
+                client.execute();
             }
             let args = [
                 c"tree".as_ptr(),

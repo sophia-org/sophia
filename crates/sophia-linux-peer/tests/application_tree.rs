@@ -1,8 +1,12 @@
-//! Private process-lifetime checks on Linux. Run only a fixed test workload.
+//! Private process-lifetime checks on Linux. The X cases use an isolated listener.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 #[path = "support/application_tree.rs"]
 mod application_tree;
+
+#[cfg(feature = "experimental-linux-direct")]
+#[path = "support/application_x.rs"]
+mod application_x;
 
 use application_tree::{Tree, readable, ready, signal};
 use std::fs;
