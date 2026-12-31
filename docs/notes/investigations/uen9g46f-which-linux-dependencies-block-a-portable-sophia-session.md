@@ -1814,23 +1814,39 @@ did not redirect the selected path. A directory or a new symlink at
 that resolved path failed both a new request and the final check of
 the existing request.
 
-### Outstanding launch checks
+### Direct pull launch in a disposable guest
 
-The child mount setup must use the pins and verify the mounted objects.
-A final pathname check alone cannot protect the interval between that
-check and use. The first capture still follows bind. The child must
-connect from its own PID. Keep the exact `--serve` invocation, the authenticated
-launch relay and the pixel source as the sole launch companion. Reject
-reserved environment overrides and mixed companions before consuming
-the channel and again at spawn. No shell or service endpoint needs
-another inherited descriptor.
+2026-12-31. The [direct shell check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-direct-linux-shell-launch)
+at `b94d7c63a` used the SDKs from `d7aec6cc7`. The Mini cross-built
+the Linux test binaries with Rust 1.96.1. QEMU emulated two x86-64 CPUs
+with the Void 6.18.71_1 kernel. The guest had no network, shared host
+directory, desktop installation or Bubblewrap executable. Its initramfs
+SHA-256 was `2a9e7e1f5367499f4d91b6fbf9b4fee8d2509ef3c4de97ef6271c9dc81576725`.
+The helper was statically linked with musl. The cross build used
+the Linux close_range syscall for the missing libc declaration.
 
-Keep the existing execution gate, placement in the reserved cgroup,
-peer custody and source accounting through cancellation and reap.
-Test a fault stop separately from bounded normal logout. With a direct
-child there is no inner process to signal through the wrapper. The
-packaged pair still needs real sign-in, denial, restart, lock, unlock
-and empty-login checks against the Bubblewrap control.
+Session ran as UID 1000. The generic C client mapped the inherited
+source, checked the role and relay peers, authenticated through the
+Factotum fixture and negotiated revision 19. The supervisor held the
+same PID that connected. Only that PID appeared in the assigned leaf.
+Logout delivered TERM and the producer returned zero. A new launch in
+a fresh leaf was revoked for a fault and ended on SIGKILL. The two
+leaves, intake group and parent drained. The intake peak was one task.
+
+A separate boot passed 13 Session selection tests, three Runtime refusal
+tests and the kernel adapter test. The adapter connected to the selected
+sockets, checked peer pidfds, reopened its own sized and sealed source,
+read the selected config and started a worker thread. A launcher had
+no config or reader. Fork, Internet sockets and writes to the config
+failed. Replacing the role listener, reader or config before mount
+failed the spawn. The x13 also passed the adapter test before the
+application root extraction. Neither run used a physical seat.
+
+The host profile still expects the ordinary glibc loader and three
+libraries. The packaged panel and menu need their own selected images
+and fonts, an authenticated reader, actual frame delivery, restart,
+lock, unlock and a clean second login. The guest establishes none of
+those. This remains opt-in and the installed release is unchanged.
 
 ## Native Linux metadata broker
 

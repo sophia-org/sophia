@@ -163,8 +163,8 @@ backend or silently start a host process.
    Cover the ordinary WM policy, checkpoint and live reload before defaulting
    to the new launcher.
 3. **Complete the login.** Qualify the [output authority](#compare-the-linux-output-authority)
-   and the [lock renderer](#compare-the-linux-lock-renderer), then shell
-   components and their readers.
+   and the [lock renderer](#compare-the-linux-lock-renderer), then [shell components](#check-the-direct-linux-shell-launch)
+   and their readers.
    Preserve Factotum, the PAM boundary, lock coverage, GPU grants and
    pixel lifetime. Reject mixed companion
    descriptors before consuming the channel and again at spawn. Run the
@@ -450,6 +450,62 @@ Reject a changed listener or config, extra grants and GPU substitution.
 The [x13 trial](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-lock-renderer)
 uses a supplied lock object. Repeat with packaged Kleis, its libraries
 and fonts, and an attended lock and unlock before changing the default.
+
+## Check the direct Linux shell launch
+
+The private x86-64 comparison requires `experimental-linux-shell` and
+`--wm-launch=native`. Other builds and the ordinary selection retain
+their existing launch path. It covers CPU pull components. A launcher
+gets its own 9P listener, the inherited launch relay and one pixel source.
+A top bar also gets its resolved config, thickness and any selected
+service reader. No endpoint directory, host library tree or GPU is granted.
+A refused launch uses the ordinary retry policy without changing backend.
+
+Run these on a stock x86-64 glibc host with unprivileged user namespaces,
+Landlock ABI 6 and the socket controls for byte-only 9P. Use a short
+private runtime directory. The first test actually installs the file
+and syscall restrictions. The other two check refusal and selection.
+
+```sh
+cargo-slot sophia cargo test --offline --locked -p sophia-linux-peer \
+    --features experimental-linux-direct --test direct_shell -- \
+    --exact producer_and_final_mount_checks --ignored --test-threads=1
+cargo-slot sophia cargo test --offline --locked -p sophia-runtime \
+    --features experimental-linux-shell --test linux_shell
+SOPHIA_T533_REQUIRE_PASSRIGHTS=1 cargo-slot sophia cargo test --offline --locked \
+    -p sophia-session --features experimental-linux-shell --lib linux_shell_request
+```
+
+For the positive launch use a fresh disposable guest. Keep the
+[cgroup setup](../../../tools/probes/t461/linux/pull/launcher_init.c)
+and the stock kernel from the [launcher fixture](../../../tools/probes/t461/linux/pull/launcher.sh).
+In a new image directory `$image`, build these three programs from the
+repository root with Bash on Linux.
+
+```sh
+p=tools/probes/t461/linux/pull
+sdk=vendor/c-desktop-sdk/source/src
+mkdir -p "$image/usr/bin"
+cc -O2 -static -DSOPHIA_DIRECT_SHELL_TEST "$p/launcher_init.c" -o "$image/init"
+cc -O2 -static "$p/intake.c" -o "$image/usr/bin/sophia-intake"
+cc -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -DSOPHIA_LAUNCHER_PULL -I"$sdk" crates/sophia-session/tests/support/linux_shell_peer.c \
+    "$sdk"/{nine_p,launch_auth,shell_files,shell_session,image_channel,image_producer}/*.c \
+    "$sdk"/native_session/launcher_pull.c "$sdk"/st1/producer.c -o "$image/usr/bin/shell-test"
+```
+
+Install the Session library test executable as `/owner` from
+`cargo-slot sophia cargo test --locked --offline -p sophia-session --lib --features experimental-linux-shell,native-pixel-popout,experimental-linux-services --no-run`.
+Include the loader and shared libraries, the usual library links and
+the empty mount points. Omit the wrapper, reroot helper and all desktop
+clients. Check the archive listing. Boot with the same kernel command
+line, no network, no drives and no host shares. Require one passed test,
+zero failures, intake use and empty leaves at shutdown. A successful boot
+with no matching test is a failure.
+
+The [guest record](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#direct-pull-launch-in-a-disposable-guest)
+covers launch and custody. Packaged images, fonts, actual presentation,
+a live reader and the complete login remain separate checks.
 
 ## Compare Linux service providers
 
