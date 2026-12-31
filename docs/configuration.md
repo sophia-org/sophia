@@ -1254,6 +1254,9 @@ can't be used, components keep the last good version and the session log says wh
 in a `sophia_service_content` line. While the screen is locked, a change waits
 for the unlock.
 
+Keep both files on a local disk. Session reads them itself, so a slow network disk
+can freeze the desktop while it answers.
+
 Session asks before it logs out. The question appears above everything else, and
 an answer counts only while every screen shows it. A key or button answers when
 it is released, and only if it was pressed after the question opened. **Only a
