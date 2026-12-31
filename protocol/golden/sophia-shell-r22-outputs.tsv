@@ -1,0 +1,45 @@
+# Draft. Cases for bindings, allocation, discovery and changes to the outputs at revision 22. Names with m and a number are rows of the decision test matrix. kind (case or refuse), name, state, input, result
+case	m01-side-by-side	two equal outputs, three sources	launch	both rows Bound with distinct generations and sources; a bar on each; each reserves only its own work area
+case	m02-unequal	two outputs of different width and height	grant on each	each AllocationResult has the pixel size of its output; neither picture is cut or stretched
+case	m03-stacked	one output above the other, a bar on each	press on the lower bar	Action names the lower bar allocation; the upper bar receives nothing
+case	m04-offset	two outputs with edges not aligned	click a target on the second	Action names the target under the pointer on its own output
+case	m05-negative-origin	profile positions below zero in X and in Y	launch	the published origin is nonnegative; results as m01 and m03; no record carries a position
+case	m06-gap	two outputs that do not touch	launch	as m01
+case	m07-mixed-scale	scale 1 and scale 2, thickness 26	grant on each	pixel heights 26 and 52; logical height 26 on both
+case	m08-unsupported-scale	one output at a scale placement refuses	launch	that row is None with reason 1; no bar and no reservation there; the other row is Bound and keeps its bar
+case	m09-mirror-group	two heads mirrored and one separate	launch	Outputs has two rows; two bindings; one bar for the group
+case	m10-sources-exhausted	four eligible outputs, three sources	launch	three rows Bound; the fourth None with reason 2; no funded bar or work area changes
+case	m11-add	one output with a bar	a second output is attached	the first allocation, stream, credit and loan are untouched; the new row is Bound; a second bar is granted
+case	m12-remove-with-popout	bars on A and B, popout open on A	A is removed	input on A revoked at once; row A Retiring; popout and bar AllocationResult status 4 reason 7 once each; stream closed once; loan settled once; row A absent; B continues
+case	m13-unplug-during-copy	SP1Q issued for a loan on A	A is removed	the copy ends or reaches its own deadline; ResourceStatus and SP1R once; the source is bound to nothing before that
+case	m14-replug-same-identity	A retired with generation 5	A returns with the same output_id	row A Bound with a generation above every earlier one; a commit, credit or ack naming 5 is refused or has no effect
+case	m15-move	bars on A and B	B is repositioned	no AllocationResult; no new binding generation; reservation and hit testing follow the new position
+case	m16-reordered-rows	bars on A and B	Outputs is published with the rows in the other order	no binding changes; nothing is refused
+case	m17-resize-or-rescale	bars on A and B	A changes mode or scale	only A is settled and retired; row A Bound with a new generation; the component asks again on A; B is untouched
+case	m18-rollback	bars on A and B	a change to A is rolled back before any retirement	both bindings as they were; nothing settled
+case	m18-rollback-after-retirement	A retired with generation 5	the change is rolled back	generation 5 does not return; row A Bound with a fresh generation; nothing is settled twice
+case	m19-lock-and-unlock	bars on A and B	lock, then unlock	both covered; bindings kept; both return; no input replayed
+case	m20-memory-pressure	bars on A and B	a picture on A is cancelled with status 4 and reason 11	A offers again later; offers and commits on B proceed meanwhile
+case	bindings-follow-outputs	two outputs	Outputs is published	OutputBindings follows with the same facts_generation and one row for each output
+case	binding-left-out	profile leaves B out	launch	row B None with reason 3
+case	binding-settling	three sources bound, A retiring, C waiting	A is still settling	row C None with reason 4; when A has settled row C is Bound
+case	facts-generation-alone	bars on A and B	Outputs with a new facts_generation and equal rows	no record becomes stale
+case	request-current	row A Bound with generation 3	AllocationRequest for a bar on A with binding_generation 3	judged by the ordinary rules; the result repeats 3
+refuse	request-stale-binding	row A Bound with generation 6	AllocationRequest with binding_generation 3	status 2, reason 1
+refuse	request-unbound-output	row C None with reason 2	AllocationRequest for a bar on C	status 2, reason 2
+refuse	request-zero-binding	row A Bound	AllocationRequest with binding_generation 0	malformed
+refuse	request-second-bar	a bar on A	AllocationRequest for a second bar on A	status 2, reason 2; max_panels_per_output is 1
+case	discovery-two-bars	bars granted on A and B	read pixel-pull-v1 at offset 0	SP2D of 168 bytes with two rows, role 1, sources 1 and 2
+case	discovery-with-popout	bars on A and B, popout on B	read	SP2D of 232 bytes; the popout row has the source and binding of the bar on B and role 2
+case	discovery-none	no bar granted	read	SP2D of 40 bytes with count 0
+refuse	offer-wrong-source	bar on A bound to source 1	SP1O for that bar painted in source 2	refused; no copy is requested
+refuse	offer-stale-binding	A retired with generation 5	SP1O with topology 5	refused as a stale offer
+refuse	offer-second-loan-same-source	a loan outstanding on source 1	a second SP1O for source 1	refused as a second offer is today
+case	offer-loans-on-two-sources	a loan outstanding on source 1	SP1O on source 2	accepted; both proceed
+refuse	commit-stale-binding	A retired with generation 5	FrameCommit on a StreamKey with facts_generation 5	FrameRefused reason 1
+refuse	commit-other-output-surface	streams on A and B	a commit on the stream of A that places the bar of B	rejected as malformed, kind 3 reason 3
+case	credit-survives-sibling-loss	credit held on the stream of B	A is removed	the credit on B is honoured; the credit on A is not
+case	hover-crosses-outputs	TARGET_POINTER, hover on a target of the bar on A	the pointer moves to a target of the bar on B	PointerHover None with reason 1 for A, then Over for B
+case	lease-ends-on-loss	POPOUT_KEYS, a lease held on a popout on A	A is removed	KeyLeaseEnd with reason 1 before the allocations are settled
+refuse	ack-after-retirement	an Action pending on A	A is retired; ActionAck arrives	no effect; the Action was cancelled with kind 3
+refuse	sp1d-at-22	attached at 22	a client expects SP1D	the read returns SP2D; SP1D is not produced at revision 22
