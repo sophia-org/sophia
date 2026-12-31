@@ -131,6 +131,10 @@ lists nine gaps between the component contracts and a full shell, with what
 was checked and what was only read. Three are deliberate limits that need a
 decision. Tasks t534 to t541 own the work.
 
+[How to measure pointer-to-picture delay on the pull path](../investigations/h4t9m2vd-how-to-measure-pointer-to-picture-delay-on-the-pull-path.md)
+fixes the t535 measurement before any run: a click stands in for hover, with
+the records, cells, controls and proposed pass marks. No result yet.
+
 [Which custody polls protect an obligation that channel liveness cannot](../investigations/px8oi1bw-which-custody-polls-protect-an-obligation-that-channel-liveness-cannot.md)
 maps the owner's 27 per-frame launch-custody polls to the Session action each
 guards and to the wake routes that already exist; it separates a readiness
