@@ -174,3 +174,7 @@ records the separate HostDomain observer and the remaining workspace-gate limit.
 [What a ported desktop environment still lacks](../investigations/dq7fgap3-what-a-ported-desktop-environment-still-lacks-on-sophia.md)
 lists the parts of a whole desktop that have no role or task yet, and those that
 have one. It is a list to return to, not a plan.
+
+[What an agent lacks to use the whole desktop](../investigations/ka7wq3xd-what-an-agent-lacks-to-use-the-whole-desktop-as-a-person-does.md)
+lists the gaps between access by key chord and what a person can do, with an
+order and the decisions left open.
