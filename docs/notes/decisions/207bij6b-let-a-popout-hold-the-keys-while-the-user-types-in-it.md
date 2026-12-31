@@ -276,8 +276,7 @@ popout that a key opened. The other course keeps the lease when pointer
 motion caused the change. It is kinder to that case. The WM contract names a pointer cause
 for a focus request, and that does not prove the cause of each focus change
 that is committed, so Session would need an exact link between the two. Both
-reviewers recommend ending the lease. It is for niltempus to choose before
-acceptance.
+reviewers recommend ending the lease.
 
 **F. The launcher.** This record leaves the launcher as it is. Its swallowed
 repeat and its lease under a lock are separate questions.
