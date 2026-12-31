@@ -68,9 +68,9 @@ def decode(name, data):
         over = v["state"] == 1
         needed = [f for f in needed if f not in IDENTITY]
         ok = v["state"] in (1, 2) and v["reason"] <= 8
-        ok &= all(bool(v[f]) == over for f in IDENTITY) and not (over and v["reason"])
+        ok &= all(bool(v[f]) == over for f in IDENTITY) and over != bool(v["reason"])
     elif name == "PointerPressEnd":
-        ok = 1 <= v["outcome"] <= 3 and v["reason"] <= 8 and (v["outcome"] == 3 or not v["reason"])
+        ok = v["reason"] in {1: [0], 2: [0], 3: range(2, 9)}.get(v["outcome"], ())
     elif name == "PointerDrag":
         ok = v["x"] <= 4096 and v["y"] <= 4096 and v["final"] <= 1
     elif name == "PointerSteps":
@@ -122,12 +122,13 @@ def vectors():
     }
     bad = {
         "PointerHover": [("state-0", {"state": 0}), ("state-3", {"state": 3}), ("over-with-reason", {"reason": 1}),
-                         ("none-reason-9", none | {"reason": 9})]
+                         ("none-reason-0", none), ("none-reason-9", none | {"reason": 9})]
         + [(f"none-with-{f}", none | {"reason": 1, f: 1}) for f in IDENTITY],
         "PointerPress": [],
         "PointerPressEnd": [("outcome-0", {"outcome": 0}), ("outcome-4", {"outcome": 4}),
                             ("inside-with-reason", {"reason": 2}),
                             ("outside-with-reason", {"outcome": 2, "reason": 2}),
+                            ("cancelled-0", {"outcome": 3}), ("cancelled-1", {"outcome": 3, "reason": 1}),
                             ("cancelled-9", {"outcome": 3, "reason": 9})],
         "PointerDrag": [("x-4097", {"x": 4097}), ("y-4097", {"y": 4097}), ("final-2", {"final": 2})],
         "PointerSteps": [("no-steps", {"steps_vertical": 0, "steps_horizontal": 0}),
@@ -193,7 +194,7 @@ class Session:
         self.sent, self.acked = [0, 0, 0, 0], [0, 0, 0, 0]
         self.pointer, self.told, self.locked, self.foreign, self.swallow = None, None, False, False, False
         self.held, self.held_flags, self.plain, self.dismissed = None, 0, None, False
-        self.live, self.place, self.dismissals = 0, 0, 0
+        self.actions, self.place, self.dismissals = [], 0, 0
         self.count, self.count_key = [0, 0], None
         self.value, self.last_value = None, -1e9
 
@@ -212,6 +213,10 @@ class Session:
     def say(self, key, reason=0):
         self.told = key
         self.send("PointerHover", over=list(key) if key else None, reason=reason, sequence=self.sequence(1))
+
+    def act(self, kind, key=None):
+        self.send("Action", kind=kind, target=list(key) if key else None)
+        self.actions.append((self.event, key))
 
     # Hover.
     def key(self, name):
@@ -273,9 +278,10 @@ class Session:
         if not flags & PRESS:
             self.plain = key
             return
-        full = self.live + self.dismissals >= self.places and not flags & DRAG
+        full = len(self.actions) + self.dismissals >= self.places and not flags & DRAG
         slow = bool(flags & DRAG and self.outstanding(2))
-        crowded = self.hover and flags & HOVER and self.told == key and self.outstanding(1) > 2
+        only = HOVER if self.broken != "three-blocks-every-press" else PRESS
+        crowded = self.hover and flags & only and (self.told == key or only == PRESS) and self.outstanding(1) > 2
         if self.broken == "admit-at-three":
             crowded = False
         if self.broken == "admit-without-place":
@@ -309,22 +315,25 @@ class Session:
             self.activate(4, key)
 
     def activate(self, kind, key):
-        if self.live + self.dismissals < self.places and self.can_be_current(key):
+        if len(self.actions) + self.dismissals < self.places and self.can_be_current(key):
             self.make_current(key)
-            self.live += 1
-            self.send("Action", kind=kind, target=list(key))
+            self.act(kind, key)
 
     def end_press(self, outcome, reason=0):
         held, flags = self.held, self.held_flags
+        early = self.broken == "final-before-over"
+        if early and flags & DRAG:
+            self.send_value(final=1)
         if outcome == 1 and self.broken != "no-over-at-release":
             self.make_current(held)
-        if flags & DRAG and self.broken != "no-final":
+        if flags & DRAG and self.broken != "no-final" and not early:
             self.send_value(final=1)
         if self.broken != "no-end":
+            if self.broken == "cancel-without-reason":
+                reason = 0
             self.send("PointerPressEnd", press_id=self.press_id, outcome=outcome, reason=reason)
         if outcome == 1 and not flags & DRAG:
-            self.live += 1
-            self.send("Action", kind=1, target=list(held))
+            self.act(1, held)
         self.held, self.place, self.value = None, 0, None
 
     def wheel(self, vertical, horizontal=0):
@@ -332,8 +341,7 @@ class Session:
         flags = self.flags(key)
         if self.locked or not self.reachable(self.pointer) or not flags & STEPS:
             return
-        # The contract does not say what steps over another target do during a press.
-        if self.held and self.held != key:
+        if self.held and self.held != key and self.broken != "steps-elsewhere-during-press":
             return
         for axis, (steps, flag) in enumerate(((vertical, STEPS_V), (horizontal, STEPS_H))):
             if flags & flag:
@@ -394,35 +402,54 @@ class Session:
                 self.ack(kind, self.sent[kind])
 
     def ack_action(self):
-        self.live = max(0, self.live - 1)
+        if self.actions:
+            self.out.append({"ack_action": self.actions.pop(0)[0]})
         self.dismiss_due()
 
     def cancel_action(self):
-        self.live -= 1
-        self.send("Action", kind=3)
+        """The newest action. Its cancel repeats its event_id and identity and needs no ack."""
+        if not self.actions:
+            return
+        event, key = self.actions.pop()
+        mark = self.event
+        if self.broken == "cancel-has-new-event":
+            event = mark = mark + 1
+        if self.broken == "cancel-names-another-target":
+            key = ("Z", 1)
+        self.send("Action", kind=3, target=list(key) if key else None)
+        self.out[-1]["event_id"] = event
+        self.event = event if self.broken == "cancel-lowers-the-mark" else mark
+        self.dismiss_due()
 
     # What else happens on the screen.
     def commit(self, targets):
-        """Present a scene: name -> flags, or (flags, changes) with generation or popout."""
+        """Present a scene: name -> flags, or (flags, changes) with generation, bounds or popout."""
         scene = {}
         for name, row in targets.items():
             flags, change = row if isinstance(row, tuple) else (row, {})
             assert flags_ok(flags, True, self.hover, self.press, self.drag)
-            scene[name] = {"flags": flags, "generation": 1, "popout": False} | change
+            scene[name] = {"flags": flags, "generation": 1, "bounds": 1, "popout": False} | change
         before, self.targets = self.targets, scene
         self.out.append({"targets": scene})
         if not before:
             return
-        gone = lambda key: key and self.key(key[0]) != key
-        if gone(self.count_key) and self.broken != "steps-survive":
+        # Any change to its row ends a press and drops steps. Hover outlives a change of
+        # flags that leaves HOVER set.
+        changed = lambda key: key and scene.get(key[0]) != before.get(key[0])
+        place = lambda row: row and {k: v for k, v in row.items() if k != "flags"}
+        moved = lambda key: key and place(scene.get(key[0])) != place(before.get(key[0]))
+        if changed(self.count_key) and self.broken != "steps-survive":
             self.count = [0, 0]
         if self.dismissed and not any(t["popout"] for t in scene.values()):
             self.swallow = self.dismissed = False
-        if gone(self.told):
-            self.say(None, 2)
-        if gone(self.held) or self.held and scene[self.held[0]] != before[self.held[0]]:
+        if self.told and (moved(self.told) or not scene[self.told[0]]["flags"] & HOVER):
+            if self.broken == "replaced-directly" and self.want() and not self.held:
+                self.say(self.want())
+            elif self.broken != "lost-hover-is-silent" or moved(self.told):
+                self.say(None, 2 if self.broken != "none-without-reason" else 0)
+        if changed(self.held) and (moved(self.held) or self.broken != "press-outlives-flags"):
             self.end_press(3, 2)
-        if self.plain and scene.get(self.plain[0]) != before[self.plain[0]]:
+        if changed(self.plain):
             self.plain = None
         self.settle(3 if any(t["popout"] for t in scene.values()) else 1)
 
@@ -443,10 +470,9 @@ class Session:
         self.swallow = self.dismissed = True
 
     def dismiss_due(self):
-        if self.dismissals and self.live + self.place + 1 <= self.places:
+        if self.dismissals and len(self.actions) + self.place + 1 <= self.places:
             self.dismissals -= 1
-            self.live += 1
-            self.send("Action", kind=2)
+            self.act(2)
 
     def due(self):
         self.dismissals += 1
@@ -478,6 +504,7 @@ def problems(trace, finished=False):
     """Every rule that a client can see broken. A finished trace may not stop during a press."""
     found, limits, targets, locked = [], {}, {}, False
     event, press_id, told, held, final, due = 0, 0, None, None, 0, None
+    live, stale, ended, told_at_final = {}, False, False, None
     sent, acked = {1: 0, 2: 0, 3: 0}, {1: 0, 2: 0, 3: 0}
     owed, ordinary, values = None, 0, []
     kinds = {"PointerHover": 1, "PointerDrag": 2, "PointerSteps": 3}
@@ -486,7 +513,14 @@ def problems(trace, finished=False):
         found.append(f"line {line}: {text}")
 
     for line, r in enumerate(trace, 1):
-        limits, targets, locked = r.get("limits", limits), r.get("targets", targets), r.get("locked", locked)
+        limits, locked = r.get("limits", limits), r.get("locked", locked)
+        if "targets" in r:
+            old, targets = targets, r["targets"]
+            was, row = (old.get(told[0]), targets.get(told[0])) if told else (None, None)
+            stale |= bool(told) and (not row or not row["flags"] & HOVER or row | {"flags": 0} != was | {"flags": 0})
+            ended |= bool(held) and old.get(held[0]) != targets.get(held[0])
+        if "ack_action" in r and live.pop(r["ack_action"], "none") == "none":
+            fail(line, "an action ack for no live action")
         if "ack" in r:
             kind, sequence = r["ack"], r["sequence"]
             if kind not in sent or not 1 <= sequence <= sent[kind]:
@@ -500,9 +534,19 @@ def problems(trace, finished=False):
         flags = targets.get(key[0], {}).get("flags", 0) if key else 0
         if locked and name.startswith("Pointer"):
             fail(line, f"{name} while locked")
+        if name == "Action" and r["kind"] == 3:
+            if live.pop(r["event_id"], "none") != key:
+                fail(line, "a cancel must repeat the event_id and identity of a live action")
+            continue
         if r["event_id"] <= event:
             fail(line, "event_id does not rise")
         event = r["event_id"]
+        if name == "Action":
+            live[event] = key
+        elif stale:
+            if name != "PointerHover" or r["over"] or r["reason"] != 2:
+                fail(line, "a hovered target that was replaced, moved or lost HOVER needs none with reason 2 first")
+            stale = False
         if owed and not (name in ("PointerPress", "PointerSteps", "PointerPressEnd", "PointerDrag")
                          or name == "Action" and r["kind"] in (1, 4)):
             fail(line, "hover was sent past an unacknowledged one and nothing needed it")
@@ -527,7 +571,7 @@ def problems(trace, finished=False):
                 fail(line, "hover was not granted")
             if over == told:
                 fail(line, "hover repeats what the client was told")
-            if bool(over) == bool(r["reason"]):
+            if r["reason"] not in ([0] if over else range(1, 9)):
                 fail(line, "hover reason does not fit its state")
             if over:
                 row = targets.get(over[0])
@@ -548,7 +592,7 @@ def problems(trace, finished=False):
                 fail(line, "a press with more than two hover records outstanding")
             if flags & DRAG and sent[2] > acked[2]:
                 fail(line, "a drag starts before the last one was acknowledged")
-            held, press_id, held_flags, final = key, r["press_id"], flags, 0
+            held, press_id, held_flags, final, ended = key, r["press_id"], flags, 0, False
         elif name == "PointerDrag":
             if not held or not held_flags & DRAG or r["press_id"] != press_id or final:
                 fail(line, "a drag value outside a drag")
@@ -556,7 +600,7 @@ def problems(trace, finished=False):
                 for axis, flag in (("x", DRAG_X), ("y", DRAG_Y)):
                     if not 0 <= r[axis] <= (limits["axis"] if held_flags & flag else 0):
                         fail(line, f"{axis} is out of range")
-            final = r["final"]
+            final, told_at_final = r["final"], told
             if not final:
                 if waiting:
                     fail(line, "a drag value past an unacknowledged one")
@@ -569,8 +613,12 @@ def problems(trace, finished=False):
             else:
                 if bool(held_flags & DRAG) != bool(final):
                     fail(line, "a drag must end with one final value, and nothing else may")
-                if (r["outcome"] == 3) != bool(r["reason"]):
+                if r["reason"] not in (range(2, 9) if r["outcome"] == 3 else [0]):
                     fail(line, "end reason does not fit its outcome")
+                if ended and (r["outcome"], r["reason"]) != (3, 2):
+                    fail(line, "a press outlived a change to its target")
+                if final and r["outcome"] == 1 and told_at_final != told:
+                    fail(line, "the final drag value came before the hover that the release needed")
                 if r["outcome"] == 1:
                     if limits["hover"] and told != (held if held_flags & HOVER else None):
                         fail(line, "hover is not current before a release inside")
@@ -580,6 +628,8 @@ def problems(trace, finished=False):
             for steps, flag in zip(r["steps"], (STEPS_V, STEPS_H)):
                 if abs(steps) > 16 or steps and not flags & flag:
                     fail(line, "steps out of range or on an undeclared axis")
+            if held and key != held:
+                fail(line, "steps for another target during a press")
             if not any(r["steps"]) or not current:
                 fail(line, "empty steps, or hover is not current before them")
         elif r["kind"] in (1, 4):
@@ -589,6 +639,8 @@ def problems(trace, finished=False):
                 fail(line, "an action with no press on a target that asked for one")
             if not after_press and not current:
                 fail(line, "hover is not current before an activation")
+    if finished and stale:
+        found.append("end: hover still names a target that changed")
     if finished and held:
         found.append("end: a press has no end")
     if due:
@@ -599,6 +651,7 @@ def problems(trace, finished=False):
 # ---- The golden cases as inputs. Text after "mark" is what the case lists. ----
 
 HP, HS, PX = HOVER | PRESS, HOVER | STEPS_V, PRESS | DRAG_X
+OVER_THREE = "move A; move B; down; move; move B; up; ack 1 1; outstanding 1 3; "
 OVER_B_THEN_A = "move A; move B; down; up; ack 1 1; move A; down; up; move B; mark; "
 
 
@@ -659,12 +712,12 @@ def scenarios():
                                                       "over B; press B; none 1; over B; end 1; act 1 B"),
         "admitted-click-eight-obligations": (
             hp, ab, "move A; mark; move B; down; move; move B; up; cancel_action; lock; outstanding 1 5",
-            "over B; press B; none 1; over B; end 1; act 1 B; act 3; none 8"),
+            "over B; press B; none 1; over B; end 1; act 1 B; act 3 B; none 8"),
         "held-reentry-with-ack": (hp, {"B": HP}, "move B; ack_all; down; mark; move; ack_all; move B; up",
                                   "none 1; over B; end 1; act 1 B"),
         "release-outside-without-ack": (hp, {"B": HP}, "move B; mark; down; move; up", "press B; none 1; end 2"),
         "press-refused-at-three-outstanding": (
-            hp, ab, "move A; move B; down; move; move B; up; ack 1 1; outstanding 1 3; mark; down; up", ""),
+            hp, ab, OVER_THREE + "mark; down; up", ""),
         "press-refused-when-hover-cannot-be-current": (hp, ab, OVER_B_THEN_A + "outstanding 1 2; down; up", ""),
         "press-refused-without-pending-action-place": (dict(press=1, places=1), {"A": PRESS},
                                                        "move A; secondary; mark; down; up", ""),
@@ -684,6 +737,37 @@ def scenarios():
     }
 
 
+def rulings():
+    """Rulings of 2026-12-31 on points that the golden cases leave open."""
+    h, p, hp, hpd = dict(hover=1), dict(press=1), dict(hover=1, press=1), dict(hover=1, press=1, drag=1)
+    all_three = OVER_THREE + "mark; "
+    return {
+        "b-replaced-under-still-pointer": (h, {"A": HOVER}, "move A; ack_all; mark; commit next; ack_all", "none 2; over A"),
+        "b-replaced-while-unacknowledged": (h, {"A": HOVER}, "move A; mark; commit next; ack 1 1; outstanding 1 1; ack 1 2",
+                                            "none 2; over A"),
+        "b-moved-under-still-pointer": (h, {"A": HOVER}, "move A; ack_all; mark; commit moved; ack_all", "none 2; over A"),
+        "c-steps-elsewhere-during-press": (p, {"A": PRESS, "B": STEPS_V}, "move A; down; mark; move B; wheel 1; up; wait 20",
+                                           "end 2"),
+        "c-steps-on-pressed-target": (p, {"A": PRESS | STEPS_V}, "move A; down; mark; wheel 1; up", "steps 1,0; end 1; act 1 A"),
+        "d-flags-added-during-press": (hp, {"A": HP}, f"move A; down; mark; commit {HP | STEPS_V}; up", "end 3:2"),
+        "d-drag-flag-removed-during-drag": (hpd, {"A": HOVER | PX}, f"move A 64; down; mark; commit {HP}; up",
+                                            "drag 64 final; end 3:2"),
+        "d-hover-flag-removed-during-press": (hp, {"A": HP}, f"move A; down; mark; commit {PRESS}; up", "none 2; end 3:2"),
+        "d-hover-flag-removed": (hp, {"A": HP}, f"move A; mark; commit {PRESS}", "none 2"),
+        "d-other-flag-changed-while-hovered": (hp, {"A": HP}, f"move A; mark; commit {HOVER}; ack_all", ""),
+        "d-steps-dropped-on-flag-change": (p, {"A": STEPS_V}, f"move A; wheel 1; mark; wheel 2; commit {STEPS}; ack 3 1", ""),
+        "e-release-restores-hover-before-final": (hpd, {"A": HOVER | PX}, "move A 10; ack_all; down; ack_all; mark; move; move A 20; up",
+                                                  "none 1; over A; drag 20 final; end 1"),
+        "f-press-without-hover-at-three": (hp, {"A": HP, "B": HP, "C": PRESS}, all_three + "move C; down; up",
+                                           "none 1; press C; end 1; act 1 C"),
+        "f-press-with-hover-at-three": (hp, {"A": HP, "B": HP}, all_three + "down; up", ""),
+        "f-press-without-hover-needs-its-place": (hp | {"places": 1}, {"A": HP, "B": HP, "C": PRESS},
+                                                  all_three + "move C; down; up", "none 1"),
+        "action-cancel-repeats-its-event": (p, {"A": PRESS}, "move A; down; up; mark; cancel_action; down; up",
+                                            "act 3 A; press A; end 1; act 1 A"),
+    }
+
+
 def brief(r):
     name = r["send"]
     if name == "PointerHover":
@@ -696,13 +780,14 @@ def brief(r):
         return f"drag {r['x']}" + " final" * r["final"]
     if name == "PointerSteps":
         return "steps {},{}".format(*r["steps"])
-    return f"act {r['kind']}" + (f" {r['target'][0]}" if "target" in r else "")
+    return f"act {r['kind']}" + (f" {r['target'][0]}" if r["target"] else "")
 
 
 def run(limits, targets, script):
     s, shown, visible = Session(targets, **limits), [], True
     scenes = {"same": targets, "empty": {"Z": 0}, "bar": {n: f for n, f in targets.items() if n != "P"},
               "popout": targets | {"P": (HOVER, {"popout": True})}, "plain-popout": targets | {"P": (0, {"popout": True})},
+              "moved": {n: (f, {"bounds": 2}) for n, f in targets.items() if not isinstance(f, tuple)},
               "next": {n: (f, {"generation": 2}) for n, f in targets.items() if not isinstance(f, tuple)}}
     if script == "sweep":
         s.move("A", 0)
@@ -725,7 +810,7 @@ def run(limits, targets, script):
         elif op == "outstanding":
             assert s.outstanding(args[0]) == args[1], (script, step, s.outstanding(args[0]))
         elif op == "commit":
-            s.commit(scenes[args[0]])
+            s.commit(dict.fromkeys(targets, args[0]) if isinstance(args[0], int) else scenes[args[0]])
         else:
             getattr(s, op)(*(args or ([None] if op == "move" else [])))
         if visible:
@@ -764,6 +849,10 @@ def check_golden():
                      "drag": "PointerDrag", "steps": "PointerSteps"}
             text = [t.split("(")[0] for t in named(cases[name][5])]
             assert [words.get(k, "Action") for k in kinds] == text, (name, expected, text)
+    for name, (limits, targets, script, expected) in rulings().items():
+        s, shown = run(limits, targets, script)
+        assert shown == expected, (name, shown, expected)
+        assert not problems(s.out), (name, problems(s.out))
     # drag-rate: at most 60 values in the second, then the final one at once.
     drags = [r for r in run(*known["drag-rate"][:3])[0].out if r.get("send") == "PointerDrag"]
     assert 55 <= len(drags[:-1]) <= 61 and drags[-1]["final"], len(drags)
@@ -810,7 +899,8 @@ def fuzz(seed, broken="", length=100):
         if s.foreign and rng.random() < 0.3:
             s.foreign_close()
         op = rng.choices(("move", "down", "up", "ack", "wheel", "wait", "secondary", "commit", "lock", "foreign",
-                          "ack_action", "dismiss"), (30, 14, 14, 8, 8, 10, 4, 3, 2, 2, 8, 1))[0]
+                          "ack_action", "dismiss", "cancel_action"),
+                         (30, 14, 14, 8, 8, 10, 4, 5, 2, 2, 8, 1, 2))[0]
         if op == "move":
             s.move(rng.choice([*"ABCP", None]), rng.randint(-50, 400), rng.randint(-50, 400))
         elif op == "ack":
@@ -823,6 +913,8 @@ def fuzz(seed, broken="", length=100):
             s.wait(rng.choice((1, 5, 20, 100)))
         elif op == "commit":
             generation += rng.randint(0, 1)
+            if rng.random() < 0.4:
+                bar[rng.choice("ABC")] = rng.choice(choices)
             scene = {n: (f, {"generation": generation}) for n, f in bar.items() if rng.random() < 0.9}
             if rng.random() < 0.3:
                 scene["P"] = (rng.choice(choices), {"popout": True})
@@ -845,11 +937,14 @@ def fuzz(seed, broken="", length=100):
 
 BROKEN = """no-flush no-over-at-release ordinary-ignores-acks required-ignores-acks admit-at-three no-end no-final
 outside-is-inside secondary-on-track drag-press-ignores-acks no-rate no-clamp lock-keeps-hover ack-goes-back
-no-retry steps-survive admit-without-place""".split()
+no-retry steps-survive admit-without-place none-without-reason cancel-without-reason replaced-directly
+steps-elsewhere-during-press press-outlives-flags lost-hover-is-silent final-before-over
+three-blocks-every-press cancel-has-new-event cancel-lowers-the-mark cancel-names-another-target""".split()
 # These need a particular input, or show only as a missing or stale record.
 NEEDS_INPUT = {"no-retry": "still-pointer-reported-after-ack", "steps-survive": "steps-count-dropped-on-leave",
                "outside-is-inside": "press-release-outside", "admit-without-place": "press-no-room",
-               "ack-goes-back": "late-ack-accepted", "no-rate": "drag-rate"}
+               "ack-goes-back": "late-ack-accepted", "no-rate": "drag-rate",
+               "three-blocks-every-press": "f-press-without-hover-at-three"}
 
 
 def check_random(count=4000):
@@ -858,7 +953,7 @@ def check_random(count=4000):
         assert not found, (seed, found[:3])
     for rule in BROKEN:
         if rule in NEEDS_INPUT:
-            limits, targets, script, expected = scenarios()[NEEDS_INPUT[rule]]
+            limits, targets, script, expected = (scenarios() | rulings())[NEEDS_INPUT[rule]]
             Session.broken = rule
             try:
                 s, shown = run(limits, targets, script)
@@ -878,7 +973,7 @@ def main(args):
         for case, name, data, good in vectors():
             print(case, name, BODIES[name][0], data.hex(), "accept" if good else "refuse", sep="\t")
     elif args == ["scenarios"]:
-        for name, (limits, targets, script, _) in scenarios().items():
+        for name, (limits, targets, script, _) in (scenarios() | rulings()).items():
             print(json.dumps({"case": name, "input": script, "trace": run(limits, targets, script)[0].out}))
     elif len(args) == 2 and args[0] == "trace":
         found = problems([json.loads(line) for line in open(args[1]) if line.strip()])
@@ -892,6 +987,7 @@ def main(args):
         check_golden()
         check_random()
         print(f"ok: 6 layouts, {len(table)} record vectors, {len(scenarios())} ordered cases, 15 refusals, "
+              f"{len(rulings())} ruling cases, "
               f"4000 random runs, {len(BROKEN)} broken rules noticed")
     else:
         print(__doc__, file=sys.stderr)
