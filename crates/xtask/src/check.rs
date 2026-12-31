@@ -111,6 +111,11 @@ fn all(repo: &Path) -> Result<Vec<String>, String> {
     sophia_conformance::profile::check_every_profile(&[])?;
     layout(repo)?;
     command(repo, "sh", &["tools/check_shell_c_wire.sh"])?;
+    command(
+        repo,
+        "python3",
+        &["-I", "-B", "tools/check_shell_r20_pointer.py"],
+    )?;
     anchored_readers(repo)?;
     for pattern in [
         "layout_comparison_test.py",

@@ -177,6 +177,28 @@ pub fn verify(snapshot: &Path, repo: &Path) -> Result<String, String> {
             "spec/golden/sophia-shell-pull-popout-v1.tsv",
             "protocol/golden/sophia-shell-pull-popout-v1.tsv",
         ),
+        ("spec/sophia-shell-r20.md", "docs/sophia-shell-r20.md"),
+        ("spec/sophia-shell-r20.kdl", "protocol/sophia-shell-r20.kdl"),
+        (
+            "spec/golden/sophia-shell-r20-selection.tsv",
+            "protocol/golden/sophia-shell-r20-selection.tsv",
+        ),
+        (
+            "spec/golden/sophia-shell-r20-limits.tsv",
+            "protocol/golden/sophia-shell-r20-limits.tsv",
+        ),
+        (
+            "spec/golden/sophia-shell-r20-pointer.tsv",
+            "protocol/golden/sophia-shell-r20-pointer.tsv",
+        ),
+        (
+            "spec/golden/sophia-shell-r20-scene.tsv",
+            "protocol/golden/sophia-shell-r20-scene.tsv",
+        ),
+        (
+            "spec/golden/sophia-shell-r20-overlay.tsv",
+            "protocol/golden/sophia-shell-r20-overlay.tsv",
+        ),
         (
             "spec/sophia-shared-pixel-memory.md",
             "docs/sophia-shared-pixel-memory.md",
