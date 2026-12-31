@@ -81,9 +81,12 @@ impl Peer {
                 .unwrap();
         }
         if revision == 20 {
-            // The export knows the base mask only.
+            let limits = t.content_limits.clone().map(|limits| {
+                let bytes = crate::panel_r20::encode_limits(t.connection_epoch, &limits).unwrap();
+                (bytes, limits)
+            });
             export
-                .complete_negotiation_with_image_revision(limits, 0x3004_0783, revision)
+                .complete_negotiation_with_image_revision(limits, t.capabilities, revision)
                 .unwrap();
         } else if revision == 13 {
             export
@@ -174,6 +177,31 @@ impl Peer {
             self.submission = id;
         }
         accepted
+    }
+
+    /// Submits exact bytes. A refusal gives its error number; otherwise the
+    /// receipt is checked, acknowledged and the candidate cleared.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub fn submit_raw(
+        &mut self,
+        t: &mut ShellComponentTransport,
+        bytes: Vec<u8>,
+        check: impl FnOnce(&[u8]) + Send,
+    ) -> Result<(), u32> {
+        self.drive(t, |raw| {
+            let reply = raw.submit(&bytes);
+            let result = if reply.0 == 7 {
+                Err(u32::from_le_bytes(reply.1.try_into().unwrap()))
+            } else {
+                assert_eq!(reply.0, 119);
+                let receipt = raw.next_event();
+                check(&receipt);
+                raw.ack(&receipt);
+                Ok(())
+            };
+            raw.clear();
+            result
+        })
     }
 
     /// Every queued record stays charged until the production drain succeeds.

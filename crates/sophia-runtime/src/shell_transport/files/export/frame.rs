@@ -162,7 +162,7 @@ impl ShellFiles {
             .max_candidate_bytes;
         let decode = decode_shell_frame_record;
         #[cfg(feature = "native-pixel-pull")]
-        let decode = if self.capabilities == crate::shell_transport::negotiation_panel::PAIRED_BAR {
+        let decode = if crate::shell_transport::negotiation_panel::paired_bar(self.capabilities) {
             sophia_protocol::shell_files::decode_panel_frame_record
         } else {
             decode

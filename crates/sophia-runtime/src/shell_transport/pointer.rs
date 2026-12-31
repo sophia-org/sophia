@@ -216,6 +216,31 @@ impl ShellComponentTransport {
     pub fn pointer_progress(&self) -> ContentPointerProgress {
         self.pointer.progress
     }
+
+    /// Applies every acknowledgement that arrived. One for another grant, or
+    /// for a record that was never sent, ends the connection.
+    pub(super) fn apply_pointer_acks(&mut self) -> Result<(), ShellTransportError> {
+        while let Some(ack) = self
+            .files_mut()
+            .and_then(|files| files.export_mut().take_pointer_ack())
+        {
+            if Some(ack.grant) != self.content_grant {
+                return Err(ShellTransportError::WrongContentGrant);
+            }
+            let progress = &mut self.pointer.progress;
+            let count = match ack.kind {
+                pointer::AckKind::Hover => &mut progress.hover,
+                pointer::AckKind::Drag => &mut progress.drag,
+                pointer::AckKind::Steps => &mut progress.steps,
+            };
+            if ack.sequence > count.sent {
+                return Err(ShellTransportError::WrongActivation);
+            }
+            // A late or repeated one changes nothing.
+            count.acked = count.acked.max(ack.sequence);
+        }
+        Ok(())
+    }
 }
 
 impl ShellTransportConnection<'_> {

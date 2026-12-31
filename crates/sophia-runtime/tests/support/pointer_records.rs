@@ -242,3 +242,116 @@ fn a_full_journal_keeps_records_queued_and_charged() {
     assert_eq!(state.output.records(), 0);
     assert_eq!(state.pointer_progress().hover.sent, queued);
 }
+
+/// Writes one ack and returns the reply, reading its receipt when taken.
+fn ack(
+    peer: &mut Peer,
+    state: &mut ShellComponentTransport,
+    ack: PointerAck,
+    edit: impl FnOnce(&mut Vec<u8>),
+) -> Result<(), u32> {
+    let mut bytes = ack.encode().unwrap();
+    edit(&mut bytes);
+    peer.submit_raw(state, bytes, |receipt| {
+        let word = |at: usize| u64::from_le_bytes(receipt[at..at + 8].try_into().unwrap());
+        assert_eq!((receipt.len(), receipt[6]), (48, 18), "Submitted");
+        assert_eq!((word(32), word(40)), (ack.submission_id, 283));
+    })
+}
+
+#[test]
+fn acks_are_cumulative_for_their_own_kind_and_get_a_receipt() {
+    let mut fixture = fixture(12);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &mut fixture.transport.content_epochs,
+    );
+    let mut peer = Peer::attach_r20(state);
+    let grant = state.content_grant.unwrap();
+    let steps = Message::Steps {
+        place: PLACE,
+        vertical: 1,
+        horizontal: 0,
+    };
+    for (id, message) in (1..).zip([OVER, NONE, OVER, steps]) {
+        assert!(state.reserve_pointer(epochs, 1, false));
+        state.send_pointer(epochs, tx(id), id, message).unwrap();
+    }
+    assert!(Peer::drain(state));
+    for event in peer.read(state, 4) {
+        peer.ack(state, &event);
+    }
+    let mut submission_id = 0;
+    let mut send = |state: &mut ShellComponentTransport, kind, sequence| {
+        submission_id += 1;
+        let value = PointerAck {
+            submission_id,
+            transaction: tx(90),
+            grant,
+            kind,
+            sequence,
+        };
+        ack(&mut peer, state, value, |_| {}).unwrap();
+        state.apply_pointer_acks()
+    };
+    let acked = |state: &ShellComponentTransport| {
+        let progress = state.pointer_progress();
+        [progress.hover, progress.drag, progress.steps].map(|count| count.acked)
+    };
+    // Two at once, then the same again, an older one, and the last.
+    for (sequence, expected) in [(2, 2), (2, 2), (1, 2), (3, 3)] {
+        send(state, AckKind::Hover, sequence).unwrap();
+        assert_eq!(acked(state), [expected, 0, 0]);
+    }
+    send(state, AckKind::Steps, 1).unwrap();
+    assert_eq!(acked(state), [3, 0, 1]);
+    assert_eq!(state.pointer_progress().hover.outstanding(), 0);
+    // No drag was ever sent.
+    assert!(matches!(
+        send(state, AckKind::Drag, 1),
+        Err(ShellTransportError::WrongActivation)
+    ));
+}
+
+#[test]
+fn an_ack_that_is_wrong_is_refused_or_ends_the_connection() {
+    let mut fixture = fixture(12);
+    let state = &mut fixture.transport.state;
+    let mut peer = Peer::attach_r20(state);
+    let good = PointerAck {
+        submission_id: 1,
+        transaction: tx(1),
+        grant: state.content_grant.unwrap(),
+        kind: AckKind::Hover,
+        sequence: 1,
+    };
+    // The kind is malformed whatever else is wrong, and changes nothing.
+    for kind in [0u8, 4] {
+        let kind_at = |bytes: &mut Vec<u8>| bytes[32 + 32] = kind;
+        assert_eq!(ack(&mut peer, state, good, kind_at), Err(22));
+    }
+    // The grant is judged before the sequence, which was never sent either.
+    let mut other = good;
+    other.grant.content_grant_epoch += 1;
+    ack(&mut peer, state, other, |_| {}).unwrap();
+    assert!(matches!(
+        state.apply_pointer_acks(),
+        Err(ShellTransportError::WrongContentGrant)
+    ));
+}
+
+#[test]
+fn a_base_connection_takes_no_ack() {
+    let mut fixture = fixture(12);
+    let state = &mut fixture.transport.state;
+    state.capabilities = 0x3004_0783;
+    let mut peer = Peer::attach_r20(state);
+    let value = PointerAck {
+        submission_id: 1,
+        transaction: tx(1),
+        grant: state.content_grant.unwrap(),
+        kind: AckKind::Hover,
+        sequence: 1,
+    };
+    assert_eq!(ack(&mut peer, state, value, |_| {}), Err(13));
+}

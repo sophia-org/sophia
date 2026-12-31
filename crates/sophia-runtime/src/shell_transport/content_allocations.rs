@@ -288,7 +288,7 @@ impl ShellComponentTransport {
             target_os = "linux",
             target_arch = "x86_64"
         ))]
-        if self.capabilities == super::negotiation_panel::PAIRED_BAR
+        if super::negotiation_panel::paired_bar(self.capabilities)
             && let Some(wire) = self.wire.as_mut()
             && let Some(store) = epochs.allocations(self.store_grant)
         {
