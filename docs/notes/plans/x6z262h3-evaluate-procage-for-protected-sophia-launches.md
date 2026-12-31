@@ -162,9 +162,10 @@ backend or silently start a host process.
    Pin the loader and required libraries. Grant no whole store.
    Cover the ordinary WM policy, checkpoint and live reload before defaulting
    to the new launcher.
-3. **Complete the login.** Move output and lock providers, then shell
-   components and their readers. Preserve Factotum, the PAM boundary,
-   lock coverage, GPU grants and pixel lifetime. Reject mixed companion
+3. **Complete the login.** Qualify the [output authority](#compare-the-linux-output-authority)
+   and the lock provider, then shell components and their readers.
+   Preserve Factotum, the PAM boundary, lock coverage, GPU grants and
+   pixel lifetime. Reject mixed companion
    descriptors before consuming the channel and again at spawn. Run the
    packaged panel and launcher together. Check restart, wrong and right
    passwords, logout and recovery with no surviving child.
@@ -311,6 +312,46 @@ apply its metadata and retire its grants. Check that supervisor shutdown,
 driver closure and owner drop all reap the child. The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-metadata-broker)
 uses a synthetic scene. Test installed startup, packaged loading and
 live policy reload separately before changing the default.
+
+## Compare the Linux output authority
+
+On a [direct WM host](#compare-the-direct-linux-wm), build both CLI
+binaries with `experimental-linux-output`. This enables the private
+broker build too. With `--wm-launch=native`, a configured output
+authority runs as a direct child. The selection does not add an output
+authority to a profile that lacks one. Both Bubblewrap modes keep the
+ordinary output launcher.
+
+The [output protocol](../../sophia-output-files.md) stays the same.
+The client receives the layout arguments, one launch relay and the
+name of a private socket at `/output.sock`. The client must connect
+from its own PID and complete Factotum authentication. Its image must
+use the x86-64 glibc loader and libc alone. No GPU or display device
+enters the root. Session retains authority over physical changes.
+
+Prepare the generic C client with the [output proof](../../testing/output-file-native-proof.md#qualification-boundary)
+in a new private directory. Set `SOPHIA_OUTPUT_NATIVE_PROOF_PEER` to
+the absolute path of its `peer`. In a checkout with the offline
+dependencies, run both Session cases and the refusal checks.
+
+```sh
+cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+    --features experimental-linux-output --test linux_output --test broker_service
+cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+    --features native-session,experimental-linux-output \
+    native_proof_peer_uses_ -- --ignored --test-threads=1
+```
+
+Require two passing Session tests. Each validates a layout, refuses
+a bad request, applies and restores a change, then loses its peer
+during an apply. Verify rollback leaves no pending transaction.
+The direct child must be the admitted peer even with the Bubblewrap
+path set to `/usr/bin/false`. A changed socket, a second descriptor
+or an extra file grant must prevent launch.
+
+The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-output-authority)
+supplied the observations from the display. Repeat with the matched
+package and attended display before relying on physical restoration.
 
 ## Compare Linux service providers
 

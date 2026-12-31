@@ -1661,3 +1661,34 @@ passed. The listener and its kernel credential tests are Linux-only.
 The scene was synthetic. No login or physical display changed. This
 run did not qualify a Nix-built broker, WM profile reload or a desktop
 without Bubblewrap installed.
+
+## Native Linux output authority
+
+2026-12-30. Sophia `720fd3aa8` passed the [output comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-linux-output-authority)
+on x13. The Mini cross-built the Linux test executables with Rust
+1.96.1. In a temporary directory x13 built the generic C peer and
+the two static libraries from the same checkout's pinned C SDK. The
+peer needed libc alone. This run built the peer directly and did
+not run the full native preparation command.
+
+Both launches admitted the client through Session and Factotum.
+Under Bubblewrap the peer and supervisor child had distinct PIDs.
+Under the direct launcher they matched. Session pointed the unused
+Bubblewrap path at `/usr/bin/false`. Both tests validated and rejected
+requests without changing the supplied topology. Applying a layout
+and restoring it advanced the epoch twice. Termination after the first
+apply caused rollback to the original snapshot and retired the peer.
+The owner had no pending transaction or cancellation at exit.
+
+The two refusal tests covered a missing relay, a second stream, an
+issuer, extra environment and path grants, and replacement of the
+listener with a socket of the same owner and mode. The broker, WM
+and four service providers also passed their launch comparisons after
+the change to library selection. A broker control deliberately closed
+its connection and logged `UnexpectedEof`. Its owner reaped it.
+
+The fixture names are short because Linux limits the length of a
+Unix socket pathname. An earlier run failed to bind the final case
+in a long temporary path. No display device, installed session or
+desktop configuration changed. Physical restoration and a login
+without Bubblewrap remain unproved.
