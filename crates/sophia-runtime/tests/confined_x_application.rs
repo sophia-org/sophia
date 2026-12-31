@@ -261,6 +261,49 @@ fn a_confined_command_keeps_literal_arguments_and_the_child_exit_status() {
 }
 
 #[test]
+fn reaping_a_namespace_monitor_leaves_unrelated_host_processes_alone() {
+    use sophia_runtime::{ProcessSupervisor, SupervisedProcessKind, SupervisorCommand};
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Command;
+    use std::time::Duration;
+
+    let fixture = Fixture::new("monitor");
+    let spec = fixture
+        .launch("/usr/bin/sleep", vec!["30".into()])
+        .namespace_client_spec()
+        .unwrap()
+        .process_group();
+    let process = SupervisedProcessKind::NamespaceClient;
+    let mut supervisor = ProcessSupervisor::new(process, spec);
+    supervisor
+        .apply(SupervisorCommand::StartProcess {
+            process,
+            delay: Duration::ZERO,
+        })
+        .unwrap();
+    let monitor = supervisor.child_id().unwrap();
+    assert_ne!(supervisor.peer_id(), Some(monitor));
+
+    // Only the monitor belongs to this group at launch. The program
+    // runs in its own session under a separate PID namespace. A host
+    // process joining the monitor group is outside the application tree.
+    let mut other = Command::new("/usr/bin/cat")
+        .process_group(i32::try_from(monitor).unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let stopped = supervisor.terminate();
+    // wait closes stdin. A surviving cat sees EOF and exits successfully.
+    let status = other.wait().unwrap();
+    stopped.unwrap();
+    assert!(
+        status.success(),
+        "unrelated host process ended with {status}"
+    );
+}
+
+#[test]
 fn a_system_directory_is_real_and_only_its_owner_may_write_it() {
     let fixture = Fixture::new("system-directory");
     let owner = rustix::process::geteuid().as_raw();

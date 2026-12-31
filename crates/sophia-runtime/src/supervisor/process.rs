@@ -737,11 +737,14 @@ impl ProcessSupervisor {
                 return Ok(false);
             }
         }
-        // Single-process backends cannot fork. Never use a reaped direct
-        // child's PID to select a group. Escalate on the live child alone.
+        // A host launch can leave helpers in its group. A namespace monitor
+        // has only the pinned peer in a separate session. Once the monitor
+        // is reaped its group cannot identify any application descendants.
+        let cleanup_host_group = exited && managed.protection.is_none();
+        let timed_out = !exited && Instant::now() >= deadline;
         if matches!(managed.child, ProcessHandle::Native(_))
             && self.spec.process_group
-            && (exited || Instant::now() >= deadline)
+            && (cleanup_host_group || timed_out)
         {
             let pid =
                 rustix::process::Pid::from_raw(managed.child.id() as i32).ok_or_else(|| {
@@ -751,7 +754,7 @@ impl ProcessSupervisor {
                     }
                 })?;
             let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-        } else if !exited && Instant::now() >= deadline {
+        } else if timed_out {
             managed
                 .child
                 .kill()
