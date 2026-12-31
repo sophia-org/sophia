@@ -31,8 +31,9 @@ critical path, on the ground that Sophia needs them for any full shell.
 The plan is complete when a native client can do all nine without a private
 protocol, a toolkit type on the wire or a wider sandbox than its grants name.
 
-[Window lists](#t542) were requested separately on 2026-12-31. They
-share the rules below and leave the original nine exits unchanged.
+On 2026-12-31 niltempus also requested [window lists](#t542) and
+[a bar on each output](#t543). Both follow the rules below. The
+original nine exits stand.
 
 These rules bind every task here:
 
@@ -329,6 +330,31 @@ stale snapshots and action checks. Show independent C and Rust clients
 reading the list and requesting focus against a live Session. Record
 what the WM actually did and verify the focused-label grant alone
 cannot open the list.
+
+### t543
+
+**A pull bar on every output.** A desktop may stack monitors vertically,
+place them side by side or offset their edges. A bar belongs to the output
+it serves. Its work area, pointer targets and popouts must follow that
+output through a layout change. The [one-output finding](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#one-output)
+applies to revision 19, including the paired Nix build. The second surface
+in that build is a popout.
+
+First decide whether one connection serves several outputs or Session
+launches a component per output. Specify which grants and budgets each
+gets, how an output is identified across changes, how coordinates and
+scales map, and what a one-output client can negotiate. Keep the decision
+separate from the surface counts in [t537](#t537). The per-output cases
+in t101 and t081 and the retirement check in t492 need this evidence.
+
+**Exit.** State the compatibility rule and deliver any contract change with
+its layout, fixtures and both SDKs. Exercise independent clients against a
+live Session. Start with two unequal outputs, then add and remove one while
+a popout is open. Cover vertical and horizontal arrangements, offset edges,
+a negative desktop origin and different scales. Check that each output
+reserves only its own bar, a click reaches only its intended target, and no
+stale target survives removal. Repeat with the supported single-output
+profile. Keep guest evidence separate from the physical release checks.
 
 ## Held for release acceptance
 
