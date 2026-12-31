@@ -254,3 +254,25 @@ The SHA-256 of `SHA256SUMS` is
 The [desktop exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550)
 still requires the selected Niltempus package with the matched Sophia
 and SDK revisions. The guest comparison cannot establish an installed login.
+
+### A desktop that drew but failed at logout
+
+In Crunch guest `162542` on `2103dd887`, the bar and launcher exited
+successfully but Sophia exited with status 1. Session reported 143 native
+submissions, 142 retirements, zero submit and retire failures, no frame
+in flight and no cleanup pending. The three counters in the retirement
+error were all zero. The missing evidence was `native_nonzero_exports`.
+At least one window had existed, so Session required a lit pixel.
+
+All three full-frame reads returned black. Only 73.5 ms separated the
+first read and the last. Later screenshots show a desktop. The log
+cannot establish whether the startup fade caused the black samples.
+The [earlier startup failure](../sources/2026-08/legacy-active-0464-the-pixel-proof-was-spent-before-there-were-any-pixels-to-prove.md)
+used up the attempts on frames without layers. The current renderer
+skips those frames. Its sampling code and the Session completion checks
+were unchanged between `6b4d68c4a` and this run.
+
+Keep this run as a failed logout. A repeat needs to distinguish a missed
+sample from an actual failure to retire a frame. Crunch holds
+`~/dev/tmp-konche/rel/out/162542/console`, SHA-256
+`9e52d5ec13841bc4a99be2eded26c42da305d7b7a02c555aa20c8dfc136b96fa`.
