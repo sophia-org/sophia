@@ -8,14 +8,14 @@
 pub use sophia_service_protocol as protocol;
 
 use protocol::{
-    Action, ActionOutcome, BatteryFacts, Choices, Event, INTERVAL_MS, Invalid, MAX_RECORD_BYTES,
-    NetworkFacts, PowerAction, PowerFacts, Profile, SILENCE_MS, Service, SessionAction,
-    SessionFacts, State, SystemFacts, VOLUME_INTERVAL_MS, Volume, VolumeFacts, decode_api,
-    decode_battery, decode_event, decode_limits, decode_network, decode_power, decode_session,
-    decode_system, decode_volume, encode_ack, encode_action_outcome, encode_battery_snapshot,
-    encode_negotiate, encode_network_snapshot, encode_power_action, encode_power_snapshot,
-    encode_session_action, encode_snapshot, encode_submit, encode_volume_action,
-    encode_volume_snapshot,
+    Action, ActionOutcome, BatteryFacts, Choices, Contents, Event, INTERVAL_MS, Invalid,
+    MAX_CONTENTS_RECORD_BYTES, MAX_RECORD_BYTES, NetworkFacts, PowerAction, PowerFacts, Profile,
+    SILENCE_MS, Service, SessionAction, SessionFacts, State, SystemFacts, VOLUME_INTERVAL_MS,
+    Volume, VolumeFacts, decode_api, decode_battery, decode_contents, decode_event, decode_limits,
+    decode_network, decode_power, decode_session, decode_system, decode_volume, encode_ack,
+    encode_action_outcome, encode_battery_snapshot, encode_negotiate, encode_network_snapshot,
+    encode_power_action, encode_power_snapshot, encode_session_action, encode_snapshot,
+    encode_submit, encode_volume_action, encode_volume_snapshot,
 };
 use sophia_9p_client::pipeline::{IoBudget, IoInterest, Pipeline, PipelineError, Reply};
 use sophia_9p_records::{Fid, QidKind, Tag};
@@ -189,6 +189,21 @@ impl File {
             Self::Service(Service::Network) => b"network",
             Self::Service(Service::Session) => b"session",
             Self::Service(Service::Power) => b"power",
+            Self::Service(Service::Theme) => b"theme",
+            Self::Service(Service::Settings) => b"settings",
+        }
+    }
+
+    fn has_contents(self) -> bool {
+        matches!(self, Self::Service(Service::Theme | Service::Settings))
+    }
+
+    /// The largest record that a read of this file may return.
+    fn most(self) -> usize {
+        if self.has_contents() {
+            MAX_CONTENTS_RECORD_BYTES
+        } else {
+            MAX_RECORD_BYTES
         }
     }
 
@@ -262,13 +277,16 @@ pub struct Session {
     interval_end: u64,
     outcome: Option<Outcome>,
     /// In the order of [`SERVICES`].
-    progress: [Progress; 6],
+    progress: [Progress; 8],
     system: Option<System>,
     battery: Option<Battery>,
     volume: Option<Volume>,
     network: Option<Network>,
     session: Option<Choices<SessionFacts>>,
     power: Option<Choices<PowerFacts>>,
+    /// Whole records that decoded, or empty before the first.
+    theme: Vec<u8>,
+    settings: Vec<u8>,
     revision: u16,
     /// What the candidate being sent is.
     sending: Sending,
@@ -287,13 +305,15 @@ enum Sending {
     Answer,
 }
 
-const SERVICES: [Service; 6] = [
+const SERVICES: [Service; 8] = [
     Service::System,
     Service::Battery,
     Service::Volume,
     Service::Network,
     Service::Session,
     Service::Power,
+    Service::Theme,
+    Service::Settings,
 ];
 
 impl Session {
@@ -318,7 +338,10 @@ impl Session {
             || limits.max_fids < 5
             || limits.max_outstanding < 3
             || !(512..=65536).contains(&wire.msize())
-            || profile == Profile::Provider(Service::Session)
+            || matches!(
+                profile,
+                Profile::Provider(Service::Session | Service::Theme | Service::Settings)
+            )
         {
             return Err(Error::Invalid);
         }
@@ -366,6 +389,8 @@ impl Session {
             network: None,
             session: None,
             power: None,
+            theme: vec![],
+            settings: vec![],
             revision: 0,
             sending: Sending::Offer,
             action: 0,
@@ -654,6 +679,24 @@ impl Session {
         self.power.filter(|_| self.error.is_none())
     }
 
+    /// The newest whole version of the session's theme file. Always `None`
+    /// before revision 6. A lock does not hide a value, and one stays while a
+    /// newer one is read. A client that cannot use a version keeps the last one
+    /// that it could use.
+    pub fn theme(&self) -> Option<Object<Contents<'_>>> {
+        self.contents(&self.theme, Service::Theme)
+    }
+
+    /// The same for the component's own settings file.
+    pub fn settings(&self) -> Option<Object<Contents<'_>>> {
+        self.contents(&self.settings, Service::Settings)
+    }
+
+    fn contents<'a>(&self, record: &'a [u8], service: Service) -> Option<Object<Contents<'a>>> {
+        let (generation, state) = decode_contents(record, self.epoch, service).ok()?;
+        self.error.is_none().then_some(Object { generation, state })
+    }
+
     /// Does the I/O that is ready, within one byte budget and 32 replies. It
     /// never waits.
     pub fn dispatch(&mut self, now: u64, bytes: usize) -> Result<(), Error> {
@@ -765,7 +808,9 @@ impl Session {
             Step::Open => wire.lopen(self.fid, self.file.flags())?,
             Step::Read => {
                 // One byte past the limit shows a file that is too long.
-                let count = (MAX_RECORD_BYTES + 1 - self.buffer.len()) as u32;
+                // Small enough for any pipeline that can read the other files.
+                let left = self.file.most() + 1 - self.buffer.len();
+                let count = left.min(MAX_RECORD_BYTES + 1) as u32;
                 let offset = self.buffer.len() as u64;
                 wire.read(self.fid, offset, count.min(self.iounit))?
             }
@@ -838,8 +883,12 @@ impl Session {
             }
             (Step::Read, Reply::Read(bytes)) => {
                 self.buffer.extend_from_slice(&bytes);
-                if self.buffer.len() > MAX_RECORD_BYTES {
+                if self.buffer.len() > self.file.most() {
                     return Err(Error::Protocol);
+                }
+                // Contents take many replies, so each one has the time limit.
+                if self.file.has_contents() {
+                    self.due = Some(self.now.saturating_add(SILENCE_MS));
                 }
             }
             (Step::Write, Reply::Write(count)) if count != 0 => {
@@ -906,6 +955,8 @@ impl Session {
                         Service::Network => self.network = None,
                         Service::Session => self.session = None,
                         Service::Power => self.power = None,
+                        // The look that a client already has is not hidden.
+                        Service::Theme | Service::Settings => {}
                     }
                     let progress = &mut self.progress[service as usize];
                     // One announced since then ends the wait at once.
@@ -998,6 +1049,16 @@ impl Session {
                     Service::Power => {
                         let choices = decode_power(&self.buffer, self.epoch)?;
                         self.power.insert(choices).generation
+                    }
+                    Service::Theme | Service::Settings => {
+                        let (generation, _) = decode_contents(&self.buffer, self.epoch, service)?;
+                        let record = if service == Service::Theme {
+                            &mut self.theme
+                        } else {
+                            &mut self.settings
+                        };
+                        std::mem::swap(record, &mut self.buffer);
+                        generation
                     }
                 };
                 // It may be newer than the announcement that prompted the read,

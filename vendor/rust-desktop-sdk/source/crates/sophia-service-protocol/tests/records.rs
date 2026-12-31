@@ -55,6 +55,12 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
         "power_available" | "power_waiting" | "power_unsupported" => {
             decode_power(bytes, EPOCH).is_ok()
         }
+        "theme_available" | "theme_waiting" => {
+            decode_contents(bytes, EPOCH, Service::Theme).is_ok()
+        }
+        "settings_available" | "settings_empty" | "settings_waiting" => {
+            decode_contents(bytes, EPOCH, Service::Settings).is_ok()
+        }
         _ => decode_event(bytes, EPOCH).is_ok(),
     }
 }
@@ -62,7 +68,7 @@ fn accepted(name: &str, bytes: &[u8]) -> bool {
 #[test]
 fn golden_records_match() {
     let golden = golden();
-    assert_eq!(golden.len(), 68, "a new record needs a check here");
+    assert_eq!(golden.len(), 76, "a new record needs a check here");
     assert_eq!(
         decode_limits(&golden["limits"], EPOCH),
         Ok(Limits {
@@ -154,9 +160,9 @@ fn golden_records_match() {
     ] {
         assert_eq!(decode_event(&golden[name], EPOCH), Ok((13, event)));
     }
-    // The same record as the golden `negotiate_2`, offering three revisions more.
+    // The same record as the golden `negotiate_2`, offering four revisions more.
     let mut offer = golden["negotiate_2"].clone();
-    offer[34] = 5;
+    offer[34] = 6;
     assert_eq!(encode_negotiate(EPOCH, 11).unwrap()[..], offer);
     let first = SystemFacts {
         cpu_busy_permille: None,
@@ -262,7 +268,7 @@ fn changed_and_shortened_records_are_refused() {
         assert!(!accepted(name, &bytes), "{line}");
         cases += 1;
     }
-    assert_eq!(cases, 171);
+    assert_eq!(cases, 193);
     for (name, bytes) in &golden {
         for length in 0..bytes.len() {
             assert!(!accepted(name, &bytes[..length]), "{name} at {length}");
@@ -633,4 +639,69 @@ fn session_and_power_records_match() {
     assert_eq!(encode_power_action(EPOCH, 1, 0, restart), Err(Invalid));
     let waiting = State::Waiting;
     assert_eq!(encode_power_snapshot(EPOCH, 1, 0, waiting), Err(Invalid));
+}
+
+#[test]
+fn theme_and_settings_records_match() {
+    let golden = golden();
+    let available = |bytes| State::Available(Contents { version: 4, bytes });
+    for (name, service, state) in [
+        (
+            "theme_available",
+            Service::Theme,
+            available(b"accent \"#7aa2f7\"\n"),
+        ),
+        ("theme_waiting", Service::Theme, State::Waiting),
+        (
+            "settings_available",
+            Service::Settings,
+            available(&[0, 0xff, 10]),
+        ),
+        ("settings_empty", Service::Settings, available(b"")),
+        ("settings_waiting", Service::Settings, State::Waiting),
+    ] {
+        let bytes = &golden[name];
+        assert_eq!(
+            decode_contents(bytes, EPOCH, service),
+            Ok((6, state)),
+            "{name}"
+        );
+        // It is not the other service's.
+        let other = if service == Service::Theme {
+            Service::Settings
+        } else {
+            Service::Theme
+        };
+        assert_eq!(decode_contents(bytes, EPOCH, other), Err(Invalid));
+    }
+    let published = |service, qid_path| Event::ObjectPublished {
+        service,
+        generation: 6,
+        qid_path,
+    };
+    for (name, event) in [
+        ("theme_published", published(Service::Theme, 96)),
+        ("settings_published", published(Service::Settings, 97)),
+        (
+            "negotiated_reader_6",
+            Event::Negotiated {
+                revision: 6,
+                profile: Profile::Reader,
+            },
+        ),
+    ] {
+        let (_, found) = decode_event(&golden[name], EPOCH).unwrap();
+        assert_eq!(found, event, "{name}");
+    }
+
+    // The largest contents, and one byte more with matching lengths.
+    let mut record = golden["theme_available"][..64].to_vec();
+    for (extra, accepted) in [(0, true), (1, false)] {
+        let contents = MAX_CONTENTS_BYTES + extra;
+        record.resize(64 + contents, 0);
+        record[..4].copy_from_slice(&(64 + contents as u32).to_le_bytes());
+        record[48..52].copy_from_slice(&(contents as u32).to_le_bytes());
+        let found = decode_contents(&record, EPOCH, Service::Theme);
+        assert_eq!(found.is_ok(), accepted);
+    }
 }

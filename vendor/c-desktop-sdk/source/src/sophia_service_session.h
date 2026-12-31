@@ -53,6 +53,14 @@ struct sophia_service_progress {
   uint64_t announced, expected, fetched, retry_at;
   unsigned has;
 };
+/* What sophia_service_lend needs: the version in use and the next one. */
+#define SOPHIA_SERVICE_LENT_BYTES (2u * SOPHIA_SERVICE_CONTENTS_RECORD_BYTES)
+/* A lent buffer, and the version in the half that is in use. */
+struct sophia_service_lent {
+  unsigned char *buffer;
+  unsigned half;
+  struct sophia_service_contents value;
+};
 /* Fixed caller storage and private state. Do not move or modify it while the
  * session is in use. */
 struct sophia_service_session {
@@ -84,7 +92,7 @@ struct sophia_service_session {
   /* What the caller can ask for. */
   unsigned negotiated, ready, demand_active;
   uint64_t demand, interval_end;
-  struct sophia_service_progress progress[6]; /* In the order of the ids. */
+  struct sophia_service_progress progress[8]; /* In the order of the ids. */
   enum sophia_service_outcome outcome;
   struct sophia_service_facts system;
   struct sophia_service_battery_facts battery;
@@ -93,6 +101,7 @@ struct sophia_service_session {
   struct sophia_service_network_facts network;
   struct sophia_service_choices session, power;
   uint64_t session_target, power_target;
+  struct sophia_service_lent lent[2]; /* Theme, then settings. */
   unsigned revision, sending;
   /* A reader's last action. */
   uint64_t action;
@@ -162,6 +171,20 @@ int sophia_service_session_choices(const struct sophia_service_session *,
 int sophia_service_power_choices(const struct sophia_service_session *,
                                  uint64_t *generation, uint64_t *target,
                                  struct sophia_service_choices *);
+
+/* Lends a reader the storage for `theme` or `settings`, from revision 6.
+ * Without it the session never reads that service. Call this once for each, at
+ * any time after sophia_service_init. The buffer has at least
+ * SOPHIA_SERVICE_LENT_BYTES, and the session uses it until it is closed. */
+int sophia_service_lend(struct sophia_service_session *, uint16_t service,
+                        unsigned char *buffer, size_t size);
+/* The newest whole version of `theme` or `settings`. The bytes are in the lent
+ * buffer and stay valid until the next dispatch. A lock does not hide a value,
+ * and one stays while a newer one is read. A client that cannot use a version
+ * keeps the last one that it could use. */
+int sophia_service_contents(const struct sophia_service_session *,
+                            uint16_t service, uint64_t *generation,
+                            struct sophia_service_contents *);
 
 /* Sends one `system` candidate for the demand it was sampled under. An error
  * leaves the session usable unless `error` is set. A candidate is never
