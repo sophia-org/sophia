@@ -548,11 +548,13 @@ fn workspace_tests(repo: &Path) -> Result<(), String> {
     // Stdin is null whatever launched the gate: a test that hands its stdio
     // to a protected child must not pass or fail by the invoker's terminal or
     // socket (REVIEW-CODEX-17). Stdout and stderr stay the gate's log.
+    let runner = std::env::current_exe().map_err(|error| error.to_string())?;
     let result = Command::new("cargo")
         .current_dir(repo)
         .args(["test", "--offline", "--workspace", "--all-features"])
         .stdin(Stdio::null())
         .env("XDG_CONFIG_HOME", &config)
+        .env("SOPHIA_XTASK", runner)
         .env_remove("SOPHIA_SHELL_CONFIG")
         .env_remove("SOPHIA_RUN_REAL_ATOMIC_SCANOUT_SMOKE")
         .status();
