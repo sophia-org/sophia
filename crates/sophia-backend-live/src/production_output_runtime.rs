@@ -3,10 +3,11 @@ use crate::{
     LiveRendererImportPathStatus, LiveRendererImportStartupStatus, LiveRendererRuntimeObservation,
     LiveRendererSelectionObservation,
 };
-use sophia_engine::{HeadlessCompositorBackendAssembly, HeadlessOutput};
+use sophia_engine::{HeadlessCompositorBackendAssembly, HeadlessOutput, RenderHeadId};
 use sophia_protocol::{CommittedSurfaceState, OutputId, Rect};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::sync::Arc;
 
 #[cfg(test)]
 #[path = "../tests/support/output_runtime_startup.rs"]
@@ -15,6 +16,68 @@ mod startup_test_support;
 pub struct LiveProductionOutputRuntime {
     pub runtime: LiveBackendRuntimeAssembly,
     native_initialized: bool,
+    native_heads: Option<Arc<NativeOutputHeads>>,
+}
+
+/// Head IDs only name connectors within one native owner. The primary is
+/// significant, but a change in enumeration order is not.
+#[derive(Eq, PartialEq)]
+pub(crate) struct NativeOutputHeads {
+    owner: crate::NativeFrameOwner,
+    primary: RenderHeadId,
+    members: BTreeSet<RenderHeadId>,
+}
+
+impl NativeOutputHeads {
+    fn capture(
+        owner: crate::NativeFrameOwner,
+        primary: RenderHeadId,
+        heads: impl Iterator<Item = RenderHeadId>,
+    ) -> Option<Arc<Self>> {
+        let mut members = BTreeSet::new();
+        for head in heads {
+            if !head.is_valid() || !members.insert(head) {
+                return None;
+            }
+        }
+        members.contains(&primary).then(|| {
+            Arc::new(Self {
+                owner,
+                primary,
+                members,
+            })
+        })
+    }
+
+    pub(crate) fn matches_candidate(
+        &self,
+        output: OutputId,
+        proposed: &crate::LiveResolvedOutputTopology,
+    ) -> bool {
+        if proposed.primary_heads.get(&output) != Some(&self.primary)
+            || proposed
+                .primary_heads
+                .iter()
+                .any(|(&id, head)| id != output && self.members.contains(head))
+            || proposed
+                .disabled_heads
+                .iter()
+                .any(|h| self.members.contains(&h.head))
+        {
+            return false;
+        }
+        let mut remaining = self.members.clone();
+        for target in &proposed.targets {
+            if target.output == output {
+                if !remaining.remove(&target.head) {
+                    return false;
+                }
+            } else if self.members.contains(&target.head) {
+                return false;
+            }
+        }
+        remaining.is_empty()
+    }
 }
 
 pub struct LiveProductionOutputRuntimeSet {
@@ -76,16 +139,26 @@ impl LiveProductionOutputRuntimeSet {
                 LiveBackendRuntimeAssembly::from_ready_headless_scanout(assembly, output, renderer)
                     .with_persistent_rendered_primary_plane_scanout();
             let native_initialized = native_scanout.is_none() || adopted_native;
+            let mut native_heads = None;
             if let Some(native_scanout) = native_scanout.as_deref_mut() {
                 // Heads are addressed through the output, not through this loop's
                 // position. They coincide only until a mirror group puts two heads
                 // behind one logical output, and then the position would name the
                 // wrong connector for every output after the group.
                 let head_indices = native_scanout.head_indices(output.id);
-                let Some(&primary_head) = head_indices.first() else {
+                let Some(&first_head) = head_indices.first() else {
                     return Err("production native output has no head".into());
                 };
-                let selection = native_scanout.selection(primary_head);
+                native_heads = native_scanout
+                    .primary_head_index(output.id)
+                    .and_then(|primary| {
+                        NativeOutputHeads::capture(
+                            native_scanout.frame_owner(),
+                            native_scanout.heads[primary].head,
+                            head_indices.iter().map(|&i| native_scanout.heads[i].head),
+                        )
+                    });
+                let selection = native_scanout.selection(first_head);
                 if !runtime.configure_native_output_selection(output.id, selection) {
                     return Err("production native output selection was not registered".into());
                 }
@@ -107,6 +180,7 @@ impl LiveProductionOutputRuntimeSet {
                 LiveProductionOutputRuntime {
                     runtime,
                     native_initialized,
+                    native_heads,
                 },
             );
         }
@@ -267,6 +341,10 @@ impl LiveProductionOutputRuntimeSet {
     ) -> Option<&mut crate::PersistentScanoutCustody> {
         let runtime = &mut self.outputs.get_mut(&output)?.runtime;
         Some(&mut runtime.primary_output_state_mut().scanout_custody)
+    }
+
+    pub(crate) fn native_heads(&self, output: OutputId) -> Option<&Arc<NativeOutputHeads>> {
+        self.outputs.get(&output)?.native_heads.as_ref()
     }
 
     pub fn output_id(&self, index: usize) -> Option<OutputId> {
