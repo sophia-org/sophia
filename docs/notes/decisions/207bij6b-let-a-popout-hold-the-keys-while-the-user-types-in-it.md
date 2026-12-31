@@ -116,9 +116,10 @@ profile's bindings as it does with no lease. Only a key that this path has
 finished with and not claimed goes to the lease. The launcher's own order
 does not change.
 
-- A key that could still begin a longer chord or a hold is withheld until
-  that is settled. If it becomes a shortcut, the lease never sees it. If
-  not, it is delivered then, in its place.
+- A key that the shortcut path claims never reaches the lease, also when no
+  shortcut follows: the first key of a sequence that is abandoned, or a hold
+  released early. It reaches no one today without a lease either. The path
+  does not replay keys.
 - A key that was already held when the lease began belongs to whoever
   received its press. Its repeats and its release do not reach the lease.
 - A key pressed during the lease and still held when the lease ends is
@@ -126,9 +127,10 @@ does not change.
   release.
 - The application's own held key stops repeating when the lease begins, and
   its release still reaches the application.
-- Escape belongs to a chord or a hold that is already under way, and ends
-  it. Otherwise bare Escape closes the popout, ahead of a profile binding on
-  bare Escape, so that a popout can always be closed from the keyboard. The
+- Escape belongs to a pending sequence and ends it. Otherwise bare Escape
+  closes the popout, ahead of a profile binding on bare Escape, so that a
+  popout can always be closed from the keyboard. A hold that is still being
+  decided is cancelled by it, as by any other key. The
   protected chords still come first. The component receives a dismissal and
   no key.
 
@@ -172,17 +174,23 @@ The WM contract does not change.
 | The launcher or another Session opening | The popout is withdrawn and the lease ends. |
 | The session locks | The lease ends before the cover. Queued text is discarded and nothing is kept for the unlock. A key held across the lock does not repeat and does not arrive afterwards. |
 | The switcher, the reference sheet or a WM capture that takes keys opens | The lease ends. The popout stays. |
-| Window focus changes, by a shortcut, a new window or the WM | The lease ends. The popout stays. |
+| Window focus changes because of a shortcut or a new window | The lease ends. The popout stays. |
+| Window focus changes because the pointer moved, under a WM whose focus follows the pointer | The lease stays. |
 | A presented picture has no key-taking target | The lease ends. The popout stays. |
 | The grant is revoked | The lease ends. The popout stays. |
 | The component misses the deadline for an input record, or a real key arrives with 32 unacknowledged | The lease ends and Session withdraws the popout. |
 
 Activating a target that does not take keys leaves the lease in place.
 
-**No key falls through.** When a lease ends for any cause, keys go to no one
-until every key is released. When it ends because the component fell behind,
-the popout is withdrawn as well, so that the user sees that typing has
-stopped before the next key reaches an application.
+**No key falls through.** When a lease ends, Engine finishes each key that
+was pressed during it: the application receives neither its repeats nor its
+release. Shortcuts, the switcher, the reference sheet and a WM capture work
+at once, with the modifiers that are down.
+
+When the lease ends because the component fell behind, two more things
+happen. No key other than a modifier reaches an application until every
+such key is released, and the popout is withdrawn, so that the user sees
+that typing has stopped.
 
 ### 6. Secrets
 
@@ -242,7 +250,12 @@ that a bound key cannot be typed into a popout.
 **D. Passwords.** Recommended: no special mode now. The grant discloses what
 is typed into the popout to its component.
 
-**E. The launcher.** This record leaves the launcher as it is. Its swallowed
+**E. Focus that follows the pointer.** Recommended: a focus change caused by
+pointer motion does not end the lease, so a popout opened by a key keeps the
+keys while the pointer rests on a window. The other course ends the lease on
+any focus change, and the next keys go to the window under the pointer.
+
+**F. The launcher.** This record leaves the launcher as it is. Its swallowed
 repeat and its lease under a lock are separate questions.
 
 ## Consequences
@@ -259,10 +272,16 @@ Tests required before this is complete:
 - a bound shortcut pressed during a lease fires and is not delivered;
 - Escape closes the popout and delivers no key;
 - a missed acknowledgement, and a real key at 32 unacknowledged, end the
-  lease and withdraw the popout, and the next key reaches no application
-  until every key is released;
+  lease and withdraw the popout, and no other key reaches an application
+  until every non-modifier key is released;
 - a key held before the lease, and one held across its end;
-- a key that begins a longer chord, in both outcomes;
+- a key that begins a sequence, completed and abandoned, neither of which
+  reaches the lease;
+- a hold being decided when Escape is pressed, and a bound Escape with no
+  chord credit free;
+- a lease ended by the switcher's chord with its modifier still down;
+- overlapping key presses at the end of a lease lose no shortcut;
+- focus that follows the pointer, moved across a window during a lease;
 - bare Escape with a profile binding on Escape;
 - a held key at the pending limit skips repeats and sends none later;
 - a key-requested opening whose popout is late, one already open, and a
