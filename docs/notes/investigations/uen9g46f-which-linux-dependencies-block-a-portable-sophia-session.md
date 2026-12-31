@@ -1596,6 +1596,103 @@ Factotum. Keep Bubblewrap as the default and preserve the stock
 PureDarwin refusal. Coordinate the inherited descriptor with the pixel
 source owner before integration. Never combine the two handoffs.
 
+## Linux application descendants
+
+On 2026-12-30 the [lifetime trial](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-linux-application-lifetime)
+at `3571a7185` passed all eight cases on Crunch, x86-64 Linux
+`6.18.71_1`, as UID 1000. The Mini built the test with Rust 1.96.1.
+The executable had SHA-256
+`10248610fc98dbff29444da0bb1e1981c20b3d6684d17c337f8d2a10e0f9d6cf`
+on both machines. No display or login was involved.
+
+The owner cloned a monitor with a pidfd and a new PID namespace. The
+monitor became PID 1. It installed a private procfs, dropped its
+capabilities and forked the fixed workload. The child stopped at a
+gate before exec. From the host the owner found the monitor's only
+child, opened its pidfd and checked that it was still the only child.
+Every workload saw itself as PID 2. That number would be ambiguous
+outside its namespace.
+
+The workload forked a helper. The helper started a new session,
+forked again and exited. The survivor ignored TERM and was adopted
+by PID 1. Host observations confirmed two different session IDs.
+The monitor could reap that helper while the workload was still
+alive. When the workload exited first, leaving the monitor ended
+the namespace and took the detached helper with it.
+
+| Operation | Observation |
+| --- | --- |
+| Close the gate without release | The fork child exited 125 before exec. No workload greeting arrived. |
+| Cancel the held launch | The monitor died on signal 9. The owner observed the child exit through its pidfd. |
+| Exit the workload with 0, 17 or 137 | The monitor returned the exact wait status over a private socket and exited successfully. |
+| Request logout | The cooperative workload exited 0. The other stayed alive through a 25 ms observation, then died on signal 9. Its wait status differed from exit 137. |
+| Cancel one of two launches | Both of its descendants disappeared. The other workload remained responsive and returned 24. |
+| End the creating thread or drop the owner | The monitor and both descendants disappeared in each case. |
+
+The monitor closed its copy of the workload rendezvous before waiting.
+The report socket was close-on-exec. The owner waited for the monitor
+before accepting the reported status. It checked exit readiness and
+`ESRCH` on the held process descriptors. A lost monitor cannot stand
+in for a successful application exit.
+
+### What an application launcher still needs
+
+The test starts only its own executable. Its private user, mount, IPC,
+network and PID namespaces do not furnish an application filesystem.
+It does not authorize a program, confer a portal grant, authenticate a
+peer or prove resource limits. No production path selects this monitor.
+
+- [Session selection](../../../crates/sophia-session/src/namespace_launch/selection.rs)
+  owns the recipe and distinguishes shared X, confined X, observer and
+  native clients. A confined application needs its admitted group and
+  cookie. The monitor identity can account for a launch but cannot
+  authenticate the application's 9P connection.
+- [The caller-owned X command](../../../crates/sophia-runtime/src/supervisor/confined_x_application.rs)
+  validates the grant and returns an unspawned command. Its caller owns
+  reaping. A replacement needs an owner for the entire tree even when
+  the parent starts helpers in another session.
+- Before either can change, prove the selected executable and loader,
+  group socket and cookie, font files, private writable paths, portal
+  and network policy with the actual program and its helpers. Check
+  cross-group refusal, resource accounting and revocation separately.
+  Preserve the existing host launch as an explicit choice.
+
+### A direct X client and a helper
+
+On 2026-12-31 two sequential headless runs on x13 (x86-64 Void,
+Linux 6.18.71_1) each passed one root test, eight lifetime controls and
+four X tests at `095af262d`. The Mini cross-compiled the Linux tests with
+Rust 1.96.1. SHA-256 on both machines matched for
+`application_root` (`1401d3bde279bd7969c369e9fd9d8f3f7576f46b197a0e03ee2d2a818e355bfc`)
+and `application_tree` (`1b89db669b05069eb6ee77aa83f35de48a1b0b8b9843a93ac703946d559ad9f5`).
+
+Before dropping capabilities, PID 1 installed the root from `40b4fd7d3`.
+The monitor kept the files pinned through installation. The parent
+rechecked each name and pinned descriptor before releasing PID 2.
+The first two runs failed to reach the X socket. The loader searched
+`/usr/lib64`, while the root contained the selected libraries at `/lib`.
+The fixed `LD_LIBRARY_PATH=/lib` used for single processes resolved this.
+
+Two groups used display 235 with different private sockets and synthetic
+cookies. A direct `xprop -root` connected with the leader PID. In the
+other group, the peer was a child of `dash`. Both clients sent the
+expected X11 setup request to their own listener. Neither contacted the
+unselected listener. The helper path also checked for a writable private
+scratch file, read-only data and cookie, and absence of selected host and
+sibling paths.
+
+Cancelling the second group ended its leader and helper. The first
+remained connected and exited 1 when its listener refused X setup.
+In another run the leader mapped its helper's refusal to exit 29, which
+the monitor reported unchanged. Replacing the socket, cookie or data
+file before mounting or while held prevented launch. Making the held
+cookie world-readable also prevented launch.
+
+Only the test selects these fixed commands. It deliberately refuses X
+setup after reading the request. It does not exercise a live display,
+Session admission, an application syscall policy, process limits,
+fonts, portal or network grants. The default launcher is unchanged.
+
 ## Linux service providers on inherited streams
 
 2026-12-30. The [provider comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-linux-service-providers)
@@ -1668,6 +1765,231 @@ output and changed the default device. The reader saw both the receipts
 and the new values. The runs used no physical audio device. They did
 not start a desktop, test a packaged closure or establish that the
 system can do without Bubblewrap.
+
+## Linux launch requests for the protected panel and menu
+
+2026-12-30. The [Linux migration](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#retire-bubblewrap-on-linux)
+needs a shell profile of its own. The private [request adapter](../../../crates/sophia-session/src/live_session/metadata_shell/component_launch/linux.rs)
+uses the selected plan and a reserved attempt. It runs only in Linux
+x86-64 tests with `native-pixel-pull`. The installed launcher is unchanged.
+
+| Resource | Lom panel | Bemenu launcher | Refusal |
+| --- | --- | --- | --- |
+| Identity | Shell principal and audience 4, role name `bar` | Shell principal and audience 6, role name `launcher` | Wrong role, slot, ID, epoch, unavailable presentation or retained attempt |
+| 9P | Its own `t533.9p` | Its own `t533.9p` | Ordinary `shell.sock`, neighboring endpoint, replaced or nonprivate socket |
+| Services | One distinct `service-reader.sock` only for selected services | None in this profile | Missing or extra reader, action outside the read grant |
+| Configuration | One regular file, top bar, positive thickness | None | Missing panel file, directory, changed symlink, launcher reservation or configuration |
+| Content | CPU, discrete input, one source, four destinations with popouts | CPU, discrete input, one source, two destinations | Direct GPU, unavailable content or denied input |
+
+Session records the filesystem device and inode immediately after the
+listener binds. A test substituted another mode-0600 socket of the same
+UID before the first request. The old path and mode checks accepted it.
+The new check refused the substitution on either endpoint and left the
+neighbor available. The reader belongs to the authenticated slot. Its
+9P export still decides which facts and actions the client receives.
+
+The [tests](../../../crates/sophia-session/tests/support/linux_shell_request.rs)
+also exercise a fresh reservation after revocation. Run the Session
+library tests filtered by `linux_shell_request` with
+`SOPHIA_T533_REQUIRE_PASSRIGHTS=1` to require the real byte-only listener.
+Without kernel support the fixture checks refusal before reservation.
+The comparison ends before taking the authentication channel.
+
+On Crunch with Linux 6.18.71_1, all nine request tests and six existing
+selection and retry tests passed on `b79f1dd68` with the kernel option
+required. The Mini cross-built with Rust 1.96.1. One build used
+`native-session,native-pixel-pull`. The other enabled
+`native-session,native-pixel-popout,experimental-linux-broker,experimental-linux-services`.
+The existing Bubblewrap source inventory check passed separately on
+the second build with the corresponding Session sources mounted at
+their build path.
+
+### Packaged input inventory
+
+On Crunch, static inspection of release `niltempus-9151749b60886c305c21`
+used Lom `b8e22f185` and Bemenu `a2bc2ed97`. Following the ELF interpreter
+and recursive `DT_NEEDED` entries through the recorded library paths
+gave 13 distinct loader and library names across 9 store outputs for
+Lom, and 40 across 27 outputs for Bemenu. The direct dependency counts
+were 5 and 12. These counts exclude the programs themselves, runtime
+loads and font data. They describe this build only.
+
+Both executables import thread creation and join. Lom uses a CPU worker.
+Bemenu names private DejaVu Sans and Sans Mono directories. Its library
+dependencies include X11 libraries. That gives no reason to expose an X
+socket, display credentials, font search across the host or the whole
+store. A packaged comparison still needs pinned files at the correct
+loader paths and worker threads without permission to fork descendants.
+
+Both SDKs check the connected Unix streams, peer credentials, peer pidfds,
+access mode and file seals. The Rust producer also reads
+`/proc/self/fdinfo/N` and reopens `/proc/self/fd/N` read-write. The
+current direct profiles cannot run these clients unchanged. Qualify a
+narrow way to access the inherited source without exposing host procfs.
+
+### Hold the selected files through preparation
+
+2026-12-30. The private [Runtime check](../../../crates/sophia-runtime/src/supervisor/linux_shell.rs)
+in `87faf5b10` holds an `O_PATH` descriptor from the first capture of
+each listener. A request borrows the descriptors from its reserved
+attempt and pins the panel configuration. Runtime checks that each
+name still denotes the same device and inode with the expected type,
+owner and permissions. The open descriptors prevent inode reuse after
+unlink. They do not freeze the contents of a regular file.
+
+The x13 ran the [reservation tests](../../../crates/sophia-session/tests/support/linux_shell_request.rs)
+in a private temporary directory. All eleven passed in each of two
+builds. The Mini cross-built both with Rust 1.96.1. One used
+`native-session,native-pixel-pull`, the other
+`native-session,native-pixel-popout,experimental-linux-lock,experimental-linux-services`.
+Run the Session library tests filtered by `linux_shell_request` with
+`SOPHIA_T533_REQUIRE_PASSRIGHTS=1` and `--test-threads=1`. This requires
+a real byte-only listener.
+
+Each replacement after preparation kept the same owner and mode.
+Changing the shell listener, service reader or configuration rejected
+the panel request and left the menu request valid. Granting group
+write access also failed the check, even on the original inode.
+The comparison ended before channel handoff or process creation.
+No installed desktop, display or input device took part.
+
+After the regular-file check landed in `64ba1ef63`, the x13 passed
+all twelve tests in each profile on `7e8a7125f`. Selection rejected
+a directory before reservation and preserved the system's `NotFound`
+error for a missing file. Changing the operator's original symlink
+did not redirect the selected path. A directory or a new symlink at
+that resolved path failed both a new request and the final check of
+the existing request.
+
+### Direct pull launch in a disposable guest
+
+2026-12-31. The [direct shell check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-direct-linux-shell-launch)
+at `b94d7c63a` used the SDKs from `d7aec6cc7`. The Mini cross-built
+the Linux test binaries with Rust 1.96.1. QEMU emulated two x86-64 CPUs
+with the Void 6.18.71_1 kernel. The guest had no network, shared host
+directory, desktop installation or Bubblewrap executable. Its initramfs
+SHA-256 was `2a9e7e1f5367499f4d91b6fbf9b4fee8d2509ef3c4de97ef6271c9dc81576725`.
+The helper was statically linked with musl. The cross build used
+the Linux close_range syscall for the missing libc declaration.
+
+Session ran as UID 1000. The generic C client mapped the inherited
+source, checked the role and relay peers, authenticated through the
+Factotum fixture and negotiated revision 19. The supervisor held the
+same PID that connected. Only that PID appeared in the assigned leaf.
+Logout delivered TERM and the producer returned zero. A new launch in
+a fresh leaf was revoked for a fault and ended on SIGKILL. The two
+leaves, intake group and parent drained. The intake peak was one task.
+
+A separate boot passed 13 Session selection tests, three Runtime refusal
+tests and the kernel adapter test. The adapter connected to the selected
+sockets, checked peer pidfds, reopened its own sized and sealed source,
+read the selected config and started a worker thread. A launcher had
+no config or reader. Fork, Internet sockets and writes to the config
+failed. Replacing the role listener, reader or config before mount
+failed the spawn. The x13 also passed the adapter test before the
+application root extraction. Neither run used a physical seat.
+
+The host profile still expects the ordinary glibc loader and three
+libraries. The packaged panel and menu need their own selected images
+and fonts, an authenticated reader, actual frame delivery, restart,
+lock, unlock and a clean second login. The guest establishes none of
+those. This remains opt-in and the installed release is unchanged.
+
+### Packaged shell launch and menu images
+
+2026-12-31. The [packaged tests](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-packaged-linux-shell)
+at `63ac07311` used the same stock kernel in isolated QEMU guests on
+the Mini. The executable and library hashes for release
+`9151749b60886c305c21` matched the [inventory](#packaged-input-inventory).
+The guest contained the two programs, 41 distinct runtime objects for
+53 dependency names across both programs, and four DejaVu font files.
+Each child saw its own list. The launcher had no X socket. The guest
+used no Bubblewrap, host shares, network interface or disk. The Mini
+cross-built the Session test with Rust 1.96.1 and optimized `sha2` in the
+test profile. No production timeout changed.
+
+Three fresh boots ran the packaged panel and menu side by side. The
+panel used `examples/minimal/live-shell.kdl` from Lom `b8e22f185`.
+Both processes authenticated through the test Factotum and negotiated
+revision 19. The PID of each direct child matched the admitted peer and
+the sole process in its own leaf. The test served both wires while the
+second client connected and for another 250 ms. Both exited zero on
+logout and their leaves and intake drained. Earlier, a trial that stopped
+serving the first connection during startup lost the panel on shutdown.
+The pair did not receive a display or a services grant.
+
+In three separate boots, the supplied display exercised the launcher.
+Two openings in the first process and one in its replacement produced
+nine equal pairs of image digests. The first 16 hex digits changed from
+`fbe430aaba8aab47` to `0027a3574ccc1ccb` on input. Each retained image
+survived retirement. Neither logout nor forced retirement left an orphan.
+This covers admission and CPU rendering on a simulated display. The
+launcher ran alone for these draws. No KMS or physical scanout was tested.
+
+A negotiation alone missed a blank menu. The first rendering probe saw
+four colors and no text. Tracing the disposable guest showed that the
+font loader's `access` calls returned `EPERM`. Allowing that check in the
+private root for a producer with explicit fonts restored the glyphs and
+cleared the font diagnostics. The scanner could create and remove a
+directory on a private, nonexecutable tmpfs limited to 1 MiB and 128
+inodes. It could not create files. The panel used a local stream pair
+for cancellation. The kernel check rejected datagram pairs and verified
+that the deferred launch retained its file handles after the caller
+dropped its copies.
+
+A control boot passed 13 Session checks, three Runtime launch refusals,
+the kernel adapter check and three list checks. The loader accepted the
+intact menu and rejected wrong executable and font hashes and a writable
+list. A separate boot ran the application root check and all 12 private
+application tree tests with `dash` and `xprop` against synthetic endpoints.
+Neither a live application launch nor an installed desktop was involved.
+
+| Initramfs | SHA-256 |
+| --- | --- |
+| Pair | `778fb31398506c0092d088f74ddc93cc2b92be2b76c7c722d2d7e897d1abaa05` |
+| Menu | `b643aa669a3ba4b6b62b0876857132f7f717b5d499c99c086922161c4bd6dfbb` |
+| Controls | `e7d8bfe9ae5723a43b48308568fc368322fa1e864bbd118e8441355d759f0ec1` |
+| Application trials | `c75428ed6cbeb0a5c8be28de479d34250d3c7c41c6cc0094db8c7a480416b57a` |
+
+The preceding combined branch `f31a6fd2d` passed the full Linux check
+on Bean. It produced 1,020 passing test summaries including two focused
+runs. One child printed the known `service_peer.rs` reader revocation
+panic while its parent passed. Two GPU proofs remained unavailable.
+That check used Bubblewrap for the outer build environment and covered
+neither the subsequent package changes nor the ignored guest runs.
+
+### A live panel reader beside menu input
+
+2026-12-31. The [paired menu check](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-packaged-linux-shell)
+at `a58fb3ce3` used the preceding package and the live shell example
+with a seconds clock. The owner bound both slots before the first
+launch. The first trial tried adding a slot to a running owner. Session
+refused that late selection. The production rule is unchanged.
+
+Three boots authenticated both roles and gave only the panel a second
+connection as a system reader. The reader count was one while the panel
+was active and zero after logout. On a supplied 1920-wide output, each
+run accepted two different 1920 by 24 panel images. A second series of
+three boots used a 1280 by 720 output for both roles. The panel drew
+before opening the menu and again after the fixture typed `x`. Each run
+accepted three panel images and reproduced both menu hashes above.
+The edited menu image stayed intact after menu logout. Closing the menu
+left the reader alive. Both groups and the intake drained at the end.
+The archive hashes were
+`79555c285c1a4d5e2f77ef87baf6e09379e4410d22c55f44321f2844d5c58034`
+for the first series and
+`ea46a7f19771a7fe580595433013957b8490049d28f5026a05da4085b0ca4369`
+for the second. This exercised reader admission and demand. No host
+provider supplied a sample and no frame reached physical scanout.
+
+A separate signal check exposed a race. The package can exit on
+revocation before the signal arrives. The original generic SDK peer
+also sometimes exited before SIGKILL. Session could revoke the connection
+while the client still dispatched the last negotiation reply. The test
+peer now installs its TERM handler only after reaching ready state. The
+owner checks that handler on the unreaped PID while serving the wire.
+Six fresh boots then reported exit zero on logout and SIGKILL on the
+fault path. No production deadline or signal changed.
 
 ## Native Linux metadata broker
 
@@ -1778,3 +2100,67 @@ Its intermittent timeout under load remains open.
 This was a headless test with a supplied lock object. No display, PAM
 conversation or installed login was exercised. Packaged Kleis, GPU
 grants, physical lock coverage and unlocking still need separate checks.
+
+## Packaged Linux roles
+
+2026-12-31. The Mini ran the [role checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-packaged-linux-roles)
+in diskless x86-64 QEMU guests on stock Void kernel `6.18.71_1`. The
+initramfs contained no Bubblewrap, and the guest had no network card
+or host shares. The tests ran as UID 1000. The image used a private
+profile, the action `focus-column-next` and an executable that exits 1
+for the `/usr/bin/false` controls.
+
+At `35959bf65` the ABI probe passed all three checks. The four roles
+retained their own sockets or streams and could read the listed libc.
+They could read neither a sibling in that library directory nor a file
+in the guest's `/etc`. The WM refused a bad loader hash, an extra font
+and an extra library before taking ownership of any child. In another
+boot 13 shell request checks and three shell package checks passed.
+The two ignored drawing tests were outside that run.
+
+The Session test executable included `native-session`, `native-pixel-popout`,
+`experimental-linux-shell` and `experimental-linux-services`. The Mini
+cross-built it with Rust 1.96.1 and optimized `sha2` in the test profile.
+The broker and the two pinned SDK test clients used separate lists
+for the store loader and libc. Only the broker also needed libgcc.
+The private Hagia from release `niltempus-1d8cf31a1169207de2b7` matched
+SHA-256 `a5d90d96b2e288df29151b65e7d2aaec26bcfa2bf17b3914aa08c7dfdb84ebb0`
+on x13 and the Mini. It used the existing fixed `/lib64` profile. The
+store-loader WM check used the small ABI probe.
+
+In four boots the broker admitted and retired metadata, kept its PID
+through WM replacement and exited cleanly. The new WM restored the
+scrolled frame and focus. The C output client exercised validation,
+rejection, restoration and rollback on disconnect. The CPU lock check
+passed three times. On the first boot the client died after presenting,
+while waiting for revocation.
+
+Two diagnostic runs localized that failure. In five of twelve trials
+the final assertion at `lock_authentication_peer.c:306` fired. In another
+twelve trials two terminal calls returned `SOPHIA_9P_IO` with `EPIPE`.
+A pending journal write could race the peer closing the stream. The
+[test correction](../../../crates/sophia-session/tests/support/lock_authentication_peer.c)
+at `a677ef379` accepts a broken pipe or connection reset only during the
+final wait after source release and only with `POLLHUP` on the role
+socket. A socket pair check rejected a live peer, a bad descriptor,
+a protocol error and other I/O errors. No SDK, Session or timeout
+changed.
+
+All twelve replacement runs then passed. Each required a new launch
+and the old image's 64 bytes to remain intact. Three more fresh boots
+each passed all four Session tests and drained the guest groups. The
+Session executable was identical before and after the test change.
+The final initramfs SHA-256 was
+`9e93c754ffc7c999777a240eb3931cff0bde09ac7d6cbc0bb3ecdbdfdd537e24`.
+
+A separate optimized Zig cross-build of Hagia `8f648b5` under Nim
+2.4.4 crashed in the profile parser. A small program calling
+`parseAuthorityCandidate` without Sophia or its launcher also received
+SIGSEGV in `parseKdl`. The unoptimized parser read the same input eight
+times. The cause remains open. Do not substitute that cross-build for
+the checked release.
+
+The full Bean gate covered `4656f5531`, before these changes. The guest
+checks used a supplied scene and lock object. They leave the installed
+WM reload, Kleis, physical outputs, PAM and the older report-file
+timeout under load unproved.

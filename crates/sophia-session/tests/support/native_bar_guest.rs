@@ -14,11 +14,39 @@ const OUTPUT: ContentOutputId = ContentOutputId {
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 24;
 
-fn drive(
+pub(super) fn drive(
     transport: &mut ShellTransportConnection<'_>,
     now: u64,
     published: &mut bool,
     digests: &mut Vec<[u8; 32]>,
+) -> bool {
+    draw(transport, now, published, digests, WIDTH, 1080)
+}
+
+#[cfg(feature = "experimental-linux-shell")]
+impl ShellComponentProcesses {
+    pub(crate) fn draw_guest_panel(
+        &mut self,
+        key: ComponentConnectionKey,
+        size: (u32, u32),
+        published: &mut bool,
+        digests: &mut Vec<[u8; 32]>,
+    ) {
+        let now = self.connections().content_clock_msec();
+        self.with_connection(key, |wire| {
+            draw(wire, now, published, digests, size.0, size.1)
+        })
+        .unwrap();
+    }
+}
+
+fn draw(
+    transport: &mut ShellTransportConnection<'_>,
+    now: u64,
+    published: &mut bool,
+    digests: &mut Vec<[u8; 32]>,
+    width: u32,
+    output_height: u32,
 ) -> bool {
     if !std::mem::replace(published, true) {
         transport
@@ -27,8 +55,8 @@ fn drive(
                 1,
                 vec![ContentOutputFactsEntry {
                     output: OUTPUT,
-                    local_width: WIDTH,
-                    local_height: 1080,
+                    local_width: width,
+                    local_height: output_height,
                     scale_numerator: 1,
                     scale_denominator: 1,
                     scale_generation: 1,
@@ -61,13 +89,13 @@ fn drive(
                     logical: ContentLogicalRect {
                         x: 0,
                         y: 0,
-                        width: WIDTH,
+                        width,
                         height: HEIGHT,
                     },
                     pixel: ContentPixelRect {
                         x: 0,
                         y: 0,
-                        width: WIDTH,
+                        width,
                         height: HEIGHT,
                     },
                     parent: ContentAllocationId::default(),
@@ -77,7 +105,7 @@ fn drive(
                 &[],
             )
             .unwrap();
-        println!("native-bar allocation=1920x24");
+        println!("native-bar allocation={width}x24");
     }
     let snapshots = transport.content_allocation_snapshots();
     transport
@@ -106,7 +134,7 @@ fn drive(
         .unwrap()
         .cpu_bytes()
         .unwrap();
-    assert_eq!(image.len(), WIDTH as usize * HEIGHT as usize * 4);
+    assert_eq!(image.len(), width as usize * HEIGHT as usize * 4);
     assert!(
         image.as_chunks::<4>().0.iter().any(|p| p != &image[..4]),
         "uniform layout"
