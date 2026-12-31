@@ -7,6 +7,8 @@ use crate::live_session::{PreparedSessionProfile, SessionApplicationSpec};
 mod deferral;
 #[path = "picker_scan.rs"]
 mod scan;
+#[path = "picker_keyboard.rs"]
+mod keyboard;
 
 const CHILD: &str = "SOPHIA_TEST_PICKER_RECORDS";
 

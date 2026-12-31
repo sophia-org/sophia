@@ -163,7 +163,7 @@ fn saturate(h: &mut Harness, key: ComponentConnectionKey, binding: NativeLaunche
         .unwrap();
 }
 
-fn keyboard() -> LauncherKeyboard {
+pub(super) fn keyboard() -> LauncherKeyboard {
     LauncherKeyboard::new(
         "evdev",
         "pc105",
@@ -175,7 +175,7 @@ fn keyboard() -> LauncherKeyboard {
     .unwrap()
 }
 
-fn capture(h: &mut Harness, capture: &mut LauncherCapture, keyboard: &mut LauncherKeyboard) {
+pub(super) fn capture(h: &mut Harness, capture: &mut LauncherCapture, keyboard: &mut LauncherKeyboard) {
     component_service::synchronize_native_capture(&mut h.owner, capture, keyboard).unwrap();
 }
 
@@ -195,7 +195,7 @@ pub(super) fn retire(h: &mut Harness) -> ContentEpochAccounting {
         .1
 }
 
-fn input(kind: InputEventKind) -> InputEventPacket {
+pub(super) fn input(kind: InputEventKind) -> InputEventPacket {
     InputEventPacket {
         serial: 1,
         seat: SeatId::from_raw(1),
