@@ -366,6 +366,9 @@ pub(super) fn service_components(
         .as_mut()
         .and_then(LiveWmSession::shell_indicator_publication);
     let active_output = wm.as_ref().and_then(LiveWmSession::active_output);
+    let primary_output = wm
+        .as_ref()
+        .and_then(LiveWmSession::published_primary_output);
     let launcher_open = crate::combined_witness_check!(
         exit,
         "error:role_loop",
@@ -513,6 +516,11 @@ pub(super) fn service_components(
             let is_bar = role == sophia_config::ShellComponentRole::Bar;
             bar.close_popouts_while(launcher_open);
             let content = (|| -> Result<(), Box<dyn std::error::Error>> {
+                if draining {
+                    bar.pause_placement();
+                } else {
+                    bar.place(runtime, outputs, primary_output, Instant::now())?;
+                }
                 if is_bar {
                     bar.service_indicators(transport, publication.as_deref(), active_output, lock)?;
                 }

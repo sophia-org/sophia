@@ -9,8 +9,27 @@ use sophia_engine::{
 };
 use sophia_protocol::{ContentGrant, OutputId, Rect};
 use sophia_runtime::{ShellTransportConnection, ShellTransportError};
+use std::time::{Duration, Instant};
 
 type ServiceResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// How long a bar may wait for the desktop to name its primary output. The
+/// handshake before it has the same limit, and running out is an ordinary
+/// failure of the attempt, with the slot's spaced retry.
+const PLACEMENT_WAIT: Duration = Duration::from_secs(5);
+
+/// Which outputs a panel hears of. Its facts, allocations, indicators, work
+/// area and input all follow from this one answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Placement {
+    Every,
+    /// A pull bar draws on one output. It is told of none until that is known.
+    Waiting {
+        since: Option<Instant>,
+    },
+    /// Chosen once for this launch. It never moves, even if the primary does.
+    On(OutputId),
+}
 
 /// State for one admitted panel attempt. Call through the Session component
 /// owner's exact connection borrow. Reconnect constructs a fresh service; it
@@ -21,6 +40,7 @@ pub struct PanelComponentService {
     grant: ContentGrant,
     pub(super) content: LiveContentSession,
     pub(super) indicators: LiveIndicatorState,
+    pub(super) placement: Placement,
     #[cfg(feature = "experimental-target-pointer")]
     pointer: super::content::actions::pointer::PointerState,
     next_transaction: u64,
@@ -47,6 +67,11 @@ impl PanelComponentService {
             grant,
             content: LiveContentSession::new(true, discrete_input, Some(panel_limit)),
             indicators: LiveIndicatorState::default(),
+            placement: if transport.is_pull_bar() {
+                Placement::Waiting { since: None }
+            } else {
+                Placement::Every
+            },
             #[cfg(feature = "experimental-target-pointer")]
             pointer: Default::default(),
             next_transaction: 1,
@@ -77,6 +102,57 @@ impl PanelComponentService {
 
     pub const fn grant(&self) -> ContentGrant {
         self.grant
+    }
+
+    /// Choose this launch's output, or check that it still exists. The choice
+    /// is the committed primary. Without one, only a sole output is certain:
+    /// row order and focus never decide. Losing the output ends this launch,
+    /// and the next one chooses again.
+    pub(in crate::live_session) fn place(
+        &mut self,
+        runtime: &mut LiveProductionVisualRuntime,
+        outputs: &[HeadlessOutput],
+        primary: Option<OutputId>,
+        now: Instant,
+    ) -> ServiceResult<()> {
+        let since = match self.placement {
+            Placement::Every => return Ok(()),
+            Placement::On(output) if outputs.iter().any(|row| row.id == output) => return Ok(()),
+            Placement::On(_) => return Err("bar targets a removed output".into()),
+            Placement::Waiting { since } => since.unwrap_or(now),
+        };
+        let chosen = match (primary, outputs) {
+            (Some(primary), _) => outputs.iter().find(|row| row.id == primary),
+            (None, [only]) => Some(only),
+            (None, _) => None,
+        };
+        let Some(chosen) = chosen.map(|row| row.id) else {
+            if now.saturating_duration_since(since) >= PLACEMENT_WAIT {
+                return Err("bar output is not published".into());
+            }
+            self.placement = Placement::Waiting { since: Some(since) };
+            return Ok(());
+        };
+        // The primary can have moved since the last launch. Nothing else would
+        // ever replace the old picture, or free the space it reserved.
+        runtime.drop_shell_bars_beside(chosen);
+        self.content.keep_work_area_on(chosen);
+        self.placement = Placement::On(chosen);
+        Ok(())
+    }
+
+    /// Frames are settling and nothing is chosen, so the wait does not count.
+    pub(in crate::live_session) fn pause_placement(&mut self) {
+        if let Placement::Waiting { since } = &mut self.placement {
+            *since = None;
+        }
+    }
+
+    pub(super) fn placement_deadline(&self) -> Option<Instant> {
+        match self.placement {
+            Placement::Waiting { since } => Some(since? + PLACEMENT_WAIT),
+            _ => None,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -115,6 +191,14 @@ impl PanelComponentService {
         root: Rect,
     ) -> ServiceResult<()> {
         self.validate(transport)?;
+        let outputs = match self.placement {
+            Placement::Every => outputs,
+            Placement::Waiting { .. } => return Ok(()),
+            Placement::On(output) => {
+                let row = outputs.iter().position(|row| row.id == output);
+                std::slice::from_ref(&outputs[row.ok_or("bar targets a removed output")?])
+            }
+        };
         let next = &mut self.next_transaction;
         self.content.service_on(
             transport,
@@ -145,11 +229,17 @@ impl PanelComponentService {
         lock: &crate::session_lock::SessionLockState,
     ) -> ServiceResult<()> {
         self.validate(transport)?;
+        let only = match self.placement {
+            Placement::Every => None,
+            Placement::Waiting { .. } => return Ok(()),
+            Placement::On(output) => Some(output),
+        };
         let next = &mut self.next_transaction;
         self.indicators.service_publication(
             transport,
             publication,
             active_output,
+            only,
             self.content.input_requested(),
             lock,
             &mut || take_shell_transaction(next),

@@ -1,6 +1,6 @@
 use super::LiveMetadataShell;
 use crate::session_lock::SessionLockState;
-use crate::shell_indicator_projection::{indicator_contents_match, indicator_snapshot};
+use crate::shell_indicator_projection::{indicator_contents_match, indicator_snapshot_on};
 use sophia_protocol::{OutputId, ShellIndicatorSnapshot};
 use sophia_runtime::ShellTransportError;
 
@@ -28,6 +28,7 @@ impl LiveMetadataShell {
             &mut self.transport.connection(),
             publication,
             active_output,
+            None,
             self.content.input_requested(),
             lock,
             &mut || super::take_shell_transaction(next),
@@ -39,11 +40,14 @@ impl LiveIndicatorState {
     /// With ordinary input disabled there is no issued action to revoke at a
     /// lock. The set then carries this connection's own count, and the first
     /// set committed since the latest lock began opens an activation interval.
+    /// `only` limits the set to the one output this shell is served on.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn service_publication(
         &mut self,
         transport: &mut sophia_runtime::ShellTransportConnection<'_>,
         publication: Option<&sophia_engine::PolicyIndicatorPublication>,
         active_output: Option<OutputId>,
+        only: Option<OutputId>,
         input_enabled: bool,
         lock: &SessionLockState,
         transaction: &mut dyn FnMut() -> Result<
@@ -59,6 +63,7 @@ impl LiveIndicatorState {
             return Ok(());
         };
         transport.poll_io()?;
+        let active_output = active_output.filter(|&active| only.is_none_or(|only| only == active));
 
         let direct = !input_enabled && transport.supports_indicator_activation();
         let opening = direct
@@ -69,7 +74,7 @@ impl LiveIndicatorState {
             && last.is_some_and(|last| {
                 last.connection_epoch == transport.connection_epoch()
                     && self.policy_generation == publication.generation
-                    && indicator_contents_match(last, publication)
+                    && indicator_contents_match(last, publication, only)
             });
         // Republishing an unchanged set would wake a shell for nothing on every
         // committed frame.
@@ -78,8 +83,12 @@ impl LiveIndicatorState {
             return Ok(());
         }
 
-        let mut snapshot =
-            indicator_snapshot(publication, active_output, transport.connection_epoch());
+        let mut snapshot = indicator_snapshot_on(
+            publication,
+            active_output,
+            transport.connection_epoch(),
+            only,
+        );
         if direct {
             snapshot.generation = match last {
                 None => 1,

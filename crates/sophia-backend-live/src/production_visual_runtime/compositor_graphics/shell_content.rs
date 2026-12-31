@@ -228,20 +228,9 @@ impl LiveProductionVisualRuntime {
             .retain(|_, (owner, _, _)| *owner != grant);
         // A replacement launcher starts closed. Stop recomposing its predecessor,
         // but keep displayed pixels occluding input until a new frame lands.
-        let before = self.shell_content.len();
-        self.shell_content.retain(|(_, layer), owned| {
-            *layer != LiveShellContentLayer::Launcher || owned.frame.grant != grant
+        self.stop_recomposing(|(_, layer), owner| {
+            *layer == LiveShellContentLayer::Launcher && owner == grant
         });
-        if self.shell_content.len() != before {
-            self.retained_projection_pending = true;
-            for projection in &mut self.input_projections {
-                for binding in &mut projection.content {
-                    if binding.grant == grant {
-                        binding.authority_current = false;
-                    }
-                }
-            }
-        }
         for owned in self.shell_content.values_mut() {
             if owned.frame.grant == grant {
                 owned.unpresented = None;
@@ -258,6 +247,38 @@ impl LiveProductionVisualRuntime {
             !claims.is_empty()
         });
         removed
+    }
+
+    /// A one-output bar starts on `output`. Its revoked predecessor may have
+    /// shown elsewhere, where no successor would ever replace the picture.
+    pub fn drop_shell_bars_beside(&mut self, output: OutputId) {
+        self.stop_recomposing(|(shown, layer), _| {
+            *layer == LiveShellContentLayer::Shell && *shown != output
+        });
+    }
+
+    /// The next composition leaves this content out. Pixels already on screen
+    /// keep occluding input until then, but no longer act on it.
+    fn stop_recomposing(
+        &mut self,
+        gone: impl Fn(&ShellContentKey, sophia_protocol::ContentGrant) -> bool,
+    ) {
+        let mut stopped = Vec::new();
+        self.shell_content.retain(|key, owned| {
+            let gone = gone(key, owned.frame.grant);
+            if gone {
+                stopped.push((key.0, owned.frame.grant));
+            }
+            !gone
+        });
+        self.retained_projection_pending |= !stopped.is_empty();
+        for projection in &mut self.input_projections {
+            for binding in &mut projection.content {
+                if stopped.contains(&(projection.output, binding.grant)) {
+                    binding.authority_current = false;
+                }
+            }
+        }
     }
 
     /// Drops content whose output disappeared or changed pixel size after a

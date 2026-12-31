@@ -33,7 +33,7 @@ fn main() {
     let snapshot = indicator_snapshot(&publication, Some(output), 5);
     let before = ALLOCATOR.stats();
     for _ in 0..1000 {
-        assert!(indicator_contents_match(&snapshot, &publication));
+        assert!(indicator_contents_match(&snapshot, &publication, None));
     }
     let after = ALLOCATOR.stats();
     assert_eq!(after.allocations, before.allocations);
@@ -78,14 +78,14 @@ fn main() {
             _ => s.indicators[0].label.push('x'),
         }
         assert!(
-            !indicator_contents_match(&s, &publication),
+            !indicator_contents_match(&s, &publication, None),
             "field {change}"
         );
     }
     let mut removed = publication.clone();
     removed.indicators.clear();
-    assert!(!indicator_contents_match(&snapshot, &removed));
+    assert!(!indicator_contents_match(&snapshot, &removed, None));
     removed = publication.clone();
     removed.output_statuses.clear();
-    assert!(!indicator_contents_match(&snapshot, &removed));
+    assert!(!indicator_contents_match(&snapshot, &removed, None));
 }
