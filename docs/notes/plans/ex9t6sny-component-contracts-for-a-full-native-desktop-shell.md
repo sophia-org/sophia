@@ -149,6 +149,9 @@ Escape and the arrows, or key events with modifiers. Global shortcuts stay with
 the WM. A lease must end when the surface is withdrawn, covered by a lock or
 replaced.
 
+A [proposed decision](../decisions/207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md)
+awaits acceptance.
+
 Exit: an accepted decision, then the grant and its contract. Tests cover focus
 taken and returned to the previous target, revocation while a key is held, and
 refusal for a surface that is not presented. A client in each SDK edits a line
