@@ -12,7 +12,8 @@ tags: [adr, shell, outputs, pull]
 niltempus requires a bar on every monitor, with the monitors stacked, side
 by side or offset, of different sizes and at different scales.
 [t543](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
-tracks it. Source and contract references are to `a5cf22564`.
+tracks it. Contract references are to `a5cf22564`, code references to
+`bdd8d8c2c`, and the default Nix package's profile to `a1c33adab`.
 
 The protected pull path shows a bar on exactly one output. The
 [pull profile](../../sophia-shell-pull-v1.md) fixes that number in three
@@ -37,7 +38,7 @@ its slot". No descriptor reaches a running producer afterwards.
 
 Any change to the output facts ends a bar today. The frame key includes
 `facts_generation`, the panel stops on any change of it
-(`crates/sophia-session/src/shell_component_connections/panel.rs:155`), and
+(`crates/sophia-runtime/src/shell_transport/files/panel.rs:155`), and
 targets and credits compare it. A topology change is a rebuild that pauses
 shell presentation and stops every component.
 
@@ -180,10 +181,19 @@ Negotiation is unchanged. The offer must still match the bar profile of the
 Session build exactly: `0x30040781` on the default build and `0x10040781` on
 the named `sophia-pull` build. There is no fallback between them.
 
-Such a client receives exactly the launch shape it has today, decided before
-negotiation: one source, the same descriptors and the same accounts. How
-Session knows before the offer which shape to prepare is for the contract to
-resolve; the component's profile entry is the likely place.
+The trusted Session profile chooses the launch shape for the bar before
+launch. An existing entry keeps one source and the exact mask of the build.
+A new, explicit multi-output selection in that entry reserves the bounded set
+of sources for the admitted attempt, even when one output is attached, and
+requires the new negotiation. Session reads the entry before it plans the
+launch (`shell_component_processes.rs:374-406`, `native_pull_plan`).
+
+Nothing else decides it: not the name of the binary, not configuration the
+component owns, not the number of outputs and not the first offer. A client
+whose offer does not match the selection is refused in either direction,
+with no fallback, and the attempt's reservation is released safely. A change
+of the selection takes effect at a fresh launch. The syntax and the number
+of sources are for the contract.
 
 It is served on one selected output. That output is the one the desktop
 profile names for the bar, when it names one; otherwise the committed
@@ -200,11 +210,27 @@ as it does today, and the next launch selects again.
 
 ### 8. Named openings and key leases
 
-Under the revision 21 drafts, a named opening is bound once, at dispatch, to
-one presented output and its binding. It is not moved when focus moves or
-when that output is lost; it is cancelled instead. With one popout on the
-connection, a press on another output's bar dismisses an open popout and is
-not also taken as an activation there.
+The [revision 21 draft](../../sophia-shell-r21.md) lets the component choose
+where a named opening is placed. This decision proposes, for the
+multi-output extension only, that an opening is bound at dispatch to one
+presented output and its binding. That is a proposal of t543 and not an
+existing rule of revision 21.
+
+The draft's rules for focus stay as they are. A change of focus clears the
+opening's eligibility for a key lease, even before the acknowledgement, and
+ends a lease that is active. The opening itself stays valid: it is not moved
+to another output and nothing captures the keyboard for it.
+
+Loss of the bound output is different. It cancels an opening still pending
+there and invalidates its claim. The opening is never replayed on another
+output.
+
+A popout inherits the key claim only on the same binding as the opening. A
+component may still ask for an ordinary popout on another output, which
+derives no lease from the first. A caller never grants keys.
+
+With one popout on the connection, a press on another output's bar dismisses
+an open popout and is not also taken as an activation there.
 
 ### 9. Limits of this decision
 
@@ -251,8 +277,9 @@ recommendation as worded here.
   when it names one, otherwise the committed primary, pinned until that
   output is lost or the component is launched afresh. Never pointer focus or
   row order. Recommended as stated.
-- **E.** When no source is free for a further output, show no bar there and
-  keep the funded ones, or refuse the component. Recommended: keep the
+- **E.** When no source is free for an additional output, show no bar there
+  and keep the funded ones, or refuse the component. A launch that cannot
+  fund its first bar is refused either way. Recommended: keep the
   funded bars and report the output that was left out.
 
 ## Test matrix
@@ -272,7 +299,7 @@ whose mask it offers.
 | Mixed scale | scale 1 and scale 2 | pixel heights differ, logical thickness matches |
 | Unsupported scale | one output at a scale placement refuses | no bar and no reservation there, with a reason; the other keeps its bar |
 | Mirror group | two heads mirrored, one separate | one bar for the group, one for the other |
-| Sources exhausted | more outputs than reserved sources | funded bars stay, the rest report a reason, no work area is lost elsewhere |
+| Sources exhausted | more outputs than reserved sources | funded bars stay, each additional output reports a reason, no work area is lost elsewhere |
 | Add | one, then a second | the first bar is not interrupted; the second appears |
 | Remove | two, then one, popout open on the lost one | input revoked at once; popout, targets, frame and loan settled once; the other bar continues |
 | Unplug during copy | loan outstanding on the lost output | the loan settles exactly once; no early refund or reuse of the source |
@@ -280,11 +307,17 @@ whose mask it offers.
 | Move | two, repositioned while running | the client's allocations are unchanged; reservation and hit testing follow the new position |
 | Reordered rows | same outputs, new order | nothing changes |
 | Resize or rescale | one output changes mode or scale | only that binding is settled and granted again |
-| Rollback | an output change that is rolled back | bindings are as before; nothing is settled twice |
+| Rollback | an output change that is rolled back | bindings stay if no retirement was committed; a retired generation is never brought back, and recovery that needs one takes a fresh grant; nothing is settled twice |
 | Lock and unlock | two | both covered, both return without input |
 | Memory pressure | two | a cancelled picture on one output is retried without stopping pictures on the other |
 | Press across outputs | popout open on A, press on B's bar | A's popout is dismissed; B takes no activation from that press |
-| Named opening | two, opening dispatched to A | it presents on A; it is cancelled, not moved, if A is lost or focus moves |
+| Named opening, focus moves | two, opening dispatched to A, focus moves to B | the opening stays valid on A and is not moved; its eligibility for a key lease is cleared, and an active lease ends |
+| Named opening, output lost | two, opening pending on A, A removed | the opening is cancelled and its claim invalidated; nothing is replayed on B |
+| Popout on another output | lease held from an opening on A, ordinary popout asked on B | B's popout is granted without a lease |
+| One output, then a second | multi-output selection, one output at launch | the set is reserved at launch; the second output gets a bar without a new launch |
+| No source for the first bar | multi-output selection, account already spent | the attempt is refused and its reservation released; no partial launch |
+| Legacy client, multi-output selection | profile selects the set, client offers a present mask | refused, no fallback |
+| Capable client, existing entry | profile keeps one source, client offers the new negotiation | refused, no fallback |
 | Legacy on its build | two, legacy client, matching build | one row in `Outputs`; one bar on the selected output; no bar or reservation on the other |
 | Legacy on the other build | two, legacy client, other mask | refused as today, with no fallback |
 | Legacy, preferred output absent | two, profile names an absent output | the committed primary is selected |
@@ -296,8 +329,7 @@ unplugged, stays on the release checklist.
 
 ## Open questions for the contract
 
-- How Session decides, before negotiation, whether to prepare the present
-  launch shape or the set of sources (section 7).
+- The profile syntax for the multi-output selection.
 - The number of sources, the bytes for each and the popout's funding within
   the 64 MiB account, and the reason codes for an output left without a bar.
 - The form of the per-binding generation and which records carry it.
