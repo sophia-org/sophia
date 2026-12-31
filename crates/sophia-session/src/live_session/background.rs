@@ -121,11 +121,7 @@ impl Backgrounds {
                 .any(|output| !runtime.background_target_current(&output.target))
         {
             self.reconcile(runtime, selection, &topology.outputs, |output| {
-                let names = native.primary_connector_names(output);
-                choose(
-                    settings,
-                    names.as_ref().map(|(key, name)| (key.as_str(), *name)),
-                )
+                choose(settings, native.primary_connector_key(output))
             });
         }
         self.poll(runtime, || wake.notifier());
@@ -369,7 +365,7 @@ fn failed(output: OutputId, reason: &'static str) {
 /// bare connector, then the default covers all otherwise unmatched outputs.
 fn choose<'a>(
     settings: &'a [DesktopWallpaper],
-    connector: Option<(&str, &str)>,
+    connector: Option<&str>,
 ) -> Option<&'a DesktopWallpaper> {
     let named = |name| {
         settings
@@ -377,7 +373,9 @@ fn choose<'a>(
             .find(|item| item.connector.as_deref() == Some(name))
     };
     connector
-        .and_then(|(key, name)| named(key).or_else(|| named(name)))
+        .and_then(|key| {
+            named(key).or_else(|| key.rsplit_once('/').and_then(|(_, name)| named(name)))
+        })
         .or_else(|| settings.iter().find(|item| item.connector.is_none()))
 }
 

@@ -103,15 +103,12 @@ fn output_settings_prefer_qualified_then_plain_then_default() {
         ..default.clone()
     };
     let settings = [default.clone(), bare.clone(), qualified.clone()];
-    assert_eq!(
-        choose(&settings, Some(("pci-1/DP-2", "DP-2"))),
-        Some(&qualified)
-    );
-    assert_eq!(choose(&settings, Some(("pci-2/DP-2", "DP-2"))), Some(&bare));
-    assert_eq!(
-        choose(&settings, Some(("pci-2/DP-3", "DP-3"))),
-        Some(&default)
-    );
+    // Feed the single stored key, as the native head table does.
+    assert_eq!(choose(&settings, Some("pci-1/DP-2")), Some(&qualified));
+    assert_eq!(choose(&settings, Some("pci-2/DP-2")), Some(&bare));
+    assert_eq!(choose(&settings, Some("DP-2")), Some(&bare));
+    assert_eq!(choose(&settings, Some("pci-2/DP-3")), Some(&default));
+    assert_eq!(choose(&settings, None), Some(&default));
     assert_eq!(choose(&settings[1..], None), None);
 }
 
@@ -453,4 +450,30 @@ fn a_neighbor_returning_its_image_budget_makes_a_previously_refused_image_fit() 
     drain(&mut owner, &mut runtime, &wake);
     assert_eq!(owner.outputs[&B.id].visible().size(), small.size);
     assert_eq!(owner.files.used(), 14_745_600);
+}
+
+#[test]
+fn a_bare_connector_rule_applies_to_a_gpu_qualified_native_head() {
+    let default = DesktopWallpaper {
+        connector: None,
+        color: Rgb8 {
+            red: 1,
+            green: 2,
+            blue: 3,
+        },
+        image: None,
+    };
+    let mut runtime = LiveProductionVisualRuntime::new(&[A], None).unwrap();
+    let mut owner = Backgrounds::new();
+    let folder = Folder::new();
+    let wake = Wake::new().unwrap();
+    let mut bare = folder.setting(A, 92);
+    bare.connector = Some("Virtual-1".into());
+    let settings = [default, bare];
+    owner.reconcile(&mut runtime, BASE, &[A], |_| {
+        choose(&settings, Some("pci-0000:00:02.0/Virtual-1"))
+    });
+    drain(&mut owner, &mut runtime, &wake);
+    assert_eq!(owner.outputs[&A.id].visible().size(), A.size);
+    assert_eq!(owner.outputs[&A.id].visible().bytes()[2], 92);
 }

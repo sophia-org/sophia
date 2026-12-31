@@ -140,14 +140,11 @@ impl LiveProductionNativeScanout {
             self.head_index_for_head(record.head)
         }
 
-        /// The adopted primary of a mirror group. No new DRM probe, so a
-        /// settings refresh cannot accidentally use uncommitted connector facts.
-        pub fn primary_connector_names(&self, output: OutputId) -> Option<(String, &str)> {
-            let index = self.primary_head_index(output)?;
-            let head = self.heads.get(index)?;
-            let record = self.head_table.head(head.head)?;
-            let name = record.connector_name.as_str();
-            Some((self.card(index).connector_key(name), name))
+        /// The adopted primary of a mirror group. The head table already
+        /// includes the GPU prefix when the card has an identity.
+        pub fn primary_connector_key(&self, output: OutputId) -> Option<&str> {
+            let head = self.heads.get(self.primary_head_index(output)?)?;
+            Some(self.head_table.head(head.head)?.connector_name.as_str())
         }
 
         /// The logical output of each connector. Reads nothing from the device.
