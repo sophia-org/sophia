@@ -152,11 +152,11 @@ sent.
 | Order | Condition | Outcome | DETAIL |
 | --- | --- | --- | --- |
 | 1 | The caller has no control grant | `denied` | empty |
-| 2 | GENERATION is not the connection's snapshot, or the component reconnected or its list changed since | `stale` | empty |
+| 2 | GENERATION is not the connection's snapshot, or the component's connection was lost or replaced, or its list changed since | `stale` | empty |
 | 3 | The identity and opening were not a row of the snapshot | `unavailable` | `unknown` |
 | 4 | The session is stopping | `unavailable` | `stopping` |
 | 5 | The session is locked | `unavailable` | `locked` |
-| 6 | The component's grant was revoked | `unavailable` | `revoked` |
+| 6 | The component is still connected and its grant was revoked | `unavailable` | `revoked` |
 | 7 | The bar has nothing presented | `unavailable` | `absent` |
 | 8 | The launcher is open | `unavailable` | `launcher` |
 | 9 | An opening request is pending for the component, or no place or credit can be reserved | `overloaded` | empty |
@@ -172,16 +172,24 @@ It does not bring back a popout that was withdrawn for it. On
 toggle. `rejected`, `committed` and `unchanged` are never produced for this
 owner.
 
-`timed-out` keeps its version 1 meaning, a proven cancellation before
-dispatch. The accepted decision names `timed-out` for a component that does
-not answer. It gets a clarifying line.
+**Between the claim and the send.** Withdrawing another component's popout
+can take time. If a lock is taken or the component's connection is lost in
+that time, the request is not sent. Session never delivers it into a lock,
+never holds it for the unlock and never sends it to a later connection of the
+component. The outcome is `indeterminate`, and it is written only when the
+withdrawal has settled.
+
+`timed-out` keeps its version 1 meaning, a deadline that passed before
+dispatch. The [decision](notes/decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md)
+says the same since its clarification of 2026-12-31.
 
 The command line spells the two tokens as one argument, `ID/NAME`, as a
 profile binding does. The file grammar keeps two tokens.
 
-**Locked.** Component rows stay in the catalog while the session is locked,
-and every invoke of one ends as `unavailable`. Nothing is kept for the
-unlock. Read from the source at `d7aec6cc7`: the control path does not
+**Locked.** Component rows stay in the catalog while the session is locked.
+An invoke that reaches row 5 ends as `unavailable`. One that an earlier row
+catches ends as that row says, `denied`, `stale` or `unavailable`. Nothing is
+kept for the unlock. Read from the source at `d7aec6cc7`: the control path does not
 consult the lock for `policy` or `session` commands today. This draft does
 not change that and does not rely on it.
 

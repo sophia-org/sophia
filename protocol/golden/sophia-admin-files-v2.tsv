@@ -59,3 +59,7 @@ case	deadline-wins-over-order	the deadline passes for a queued command that woul
 case	no-credit-before-claim	another component's popout is open and no queue credit is free	overloaded; the other popout stays
 case	reconnect-without-relaunch	the bar reconnects on the same process and publishes the same names, then an older row is invoked	stale
 case	neutral-files	a connection reads profile and agent, then opens v2/commands	accepted
+case	lock-during-withdrawal	claimed, another popout is being withdrawn, a lock is taken before the request is sent	the request is never sent, also not after unlock; indeterminate once the withdrawal has settled
+case	disconnect-during-withdrawal	claimed, another popout is being withdrawn, the component's connection is lost and a new one attaches	the request is never sent to the new connection; indeterminate once the withdrawal has settled
+case	lost-before-claim	the component's connection is lost before the claim and none replaces it	stale
+case	revoked-but-connected	the component is connected and its grant was revoked	unavailable revoked
