@@ -16,6 +16,8 @@ fn audit(root: &Path, script: &str) -> Result<(), String> {
 
 #[test]
 fn only_a_completed_scan_can_match_the_ledger() {
+    // The acceptance tests count children of every thread, including this audit's shell.
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
     let root = std::env::temp_dir().join(format!("source-layout-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     for dir in ["tools", "docs", "crates/example/src"] {
