@@ -214,7 +214,12 @@ opening and closing, which is the upper bound. The reviewer estimates 17 to 50 m
 60 Hz from that cadence. Credit also lapses after a quarter of a second, so the
 first hover after idle may reopen the stream first. Measure idle and busy
 separately, at the 95th percentile, on a bar alone and on a bar with a popout,
-before this record is accepted.
+before acceptance becomes final.
+
+niltempus set the pass mark on 2026-12-30: a 95th percentile within three
+refresh periods of the display under test passes. That is up to two refreshes
+from the path as read, plus one of margin. There is no automatic fallback
+line. Above three refreshes he tries hover on the real machine and decides.
 
 The two other questions in the first draft are settled above: what is on
 screen at unlock, in point 10, and what a repaint may change during a drag, in
