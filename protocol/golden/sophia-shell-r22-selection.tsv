@@ -19,13 +19,15 @@ case	m25-one-output-then-second	several outputs selected, one output at launch	l
 refuse	m26-no-source-for-first-bar	several outputs selected, account already spent	launch	the attempt is refused whole; nothing is launched and its reservation is released at once
 refuse	m27-legacy-client-multi-selection	several outputs selected	offer 19 to 19, required 0x30040781	attach ends; no welcome at 19; the set stays charged until the process is gone and settled; the next attempt is a fresh launch in the same shape
 refuse	m28-capable-client-existing-entry	existing entry, one source	offer 22 to 22, required 0x430040781	attach ends; no welcome at 22; the one source is released the same way; no second source is reserved
-case	m29-legacy-on-its-build	two outputs, existing entry, client offers the mask of the build	launch	Outputs holds one row; SP1D as today; one bar on the selected output; no bar and no reservation on the other
+case	m29-legacy-on-its-build	two outputs, existing entry, client offers the mask of the build	launch	Outputs holds one row, where today it would hold two; SP1D as today; one bar on the selected output; no bar and no reservation on the other
 refuse	m30-legacy-on-other-build	two outputs, existing entry, client offers the other build mask	launch	attach ends as today
 case	m31-legacy-preferred-output-absent	two outputs, the entry names an output that is absent	launch	the committed primary output is selected and pinned
-case	m32-legacy-selected-output-lost	two outputs, legacy bar on the selected one	the selected output is removed	the bar ends as today; the next launch selects again
-case	m33-legacy-other-output-changes	legacy bar on the selected output	another output is added, then lost	the one row, its facts_generation and the bar are unchanged
+case	m32-legacy-selected-output-lost	two outputs, legacy bar on the selected one	the selected output is removed	the bar ends as today; no Outputs with zero rows is published first; the next launch selects again
+case	m33-legacy-other-output-changes	legacy bar on the selected output	another output is added, resized, then lost	no Outputs is published to the client; its one row, its facts_generation and the bar are unchanged
 case	legacy-named-output	two outputs, the entry names the second	launch	the second output is the one row
 case	legacy-pinned	legacy bar on the primary; the named output appears later	the named output is attached	the selection stays on the primary until a fresh launch
 refuse	shape-from-first-offer	existing entry	the component offers 22, is refused, and offers 22 again after the retry interval	refused again; the shape follows the profile only
 case	selection-changed-while-running	a legacy bar running	the profile gains the several-outputs selection	the running bar continues; the next launch reserves the set
 refuse	source-after-exec	attached at 22	the component asks for another source by any record	no record exists for it; an unknown record ends the connection
+case	select-overlay-budget	launch selects several outputs, profile grants the overlay, three sources, launcher present	required 0x7f0040781	welcome 0x7f0040783; 60882944 bytes of 67108864 charged; 6225920 left
+refuse	fourth-bar-never-fits	the same reservation	a fourth source of three extents, 12595200 bytes	not reserved; max_bar_sources stays 3

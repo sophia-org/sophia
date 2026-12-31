@@ -104,12 +104,24 @@ Before the component runs, the trusted launcher reserves for it:
 - one further pair of destinations for the connection's one popout;
 - one helper and the bounded outstanding work, as today.
 
-That is `3 * max_bar_sources + 2` extents of 4 MiB: 11 extents, 44 MiB, with
-three sources. A bar with a popout takes five today and the launcher three.
-With the launcher's 12 MiB a full reservation is 56 MiB of the shared
-64 MiB account, before the per-extent overhead that the account also
-charges. Four sources would be 68 MiB and do not fit, which is why the
-bound is 3. The source count is charged against the component's existing
+The account charges every extent its capacity rounded up to 4096 bytes,
+plus 4096 (`crates/sophia-runtime/src/private_transfer.rs:635-638`). That
+is 4,198,400 bytes for an extent of 4 MiB and 1,052,672 for one of 1 MiB.
+
+| Reservation | Extents | Bytes |
+| --- | --- | --- |
+| A bar with a popout, as today | 5 | 20,992,000 |
+| The launcher, as today | 3 | 12,595,200 |
+| Three sources, their six destinations and the popout's pair | 11 | 46,182,400 |
+| The same with the launcher | 14 | 58,777,600 |
+| The same with the overlay's two destinations of 1 MiB | 16 | 60,882,944 |
+
+The account holds 67,108,864 bytes. With every reservation above made,
+6,225,920 are left: room for one more extent of 4 MiB and never for a
+fourth bar, which would take three. That is why the bound is 3. Of the four
+optional bits only `CONTENT_OVERLAY` reserves anything, so the last row is
+the cost under every selection that includes it and the row above it under
+every other. The source count is charged against the component's existing
 allowance of 16 sources.
 
 The whole set is charged to the launch from before exec until the release
@@ -126,16 +138,24 @@ source has today: exact extent, and the grow, shrink and seal seals.
 **The popout.** One popout may be open on the connection. Its picture is
 painted into the source of its parent bar, as the paired profile does
 today, so a popout needs no source of its own. Its pair of destinations is
-bound to the binding of its parent for as long as the popout lives and is
-bound again only after every copy into it has settled. With
-`CONTENT_OVERLAY`, the one overlay of the connection is treated the same
-way and is funded as revision 20 says.
+bound to the binding of its parent for as long as the popout lives. The
+pair is bound again only after every copy into it has settled, every reader
+of it has finished and each of its pictures has had its `ResourceReleased`.
+
+**The overlay.** With `CONTENT_OVERLAY` the connection has one overlay, as
+revision 20 says, and it may be shown together with the popout. Its parent
+is one bar. Its picture is painted into the source of the binding it is
+presented on, that of its parent. Its two destinations of
+`max_overlay_bytes` are reserved before launch, only when the profile
+grants the overlay, and are bound and bound again by the rule for the
+popout's pair. The popout and the overlay may have different parents and so
+be on different bindings.
 
 **One loan for each source.** A source carries at most one outstanding
 loan. Loans on different sources are independent: a waiting, cancelled or
-refused loan on one does not delay an offer on another. A bar and a popout
-on the same output share that output's source and so alternate, as they do
-today. Offer numbers stay one increasing series for the connection, and
+refused loan on one does not delay an offer on another. A bar, a popout
+and an overlay on the same binding share its source and so take turns, as
+they do today. Offer numbers stay one increasing series for the connection, and
 resource identities stay bound to one target for good.
 
 What stays shared is the connection. One journal, one helper and one peer
@@ -186,10 +206,18 @@ within the connection and is never used twice. It replaces
 The field keeps its offset and width in the first four, so their layouts
 do not change. `Outputs.facts_generation` remains the generation of the
 list. At revision 22 a new value of it invalidates nothing by itself: a
-record is stale only against its binding.
+record is stale only against its binding. A row of `Outputs` holds an
+identity, a size and a scale and no position, and Session publishes the
+list only when a row differs
+(`crates/sophia-session/src/live_session/metadata_shell/content.rs:753-755,907-937`),
+so a move alone does not give it a new value.
 
-An allocation belongs to one binding for its whole life, and allocation
-identities are not reused on a connection. A record that names an
+An allocation belongs to one binding for its whole life. Allocation
+identities are not reused on a connection: Session issues them from one
+counter that only rises
+(`crates/sophia-session/src/live_session/metadata_shell/content.rs:877-882`),
+and the runtime accepts a new one only above the last
+(`crates/sophia-runtime/src/shell_content/allocations.rs:625-630`). A record that names an
 allocation therefore names its output and its binding. That is how
 `Action`, the pointer records of revision 20 and the key lease records of
 revision 21 are scoped, with their layouts unchanged.
@@ -197,9 +225,17 @@ revision 21 are scoped, with their layouts unchanged.
 ### The bindings object
 
 Session publishes `OutputBindings` (*proposed* object) after every
-`Outputs` and whenever a binding changes. It has one row for each row of
-`Outputs`, and one for each binding that is still Retiring after its output
-left `Outputs`, in any order: at most 19 rows.
+`Outputs` and whenever a binding changes. No two rows have the same
+`output_id`, and no source number appears in two rows. There is one row for
+each row of `Outputs`, and one for each binding that is still Retiring
+after its output left `Outputs`, in any order: at most 19 rows.
+
+An output that returns while its earlier binding is still Retiring keeps
+that one row. The row stays Retiring, with the output generation, binding
+generation and source of the binding that is being retired, until the
+retirement is complete. Only then does it show the generation that
+`Outputs` now gives the output, and become Bound or None. The output waits
+for that even when another source is free.
 
 | State | Meaning | `binding_generation`, `source` |
 | --- | --- | --- |
@@ -214,7 +250,7 @@ For state 3 the row gives the reason (*proposed* codes):
 | 1 | The output's scale is one that placement refuses |
 | 2 | Every source is bound |
 | 3 | The profile leaves this output out |
-| 4 | A source will be free once its earlier use has settled |
+| 4 | A source will be free once the binding of a lost output has settled |
 
 An output in state 3 has no bar and reserves no space. Its row is the
 readable reason; the component need not make a request to learn it. An
@@ -230,16 +266,26 @@ At revision 22 `AllocationRequest` is 144 bytes and `AllocationResult` is
 176. The added field of each is `binding_generation`.
 
 A request for a bar names an output in state 1 and its binding generation.
-A request for a popout names its parent bar as today and that bar's binding
-generation. Session answers:
+A request for a popout or an overlay names its parent bar as today and that
+bar's binding generation. Session judges the binding in this order and
+stops at the first line that applies. The same order is used wherever this
+contract judges a record against a binding.
 
-| Request | Result |
-| --- | --- |
-| the output is Bound and the generation matches | judged by the ordinary rules |
-| the output is in state 3, whatever generation is named | status 2, reason 2 (Budget) |
-| the output is Retiring, or Bound with another generation | status 2, reason 1 (Stale) |
-| the output is not in `Outputs` | status 2, reason 7 (OutputLost) |
-| `binding_generation` is 0 | malformed |
+| Order | The request names | Result |
+| --- | --- | --- |
+| 1 | generation 0, or one that Session has not issued on this connection | malformed |
+| 2 | a generation that is not Bound now: Retiring or retired | status 2, reason 1 (Stale) |
+| 3 | a Bound generation, with an output that is not in `Outputs` | status 2, reason 7 (OutputLost) |
+| 4 | a Bound generation, with an output whose row is None | status 2, reason 2 (Budget) |
+| 5 | a Bound generation, with an output or output generation other than that binding's | status 2, reason 1 (Stale) |
+| 6 | a Bound generation and its own output | judged by the ordinary rules |
+
+Line 2 comes before the state of the output. An old generation is Stale
+whether its output is absent, is None, is still Retiring, or has returned
+and is waiting or Bound again, with the same output generation or another.
+From the moment input is revoked on a binding
+([below](#changes-to-the-outputs)), its generation is no longer Bound for
+this table.
 
 A granted result repeats the binding generation. A rejected one carries the
 value the request named.
@@ -253,27 +299,48 @@ not round for itself.
 
 At revision 22 the discovery read on `pixel-pull-v1` returns `SP2D`
 (*proposed* record) in place of `SP1D`: a count and one row of 64 bytes for
-each live target, the bar of each bound output and the popout if one is
+each live target. The targets are the bar of each bound output, the popout
+if one is granted and, with `CONTENT_OVERLAY`, the overlay if one is
 granted. Rows are in no order. A row holds the six values of an `SP1D`
-entry and then the binding generation, the source number and the role.
-With three sources the record is at most 296 bytes. A connection with no
-bar granted reads a record with count 0.
+entry and then the binding generation, the source number and the role: 1
+bar, 2 popout or 4 overlay. Role 3 never appears. A popout or overlay row
+has the binding and source of its parent. The count is at most 5, so the
+record is at most 360 bytes: three bars, one popout and one overlay.
+Without `CONTENT_OVERLAY` a row of role 4 is malformed and the count is at
+most 4. A connection with no bar granted reads a record with count 0.
 
 The component reads it on the existing fid after each grant and after each
 change of `OutputBindings`. It matches every row to a grant it holds and
 never infers a grant from a read. An offer names its target as today; its
 `topology` is that target's binding generation, and it must be painted in
 the source that the target's row names. An offer on any other source is
-refused.
+refused. An offer whose `topology` is not a Bound generation is refused
+with `ESTALE`, as a stale offer is today.
 
 ### Streams and credit
 
 Each bound output has its own frame stream, opened with a `StreamKey` that
 names the bar's allocation and binding generation. A commit on it carries
-the scene of that output alone: the bar, then the popout when the popout's
-parent is that bar. Credits, pacing permits and outcomes belong to the
-stream and so to the binding. A refused or cancelled commit on one stream
-changes nothing on another.
+the scene of that binding alone, at most three surfaces in revision 20's
+order: the bar, then the popout when the popout's parent is that bar, then
+the overlay when the overlay's parent is that bar. With the popout on one
+binding and the overlay on another, each stream carries two surfaces. A
+commit still changes at most one picture and retires at most one
+predecessor. A surface of another binding makes the commit malformed.
+
+Credits, pacing permits and outcomes belong to the stream and so to the
+binding. A refused or cancelled commit on one stream changes nothing on
+another.
+
+**Pointer acknowledgement.** `PointerAck` names no allocation and no
+binding. Its sequences stay as revision 20 defines them: one series for
+each kind on the connection, counted across every output, with one highest
+sent and one highest acknowledged. An ack covers every record of its kind
+up to its sequence, whichever bars they were sent for. An ack that arrives
+after one binding has retired is judged by the same two numbers. It is
+valid when it is at or below the highest sent, and it advances the
+acknowledged number even when every record it covers was for the retired
+binding. An ack above the highest sent is fatal, as before.
 
 ## Changes to the outputs
 
@@ -290,37 +357,80 @@ normalises before it publishes anything.
 
 **Reordered.** A new order of the same rows changes nothing.
 
-**Lost, resized or rescaled.** For that binding alone, in this order:
+**Lost, resized or rescaled.** A resize or a rescale changes the output's
+row and not its `output_generation`
+(`crates/sophia-session/src/live_session/metadata_shell/content.rs:780-790,935`).
+What changes is the row and the binding. For that binding alone, in this
+order:
 
-1. Session revokes input at once. No `Action` or pointer record is issued
-   for the binding after this point, and a hover or press held there ends
-   as revision 20 says for a lost output. A key lease on a popout there
-   ends with reason 1.
-2. Session publishes the row as Retiring.
-3. Session settles everything pending on the binding exactly once: each
-   allocation with `AllocationResult` status 4 and reason 7 (OutputLost),
-   each open candidate and commit with its outcome, the stream with
-   `FrameStreamClosed`, each loan with its `ResourceStatus` and `SP1R`, an
-   unacknowledged `Action` with its cancel.
-4. Session retires the binding. The row of an output that is gone is
-   removed. The row of one that is still present becomes Bound with a new
-   generation when it is eligible, as after a resize, and None otherwise.
+1. Session revokes input and new work at once. No fresh input begins on
+   the binding: no activation, hover, press, step or key lease. From this
+   point Session refuses every `AllocationRequest`, `FrameStreamOpen`,
+   `FrameCommit` and `SP1O` that names the binding, as the table below
+   says. An Opening pending on the binding, or acknowledged as consumed
+   there with no popout yet requested, loses its association now, so an
+   ack that arrives later creates none.
+2. Session still sends what it owes for input already begun, each once: the
+   end of a hover, the cancel of a held press or drag, the cancel of an
+   unacknowledged `Action`, and `KeyLeaseEnd` with reason 1 for a lease on
+   a popout there. Hover and press on a lost output end with revision 20's
+   reason 7. On a resized or rescaled one they end with reason 6, and at
+   revision 22 reason 6 for a change to an output applies to the bars of
+   that binding only. A press held on another output's bar continues.
+3. Session publishes the row as Retiring. This is the point at which the
+   retirement is committed.
+4. Session settles everything pending on the binding exactly once,
+   children before their parent: the overlay, then the popout, then the
+   bar. The runtime refuses to end a bar that has a live child
+   (`crates/sophia-runtime/src/shell_content/allocations.rs:416`). For
+   each allocation Session sends `AllocationResult` with status 4. The
+   reason is 7 (OutputLost) only when the output has left `Outputs`. It is
+   8 (AllocationLost) when the output is still there with another size or
+   scale, as it is today. Each open candidate and commit gets its outcome,
+   and the stream its `FrameStreamClosed`.
+5. Session settles each loan on the binding as the pull profile settles
+   one for a dismissed popout. A waiting offer is cancelled before `SP1Q`.
+   A copy already requested keeps its own deadline, and a copy confirmed
+   complete is discarded. Either way Session sends `ResourceStatus` 4 with
+   reason 11 and then `SP1R` with reason 11, once. A copy whose completion
+   is uncertain is never released: it ends the connection, as it does
+   today, and nothing of the launch is used again until the process and
+   the helper are gone. A deadline, a timeout, a disconnect and a
+   presentation never stand for a release.
+6. Session retires each accepted picture of the binding itself, without
+   waiting for the component, and sends `ResourceReleased` once for each
+   after the last reader of its destination has finished. The display read
+   and the retirement of a resource stay separate, as the pull profile
+   says. The component cannot retire these pictures in a commit, since
+   commits on the binding are refused. It need send nothing. A retire
+   record that it sends for such a picture is accepted and has no effect.
+7. Session retires the binding when steps 4 to 6 are complete for the bar,
+   for the popout's pair and for the overlay's pair if either was bound
+   there. The row of an output that is gone is removed. An output that is
+   still present keeps its source: its row becomes Bound with a new
+   generation when it is eligible, and None otherwise. A resize therefore
+   frees no source, and an output waiting with reason 2 stays waiting.
 
 The source and its destinations are not refunded, lent or bound again
-before step 4 is complete. A copy in flight when the output is unplugged
-runs to its own end or its own deadline and is settled once; the unplug
-does not settle it early. A timeout, a disconnect and a presentation never
-stand for a release.
+before step 7.
 
-Anything that still names the retired generation is refused as stale:
+Anything that still names the binding after step 1 is refused as stale:
 
 | Record | Refusal |
 | --- | --- |
-| `AllocationRequest` | status 2, reason 1 |
+| `AllocationRequest` | status 2, reason 1, by line 2 of [the order](#allocation) |
 | `FrameStreamOpen`, `FrameCommit` | `FrameRefused`, reason 1 |
-| `SP1O` | refused as a stale offer is today |
-| `ActionAck`, `PointerAck`, `KeyLeaseAck` | no effect |
-| a credit or pacing permit | not honoured |
+| `SP1O` | `ESTALE` (`crates/sophia-runtime/src/private_transfer/wire.rs:150`) |
+| a record with a credit or pacing permit of that binding | refused with reason 1 for that record alone |
+| `ActionAck`, `KeyLeaseAck` | no effect |
+| `PointerAck` | judged by its sequence, as [above](#streams-and-credit) |
+
+Today a candidate whose pacing permit is not current revokes the whole
+component. At revision 22 that rule does not reach a permit of a binding
+that is Retiring or retired (*proposed*): the record is refused and the
+component keeps its authority, so a race on one output cannot end the bar
+on another. A permit that is not current on a Bound binding keeps today's
+rule.
 
 The same holds after the same `output_id` returns, with or without the same
 `output_generation`: the returning output gets a fresh binding generation,
@@ -329,17 +439,20 @@ and no earlier record can match it.
 The other bindings continue through all of this. Their credit stays valid
 and their loans are not cancelled.
 
-**Rolled back.** When a change to the outputs is rolled back before any
-binding was retired, every binding stays as it was and nothing is settled.
-When a retirement was committed, the retired generation does not return: an
-output that is present again gets a fresh binding, and the component asks
-again. Nothing is settled twice.
+**Rolled back.** The retirement of a binding is committed when its row is
+published as Retiring. When a change to the outputs is rolled back before
+that, the binding stays as it was, its input is restored and nothing is
+settled. After it, the retired generation never returns: the retirement
+runs to its end, an output that is present again gets a fresh binding
+generation, and the component asks again. Nothing is settled twice.
 
 **Paused.** A rebuild may pause scanout on every output. Bindings, pictures
 and streams are kept across the pause and are not started again.
 
 **Locked.** A lock covers every bar and revokes input on each. Bindings
-stay. After the unlock each bar returns with no input replayed.
+stay. An overlay ends with reason 8 and a revoked permission ends one with
+reason 12, as revision 20 says; neither is an output loss and neither uses
+reason 7. After the unlock each bar returns with no input replayed.
 
 ## A client on the one-output shape
 
@@ -354,12 +467,21 @@ when it names one and that output is present (*proposed* syntax:
 Pointer focus and the order of rows never decide. The selection is pinned
 until that output is lost or the component is launched afresh.
 
-Session projects that one output everywhere. The client's `Outputs` holds
-that one row and no other, and allocation, discovery and input use the same
-projection. The other outputs have no bar and reserve no space. An output
-that is added or lost elsewhere does not change the client's row or its
-bar. When the selected output is lost, the bar ends as it does today, and
-the next launch selects again.
+Session projects that one output everywhere. The projection is new
+behaviour: today such a client is shown every row and exits when it finds
+two. Its `Outputs` holds that one row and no other, and allocation,
+discovery and input use the same projection. The other outputs have no bar
+and reserve no space.
+
+An output that is added, changed or lost elsewhere does not change the
+client's row, and Session publishes no new `Outputs` to it. Its
+`facts_generation` therefore keeps its value. That matters, because a bar
+on this shape stops on any new value
+(`crates/sophia-runtime/src/shell_transport/files/panel.rs:155`).
+
+When the selected output is lost, the bar ends as it does today and the
+next launch selects again. Session does not first publish an `Outputs` with
+no rows (*proposed*).
 
 ## Named openings and keys
 
@@ -368,19 +490,23 @@ its records.
 
 **An Opening is bound when it is sent.** With several bars presented,
 Session chooses one presented bar and sends the `Action` of kind 5 with
-that bar's output, allocation and presentation. Session chooses the bar on
-the output that holds the focused window, and the selected or primary
-output when no window is focused (*proposed*). The Opening belongs to that
-binding from then on. It is never moved to another output and never sent
-twice.
+that bar's output, allocation and presentation. The order is *proposed*:
+the presented bar on the output that holds the focused window; if there is
+no focused window or no bar is presented there, the presented bar on the
+committed primary output; otherwise the Opening is not sent, as revision 21
+says for a bar that is not presented. The Opening belongs to that binding
+from then on. It is never moved to another output and never sent twice.
 
 **Focus.** A change of the focused window, also to another output, clears
 the note that the Opening may lead to a key lease, and ends a lease that is
 held, as revision 21 says. The Opening itself stays valid on its binding.
 
-**Loss.** When the binding is retired while the Opening is pending, Session
-cancels it with `Action` of kind 3 and drops its association. Nothing is
-replayed on another output.
+**Loss.** When input is revoked on the binding while the Opening is
+pending, Session cancels it with `Action` of kind 3 and drops its
+association. An Opening that was acknowledged as consumed, with no popout
+request yet, loses its association at the same moment, and an ack that
+arrives while the binding is Retiring creates none. Nothing is replayed on
+another output.
 
 **The claim.** A popout request inherits the key claim only when its parent
 bar is on the binding the Opening was bound to. A request with that
@@ -388,9 +514,17 @@ bar is on the binding the Opening was bound to. A request with that
 judged by the ordinary rules, gets no lease, and uses up the claim.
 
 **One popout.** One popout may be open on the connection, whatever the
-number of outputs. A request for a second, on any output, is judged as a
-replacement is today: the open one is closed and settled first, a lease on
-it ends with reason 1, and only then is the new one granted.
+number of outputs. This rule is *proposed* and is the present refusal at a
+wider scope: today the limit is counted for each output. While a popout is
+live, a request to acquire another, on any output, is refused with status
+2 and reason 2 (Budget). Nothing waits and nothing queues. The component
+closes the open popout with its own release and asks again once that
+release is settled. Session closes nothing on the strength of the second
+request, so a slow owner delays only itself. `opening_claim_ms` keeps
+running throughout and is not extended. The release is another popout
+request, so by revision 21 it drops the association: a bar that closes one
+popout to answer with another opens it normally, and the user clicks to
+type.
 
 **A press on another bar.** While a popout is open, a press on a bar of
 another output is a press outside the popout. It dismisses the popout and
@@ -418,13 +552,18 @@ replaces each one.
 | Limits fields | `max_bar_sources` (u16, offset 312), `bar_source_bytes` (u32, offset 316); Limits is 328 bytes |
 | Request field | `AllocationRequest.binding_generation` (u64, offset 136); 144 bytes |
 | Result field | `AllocationResult.binding_generation` (u64, offset 168); 176 bytes |
-| Pull record | `SP2D`, 40 bytes and 64 for each row, at most 4 rows |
+| Pull record | `SP2D`, 40 bytes and 64 for each row, roles 1, 2 and 4, at most 5 rows (360 bytes) |
 | Row states | 1 Bound, 2 Retiring, 3 None |
 | Row reasons | 1 scale, 2 no source, 3 left out by the profile, 4 source settling |
-| Numbers | 3 sources at most, 4194304 bytes each, one shared pair of popout destinations |
+| Numbers | 3 sources at most, 4194304 bytes each, one shared pair of popout destinations; 60,882,944 bytes of the account with the launcher and the overlay |
+| Order | the six-line order that judges a record against a binding |
+| Exception | a pacing permit of a Retiring or retired binding is refused without revoking the component |
+| Projection | one `Outputs` row for a client on the one-output shape, and no zero-row `Outputs` at its end |
+| Popout rule | a second popout on the connection is refused with Budget until the first is released and settled |
 | Launch | `SOPHIA_PIXEL_SOURCE_FDS`, the list of inherited sources in order |
 | Profile | `outputs "each"`, `sources N`, `skip-output "NAME"`, `output "NAME"` in the bar's entry |
-| Rule | an Opening goes to the bar on the output of the focused window |
+| Rule | an Opening goes to the presented bar on the output of the focused window, else to the one on the committed primary output, else it is not sent |
 
 Existing reason codes are used with their present meanings: 1 Stale, 2
-Budget and 7 OutputLost.
+Budget, 7 OutputLost, 8 AllocationLost, 11 for a cancelled loan and 12
+Revoked.
