@@ -18,6 +18,7 @@ Candidates and deferred tasks require explicit promotion before implementation.
 - [Evaluate Procage for protected Sophia launches](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md)
 - [Lom and Sophia portable GPU shell critical path](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md)
 - [Modular native shell components and independent launcher](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md) — existing component owners and t104–t108 contract, recovery and physical acceptance exits.
+- [Component contracts for a full native desktop shell](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md) — t534–t541: the pull path in both SDKs, pointer and text input for components, more surfaces, transients, shared theme, summoning and notices.
 - [Critical Path](../plans/queue-01-critical-path.md)
 - [Parallel Production Readiness](../plans/queue-11-parallel-production-readiness.md)
 - [Candidate Queue](../plans/queue-12-candidate-queue.md)

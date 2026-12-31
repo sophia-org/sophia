@@ -121,6 +121,16 @@ map, not a list of every note or another roadmap.
 
 [Explicit scoped component grants](../concepts/k2d9l42p-native-shell-components-compose-through-explicit-scoped-grants.md) describes integrated and modular shells; the linked candidate plan starts with a bar and independent launcher. This is not current multi-client support.
 
+[Separate shell processes stay consistent by sharing modules and Session facts](../concepts/uy81of9i-separate-shell-processes-stay-consistent-by-sharing-modules-and-session-facts.md)
+explains why a shell split across components still needs one owner of live
+state, and why the services role is that owner with its grants intact. It
+sketches a downstream toolkit backend and proposes no Sophia change.
+
+[What native shell components lack for a toolkit-drawn desktop shell](../investigations/itav5tja-what-native-shell-components-lack-for-a-toolkit-drawn-desktop-shell.md)
+lists nine gaps between the component contracts and a full shell, with what
+was checked and what was only read. Three are deliberate limits that need a
+decision. Tasks t534 to t541 own the work.
+
 [Which custody polls protect an obligation that channel liveness cannot](../investigations/px8oi1bw-which-custody-polls-protect-an-obligation-that-channel-liveness-cannot.md)
 maps the owner's 27 per-frame launch-custody polls to the Session action each
 guards and to the wake routes that already exist; it separates a readiness
