@@ -1185,6 +1185,62 @@ Workspace numbering, layout keys and migration rules belong to the window
 manager. The niltempus documentation describes its selected WM policy. Sophia
 validates the resulting protocol proposals without selecting that policy.
 
+### Static wallpaper
+
+In the `session` block of `desktop.kdl`, set a default colour and
+override it for individual connectors. The following example gives the
+main monitor an image, the second monitor a solid colour, and every
+other output the default.
+
+```kdl
+session {
+    wallpaper "*" color="#182230"
+    wallpaper "DP-2" color="#142030" image="/home/ada/Pictures/coast-2560x1440.ppm"
+    wallpaper "pci-0000:16:00.0/HDMI-A-2" color="#30241A"
+}
+```
+
+Each entry requires a `#RRGGBB` colour. The profile can name up to 16
+connectors and one `*`. Repeated selectors or properties are errors.
+Session tries the GPU-qualified name, the bare connector name, then
+`*`. A bare name may match connectors on several GPUs. A mirror group
+uses its primary head and shares one image. An unmatched output keeps
+the usual desktop background.
+
+For an image, use an absolute path without `..` to a readable regular
+file. The file itself cannot be a symbolic link. Parent directories
+may be links. Supply one binary PPM (P6) image at the output's exact
+pixel dimensions, before desktop scaling. Use a maximum sample value
+of 255, a header of at most 4096 bytes and three bytes per pixel in
+RGB order. There can be no bytes after the last pixel. Session does
+not resize the image. Profile validation checks the settings. The
+running desktop checks the file.
+
+The normal native session draws the colour first and loads one image
+at a time in the background. Use a local file. A stalled filesystem
+read can delay all later loads until it returns. Input and presentation
+continue. An unavailable image leaves the colour in place and Session
+logs `sophia_wallpaper` with the output and reason.
+
+Replace a file at the same path and request `session:reload-profile`
+to reread it. Session does not watch the file. A refused or deferred
+profile leaves the current selection alone. Removing a rule restores
+the next matching rule or clears the wallpaper. A reread of the same
+setting keeps the previous picture on failure if both copies fit.
+
+Session budgets 44 MiB for decoded wallpaper pixels across all outputs
+and their retiring frames. It sets aside 4096 bytes for solid colours.
+Each image needs four bytes per pixel. A 2560 × 1440 image and a
+1920 × 1080 image fit with both replacements. A 3840 × 2160 image
+fits alone. On reload its colour shows until the old frame releases
+the pixels. If that read fails the colour remains. A 3840 × 2160
+image and a 2560 × 1440 image cannot both fit, and a single
+5120 × 2880 image exceeds the limit. An output that cannot fit keeps
+its colour and can retry when the profile or output layout changes.
+
+Wallpaper sits below windows, takes no input and reserves no space.
+The lock cover hides it. Configuring it requires no extra shell grant.
+
 ### Independent shell components
 
 An Engine-rendered descriptor client is selected explicitly:

@@ -123,6 +123,13 @@ independent of the bar and window manager. A still image needs no periodic
 updates. Slideshows, animation and procedural backgrounds can follow
 after 0.1.
 
+**Implementation, 2026-12-31.** Session reads a [static image](../../configuration.md#static-wallpaper)
+from the committed desktop profile. The loader has no role endpoint
+or grant. The bar and WM cannot submit a wallpaper. The
+[reload and output tests](../investigations/8tjtezjh-how-session-keeps-a-static-wallpaper-through-reload-and-output-replacement.md)
+cover the independent pixel account and replacement. Keep the two-head
+desktop run and physical scanout check in the exit below.
+
 **Source review at `ac174e802`.**
 
 | Original part | State | Evidence |
@@ -132,13 +139,13 @@ after 0.1.
 | Other drawing primitives | No measured need. [t050](#t050) already requires a workload and a fresh ID. | None requested by a current client. |
 | Desktop background | Missing. Every shell layer is drawn after the application windows. | `LiveShellContentLayer` has Shell, Dock, Edge and Launcher. `output_composition.rs` appends them above applications. |
 
-**Real gap.** No component can draw below applications.
+**Gap at that revision.** No component could draw below applications.
 [t109](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t109)
 is complete, but its edge provider reserves work area, draws above the
 dock and may take input. A background must do none of these.
 
-No current client supplies a background. Hagia lists wallpaper as a wanted
-session operation, which would trigger a change and not draw one.
+Hagia proposed a session operation to request a change. Session now
+selects and loads the image independently of the WM.
 
 Two costs need an answer before a role is designed:
 

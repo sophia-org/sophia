@@ -148,6 +148,29 @@ propose layout using opaque surface and workspace facts. A compositor close
 button remains an Engine/session action routed to the owning protocol authority,
 not a WM command.
 
+### Static backgrounds
+
+Session selects a [wallpaper](configuration.md#static-wallpaper) from
+the committed profile and output mapping. The backend holds an immutable,
+opaque image for each selected logical output. Mirrors share its storage.
+A new pixel version identifies a new image. The charge follows that
+storage through the last renderer reference, even after output removal.
+
+Engine places one background node before applications and shell content.
+The node covers the output and has no input, work area, client grant or
+presentation receipt. A locked output omits it. A changed background
+uses ordinary damage and repaint scheduling. An unchanged background
+requests no periodic frames.
+
+When planning a head, omit the background behind an opaque fullscreen
+window only when the selected source proves full coverage and opacity.
+The backend requires exactly one matching DMA-BUF with the expected
+surface, buffer, size and XRGB8888 format. ARGB at full layer opacity,
+a retained renderer image and an ambiguous source cannot supply that
+proof. Omitting the background leaves the other direct scanout checks
+in force. When the window shrinks, ordinary damage exposes the image
+again.
+
 ## Visual Policy And Effect Extensibility
 
 Except for the existing `WmChromePolicy` slice, this section describes target

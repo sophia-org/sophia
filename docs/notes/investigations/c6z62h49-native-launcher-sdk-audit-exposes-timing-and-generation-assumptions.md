@@ -343,8 +343,9 @@ On 2026-12-31 Niltempus advanced from `dbe11cacc` to signed
 `931b0d4cb97f7d3a14e5844357ae9a7a7340ddf2`. Release
 `niltempus-b629c4c2a77c0b78cbf5` pins Sophia `164a19669`, Konche
 `985dd2fe1`, Quickshell `397b0c089`, the focus client `3c7a5ab4e` and
-the public C and Rust SDKs `eb74b371e` and `141d86edf`. The desktop
-executable has SHA-256
+the public C and Rust SDKs `eb74b371e` and `141d86edf` for Sophia.
+Konche uses that C revision. Hagia keeps its own C pin `331c4aa5a`.
+The desktop executable has SHA-256
 `18b67db310f4f2995f774bd72e170efb71a421baf47ee40e8e0a68a9531323e8`.
 
 The package matched all 95 installed checksums and all nine reviewed
@@ -362,6 +363,9 @@ with injected input. Three desktop drives passed. In the launcher,
 typing `gam` left Gamma Terminal as the only match and `gamzz` left
 no matches. Enter and a click each launched the selection. Escape and
 closing a started application returned typing to the previous window.
+The click and Enter screenshots were identical. The console in
+`desktop/174909` records the click activation, the process start for
+transaction 2 and admission of surface 8388620.
 
 | Guest profile | Observation |
 | --- | --- |
@@ -373,7 +377,7 @@ closing a started application returned typing to the previous window.
 | Launcher selected but executable absent | Four checks passed. The immediate typing check failed. The selected role had 5.27 seconds to restart and letters during that interval were lost. |
 
 The last result reproduces the bounded wait for a configured role.
-Two additional typing guests used the earlier guest base with this
+Two additional typing guests used `niltempus-2e57c3b729ff51fb59a3` with this
 package's Sophia and, for the Konche run, its launcher. Konche and
 the Bemenu control each passed 39 checks. All eleven guests returned
 status zero, drained the login group and powered down. The 184 files
@@ -381,6 +385,9 @@ on Crunch are in
 `~/.local/state/sophia/development-evidence/t550-package-931b0d4cb`.
 The SHA-256 of `SHA256SUMS` is
 `fe2b27fd96578f5e95eeed953ee4a7b0915dac4a375670d3672c82a003a88d29`.
+
+The sealed README predates publication. A subsequent read of the
+remote master confirmed the four commits through `931b0d4cb`.
 
 ### Retrying a cancelled bar frame
 

@@ -65,6 +65,7 @@ keeps its own settings:
 | Choose a WM, native shell, or login application | Sophia desktop profile, `session` section |
 | Enable the native shell or set its reservation allowance | Desktop profile, `shell` section |
 | Choose layouts, gaps, and navigation | Your WM's policy configuration |
+| Set a [wallpaper or fallback colour](configuration.md#static-wallpaper) for a monitor | Desktop profile, `session.wallpaper` |
 | Change a panel's widgets or appearance | Your panel's configuration |
 | Change shortcut-help startup behavior | Your native shell's configuration |
 | Define a command or change what a shortcut launches | Desktop profile, `session.application` or inline `shortcut.bind` |
