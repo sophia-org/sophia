@@ -235,11 +235,10 @@ fn stage(
             "--kill-after=5s",
             &format!("{}s", remaining.as_secs().max(1)),
         ])
+        .arg(std::env::current_exe().map_err(|e| e.to_string())?)
         .args([
-            "bwrap",
-            "--die-with-parent",
-            "--unshare-pid",
-            "--bind",
+            "namespace",
+            "--rw",
             "/",
             "/",
             "--dev",
@@ -248,7 +247,7 @@ fn stage(
             "/proc",
             "--tmpfs",
             "/run/user",
-            "--bind",
+            "--rw",
         ])
         .arg(options.output.join("tmp"))
         .arg("/tmp")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional XTS5 adapter, confined to a private display socket inside bubblewrap.
+"""Optional XTS5 adapter, confined to a private display socket inside `xtask namespace`.
 
 XTS is a separate dependency, not part of yserver. No /home/jos paths or
 operator DISPLAY are used. Existing XTS results/configuration are not mutated.
@@ -18,7 +18,7 @@ from isolation import Mount, launch, validate_entry
 from xts_report import evaluate_journal
 
 
-def dependency_errors(root, bwrap):
+def dependency_errors(root, xtask):
     errors = []
     if not root or not (root / 'check.sh').is_file():
         errors.append(f'XTS checkout with check.sh missing: {root}; yserver is not XTS')
@@ -26,8 +26,8 @@ def dependency_errors(root, bwrap):
         errors.append(f'built XTS5 suite directory missing: {root / "xts5"}')
     if root and not any(p.is_file() and os.access(p, os.X_OK) for p in root.glob('**/tcc')) and not shutil.which('tcc', path='/usr/bin:/bin'):
         errors.append('TET tcc executable missing from the XTS checkout and contained /usr/bin:/bin')
-    if not bwrap:
-        errors.append('bubblewrap unavailable: private /tmp, network and device namespaces are required')
+    if not xtask:
+        errors.append('SOPHIA_XTASK names no built xtask: private /tmp, network and device namespaces are required')
     return errors
 
 
@@ -106,8 +106,8 @@ def main():
         parser.error('timeout must be in (0, 1785], leaving 15 seconds for contained host cleanup')
     args.output.mkdir(parents=True, exist_ok=False)
     root = args.xts_root.resolve() if args.xts_root else None
-    bwrap = shutil.which('bwrap')
-    errors = dependency_errors(root, bwrap)
+    xtask = os.environ.get('SOPHIA_XTASK')
+    errors = dependency_errors(root, xtask)
     if not args.expected or not args.expected.is_file():
         errors.append('mandatory purpose manifest missing: enumerate the selected built XTS test purposes')
     if not args.scenario or args.scenario.startswith('-'):
@@ -134,7 +134,7 @@ def main():
         (work / 'selection.json').write_text(json.dumps({'scenario': args.scenario, 'purposes': purposes,
                                                         'timeout': args.timeout, 'host_args': host_args}))
         result = launch(inner_command(), mounts=[Mount(work, str(WORK), writable=True)],
-                        timeout=args.timeout + 15, bwrap=bwrap)
+                        timeout=args.timeout + 15, xtask=xtask)
         status = result.returncode
         (args.output / 'adapter.log').write_bytes(result.stdout + result.stderr)
         for name in ('report.json', 'journal', 'host.log', 'xts.log', 'selection.json'):

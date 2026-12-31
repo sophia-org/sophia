@@ -109,7 +109,7 @@ fn prepare(repo: &Path, output: &Path) -> Result<(), String> {
     let sandbox = sandbox(repo, output)?;
     let result = (|| {
         let sdk_source = repo.join("vendor/c-desktop-sdk/source");
-        let mut sdk = sandbox.command("make");
+        let mut sdk = sandbox.command("make")?;
         sdk.arg("-C")
             .arg(&sdk_source)
             .arg(format!("-j{}", sandbox.jobs))
@@ -117,7 +117,7 @@ fn prepare(repo: &Path, output: &Path) -> Result<(), String> {
             .arg(format!("BUILD={}", output.join("sdk").display()))
             .arg("all");
         process::run(&mut sdk, output, "sdk-build", Duration::from_secs(600))?;
-        let mut cc = sandbox.command("cc");
+        let mut cc = sandbox.command("cc")?;
         cc.args([
             "-std=c99",
             "-O2",
@@ -137,7 +137,7 @@ fn prepare(repo: &Path, output: &Path) -> Result<(), String> {
         .arg("-o")
         .arg(output.join("peer"));
         process::run(&mut cc, output, "peer-build", Duration::from_secs(120))?;
-        let mut cargo = sandbox.command("cargo");
+        let mut cargo = sandbox.command("cargo")?;
         cargo.args([
             "test",
             "--offline",
@@ -157,7 +157,7 @@ fn prepare(repo: &Path, output: &Path) -> Result<(), String> {
         // Copy to a fixed private path. Measurement checks both digests and
         // does not ask Cargo to rebuild or choose a different executable.
         fs::copy(&executable, output.join("harness")).map_err(|e| e.to_string())?;
-        let mut versions = sandbox.command("rustc");
+        let mut versions = sandbox.command("rustc")?;
         versions.arg("-vV");
         process::run(
             &mut versions,
@@ -165,7 +165,7 @@ fn prepare(repo: &Path, output: &Path) -> Result<(), String> {
             "rustc-version",
             Duration::from_secs(30),
         )?;
-        let mut versions = sandbox.command("cc");
+        let mut versions = sandbox.command("cc")?;
         versions.arg("--version");
         process::run(&mut versions, output, "cc-version", Duration::from_secs(30))?;
         if identity(repo)? != source {
@@ -214,7 +214,7 @@ fn measure(repo: &Path, output: &Path) -> Result<(), String> {
     drop(lock);
     let sandbox = sandbox(repo, output)?;
     write(output, "machine.json", &machine(repo)?)?;
-    let mut command = sandbox.command("env");
+    let mut command = sandbox.command("env")?;
     command
         .arg(format!(
             "SOPHIA_OUTPUT_PERF_PEER={}",

@@ -72,37 +72,23 @@ def verify_namespaces(host, observed):
         raise ValueError("all required namespaces must be private")
 
 
-def command(bwrap, runner, run, device, binary):
-    # Start empty. In particular, never bind the host root, home, /run or /tmp.
-    result = [str(bwrap), "--unshare-all", "--unshare-user", "--die-with-parent", "--new-session",
-              "--disable-userns", "--assert-userns-disabled",
-              "--cap-drop", "ALL", "--clearenv", "--tmpfs", "/",
-              "--ro-bind", "/usr", "/usr",
-              "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
-              "--symlink", "usr/lib", "/lib64", "--dir", "/etc"]
-    if Path("/etc/ld.so.cache").is_file():
-        result += ["--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache"]
-    if Path("/nix/store").is_dir():
-        result += ["--ro-bind", "/nix/store", "/nix/store"]
-    result += ["--ro-bind", "/sys", "/sys", "--proc", "/proc", "--dev", "/dev",
-               "--dir", "/dev/dri", "--dev-bind", device["node"], device["node"],
-               "--tmpfs", "/tmp", "--tmpfs", "/run", "--dir", "/run/test",
-               "--tmpfs", "/home", "--dir", "/home/test", "--dir", "/work",
-               "--ro-bind", str(runner), "/work/runner.py",
-               "--ro-bind", str(binary), "/work/test",
-               "--ro-bind", str(run / "config.json"), "/work/config.json",
-               "--bind", str(run / "artifacts"), "/results", "--chdir", "/tmp"]
-    environment = {"PATH": "/usr/bin:/bin", "HOME": "/home/test", "LANG": "C.UTF-8",
-                   "XDG_RUNTIME_DIR": "/run/test", "PYTHONDONTWRITEBYTECODE": "1",
-                   "SOPHIA_TEST_RENDER_NODE": device["node"], "RUST_TEST_THREADS": "1"}
-    for name, value in environment.items():
-        result += ["--setenv", name, value]
-    return result + ["--", "/usr/bin/python3", "-B", "/work/runner.py", "--inside"]
+def command(helper, run, device, binary):
+    # This fixed entry point owns the private root and builds a clean
+    # environment. Pass the identity admitted by the host, not just a name.
+    return [str(helper), "--render", str(run), str(binary), device["node"],
+            str(device["filesystem"]), str(device["inode"]),
+            str(os.makedev(device["major"], device["minor"]))]
 
 
 def audit(config):
     observed = namespace_ids()
     verify_namespaces(config["host_namespaces"], observed)
+    for directory in ("/run/test", "/home/test"):
+        Path(directory).mkdir(mode=0o700)
+    expected = {"HOME": "/home/test", "XDG_RUNTIME_DIR": "/run/test",
+                "RUST_TEST_THREADS": "1", "SOPHIA_TEST_RENDER_NODE": config["device"]["node"]}
+    if any(os.environ.get(name) != value for name, value in expected.items()):
+        raise ValueError("unexpected test environment")
     if select_device(config["device"]["pci"]) != config["device"]:
         raise ValueError("device identity changed across the namespace boundary")
     nodes = sorted(str(p) for p in Path("/dev/dri").iterdir())
@@ -178,15 +164,15 @@ def run(args):
     if digest(binary) != args.sha256:
         raise ValueError("frozen executable hash mismatch")
     device = select_device(args.pci)
-    bwrap = shutil.which("bwrap")
-    if bwrap is None:
-        raise ValueError("bubblewrap is required; no unconfined fallback")
+    helper = args.namespace_check
+    if not helper.is_absolute() or not helper.is_file() or not os.access(helper, os.X_OK):
+        raise ValueError("supply the absolute namespace_check executable, no unconfined fallback")
     runner = Path(__file__).resolve()
     output = args.output.resolve()
     output.mkdir(mode=0o700)  # An existing receipt must never be overwritten.
     (output / "artifacts").mkdir(mode=0o700)
     result = {"status": "refused", "device": device, "test_sha256": args.sha256,
-              "runner_sha256": digest(runner), "test_path": str(binary), "command": argv, "timeout_seconds": args.timeout}
+              "namespace_check_sha256": digest(helper), "runner_sha256": digest(runner), "test_path": str(binary), "command": argv, "timeout_seconds": args.timeout}
     lock_fd = None
     child = None
     started = time.monotonic()
@@ -199,7 +185,7 @@ def run(args):
         config = {"device": device, "sha256": args.sha256, "arguments": argv[1:],
                   "host_namespaces": namespace_ids()}
         write_json(output / "config.json", config)
-        launch = command(bwrap, output / "runner.py", output, device, binary)
+        launch = command(helper, output, device, binary)
         write_json(output / "launch.json", launch)
         with (output / "stdout.log").open("xb") as stdout, (output / "stderr.log").open("xb") as stderr:
             child = subprocess.Popen(launch, stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
@@ -242,6 +228,7 @@ def main():
     if sys.argv[1:] == ["--inside"]:
         return inside()
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--namespace-check", type=Path, required=True)
     parser.add_argument("--pci", required=True)
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--output", type=Path, required=True)

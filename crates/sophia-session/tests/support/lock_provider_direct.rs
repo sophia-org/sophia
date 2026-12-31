@@ -3,6 +3,7 @@
 use super::*;
 use sophia_protocol::lock_files::{LockCandidateOutcome, LockCandidateStatus};
 use sophia_runtime::lock_files::LockInbound;
+use std::os::unix::fs::PermissionsExt;
 
 fn selection(directory: &Directory, executable: PathBuf) -> sophia_config::LockProviderConfig {
     let config = directory.0.join("provider.kdl");

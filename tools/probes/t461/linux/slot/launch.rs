@@ -48,7 +48,7 @@ pub fn start(
         ),
         Target::Component(_) => (SupervisedProcessKind::Shell, MetadataShell, NamespaceClient),
     };
-    let domain = ProtectionDomainSpec::bubblewrap([role])
+    let domain = ProtectionDomainSpec::linux_namespace([role])
         .unwrap()
         .inherited_fds([0, 1])
         .unwrap();
@@ -59,21 +59,21 @@ pub fn start(
     let mut supervisor = ProcessSupervisor::new(process, spec)
         .with_pipes(pipes)
         .with_exec_gate(child);
-    // Keep the spawning thread alive through reap. Bubblewrap requests
+    // Keep the spawning thread alive through reap. The monitor requests
     // parent-death notification. Only the pre-exec gate runs off-thread.
-    let wrapper = thread::scope(|threads| {
+    let monitor = thread::scope(|threads| {
         let worker = threads.spawn(move || {
             let deadline = Instant::now() + LIMIT;
-            let wrapper = loop {
-                if let Some(pid) = owner.poll().expect("wrapper rendezvous") {
+            let monitor = loop {
+                if let Some(pid) = owner.poll().expect("monitor rendezvous") {
                     break pid;
                 }
                 tick(deadline, "pre-exec");
             };
-            gate(wrapper);
-            assert!(Instant::now() < deadline, "late wrapper approval");
-            owner.release().expect("wrapper release");
-            wrapper
+            gate(monitor);
+            assert!(Instant::now() < deadline, "late monitor approval");
+            owner.release().expect("monitor release");
+            monitor
         });
         let event = supervisor
             .start_with_launch_channel(channel)
@@ -81,10 +81,10 @@ pub fn start(
         assert_eq!(event, SupervisorEvent::ProcessStarted);
         worker.join().expect("gate worker")
     });
-    assert_eq!(supervisor.child_id(), Some(wrapper));
+    assert_eq!(supervisor.child_id(), Some(monitor));
     assert_eq!(supervisor.launch_generation(), Some(generation));
     let pid = supervisor.peer_id().expect("missing inside PID");
-    assert!(pid > 1 && pid != wrapper);
+    assert!(pid > 1 && pid != monitor);
     // A new reservation with the same generation must never identify this child.
     let (_, other) = LaunchChannel::reserve(generation).unwrap();
     assert!(
@@ -137,8 +137,8 @@ impl Running {
         let status = self
             .supervisor
             .take_exit_status()
-            .expect("no wrapper status");
-        assert!(status.success(), "wrapper exited {status}");
+            .expect("no monitor status");
+        assert!(status.success(), "monitor exited {status}");
         assert!(!self.custody.is_live().unwrap());
         assert!(self.supervisor.peer_id().is_none());
         assert_eq!(self.relay.read(&mut [0]).expect("launch relay EOF"), 0);

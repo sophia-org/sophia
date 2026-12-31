@@ -11,7 +11,6 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import shutil
 import signal
 import stat
 import subprocess
@@ -115,7 +114,7 @@ def _validate_mount(mount):
     return source
 
 
-def command(bwrap, argv, mounts, activation_fds, relayed_fds=()):
+def command(xtask, argv, mounts, activation_fds, relayed_fds=()):
     """Build a confined command; use launch() to enforce FD/environment hygiene.
 
     The literal argument {activation_fd} is replaced with the runner-owned pipe.
@@ -127,12 +126,11 @@ def command(bwrap, argv, mounts, activation_fds, relayed_fds=()):
     """
     if not argv or not Path(argv[0]).is_absolute():
         raise IsolationError('inner executable must be absolute')
-    result = [str(bwrap), '--die-with-parent', '--unshare-all', '--new-session',
-              '--cap-drop', 'ALL', '--clearenv', '--tmpfs', '/', '--dir', '/usr']
+    result = [str(xtask), 'namespace', '--tmpfs', '/']
     for part in ('bin', 'lib', 'share'):
         path = Path('/usr') / part
         if path.is_dir():
-            result += ['--ro-bind', str(path), str(path)]
+            result += ['--ro', str(path), str(path)]
     result += ['--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
                '--symlink', 'usr/lib', '/lib64', '--symlink', 'lib', '/usr/lib64',
                '--tmpfs', '/tmp', '--tmpfs', '/run', '--tmpfs', '/home',
@@ -146,9 +144,7 @@ def command(bwrap, argv, mounts, activation_fds, relayed_fds=()):
                for other in destinations):
             raise IsolationError('artifact mounts must not overlap')
         destinations.append(destination)
-        result += ['--bind' if mount.writable else '--ro-bind', str(source), str(destination)]
-    for name, value in ENVIRONMENT.items():
-        result += ['--setenv', name, value]
+        result += ['--rw' if mount.writable else '--ro', str(source), str(destination)]
     activation_fds = ((activation_fds,) if isinstance(activation_fds, int)
                       else tuple(activation_fds))
     named = {'{activation_fd}': str(activation_fds[0])}
@@ -159,7 +155,7 @@ def command(bwrap, argv, mounts, activation_fds, relayed_fds=()):
     return result + ['--'] + [named.get(str(arg), str(arg)) for arg in argv]
 
 
-def launch(argv, *, mounts=(), delegated_fds=(), timeout=30, bwrap=None,
+def launch(argv, *, mounts=(), delegated_fds=(), timeout=30, xtask=None,
            relayed_activations=()):
     """Run an owned private process group with exact descriptor inheritance.
 
@@ -174,16 +170,16 @@ def launch(argv, *, mounts=(), delegated_fds=(), timeout=30, bwrap=None,
     """
     if not 0 < timeout <= 1800:
         raise IsolationError('timeout must be in (0, 1800]')
-    bwrap = bwrap or shutil.which('bwrap')
-    if not bwrap:
-        raise IsolationError('BLOCKED: bubblewrap is unavailable')
+    xtask = xtask or os.environ.get('SOPHIA_XTASK')
+    if not xtask or not Path(xtask).is_absolute() or not Path(xtask).is_file():
+        raise IsolationError('BLOCKED: SOPHIA_XTASK must name a built xtask, by absolute path')
     delegated_fds = tuple(delegated_fds)
     relayed = tuple(tuple(group) for group in relayed_activations)
     crossing = delegated_fds + tuple(fd for group in relayed for fd in group)
     if len(set(crossing)) != len(crossing) or any(fd < 3 for fd in crossing):
         raise IsolationError('delegated descriptors must be unique and above stderr')
     with _activation(delegated_fds, relayed) as (readers, namespace_fds, _carried, inheritance):
-        arguments = command(bwrap, argv, mounts, readers, inheritance)
+        arguments = command(xtask, argv, mounts, readers, inheritance)
         with subprocess.Popen(arguments, env=ENVIRONMENT, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               close_fds=True, pass_fds=(*readers, *namespace_fds, *crossing),

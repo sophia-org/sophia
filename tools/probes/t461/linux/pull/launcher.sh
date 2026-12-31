@@ -39,10 +39,9 @@ EOF
     ln -s usr/lib lib
     ln -s lib usr/lib64
     touch etc/ld.so.cache
-    install -m 755 /usr/bin/bwrap usr/bin/bwrap
     chmod 755 usr/bin/sophia-intake owner init reroot
     sdk=(usr/bin/bemenu-sophia)
-    for exe in owner usr/bin/bwrap "${sdk[@]}"; do
+    for exe in owner "${sdk[@]}"; do
         LC_ALL=C ldd "./$exe" >"$root/deps"
         if grep -q 'not found' "$root/deps"; then
             cat "$root/deps" >&2
@@ -56,7 +55,7 @@ EOF
     done <"$root/libs"
     find . -type d -exec chmod 755 {} +
     sha256sum usr/share/fonts/*
-    sha256sum init reroot usr/bin/sophia-intake owner usr/bin/bwrap "${sdk[@]}"
+    sha256sum init reroot usr/bin/sophia-intake owner "${sdk[@]}"
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"

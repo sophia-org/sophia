@@ -377,7 +377,7 @@ pub(super) struct ProfileReport {
 }
 
 pub(super) fn run(repo: &Path, arguments: &[String]) -> Result<Vec<String>, String> {
-    // The gate's own re-entry inside bubblewrap, never an operator's command.
+    // The gate's own re-entry inside `xtask namespace`, never an operator's command.
     if let [flag, rest @ ..] = arguments
         && flag == "--x11bench-contained"
     {
@@ -594,6 +594,10 @@ fn probe_command(repo: &Path, script: &Path) -> std::process::Command {
         {
             command.env_remove(&name);
         }
+    }
+    // The probes isolate their cases with this same program.
+    if let Ok(xtask) = std::env::current_exe() {
+        command.env("SOPHIA_XTASK", xtask);
     }
     command
 }

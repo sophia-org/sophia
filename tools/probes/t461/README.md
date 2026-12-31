@@ -35,7 +35,7 @@ at each height. It uses a local producer with a real helper. The last
 three commands measure revision 10 and the candidate at both heights.
 
 Both SDK peers must accept `--pull FD --protected [--frames]`.
-The launcher places each wrapper behind its exec gate in a fresh
+The launcher places each monitor behind its exec gate in a fresh
 six-task, 32 MiB cgroup with swap disabled. The protected peer checks
 the Session identity on the role and launch sockets before 9P startup.
 The launch stream stays silent. The application log must include six
@@ -63,6 +63,12 @@ the `sophia-linux-peer` library tests with `intake --include-ignored`.
 The older slot and stream experiments below are historical controls.
 
 ## Native client guests
+
+Build the guest and its clients from a checkout with the locked dependencies
+available offline. The Linux probes build the checkout’s `xtask namespace`
+runner for the host. QEMU gets a private network namespace, read-only
+kernel and initramfs files and the KVM device. The guest uses Sophia’s own
+Linux launcher. Use a matching Session build in packaged desktop probes.
 
 Use the same stock kernel and KVM setup described above. Give the runner
 absolute paths to the C and Rust Colour programs, Focus, Lom and Bemenu
@@ -331,7 +337,7 @@ sh tools/probes/t461/check-confined.sh
 ```
 
 Use a nonroot account with the locked Rust dependencies, static C
-libraries, Python 3, Bubblewrap, procfs, `prlimit` and `timeout`. The
+libraries, Python 3, procfs, `prlimit` and `timeout`. The
 runner uses the Crunch library layout under `/usr`. It needs permission
 to create an isolated IPC namespace and register the four small
 destinations. Leave the ordinary 1 MiB lock limit unchanged.
@@ -438,7 +444,7 @@ for what remains open before host qualification.
 
 ## Linux guest launch limits
 
-Use a Linux x86-64 machine with KVM, QEMU, Bubblewrap, a static C
+Use a Linux x86-64 machine with KVM, QEMU, a static C
 toolchain, Python 3, cpio, gzip and a local kernel with built-in cgroup
 v2, memory, pids, POSIX message queues, devtmpfs and a serial console.
 Use trusted local binaries only. The runner reads their dynamic

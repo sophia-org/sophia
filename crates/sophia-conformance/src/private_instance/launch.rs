@@ -69,10 +69,11 @@ impl Launch {
         std::fs::create_dir(&self.directory).map_err(|e| e.to_string())?;
         let plan = self.directory.join("launch.json");
         let log = self.directory.join("child.log");
-        let bwrap = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .map(|directory| directory.join("bwrap"))
-            .find(|path| path.is_file())
-            .ok_or("bubblewrap unavailable; no ambient fallback")?;
+        // The gate that contains this launch mounts itself here.
+        let xtask = Path::new("/work/xtask");
+        if !xtask.is_file() {
+            return Err("no /work/xtask to isolate with; no ambient fallback".into());
+        }
         let mounts = self
             .mounts
             .iter()
@@ -85,7 +86,7 @@ impl Launch {
         let record = serde_json::json!({
             "command":self.command,"mounts":mounts,"timeout":self.timeout.as_secs_f64(),
             "delegated_fds":delegated.iter().map(AsRawFd::as_raw_fd).collect::<Vec<_>>(),
-            "bwrap":bwrap,"isolation_directory":self.source.join("tools/probes/x11_conformance")
+            "xtask":xtask,"isolation_directory":self.source.join("tools/probes/x11_conformance")
         });
         std::fs::write(
             &plan,

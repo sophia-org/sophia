@@ -3,8 +3,13 @@
 Run from this checkout:
 
 ```sh
+cargo build -p xtask
+export SOPHIA_XTASK="$PWD/target/debug/xtask"
 python3 -B tools/probes/x11_conformance/check.py --output /tmp/sophia-x11-results
 ```
+
+Every command here that isolates its case uses the xtask that `SOPHIA_XTASK`
+names by absolute path. It needs Linux with unprivileged user namespaces.
 
 The evidence directory must be new. The command runs gate regressions, builds
 the software-only `x11_conformance_host`, then runs every mandatory case in
@@ -19,7 +24,7 @@ do not infer a candidate's identity from a shared cached executable. The report
 records the actual host digest and source identity, and marks dirty checkouts.
 
 No Sophia session, renderer, DRM device, input device, VT, installation or
-operator display is used. The runner clears inherited `SOPHIA_*`, `HAGIA_*`,
+operator display is used. The runner clears other inherited `SOPHIA_*`, `HAGIA_*`,
 display endpoints and `PYTHONOPTIMIZE`. It creates a new mode-0700 temporary
 directory and starts the production `XServerFrontend` with its real routed
 broker and concurrent workers there. There is deliberately no public option
@@ -166,8 +171,8 @@ python3 -B tools/probes/x11_conformance/xts.py \
 ```
 
 The adapter requires the separate checkout's `check.sh`, built `xts5` directory,
-executable TET `tcc`, bubblewrap, the exact selected-purpose manifest and the
-selected scenario. It copies the external tree privately, excludes old results
+executable TET `tcc`, `SOPHIA_XTASK`, the exact selected-purpose manifest and
+the selected scenario. It copies the external tree privately, excludes old results
 and `tetexec.cfg`, then runs with a tmpfs root and explicit runtime/data mounts,
 a private `/tmp/.X11-unix/X99`, network namespace and `/dev`. Every program
 libtool built in the checkout is a wrapper that names the checkout's original

@@ -26,7 +26,6 @@ SUM
 cc -static -O2 -Wall -Wextra -Werror "$here/shell_init.c" -o "$image/init"
 cc -static -O2 -Wall -Wextra -Werror "$linux/pull/intake.c" -o "$image/usr/bin/sophia-intake"
 cc -static -O2 -Wall -Wextra -Werror tools/qemu_reroot.c -o "$image/reroot"
-install -m 755 /usr/bin/bwrap "$image/usr/bin/bwrap"
 install -m 755 "$1" "$image/usr/bin/pull-c"
 install -m 755 "$2" "$image/usr/bin/pull-rs"
 cmp "$1" "$image/usr/bin/pull-c"
@@ -53,7 +52,7 @@ strip -o "$image/owner" "$owner"
     ln -s usr/lib lib
     ln -s lib usr/lib64
     chmod 755 init reroot owner usr/bin/sophia-intake
-    for exe in owner usr/bin/bwrap usr/bin/pull-c usr/bin/pull-rs; do
+    for exe in owner usr/bin/pull-c usr/bin/pull-rs; do
         readelf -lW "$exe" >"$root/headers"
         grep -q ' INTERP ' "$root/headers" || continue
         grep -Eq 'Requesting program interpreter: /(usr/)?lib(64)?/ld-linux-x86-64.so.2]' "$root/headers"

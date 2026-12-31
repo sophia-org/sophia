@@ -66,4 +66,4 @@ check_tests -p sophia-session --lib \
 require_pass \
     "${suite}::direct_lock_never_silently_substitutes_a_cpu_grant_for_a_render_node" \
     "${suite}::direct_lock_replaces_the_revoked_renderer_and_retains_its_sealed_frame" \
-    "${suite}::bubblewrap_control_replaces_the_revoked_renderer_and_retains_its_sealed_frame"
+    "${suite}::namespace_control_replaces_the_revoked_renderer_and_retains_its_sealed_frame"

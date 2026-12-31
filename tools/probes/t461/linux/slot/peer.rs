@@ -32,8 +32,8 @@ impl Peer {
             Path::new("/usr/bin/peer"),
             crate::grant(key).scope.target,
             [pipe.into(), writer],
-            |wrapper| {
-                place(&group, wrapper);
+            |monitor| {
+                place(&group, monitor);
             },
             key.1,
         );

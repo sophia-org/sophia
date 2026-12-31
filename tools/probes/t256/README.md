@@ -2,7 +2,7 @@
 
 Run this check offline on the artifacts of two separate boots. Use the
 [same Session test binary](../../../docs/notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-packaged-linux-roles)
-for both. Keep the ordinary Bubblewrap guest and its checks separate.
+for both. Keep the ordinary namespace guest and its checks separate.
 
 * In `roles/`, use the four tests for direct WM recovery, metadata,
   CPU lock replacement and output rollback. Session is `/usr/bin/session`.

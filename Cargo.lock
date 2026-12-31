@@ -1838,6 +1838,7 @@ dependencies = [
  "sophia-9p",
  "sophia-config",
  "sophia-engine",
+ "sophia-linux-peer",
  "sophia-portal",
  "sophia-protocol",
  "sophia-runtime",

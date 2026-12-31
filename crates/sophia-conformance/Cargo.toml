@@ -60,6 +60,11 @@ sophia-engine = { path = "../sophia-engine" }
 sophia-protocol = { path = "../sophia-protocol" }
 sophia-runtime = { path = "../sophia-runtime" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.30.1", default-features = false, features = ["sched"] }
+rustix = { workspace = true, features = ["mount", "thread"] }
+sophia-linux-peer = { path = "../sophia-linux-peer" }
+
 [dev-dependencies]
 sophia-9p = { path = "../sophia-9p" }
 sophia-portal = { path = "../sophia-portal" }

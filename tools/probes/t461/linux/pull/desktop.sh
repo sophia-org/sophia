@@ -35,7 +35,7 @@ done
 (cd "$img$bin" && sha256sum *) > "$log/programs"
 printf '%s\n' "$bin" >"$img/binpath"
 install -m644 "$3" "$img/bar.kdl"
-install -m755 /usr/bin/{bwrap,udevd,udevadm,xkbcomp} "$img/usr/bin/"
+install -m755 /usr/bin/{udevd,udevadm,xkbcomp} "$img/usr/bin/"
 install -m755 /usr/bin/busybox.static "$img/usr/bin/busybox"
 install -m644 /usr/share/fonts/TTF/DejaVuSans*.ttf "$img/usr/share/fonts/"
 cp -a /usr/lib/udev "$img/usr/lib/"
@@ -50,7 +50,7 @@ cc -std=c11 -static -O2 "$here/../../../../qemu_reroot.c" -o "$img/reroot"
     printf 'root:x:0:0:root:/:/bin/sh\ndemo:x:1000:1000:demo:/tmp/home:/bin/sh\n' >etc/passwd
     printf 'root:x:0:\ndemo:x:1000:\n' >etc/group
     printf 'auth required pam_unix.so\n' >etc/pam.d/sophia-lock
-    ldd usr/bin/{bwrap,udevd,udevadm,xkbcomp} /usr/lib/libpam.so.0 |awk '{for(i=1;i<=NF;i++)if($i~/^\// && $i!~/:$/)print $i}'|sort -u|while read -r f;do install -m755 "$f" "usr/lib/${f##*/}";done
+    ldd usr/bin/{udevd,udevadm,xkbcomp} /usr/lib/libpam.so.0 |awk '{for(i=1;i<=NF;i++)if($i~/^\// && $i!~/:$/)print $i}'|sort -u|while read -r f;do install -m755 "$f" "usr/lib/${f##*/}";done
     install -m755 /usr/lib/libpam.so.0 usr/lib/libpam.so.0
     i=0
     for mod in virtio_pci virtio_gpu virtio_input evdev;do modprobe -S 6.18.71_1 --show-depends "$mod";done |awk '/^insmod/&&!seen[$2]++{print $2}'|while read -r f;do
@@ -80,6 +80,7 @@ cc -static -O2 -Wall -Wextra -Werror "$here/desktop_init.c" -o "$root/control/in
     chmod 644 *.kdl
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 > "$root/control.cpio"
 )
+bash "$here/../build-runner.sh" "$root"
 series=$log
 mkdir "$root/selector"
 exec 9>>"$HOME/.local/state/sophia-mini-crunch/t461-kvm.lock"

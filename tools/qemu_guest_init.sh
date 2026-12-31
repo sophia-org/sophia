@@ -34,7 +34,7 @@ case " $cmdline " in
     *" sophia.scenario=xtest-selection "*) scenario="xtest-selection" ;;
     *" sophia.scenario=output-unplug "*) scenario="output-unplug" ;;
 esac
-# The kernel refuses bubblewrap's pivot_root(2) while / is the initramfs rootfs.
+# Exercise protected launches on a root mount with the same topology as a host.
 # These scenarios start protection domains, so PID 1 first re-roots onto a bind
 # of the same rootfs (tools/qemu_reroot.c: no copy, no cleanup) and runs again
 # from the top, remounting its filesystems there. The bind is not recursive,
@@ -76,11 +76,11 @@ if [ "$protection_domains" = true ]; then
         cat /proc/self/mountinfo
         poweroff -f
     fi
-    if ! bwrap --ro-bind / / --dev /dev --proc /proc /bin/sh -c 'exit 0'; then
-        echo "sophia_qemu_guest schema=1 status=failed reason=bwrap_smoke"
+    if ! /usr/bin/sophia-namespace-check --smoke; then
+        echo "sophia_qemu_guest schema=1 status=failed reason=namespace_smoke"
         poweroff -f
     fi
-    echo "sophia_qemu_guest schema=1 status=rerooted pid=1 root_mount=$root_id parent=$root_parent bwrap_smoke=pass"
+    echo "sophia_qemu_guest schema=1 status=rerooted pid=1 root_mount=$root_id parent=$root_parent namespace_smoke=pass"
 fi
 cpu_mode=open
 cpu_seconds=60

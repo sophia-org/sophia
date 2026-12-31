@@ -3,18 +3,7 @@ from pathlib import Path
 import re, subprocess, sys, threading, time
 
 root, log = sys.argv[1:]
-args = """timeout -k 3s 100s env -i PATH=/usr/bin:/bin LANG=C
-bwrap --die-with-parent --unshare-net --unshare-pid --ro-bind /usr /usr
---symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev
---dev-bind /dev/kvm /dev/kvm""".split()
-for name in ('kernel', 'initrd'):
-    args.extend(['--ro-bind', str(Path(root)/name), '/'+name])
-args += """--tmpfs /tmp -- qemu-system-x86_64 -nodefaults -no-user-config
--display none -no-reboot -machine q35,accel=kvm -cpu host -smp 4 -m 6144
--net none -monitor none -device virtio-vga,max_outputs=1
--device virtio-keyboard-pci -device virtio-mouse-pci -serial mon:stdio
--kernel /kernel -initrd /initrd -append""".split()
-args.append("console=ttyS0 quiet loglevel=3 rdinit=/init sophia.t461=disposable panic=-1")
+args = ["bash", str(Path(__file__).resolve().parents[1] / "boot.sh"), root, "desktop"]
 events = {
     b"desktop refocus first": [(1, "meta_l-f8"), (5, "spc")],
     b"desktop pressure cold applied": [(2, "meta_l-f10")],

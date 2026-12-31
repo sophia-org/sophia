@@ -164,7 +164,7 @@ class NativeRoleEvidence(unittest.TestCase):
                         log.replace("fixture::", "fixture::other_"), log + "child panicked at fixture\n"):
                 with self.assertRaises(ValueError):
                     check.check_log(bad, guest)
-        for bad in (ROLES.replace("LinuxWmProbe", "Bubblewrap"), ROLES.replace("WM retiring 1", "")):
+        for bad in (ROLES.replace("LinuxWmProbe", "LinuxNamespace"), ROLES.replace("WM retiring 1", "")):
             with self.assertRaises(ValueError):
                 check.check_log(bad, "roles")
         for bad in (SHELL.replace("readers=1", "readers=0"), SHELL.replace("b" * 16, "a" * 16),

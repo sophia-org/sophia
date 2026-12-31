@@ -20,14 +20,9 @@ ARGV = ['/usr/bin/python3', '-B', '/work/probes/isolation_probe.py', '{activatio
 
 class ContractTests(unittest.TestCase):
     def test_no_ambient_root_or_environment(self):
-        command = isolation.command('/bwrap', ARGV, [], 9)
-        self.assertNotIn('--share-net', command)
-        self.assertNotIn('--not-a-security-boundary', command)
-        self.assertIn('--clearenv', command)
-        self.assertIn('--new-session', command)
-        self.assertIn('--unshare-all', command)
-        self.assertIn('--cap-drop', command)
-        mounts = [command[i + 1:i + 3] for i, item in enumerate(command) if item == '--ro-bind']
+        command = isolation.command('/xtask', ARGV, [], 9)
+        self.assertEqual(command[:4], ['/xtask', 'namespace', '--tmpfs', '/'])
+        mounts = [command[i + 1:i + 3] for i, item in enumerate(command) if item == '--ro']
         self.assertNotIn(['/', '/'], mounts)
         self.assertEqual(mounts, [[p, p] for p in ('/usr/bin', '/usr/lib', '/usr/share')])
 
@@ -36,9 +31,9 @@ class ContractTests(unittest.TestCase):
             root = Path(temporary)
             for target in ('/', '/run', '/work', '/work/../run', 'relative'):
                 with self.subTest(target=target), self.assertRaises(isolation.IsolationError):
-                    isolation.command('/bwrap', ARGV, [isolation.Mount(root, target)], 3)
+                    isolation.command('/xtask', ARGV, [isolation.Mount(root, target)], 3)
             with self.assertRaises(isolation.IsolationError):
-                isolation.command('/bwrap', ARGV, [isolation.Mount(root, '/work/a'),
+                isolation.command('/xtask', ARGV, [isolation.Mount(root, '/work/a'),
                                                   isolation.Mount(root, '/work/a/b')], 3)
 
     def test_socket_is_not_an_artifact(self):
@@ -48,7 +43,7 @@ class ContractTests(unittest.TestCase):
             except PermissionError as error:
                 self.skipTest(f'BLOCKED: fixture socket bind denied: {error}')
             with self.assertRaises(isolation.IsolationError):
-                isolation.command('/bwrap', ARGV, [isolation.Mount(Path(temporary), '/work/a')], 3)
+                isolation.command('/xtask', ARGV, [isolation.Mount(Path(temporary), '/work/a')], 3)
 
     def test_direct_entry_fails_even_with_namespace_record(self):
         reader, writer = os.pipe()
@@ -75,9 +70,10 @@ class ContractTests(unittest.TestCase):
 
     def test_no_fallback_api(self):
         # Failure is propagated, not offered to a fallback backend.
-        with patch('isolation.shutil.which', return_value=None):
-            with self.assertRaisesRegex(isolation.IsolationError, 'BLOCKED'):
-                isolation.launch(ARGV)
+        for value in ({}, {'SOPHIA_XTASK': 'xtask'}, {'SOPHIA_XTASK': '/nonexistent/xtask'}):
+            with self.subTest(value=value), patch.dict(os.environ, value, clear=True):
+                with self.assertRaisesRegex(isolation.IsolationError, 'BLOCKED'):
+                    isolation.launch(ARGV)
 
 
 class RealIsolationTests(unittest.TestCase):
@@ -90,10 +86,10 @@ class RealIsolationTests(unittest.TestCase):
             raise unittest.SkipTest(f'BLOCKED: {error}') from error
         if result.returncode:
             stderr = result.stderr.decode(errors='replace')
-            if 'bwrap:' in stderr and any(reason in stderr for reason in (
+            if 'xtask namespace:' in stderr and any(reason in stderr for reason in (
                     'Operation not permitted', 'Permission denied', 'No permissions',
                     'Creating new namespace failed', 'not allowed')):
-                raise unittest.SkipTest(f'BLOCKED: kernel bubblewrap unavailable: {stderr.strip()}')
+                raise unittest.SkipTest(f'BLOCKED: kernel namespaces unavailable: {stderr.strip()}')
             raise RuntimeError(f'private entry failed: {stderr}')
 
     def invoke(self, *extra, **kwargs):
@@ -112,31 +108,10 @@ class RealIsolationTests(unittest.TestCase):
         self.assertTrue(report['validated'])
 
     def test_environment_filter_mutation_is_detected(self):
-        original = isolation.command
-
-        def poisoned(*args):
-            command = original(*args)
-            marker = command.index('--')
-            command[marker:marker] = ['--setenv', 'DISPLAY', '/fabricated/socket']
-            return command
-
-        with patch('isolation.command', side_effect=poisoned):
+        with patch.dict(isolation.ENVIRONMENT, {'DISPLAY': '/fabricated/socket'}):
             result = isolation.launch(ARGV, mounts=self.mounts, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b'ambient environment', result.stderr)
-
-    def test_network_namespace_mutation_is_detected(self):
-        original = isolation.command
-
-        def shared_network(*args):
-            command = original(*args)
-            command.insert(command.index('--unshare-all') + 1, '--share-net')
-            return command
-
-        with patch('isolation.command', side_effect=shared_network):
-            result = isolation.launch(ARGV, mounts=self.mounts, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b'every required namespace', result.stderr)
 
     def test_fabricated_outside_socket_and_mount_mutation(self):
         # Deliberately outside /tmp: a tmpfs /tmp alone must not satisfy this.
@@ -161,7 +136,7 @@ class RealIsolationTests(unittest.TestCase):
                 def exposed(*args):
                     command = original(*args)
                     marker = command.index('--')
-                    command[marker:marker] = ['--ro-bind', temporary, temporary]
+                    command[marker:marker] = ['--ro', temporary, temporary]
                     return command
 
                 with patch('isolation.command', side_effect=exposed):

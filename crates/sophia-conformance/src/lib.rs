@@ -18,6 +18,7 @@ pub mod direct_scanout_archive;
 pub mod direct_scanout_cost;
 pub mod direct_scanout_cursor;
 pub mod direct_scanout_overlay;
+pub mod namespace;
 pub mod private_instance;
 pub mod profile;
 pub mod record;

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../../.."
 test "$(uname -sm)" = 'Linux x86_64'
 test "$(id -u)" != 0
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/sender" "$tmp/build" "$tmp/log"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/xtask" "$tmp/sender" "$tmp/build" "$tmp/log"; rmdir "$tmp"' EXIT
 cc -std=c11 -Wall -Wextra -Werror -Wpedantic -O2 -static \
     tools/probes/t461/confined.c -o "$tmp/sender" -lrt
 
@@ -26,12 +26,13 @@ print(binary)' <"$tmp/build")
 sha256sum "$tmp/sender" "$suite"
 # Two queue creation debits at the measured Crunch ABI. The test also
 # checks refusal of a third both before and after receiver shutdown.
+bash tools/probes/t461/linux/build-runner.sh "$tmp"
 rc=0
 timeout --kill-after=3s 25s prlimit --msgqueue=33152:33152 -- \
-    bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL \
-    --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 \
-    --proc /proc --dev /dev --ro-bind "$tmp/sender" /sender --ro-bind "$suite" /suite \
-    --clearenv -- /suite --exact private_transfer::queue_lifetime::writer_lifetime_through_panel_revocation \
+    env -i "$tmp/xtask" namespace --tmpfs / \
+    --ro /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 \
+    --proc /proc --dev /dev --ro "$tmp/sender" /sender --ro "$suite" /suite \
+    --chdir / -- /suite --exact private_transfer::queue_lifetime::writer_lifetime_through_panel_revocation \
     --ignored --test-threads=1 --nocapture >"$tmp/log" 2>&1 || rc=$?
 cat "$tmp/log"
 test "$rc" -eq 0

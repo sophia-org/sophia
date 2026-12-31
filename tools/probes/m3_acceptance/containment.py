@@ -34,7 +34,7 @@ else:
         mounts=[isolation.Mount(Path(row['source']), row['destination'], row['writable'])
                 for row in plan['mounts']],
         delegated_fds=plan.get('delegated_fds', []),
-        timeout=plan['timeout'], bwrap=plan['bwrap'])
+        timeout=plan['timeout'], xtask=plan['xtask'])
     sys.stdout.buffer.write(result.stdout)
     sys.stderr.buffer.write(result.stderr)
     raise SystemExit(result.returncode)

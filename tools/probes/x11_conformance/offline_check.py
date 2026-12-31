@@ -346,7 +346,7 @@ def preflight_versions(environment):
         'cargo': ['/work/toolchain/bin/cargo', '-Vv'],
         'rg': ['/work/tools/rg', '--version'],
         **{tool: [f'/usr/bin/{tool}', '--version'] for tool in
-           ('bash', 'git', 'python3', 'cc', 'pkg-config', 'bwrap', 'ldconfig')},
+           ('bash', 'git', 'python3', 'cc', 'pkg-config', 'ldconfig')},
     }
     return {name: subprocess.check_output(command, env=environment, text=True,
                                          stderr=subprocess.STDOUT, timeout=30).strip()
