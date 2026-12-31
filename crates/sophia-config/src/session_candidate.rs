@@ -1,5 +1,7 @@
 mod wallpaper;
-pub use wallpaper::DesktopWallpaper;
+pub use wallpaper::{
+    DesktopWallpaper, WALLPAPER_SETTINGS_MAX_BYTES, WallpaperMode, parse_wallpaper_settings,
+};
 
 use kdl::{KdlDocument, KdlNode};
 
@@ -231,7 +233,7 @@ pub fn prepare_desktop_session_candidate(
     for value in &candidate.values {
         let node = single_node(&value.encoded)?;
         match node.name().value() {
-            "wallpaper" => wallpaper::add(&mut prepared.wallpapers, &node)?,
+            "wallpaper" => wallpaper::add(&mut prepared.wallpapers, &node, WallpaperMode::Exact)?,
             "exclude-gpu" => {
                 if prepared.excluded_gpus.len() >= 16
                     || !prepared.excluded_gpus.insert(excluded_gpu(&node)?)

@@ -1,6 +1,17 @@
-use super::{DesktopProfileError, KdlNode, schema_error};
-use crate::{DESKTOP_OUTPUT_MAX_NAMED, Rgb8, SOPHIA_CONFIG_MAX_ARGUMENT_BYTES};
+use super::{DesktopProfileError, KdlDocument, KdlNode, schema_error};
+use crate::{ConfigParseError, DESKTOP_OUTPUT_MAX_NAMED, Rgb8, SOPHIA_CONFIG_MAX_ARGUMENT_BYTES};
 use std::path::{Component, Path, PathBuf};
+
+pub const WALLPAPER_SETTINGS_MAX_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WallpaperMode {
+    #[default]
+    Exact,
+    Fit,
+    Fill,
+    Stretch,
+}
 
 /// A trusted Session choice. The shell and window manager receive neither the
 /// file name nor the ability to replace it.
@@ -10,11 +21,33 @@ pub struct DesktopWallpaper {
     pub connector: Option<String>,
     pub color: Rgb8,
     pub image: Option<PathBuf>,
+    pub mode: WallpaperMode,
+}
+
+/// Parse a personal wallpaper.kdl without expanding includes or loading images.
+/// Images default to Fill here. The desktop profile keeps its Exact default.
+pub fn parse_wallpaper_settings(text: &str) -> Result<Vec<DesktopWallpaper>, DesktopProfileError> {
+    if text.len() > WALLPAPER_SETTINGS_MAX_BYTES {
+        return Err(DesktopProfileError::Limit(
+            "wallpaper settings exceed 64 KiB".to_owned(),
+        ));
+    }
+    let document =
+        KdlDocument::parse_v2(text).map_err(|error| ConfigParseError::Syntax(error.to_string()))?;
+    let mut entries = Vec::new();
+    for node in document.nodes() {
+        if node.name().value() != "wallpaper" {
+            return Err(schema_error("wallpaper.kdl accepts only wallpaper entries"));
+        }
+        add(&mut entries, node, WallpaperMode::Fill)?;
+    }
+    Ok(entries)
 }
 
 pub(super) fn add(
     entries: &mut Vec<DesktopWallpaper>,
     node: &KdlNode,
+    image_default: WallpaperMode,
 ) -> Result<(), DesktopProfileError> {
     let [first, options @ ..] = node.entries() else {
         return Err(schema_error("wallpaper requires a connector or *"));
@@ -45,6 +78,7 @@ pub(super) fn add(
     }
     let mut color = None;
     let mut image = None;
+    let mut mode = None;
     for option in options {
         let value = option
             .value()
@@ -72,13 +106,28 @@ pub(super) fn add(
                 }
                 image = Some(path.to_owned());
             }
+            Some("mode") if mode.is_none() => {
+                mode = Some(match value {
+                    "exact" => WallpaperMode::Exact,
+                    "fit" => WallpaperMode::Fit,
+                    "fill" => WallpaperMode::Fill,
+                    "stretch" => WallpaperMode::Stretch,
+                    _ => return Err(schema_error("unknown wallpaper mode")),
+                });
+            }
             _ => return Err(schema_error("unknown or repeated wallpaper property")),
         }
     }
+    let mode = match (image.is_some(), mode) {
+        (true, mode) => mode.unwrap_or(image_default),
+        (false, None) => WallpaperMode::Exact,
+        (false, Some(_)) => return Err(schema_error("wallpaper mode requires an image")),
+    };
     entries.push(DesktopWallpaper {
         connector,
         color: color.ok_or_else(|| schema_error("wallpaper requires a fallback color"))?,
         image,
+        mode,
     });
     Ok(())
 }
