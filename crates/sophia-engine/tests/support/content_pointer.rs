@@ -482,3 +482,6 @@ fn another_popout_cancels_immediately_and_keeps_the_release() {
 
 #[path = "content_pointer_hover.rs"]
 mod hover;
+
+#[path = "content_pointer_quarantine.rs"]
+mod quarantine;
