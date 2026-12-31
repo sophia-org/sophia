@@ -451,6 +451,66 @@ The [x13 trial](../investigations/uen9g46f-which-linux-dependencies-block-a-port
 uses a supplied lock object. Repeat with packaged Kleis, its libraries
 and fonts, and an attended lock and unlock before changing the default.
 
+## Check packaged Linux roles
+
+Use a disposable x86-64 guest without Bubblewrap. Give the WM, metadata
+broker, output authority and CPU lock provider separate lists named
+`<executable>.sophia-elf`. Follow the [shell list format](#check-the-packaged-linux-shell)
+for root ownership, program and loader digests, library paths and size
+limits. Omit fonts. The list can narrow the role's existing library set.
+It cannot add names or provide two files with the same basename.
+
+| Role | Permitted library names |
+| --- | --- |
+| WM | `libc.so.6`, `libm.so.6` |
+| Broker | `libc.so.6`, `libgcc_s.so.1` |
+| Output or CPU lock | `libc.so.6` |
+
+Set the ELF interpreter and runpath to the reviewed store paths at link
+time. Only the program and its loader may execute. A standalone program
+outside the store with no list keeps the fixed glibc profile. A malformed
+list must end the attempt. Providers and application trees have separate
+rules.
+
+Build the [test peer](../../../crates/sophia-runtime/tests/support/linux_role_peer.c)
+with `LIBDIR` defined as the quoted absolute directory of the store libc.
+Install it as `/usr/bin/role-test` with a list for that loader and libc.
+Place readable files at `/etc/hidden` and `$LIBDIR/unlisted` outside the
+child. Give copies of the program separate lists in the same guest.
+
+| Copy | Change from the valid list |
+| --- | --- |
+| `bad-loader` | Set only the loader digest to 64 zeros. |
+| `bad-font` | Add a real font entry with its correct digest. |
+| `bad-library` | Add `libpthread.so.0` with its correct digest. |
+
+Build the [Runtime test](../../../crates/sophia-runtime/tests/linux_packaged_roles.rs)
+with `cargo test --locked --offline -p sophia-runtime --features experimental-linux-lock --test linux_packaged_roles --no-run`.
+Run its executable as an ordinary user in the guest with
+`--include-ignored --test-threads=1`. Require three passes. The peer
+checks its files and channels. It does not speak 9P.
+
+For the [Session run](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#packaged-linux-roles),
+build the Session library tests with `native-session,experimental-linux-lock`.
+Give the broker and both C peers separate lists. For a WM outside the
+store, match the profile to its actual ELF interpreter.
+Use the [WM profile and action](#linux-wm-control), paired broker beside
+the test executable, [output client](#compare-the-linux-output-authority)
+and [lock client](#compare-the-linux-lock-renderer). Supply their test
+variables, a private `XDG_RUNTIME_DIR`, an ordinary `USER` and an executable
+`/usr/bin/false` for the refusal controls. Run these four tests together.
+
+```sh
+./session --ignored --test-threads=1 --nocapture \
+    native_broker_proves_identity_disclosure_and_reaping \
+    native_wm_recovers_with_the_session_broker_connected \
+    native_proof_peer_uses_direct_output_and_owner_settlement \
+    direct_lock_replaces_the_revoked_renderer_and_retains_its_sealed_frame
+```
+
+Require four passes and empty guest cgroups on exit. Check for omitted
+tests by name. Keep the installed login and physical display checks open.
+
 ## Check the direct Linux shell launch
 
 The private x86-64 comparison requires `experimental-linux-shell` and

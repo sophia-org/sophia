@@ -2020,3 +2020,67 @@ Its intermittent timeout under load remains open.
 This was a headless test with a supplied lock object. No display, PAM
 conversation or installed login was exercised. Packaged Kleis, GPU
 grants, physical lock coverage and unlocking still need separate checks.
+
+## Packaged Linux roles
+
+2026-12-31. The Mini ran the [role checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-packaged-linux-roles)
+in diskless x86-64 QEMU guests on stock Void kernel `6.18.71_1`. The
+initramfs contained no Bubblewrap, and the guest had no network card
+or host shares. The tests ran as UID 1000. The image used a private
+profile, the action `focus-column-next` and an executable that exits 1
+for the `/usr/bin/false` controls.
+
+At `35959bf65` the ABI probe passed all three checks. The four roles
+retained their own sockets or streams and could read the listed libc.
+They could read neither a sibling in that library directory nor a file
+in the guest's `/etc`. The WM refused a bad loader hash, an extra font
+and an extra library before taking ownership of any child. In another
+boot 13 shell request checks and three shell package checks passed.
+The two ignored drawing tests were outside that run.
+
+The Session test executable included `native-session`, `native-pixel-popout`,
+`experimental-linux-shell` and `experimental-linux-services`. The Mini
+cross-built it with Rust 1.96.1 and optimized `sha2` in the test profile.
+The broker and the two pinned SDK test clients used separate lists
+for the store loader and libc. Only the broker also needed libgcc.
+The private Hagia from release `niltempus-1d8cf31a1169207de2b7` matched
+SHA-256 `a5d90d96b2e288df29151b65e7d2aaec26bcfa2bf17b3914aa08c7dfdb84ebb0`
+on x13 and the Mini. It used the existing fixed `/lib64` profile. The
+store-loader WM check used the small ABI probe.
+
+In four boots the broker admitted and retired metadata, kept its PID
+through WM replacement and exited cleanly. The new WM restored the
+scrolled frame and focus. The C output client exercised validation,
+rejection, restoration and rollback on disconnect. The CPU lock check
+passed three times. On the first boot the client died after presenting,
+while waiting for revocation.
+
+Two diagnostic runs localized that failure. In five of twelve trials
+the final assertion at `lock_authentication_peer.c:306` fired. In another
+twelve trials two terminal calls returned `SOPHIA_9P_IO` with `EPIPE`.
+A pending journal write could race the peer closing the stream. The
+[test correction](../../../crates/sophia-session/tests/support/lock_authentication_peer.c)
+at `a677ef379` accepts a broken pipe or connection reset only during the
+final wait after source release and only with `POLLHUP` on the role
+socket. A socket pair check rejected a live peer, a bad descriptor,
+a protocol error and other I/O errors. No SDK, Session or timeout
+changed.
+
+All twelve replacement runs then passed. Each required a new launch
+and the old image's 64 bytes to remain intact. Three more fresh boots
+each passed all four Session tests and drained the guest groups. The
+Session executable was identical before and after the test change.
+The final initramfs SHA-256 was
+`9e93c754ffc7c999777a240eb3931cff0bde09ac7d6cbc0bb3ecdbdfdd537e24`.
+
+A separate optimized Zig cross-build of Hagia `8f648b5` under Nim
+2.4.4 crashed in the profile parser. A small program calling
+`parseAuthorityCandidate` without Sophia or its launcher also received
+SIGSEGV in `parseKdl`. The unoptimized parser read the same input eight
+times. The cause remains open. Do not substitute that cross-build for
+the checked release.
+
+The full Bean gate covered `4656f5531`, before these changes. The guest
+checks used a supplied scene and lock object. They leave the installed
+WM reload, Kleis, physical outputs, PAM and the older report-file
+timeout under load unproved.
