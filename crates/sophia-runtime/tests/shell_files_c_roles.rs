@@ -32,6 +32,7 @@ fn compile(repo: &Path, root: &Path) -> PathBuf {
         "nine_p",
         "shell_files",
         "shell_session",
+        "native_session",
         "image_channel",
         "image_producer",
     ] {
