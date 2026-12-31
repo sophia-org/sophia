@@ -139,9 +139,7 @@ cancels commits that arrive under the cover. A look drawn before the lock
 therefore returns until the first commit after unlock. This record accepts
 that. Holding the surface back would leave an empty strip in reserved space,
 would need a deadline for a stuck client, and would break the rule that unlock
-restores the same candidate without a repaint. One further case follows from
-the same rule: a commit that the cover overtook can get its first presentation
-at unlock, so a hovered look may appear then that was never seen before.
+restores the same candidate without a repaint.
 
 Left out of this version, on purpose:
 
