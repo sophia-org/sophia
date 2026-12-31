@@ -180,8 +180,23 @@ impl ContentCaptureState {
             .hovered
             .remove(&seat)
             .map(|h| (h.target.grant, Cause::Interrupted));
-        self.dismissals.remove(&seat);
         input
+    }
+
+    /// A lock or question owns this release. Settle only a known button debt.
+    /// An unmatched release cannot lift quarantine or report any feedback.
+    pub fn observe_covered_release(&mut self, seat: SeatId, device: DeviceId, button: u32) {
+        self.suppressed.remove(&(seat, device, button));
+    }
+
+    fn awaiting_dismissal(&self, seat: SeatId, hit: &Hit<'_>) -> bool {
+        self.dismissals.get(&seat).is_some_and(|d| {
+            self.suppressed.contains(&(seat, d.device, d.button))
+                || self.quarantines_motion(d.device)
+                || hit.popout.is_some_and(|(owner, top)| {
+                    owner.grant == d.grant && top.allocation == d.allocation
+                })
+        })
     }
 
     fn cancel(&mut self, seat: SeatId, cause: Cause, released: bool) -> ContentPointerInput {
@@ -256,6 +271,12 @@ impl ContentCaptureState {
             } => Some(button),
             _ => None,
         };
+        if self.awaiting_dismissal(seat, hit) {
+            if let Some(button) = down {
+                self.remember_suppressed(seat, device, button);
+            }
+            return result(Disposition::Consumed);
+        }
         if let Some(button) = down
             && hit.outside
             && hit.position.is_some()
@@ -382,10 +403,7 @@ impl ContentCaptureState {
         let transient = hit
             .popout
             .map(|(owner, popout)| (owner.grant, popout.allocation));
-        let dismissing = self.dismissals.get(&seat).is_some_and(|d| {
-            self.suppressed.contains(&(seat, d.device, d.button))
-                || transient == Some((d.grant, d.allocation))
-        });
+        let dismissing = self.awaiting_dismissal(seat, hit);
         if !dismissing {
             self.dismissals.remove(&seat);
         }
@@ -396,14 +414,30 @@ impl ContentCaptureState {
                 && held.is_none_or(|capture| content_target_continues(t, &capture.target))
         });
         let hover = on_target.filter(|t| t.pointer.hover && (!hit.outside || held.is_some()));
-        input.hover = self.hover(seat, hover, hit.bindings, transient, dismissing);
+        // A held target on its own bar survives the popout. Until release,
+        // only motion or replacement can end that highlight.
+        let blocking = transient.filter(|_| held.is_none());
         let tentative = matches!(input.event, Some(Event::Press { .. }));
-        let dragging = (!tentative
-            && self
-                .captures
-                .get(&seat)
-                .is_some_and(|capture| capture.drag.is_some()))
+        let dragging = (!tentative && held.is_some_and(|capture| capture.drag.is_some()))
             || matches!(input.event, Some(Event::End { drag: Some(_), .. }));
+        input.hover = self.hover(seat, hover, hit.bindings, blocking, dismissing);
+        // Release can itself be the first return to the held bar. Session
+        // restores over for the inside release, then clears it after the end.
+        if hit.outside
+            && let Some(t) = on_target.filter(|t| t.pointer.hover)
+            && (matches!(input.disposition, Disposition::Activated(_))
+                || matches!(
+                    input.event,
+                    Some(
+                        Event::End {
+                            outcome: Outcome::Inside,
+                            ..
+                        } | Event::Secondary(_)
+                    )
+                ))
+        {
+            input.hover.clear = Some((t.grant, Cause::Transient));
+        }
         let wheel = on_target.filter(|t| {
             !hit.outside && !dragging && (t.pointer.steps_vertical || t.pointer.steps_horizontal)
         });

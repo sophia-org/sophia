@@ -243,8 +243,8 @@ impl ContentCaptureState {
         self.suppressed
             .retain(|(_, suppressed_device, _)| *suppressed_device != device);
         self.quarantined.remove(&device);
-        self.dismissals
-            .retain(|_, dismissal| dismissal.device != device);
+        // Losing this device settles its buttons. A dismissed popout may
+        // still be visible and must stay inert until it is withdrawn.
         self.wheels.retain(|_, wheel| wheel.device != device);
     }
 
