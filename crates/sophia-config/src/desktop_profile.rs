@@ -735,6 +735,7 @@ fn validate_setting(
         DesktopAuthority::Shortcut => crate::shortcut_candidate::SETTINGS.contains(&name),
         DesktopAuthority::Session => [
             "wallpaper",
+            "user-wallpaper",
             "exclude-gpu",
             "application",
             "terminal",
