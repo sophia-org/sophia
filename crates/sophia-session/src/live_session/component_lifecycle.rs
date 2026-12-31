@@ -143,11 +143,15 @@ pub(super) fn prepare(
                     target_arch = "x86_64"
                 ))]
                 if config.shell_r20
-                    && admitted
+                    && let Some(bar) = admitted
                         .iter()
-                        .any(|entry| entry.role == sophia_config::ShellComponentRole::Bar)
+                        .find(|entry| entry.role == sophia_config::ShellComponentRole::Bar)
                 {
-                    owner.enable_shell_r20()?;
+                    owner.enable_shell_r20(sophia_runtime::ContentPointerPermissions {
+                        hover: bar.pointer.hover,
+                        press: bar.pointer.press,
+                        drag: bar.pointer.drag,
+                    })?;
                 }
                 #[cfg(all(
                     feature = "experimental-linux-shell",

@@ -190,7 +190,8 @@ impl ShellFiles {
         }
         let limits = self.content_limits.as_ref().ok_or(Errno::EACCES)?;
         let (commit, flags) =
-            crate::panel_r20::decode_commit(limits, bytes).ok_or(Errno::EINVAL)?;
+            crate::panel_r20::decode_commit(limits, self.pointer_permissions, bytes)
+                .ok_or(Errno::EINVAL)?;
         if commit.image.is_some() {
             return Err(Errno::EACCES);
         }

@@ -647,6 +647,7 @@ fn joined_launcher_evidence_requires_exact_current_negotiation() {
         transport: sophia_config::ShellTransportSelection::NineP2000L,
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
     };
     let mut owner = ShellComponentSession::prepare(
         &[selection],

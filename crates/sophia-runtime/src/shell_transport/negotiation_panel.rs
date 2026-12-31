@@ -28,7 +28,7 @@ pub(super) const LAUNCHER_PULL: u64 = LAUNCHER | (1 << 28);
 const PULL_RETAINED: u64 = PULL | sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY;
 pub(super) const PAIRED_BAR: u64 = PULL_RETAINED | (1 << 29);
 /// `TARGET_POINTER` of draft revision 20.
-const POINTER: u64 = 1 << 30;
+pub(super) const POINTER: u64 = 1 << 30;
 
 /// Draft revision 20 of the paired bar. Without an extension its mask is the
 /// one of revision 19.
@@ -108,7 +108,7 @@ pub(super) enum Profile {
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    R20,
+    R20(crate::ContentPointerPermissions),
     #[cfg(feature = "experimental-native-frame-transaction")]
     Retained,
     #[cfg(all(
@@ -121,6 +121,20 @@ pub(super) enum Profile {
 }
 
 impl Profile {
+    /// What a connection with these capabilities is permitted. A capability
+    /// grants nothing, and without it nothing is granted.
+    #[cfg(feature = "experimental-target-pointer")]
+    pub(super) fn pointer_permissions(self, capabilities: u64) -> crate::ContentPointerPermissions {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if let Self::R20(pointer) = self
+            && capabilities & POINTER != 0
+        {
+            return pointer;
+        }
+        let _ = capabilities;
+        Default::default()
+    }
+
     fn native(self) -> bool {
         #[cfg(all(
             feature = "native-pixel-pull",
@@ -129,7 +143,7 @@ impl Profile {
         ))]
         {
             #[cfg(feature = "experimental-target-pointer")]
-            if matches!(self, Self::R20) {
+            if matches!(self, Self::R20(_)) {
                 return true;
             }
             matches!(self, Self::Pull(_) | Self::Popout)
@@ -241,6 +255,8 @@ impl ShellComponentTransport {
 
     /// Revision 20 alone, for the same bar as [`Self::begin_popout_negotiation`].
     /// The peer cannot reach it from revision 19, or fall back to 19 here.
+    /// `pointer` is what the operator allows. It takes effect only if the peer
+    /// also selects the capability.
     #[cfg(all(
         feature = "experimental-target-pointer",
         target_os = "linux",
@@ -252,8 +268,9 @@ impl ShellComponentTransport {
         epoch: u64,
         timeout: Duration,
         policy: ShellContentAdmissionPolicy,
+        pointer: crate::ContentPointerPermissions,
     ) -> Result<(), ShellTransportError> {
-        self.begin_private_panel(epochs, epoch, timeout, policy, Profile::R20)
+        self.begin_private_panel(epochs, epoch, timeout, policy, Profile::R20(pointer))
     }
 
     fn begin_private_panel(
@@ -337,13 +354,13 @@ impl ShellComponentTransport {
                 target_os = "linux",
                 target_arch = "x86_64"
             ))]
-            Profile::R20 if launcher => return Err(ShellTransportError::MissingCapability),
+            Profile::R20(_) if launcher => return Err(ShellTransportError::MissingCapability),
             #[cfg(all(
                 feature = "experimental-target-pointer",
                 target_os = "linux",
                 target_arch = "x86_64"
             ))]
-            Profile::R20 => (
+            Profile::R20(_) => (
                 R20_REVISION,
                 sophia_protocol::shell_r20::select(hello, IMPLEMENTED)
                     .ok_or(ShellTransportError::MissingCapability)?,
@@ -432,10 +449,12 @@ impl ShellComponentTransport {
         }
         #[cfg(feature = "native-pixel-pull")]
         if paired_bar(welcome) {
-            epochs
+            let candidates = epochs
                 .active_candidates_mut(self.store_grant)
-                .ok_or(ShellTransportError::WrongContentGrant)?
-                .enable_retained_popout();
+                .ok_or(ShellTransportError::WrongContentGrant)?;
+            candidates.enable_retained_popout();
+            #[cfg(feature = "experimental-target-pointer")]
+            candidates.set_drag_axis_steps(profile.pointer_permissions(welcome).drag_axis_steps());
         }
         selected.selected_revision = revision;
         selected.capabilities = welcome;

@@ -51,6 +51,8 @@ mod output_file_transport;
 ))]
 pub mod owned_ring_protocol;
 mod panel_r20;
+#[cfg(feature = "experimental-target-pointer")]
+pub use panel_r20::ContentPointerPermissions;
 pub use panel_r20::content_target_flags;
 #[cfg(target_os = "linux")]
 pub mod passphrase;

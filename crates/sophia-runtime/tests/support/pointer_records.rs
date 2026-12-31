@@ -35,6 +35,11 @@ fn tx(raw: u64) -> TransactionId {
 fn fixture(records: u32) -> Fixture {
     let mut fixture = Fixture::new(records);
     fixture.transport.state.capabilities = 0x3004_0783 | TARGET_POINTER;
+    fixture.transport.state.pointer.permissions = crate::ContentPointerPermissions {
+        hover: true,
+        press: true,
+        drag: true,
+    };
     fixture
 }
 
@@ -62,7 +67,7 @@ fn each_record_reaches_the_journal_in_order_with_its_own_sequence() {
         NONE,
         Message::Drag {
             press_id,
-            x: 4096,
+            x: 256,
             y: 0,
             last: true,
         },
@@ -105,7 +110,7 @@ fn each_record_reaches_the_journal_in_order_with_its_own_sequence() {
     assert!(matches!(
         PointerEvent::decode(&events[4]).unwrap().value,
         PointerValue::Drag {
-            x: 4096,
+            x: 256,
             last: true,
             sequence: 2,
             ..
@@ -345,6 +350,7 @@ fn a_base_connection_takes_no_ack() {
     let mut fixture = fixture(12);
     let state = &mut fixture.transport.state;
     state.capabilities = 0x3004_0783;
+    state.pointer.permissions = Default::default();
     let mut peer = Peer::attach_r20(state);
     let value = PointerAck {
         submission_id: 1,
@@ -431,9 +437,14 @@ fn a_secondary_action_reaches_a_client_with_the_capability_only() {
     state.send_reserved_action(epochs, tx(2), &other).unwrap();
     assert_eq!(state.action_cancellations.len(), 2);
     assert!(Peer::drain(state));
-    let bytes = crate::panel_r20::encode_limits(1, state.content_limits.as_ref().unwrap()).unwrap();
-    let mut limits = sophia_protocol::shell_r20::Limits::decode(&bytes, 0).unwrap();
-    limits.press_granted = true;
+    let bytes = crate::panel_r20::encode_limits(
+        1,
+        state.content_limits.as_ref().unwrap(),
+        state.capabilities,
+        state.pointer_permissions(),
+    )
+    .unwrap();
+    let limits = sophia_protocol::shell_r20::Limits::decode(&bytes, TARGET_POINTER).unwrap();
     let events = peer.read(state, 2);
     for (event, sent) in events
         .iter()
@@ -441,11 +452,41 @@ fn a_secondary_action_reaches_a_client_with_the_capability_only() {
     {
         assert_eq!(decode_action(&limits, event).unwrap(), sent);
     }
-    state.capabilities = 0x3004_0783;
+    state.pointer.permissions.press = false;
     let refused = state.send_content_action(epochs, tx(3), &action(grant, ACTION_SECONDARY, 9));
     assert!(matches!(
         refused,
         Err(ShellTransportError::MissingCapability)
     ));
     assert_eq!(state.output.records(), 0);
+}
+
+#[test]
+fn a_record_needs_its_own_permission_and_a_drag_stays_in_its_steps() {
+    let mut fixture = fixture(12);
+    let (state, epochs) = (
+        &mut fixture.transport.state,
+        &fixture.transport.content_epochs,
+    );
+    assert!(state.reserve_pointer(epochs, 3, false));
+    let press = Message::Press {
+        place: PLACE,
+        press_id: 1,
+    };
+    let drag = |x| Message::Drag {
+        press_id: 1,
+        x,
+        y: 0,
+        last: false,
+    };
+    assert!(state.send_pointer(epochs, tx(1), 1, drag(257)).is_err());
+    state.pointer.permissions = Default::default();
+    for message in [OVER, press, drag(1)] {
+        assert!(state.send_pointer(epochs, tx(1), 1, message).is_err());
+    }
+    assert_eq!((state.pointer.credits, state.output.records()), (3, 0));
+    state.pointer.permissions.press = true;
+    state.send_pointer(epochs, tx(1), 1, press).unwrap();
+    assert!(state.send_pointer(epochs, tx(1), 1, OVER).is_err());
+    assert!(state.send_pointer(epochs, tx(1), 1, drag(1)).is_err());
 }

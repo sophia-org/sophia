@@ -240,7 +240,7 @@ pub struct ShellComponentConnections {
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    shell_r20: bool,
+    shell_r20: Option<sophia_runtime::ContentPointerPermissions>,
     #[cfg(feature = "experimental-native-frame-transaction")]
     frame_terminal_only: bool,
     #[cfg(feature = "experimental-native-frame-transaction")]
@@ -284,7 +284,7 @@ impl ShellComponentConnections {
                 target_os = "linux",
                 target_arch = "x86_64"
             ))]
-            shell_r20: false,
+            shell_r20: None,
             #[cfg(feature = "experimental-native-frame-transaction")]
             frame_terminal_only: false,
             #[cfg(feature = "experimental-native-frame-transaction")]
@@ -311,15 +311,18 @@ impl ShellComponentConnections {
     }
 
     /// Serve the bar draft shell revision 20 instead of 19, from its first
-    /// attempt. Off unless the operator asks. Every added permission is denied.
+    /// attempt. Off unless the operator asks. `pointer` is what the profile allows.
     #[cfg(all(
         feature = "experimental-target-pointer",
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    pub fn enable_shell_r20(&mut self) -> Result<(), ComponentConnectionError> {
+    pub fn enable_shell_r20(
+        &mut self,
+        pointer: sophia_runtime::ContentPointerPermissions,
+    ) -> Result<(), ComponentConnectionError> {
         self.require_unstarted_bar()?;
-        self.shell_r20 = true;
+        self.shell_r20 = Some(pointer);
         Ok(())
     }
 
@@ -522,7 +525,7 @@ impl ShellComponentConnections {
         ))]
         let nominal = {
             let mut nominal = nominal;
-            if self.shell_r20 && connection.role == ShellComponentRole::Bar {
+            if self.shell_r20.is_some() && connection.role == ShellComponentRole::Bar {
                 limits::raise_to_r20(&mut nominal);
             }
             nominal

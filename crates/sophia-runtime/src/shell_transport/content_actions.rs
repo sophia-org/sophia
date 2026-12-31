@@ -53,7 +53,7 @@ impl ShellComponentTransport {
         } else {
             #[cfg(feature = "experimental-target-pointer")]
             if action.kind == sophia_protocol::shell_r20::pointer::ACTION_SECONDARY
-                && !self.serves_pointer()
+                && !self.pointer.permissions.press
             {
                 return Err(ShellTransportError::MissingCapability);
             }

@@ -1352,6 +1352,31 @@ without shell `content #true` and `content-input #true`. The setting is read at
 startup. It has no effect with a window manager that offers no steps. See
 [workspace wheel](sophia-shell-files.md#workspace-wheel-normative).
 
+A bar at the draft shell revision 20 can be allowed to receive more pointer
+events than a click. Each kind has its own setting:
+
+```kdl
+shell-component "panel" "bar" {
+    executable "/absolute/path/to/bar-client"
+    pointer-hover #true
+    pointer-press #true
+    pointer-drag #true
+}
+```
+
+| Setting | The bar receives |
+| --- | --- |
+| `pointer-hover` | which of its targets the pointer is over |
+| `pointer-press` | press and release, the secondary button, and wheel steps |
+| `pointer-drag` | the position while a press drags a target |
+
+Each default is `#false`, and none allows another. A target can take a drag only
+if it also takes presses, so `pointer-drag` needs `pointer-press` to be of use.
+`#true` is a configuration error on another role or without shell
+`content-input #true`. The settings are read at startup. They have no effect at
+revision 19, or if the bar does not ask for the pointer extension. See
+[permissions](sophia-shell-r20.md#a-bit-is-not-a-grant).
+
 The optional [edge provider](sophia-shell-files.md#edge-provider-trial-t109)
 requires revision 10 and capability mask `0x8182`. It uses discrete input
 and sends CPU images through the [owned ring](sophia-owned-ring.md).

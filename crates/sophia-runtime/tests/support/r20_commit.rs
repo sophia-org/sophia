@@ -95,8 +95,11 @@ fn files(limits: ContentLimits, revision: u16) -> Result<ShellFiles, Errno> {
 
 #[test]
 fn a_whole_commit_of_128_targets_reaches_the_store_at_20_alone() {
-    let mut granted =
-        Limits::decode(&crate::panel_r20::encode_limits(1, &raised()).unwrap(), 0).unwrap();
+    let mut granted = Limits::decode(
+        &crate::panel_r20::encode_limits(1, &raised(), 0, Default::default()).unwrap(),
+        0,
+    )
+    .unwrap();
     let store = |limits| crate::ContentCandidateStore::new(limits).unwrap();
     let mut files20 = files(raised(), 20).unwrap();
     for count in [0, 64, 65, 128] {
@@ -170,4 +173,37 @@ fn a_whole_commit_of_128_targets_reaches_the_store_at_20_alone() {
             .is_err()
     );
     assert!(matches!(files(raised(), 19), Err(Errno::EACCES)));
+}
+
+#[test]
+fn a_flag_needs_its_own_permission() {
+    use crate::content_target_flags::{DRAG_X, HOVER, PRESS, STEPS_VERTICAL};
+    let all = crate::ContentPointerPermissions {
+        hover: true,
+        press: true,
+        drag: true,
+    };
+    let bytes = crate::panel_r20::encode_limits(
+        1,
+        &raised(),
+        sophia_protocol::shell_r20::TARGET_POINTER,
+        all,
+    )
+    .unwrap();
+    let granted = Limits::decode(&bytes, sophia_protocol::shell_r20::TARGET_POINTER).unwrap();
+    let mut files = files(raised(), 20).unwrap();
+    for bits in 0..8 {
+        let (hover, press, drag) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+        files.pointer_permissions = crate::ContentPointerPermissions { hover, press, drag };
+        for (flags, allowed) in [
+            (0, true),
+            (HOVER, hover),
+            (PRESS, press),
+            (STEPS_VERTICAL, press),
+            (PRESS | DRAG_X, press && drag),
+        ] {
+            let decoded = files.decode(&commit(&granted, 2, flags), ShellFileKind::FrameCommit);
+            assert_eq!(decoded.is_ok(), allowed, "{bits} {flags}");
+        }
+    }
 }

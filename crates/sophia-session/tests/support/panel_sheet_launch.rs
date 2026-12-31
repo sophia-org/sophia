@@ -14,6 +14,7 @@ fn bar() -> ShellComponentConfig {
         transport: Default::default(),
         services: Vec::new(),
         service_actions: Vec::new(),
+        pointer: Default::default(),
         executable: "/opt/release/bar".into(),
         config: None,
         gpu: ShellGpuMode::Direct,

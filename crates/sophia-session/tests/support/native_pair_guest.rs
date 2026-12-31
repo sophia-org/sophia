@@ -26,6 +26,7 @@ impl Desktop {
             reservation: None,
             services: vec![ServiceName::System],
             service_actions: Vec::new(),
+            pointer: Default::default(),
         };
         let slot = self
             .owner

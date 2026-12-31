@@ -88,6 +88,14 @@ impl ShellTransportSelection {
     }
 }
 
+/// Which pointer events beyond a click a bar may receive. None implies another.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ShellPointerPermissions {
+    pub hover: bool,
+    pub press: bool,
+    pub drag: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShellComponentConfig {
     pub id: String,
@@ -101,6 +109,7 @@ pub struct ShellComponentConfig {
     pub services: Vec<crate::ServiceName>,
     /// Those of them that it may also change.
     pub service_actions: Vec<crate::ServiceName>,
+    pub pointer: ShellPointerPermissions,
 }
 
 /// The real path of a component's private `config`. Only a regular file is
@@ -165,6 +174,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     let mut transport = None;
     let mut services = None;
     let mut service_actions = None;
+    let mut pointer = [None; 3];
     for child in children.nodes() {
         match child.name().value() {
             "executable" if executable.is_none() => {
@@ -207,6 +217,9 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
             "service-actions" if service_actions.is_none() => {
                 service_actions = Some(crate::service_providers::parse_actions(child)?);
             }
+            "pointer-hover" if pointer[0].is_none() => pointer[0] = Some(parse_switch(child)?),
+            "pointer-press" if pointer[1].is_none() => pointer[1] = Some(parse_switch(child)?),
+            "pointer-drag" if pointer[2].is_none() => pointer[2] = Some(parse_switch(child)?),
             "gpu" if gpu.is_none() => {
                 if child.ty().is_some()
                     || child.children().is_some()
@@ -233,6 +246,10 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     if role == ShellComponentRole::Descriptor && services.is_some() {
         return Err(invalid("descriptor components cannot read services"));
     }
+    let [hover, press, drag] = pointer.map(|value| value.unwrap_or(false));
+    if role != ShellComponentRole::Bar && (hover || press || drag) {
+        return Err(invalid("only a bar can receive pointer events"));
+    }
     let services = services.unwrap_or_default();
     let service_actions = service_actions.unwrap_or_default();
     if service_actions.iter().any(|name| !services.contains(name)) {
@@ -248,7 +265,23 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
         transport: transport.unwrap_or_default(),
         services,
         service_actions,
+        pointer: ShellPointerPermissions { hover, press, drag },
     })
+}
+
+fn parse_switch(node: &KdlNode) -> Result<bool, DesktopProfileError> {
+    match node.entries() {
+        [entry]
+            if node.ty().is_none()
+                && node.children().is_none()
+                && entry.ty().is_none()
+                && entry.name().is_none() =>
+        {
+            entry.value().as_bool()
+        }
+        _ => None,
+    }
+    .ok_or_else(|| invalid("a pointer setting requires #true or #false"))
 }
 
 fn parse_reservation(node: &KdlNode) -> Result<ShellComponentReservation, DesktopProfileError> {

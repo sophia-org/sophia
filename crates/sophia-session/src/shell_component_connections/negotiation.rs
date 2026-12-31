@@ -67,7 +67,7 @@ impl ShellComponentConnections {
                 target_os = "linux",
                 target_arch = "x86_64"
             ))]
-            if self.shell_r20
+            if self.shell_r20.is_some()
                 && connection.role == ShellComponentRole::Bar
                 && !connection
                     .trial
@@ -89,8 +89,8 @@ impl ShellComponentConnections {
                     #[cfg(feature="native-pixel-pull")]
                     if trial.pull.as_ref().is_some_and(|panel| panel.supports_popout()) {
                         #[cfg(feature = "experimental-target-pointer")]
-                        if self.shell_r20 && connection.role == ShellComponentRole::Bar {
-                            return connection.transport.begin_r20_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy);
+                        if let Some(pointer) = self.shell_r20.filter(|_| connection.role == ShellComponentRole::Bar) {
+                            return connection.transport.begin_r20_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy,pointer);
                         }
                         return connection.transport.begin_popout_negotiation(&self.epochs,key.grant.connection_epoch,timeout,policy);
                     }
