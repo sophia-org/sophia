@@ -1548,3 +1548,40 @@ PAM configuration, so the check moved to native Void without relaxing
 Factotum. Keep Bubblewrap as the default and preserve the stock
 PureDarwin refusal. Coordinate the inherited descriptor with the pixel
 source owner before integration. Never combine the two handoffs.
+
+## Linux service providers on inherited streams
+
+2026-12-30. The [provider comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-linux-service-providers)
+passed on Bean with the private Sophia build `6f4b469c5` on
+`d003aa549`. The host ran x86-64 Void under WSL2,
+`6.18.33.2-microsoft-standard-WSL2`, glibc 2.41 and Bubblewrap 0.13.1.
+Each pair used one stripped debug image built from
+[sophia-services at 8ae67d6](https://github.com/sophia-org/sophia-services/tree/8ae67d66485089f6367241c9dcbb119f4b95aa06).
+The test used Session's provider owner and Factotum. It did not start
+a graphical desktop.
+
+| Provider | Result with each launcher |
+| --- | --- |
+| System | Waited for demand, supplied processor count and memory, withdrew the reading at lock, resumed on unlock and published on a fresh launch after termination. Logout withdrew the grant before stream closure. |
+| Battery | Reported `Unsupported` for an empty power supply directory. This host had no battery to read. |
+| Network | Published a reading with the host route socket and withdrew it when the last reader left. |
+| Volume | Connected to a disposable Unix listener and reported `Waiting` when the listener gave no reply. No audio settings changed. |
+
+The first direct run passed the process probes. Only Volume negotiated
+with the real client. The 9P client clears the read and write timeouts
+before polling. The second run allowed just those two socket options
+for all providers. All four negotiated. The child probe checked that
+`SO_PASSCRED` was still denied.
+
+Each direct child had a different network namespace from its parent,
+three standard descriptors, a launch stream and a 9P stream. Only
+Network had a sixth descriptor, a route socket. The probe checked the
+files and directory it could open, refused Internet sockets and fork,
+and checked refusal of a stream from a different reservation even when
+the generation and service matched. It also checked the wrong service
+and an ended launch.
+
+Keep Bubblewrap as the default. Real battery files, a responding
+sound server and volume actions, installed Session startup and rollback
+remain separate checks. These results cover neither a Nix closure nor
+another distribution's provider images.
