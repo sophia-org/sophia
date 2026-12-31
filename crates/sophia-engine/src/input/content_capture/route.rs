@@ -176,6 +176,11 @@ impl ContentCaptureState {
     pub fn cancel_content_pointer(&mut self, seat: SeatId) -> ContentPointerInput {
         let mut input = self.cancel(seat, Cause::Interrupted, false);
         input.discard_steps = self.wheels.remove(&seat).is_some();
+        input.hover.clear = self
+            .hovered
+            .remove(&seat)
+            .map(|h| (h.target.grant, Cause::Interrupted));
+        self.dismissals.remove(&seat);
         input
     }
 
@@ -219,7 +224,11 @@ impl ContentCaptureState {
     ) -> ContentPointerInput {
         let mut input = if let Some(disposition) = self.route_existing_sequence(seat, device, kind)
         {
-            return result(disposition);
+            // A dismissing release can be the last barrier to hover.
+            if !self.dismissals.contains_key(&seat) {
+                return result(disposition);
+            }
+            result(disposition)
         } else if self.captures.contains_key(&seat) {
             self.held(seat, device, kind, hit)
         } else if application_owned {
@@ -256,6 +265,14 @@ impl ContentCaptureState {
             self.remember_suppressed(seat, device, button);
             if owner.presentation_epoch == 0 || owner.candidate_generation == 0 {
                 return result(Disposition::Consumed);
+            }
+            if self.dismissals.len() < MAX_CONTENT_CAPTURE_SEATS {
+                self.dismissals.entry(seat).or_insert(Dismissal {
+                    device,
+                    button,
+                    grant: owner.grant,
+                    allocation: popout.allocation,
+                });
             }
             return result(Disposition::OutsideDismiss(PresentedContentDismissal {
                 grant: owner.grant,
@@ -362,13 +379,30 @@ impl ContentCaptureState {
         packet: Option<(DeviceId, InputEventKind)>,
         input: &mut ContentPointerInput,
     ) {
+        let transient = hit
+            .popout
+            .map(|(owner, popout)| (owner.grant, popout.allocation));
+        let dismissing = self.dismissals.get(&seat).is_some_and(|d| {
+            self.suppressed.contains(&(seat, d.device, d.button))
+                || transient == Some((d.grant, d.allocation))
+        });
+        if !dismissing {
+            self.dismissals.remove(&seat);
+        }
         let held = self.captures.get(&seat);
         let on_target = hit.target.filter(|t| {
-            t.continuity.is_some()
+            !dismissing
+                && t.continuity.is_some()
                 && held.is_none_or(|capture| content_target_continues(t, &capture.target))
         });
+        let hover = on_target.filter(|t| t.pointer.hover && (!hit.outside || held.is_some()));
+        input.hover = self.hover(seat, hover, hit.bindings, transient, dismissing);
         let tentative = matches!(input.event, Some(Event::Press { .. }));
-        let dragging = (!tentative && held.is_some_and(|capture| capture.drag.is_some()))
+        let dragging = (!tentative
+            && self
+                .captures
+                .get(&seat)
+                .is_some_and(|capture| capture.drag.is_some()))
             || matches!(input.event, Some(Event::End { drag: Some(_), .. }));
         let wheel = on_target.filter(|t| {
             !hit.outside && !dragging && (t.pointer.steps_vertical || t.pointer.steps_horizontal)

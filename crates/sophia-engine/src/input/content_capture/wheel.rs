@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Wheel {
     pub(super) device: DeviceId,
+    pub(super) invalidated: bool,
     target: PresentedContentTarget,
     vertical: i32,
     horizontal: i32,
@@ -23,7 +24,8 @@ impl ContentCaptureState {
         input: &mut ContentPointerInput,
     ) {
         if let Some(previous) = self.wheels.get(&seat)
-            && target.is_none_or(|t| !content_target_continues(t, &previous.target))
+            && (previous.invalidated
+                || target.is_none_or(|t| !content_target_continues(t, &previous.target)))
         {
             self.wheels.remove(&seat);
             input.discard_steps = true;
@@ -46,6 +48,7 @@ impl ContentCaptureState {
         }
         let wheel = self.wheels.entry(seat).or_insert_with(|| Wheel {
             device,
+            invalidated: false,
             target: target.clone(),
             vertical: 0,
             horizontal: 0,

@@ -405,3 +405,6 @@ fn another_popout_cancels_immediately_and_keeps_the_release() {
         Disposition::Consumed
     );
 }
+
+#[path = "content_pointer_hover.rs"]
+mod hover;

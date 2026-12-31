@@ -1,3 +1,4 @@
+mod hover;
 mod route;
 mod wheel;
 
@@ -5,6 +6,7 @@ use super::{
     ContentDragValue, ContentPointerCause, ContentPointerEvent, ContentPointerInput,
     ContentPressOutcome, content_target_continues,
 };
+use hover::{Dismissal, Hover};
 pub use route::*;
 use wheel::Wheel;
 
@@ -162,6 +164,8 @@ impl Default for GlobalQuarantine {
 pub struct ContentCaptureState {
     captures: BTreeMap<SeatId, ContentCapture>,
     wheels: BTreeMap<SeatId, Wheel>,
+    hovered: BTreeMap<SeatId, Hover>,
+    dismissals: BTreeMap<SeatId, Dismissal>,
     suppressed: BTreeSet<(SeatId, DeviceId, u32)>,
     quarantined: BTreeMap<DeviceId, QuarantinedDevice>,
     global_quarantine: Option<GlobalQuarantine>,
@@ -190,6 +194,12 @@ impl ContentCaptureState {
     }
 
     pub fn revoke_targets(&mut self) {
+        for hover in self.hovered.values_mut() {
+            hover.invalidated = Some(ContentPointerCause::Interrupted);
+        }
+        for wheel in self.wheels.values_mut() {
+            wheel.invalidated = true;
+        }
         for capture in self.captures.values_mut() {
             capture.invalidated = Some(ContentPointerCause::Interrupted);
         }
@@ -198,6 +208,22 @@ impl ContentCaptureState {
     /// Ends every press held in a component other than the popout's owner,
     /// even if the popout is gone again before the next event.
     pub fn popouts_opened(&mut self, opened: OpenedPopouts) {
+        if opened == OpenedPopouts::None {
+            return;
+        }
+        for wheel in self.wheels.values_mut() {
+            wheel.invalidated = true;
+        }
+        for (seat, hover) in &mut self.hovered {
+            if !self.captures.get(seat).is_some_and(|capture| {
+                opened == OpenedPopouts::Of(capture.target.grant)
+                    && content_target_continues(&capture.target, &hover.target)
+            }) {
+                hover
+                    .invalidated
+                    .get_or_insert(ContentPointerCause::Transient);
+            }
+        }
         for capture in self.captures.values_mut() {
             let kept = match opened {
                 OpenedPopouts::None => true,
@@ -217,12 +243,16 @@ impl ContentCaptureState {
         self.suppressed
             .retain(|(_, suppressed_device, _)| *suppressed_device != device);
         self.quarantined.remove(&device);
+        self.dismissals
+            .retain(|_, dismissal| dismissal.device != device);
         self.wheels.retain(|_, wheel| wheel.device != device);
     }
 
     pub fn reset(&mut self) {
         self.captures.clear();
         self.wheels.clear();
+        self.hovered.clear();
+        self.dismissals.clear();
         self.suppressed.clear();
         self.quarantined.clear();
         self.global_quarantine = None;
