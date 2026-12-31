@@ -67,7 +67,7 @@ impl Mount {
 pub(super) struct Root {
     mounts: Vec<Mount>,
     dirs: std::collections::BTreeSet<CString>,
-    own_fds: bool,
+    proc_dirs: Vec<&'static CStr>,
     pub(super) readable: Vec<File>,
 }
 
@@ -87,7 +87,7 @@ impl Root {
                 Mount::new(loader, Path::new("lib64/ld-linux-x86-64.so.2"))?,
             ],
             dirs: Default::default(),
-            own_fds: matches!(profile, SingleProcess::LockProvider { .. }),
+            proc_dirs: Vec::new(),
             readable: vec![],
         };
         for (file, name) in libraries.iter().zip(profile.libraries()) {
@@ -108,6 +108,51 @@ impl Root {
                 };
                 root.mounts.push(Mount::new(socket, Path::new(name))?);
             }
+            SingleProcess::Shell {
+                socket,
+                reader,
+                config,
+            } => {
+                let mut endpoint = |file: &File, target: &str| -> io::Result<()> {
+                    if !file.metadata()?.file_type().is_socket() {
+                        return Err(io::ErrorKind::InvalidInput.into());
+                    }
+                    root.mounts.push(Mount::new(file, Path::new(target))?);
+                    Ok(())
+                };
+                endpoint(socket, "t533.9p")?;
+                if let Some(reader) = reader {
+                    endpoint(reader, "service-reader.sock")?;
+                }
+                if let Some((path, file)) = config {
+                    // Preserve the resolved config name without mounting even
+                    // its parent. No target may be inside a system mount.
+                    let target = path
+                        .strip_prefix("/")
+                        .map_err(|_| io::ErrorKind::InvalidInput)?;
+                    if !file.metadata()?.is_file()
+                        || [
+                            "proc",
+                            "lib",
+                            "lib64",
+                            "shell",
+                            "t533.9p",
+                            "service-reader.sock",
+                        ]
+                        .iter()
+                        .any(|name| target.starts_with(name))
+                    {
+                        return Err(io::ErrorKind::InvalidInput.into());
+                    }
+                    root.parents(target)?;
+                    let mut mount = Mount::new(file, target)?;
+                    mount.data = true;
+                    root.mounts.push(mount);
+                    root.readable.push(file.try_clone()?);
+                }
+                root.proc_dirs
+                    .extend([c"/proc/self/fd", c"/proc/self/fdinfo"]);
+            }
             SingleProcess::LockProvider {
                 directory,
                 socket,
@@ -123,9 +168,7 @@ impl Root {
                     root.mounts.push(Mount::new(config, Path::new("lock.kdl"))?);
                     root.readable.push(config.try_clone()?);
                 }
-                for dir in [c"proc", c"proc/self", c"proc/self/fd"] {
-                    root.dirs.insert(dir.to_owned());
-                }
+                root.proc_dirs.push(c"/proc/self/fd");
             }
             SingleProcess::System => {
                 for name in ["/proc/stat", "/proc/meminfo"] {
@@ -161,16 +204,18 @@ impl Root {
                 root.readable.push(directory);
             }
         }
+        if !root.proc_dirs.is_empty() {
+            root.dirs
+                .extend([c"proc".to_owned(), c"proc/self".to_owned()]);
+        }
         Ok(root)
     }
 
-    fn read_only(&mut self, path: &Path) -> io::Result<()> {
-        let target = path
-            .strip_prefix("/")
-            .map_err(|_| io::ErrorKind::InvalidInput)?;
-        if !target
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_)))
+    fn parents(&mut self, target: &Path) -> io::Result<()> {
+        if target.as_os_str().is_empty()
+            || !target
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -182,6 +227,14 @@ impl Root {
             self.dirs
                 .insert(CString::new(dir.as_os_str().as_encoded_bytes())?);
         }
+        Ok(())
+    }
+
+    fn read_only(&mut self, path: &Path) -> io::Result<()> {
+        let target = path
+            .strip_prefix("/")
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        self.parents(target)?;
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
@@ -241,13 +294,16 @@ impl Root {
                 for (tree, mount) in trees.iter().zip(&self.mounts) {
                     bind(*tree, mount)?;
                 }
-                if self.own_fds {
+                for source in &self.proc_dirs {
                     // The SDK connects through its own O_PATH descriptor. Resolve
                     // self in this child, not the launcher. No other procfs tree
                     // or sibling process is visible in the new root.
-                    let target = c"proc/self/fd".as_ptr();
+                    // All proc_dirs are static absolute names. Skip the slash
+                    // to mount at the corresponding path below the new root.
+                    let target = source.as_ptr().add(1);
+                    check(libc::mkdir(target, 0o700))?;
                     check(libc::mount(
-                        c"/proc/self/fd".as_ptr(),
+                        source.as_ptr(),
                         target,
                         null(),
                         libc::MS_BIND,

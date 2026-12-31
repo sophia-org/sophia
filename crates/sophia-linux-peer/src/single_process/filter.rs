@@ -98,6 +98,16 @@ pub(super) fn filesystem(
 // Authorize opening a directory in the finished root. Its files do not
 // inherit read permission from this rule.
 pub(super) fn directory(rules: i32, path: &std::ffi::CStr) -> io::Result<()> {
+    grant_directory(rules, path, LANDLOCK_ACCESS_FS_READ_DIR)
+}
+
+// The producer checks the access mode of its inherited descriptor before
+// reopening it. Only this process's fdinfo files can be opened.
+pub(super) fn descriptor_info(rules: i32) -> io::Result<()> {
+    grant_directory(rules, c"/proc/self/fdinfo", LANDLOCK_ACCESS_FS_READ_FILE)
+}
+
+fn grant_directory(rules: i32, path: &std::ffi::CStr, rights: u32) -> io::Result<()> {
     // SAFETY: fixed path in the private root. The fd is live for the rule
     // addition and closed before returning from the child hook.
     unsafe {
@@ -109,7 +119,7 @@ pub(super) fn directory(rules: i32, path: &std::ffi::CStr) -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
         let path = landlock_path_beneath_attr {
-            allowed_access: u64::from(LANDLOCK_ACCESS_FS_READ_DIR),
+            allowed_access: u64::from(rights),
             parent_fd: fd,
         };
         let rc = libc::syscall(
@@ -226,6 +236,24 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
             extra.extend([SYS_connect, SYS_sendmsg]);
             open_flags |= O_DIRECTORY | O_PATH | O_NOFOLLOW;
         }
+        SingleProcess::Shell { .. } => {
+            shell_calls(&mut code, args);
+            extra.extend([
+                SYS_connect,
+                SYS_readlink,
+                SYS_readlinkat,
+                SYS_fstatfs,
+                SYS_getuid,
+                SYS_geteuid,
+                SYS_sched_yield,
+                SYS_sched_getaffinity,
+                SYS_restart_syscall,
+                SYS_getcwd,
+            ]);
+            // The SDK reopens its inherited memfd. Landlock grants no
+            // write permission to any file on the private filesystem.
+            open_flags |= O_PATH | O_DIRECTORY | O_NOFOLLOW | O_RDWR;
+        }
         SingleProcess::Network => {
             extra.push(SYS_getsockopt);
             ioctls.extend([SIOCGIWNAME as u32, SIOCETHTOOL as u32]);
@@ -301,6 +329,9 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
     if matches!(profile, SingleProcess::LockProvider { .. }) {
         fcntls.extend([F_ADD_SEALS, F_GET_SEALS]);
     }
+    if matches!(profile, SingleProcess::Shell { .. }) {
+        fcntls.push(F_GET_SEALS);
+    }
     for op in fcntls {
         code.push(instruction(EQUAL, op as u32, 0, 1));
         code.push(instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0));
@@ -353,4 +384,59 @@ fn lock_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
             instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
         ]);
     }
+}
+
+/// Linux pthreads share the process, the file table and the signal handlers.
+/// A pointer to clone3 arguments cannot be checked by the filter. Make libc
+/// use clone instead and require its complete thread flags on x86-64.
+fn shell_calls(code: &mut Vec<libc::sock_filter>, args: u32) {
+    use libc::*;
+    const LOAD: u32 = BPF_LD | BPF_W | BPF_ABS;
+    const EQUAL: u32 = BPF_JMP | BPF_JEQ | BPF_K;
+    const DENY: u32 = SECCOMP_RET_ERRNO | EPERM as u32;
+    const THREAD: i32 = CLONE_VM
+        | CLONE_FS
+        | CLONE_FILES
+        | CLONE_SIGHAND
+        | CLONE_THREAD
+        | CLONE_SYSVSEM
+        | CLONE_SETTLS
+        | CLONE_PARENT_SETTID
+        | CLONE_CHILD_CLEARTID;
+    code.extend([
+        instruction(EQUAL, SYS_clone3 as u32, 0, 1),
+        instruction(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS as u32, 0, 0),
+        instruction(EQUAL, SYS_clone as u32, 0, 6),
+        instruction(LOAD, args + 4, 0, 0),
+        instruction(EQUAL, 0, 0, 2),
+        instruction(LOAD, args, 0, 0),
+        instruction(EQUAL, THREAD as u32, 1, 0),
+        instruction(BPF_RET | BPF_K, DENY, 0, 0),
+        instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+        instruction(EQUAL, SYS_socket as u32, 0, 9),
+        instruction(LOAD, args, 0, 0),
+        instruction(EQUAL, AF_UNIX as u32, 0, 5),
+        instruction(LOAD, args + 8, 0, 0),
+        instruction(EQUAL, (SOCK_STREAM | SOCK_CLOEXEC) as u32, 1, 0),
+        instruction(
+            EQUAL,
+            (SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK) as u32,
+            0,
+            2,
+        ),
+        instruction(LOAD, args + 16, 0, 0),
+        instruction(EQUAL, 0, 1, 0),
+        instruction(BPF_RET | BPF_K, DENY, 0, 0),
+        instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+        instruction(EQUAL, SYS_getsockopt as u32, 0, 9),
+        instruction(LOAD, args + 8, 0, 0),
+        instruction(EQUAL, SOL_SOCKET as u32, 0, 5),
+        instruction(LOAD, args + 16, 0, 0),
+        instruction(EQUAL, SO_TYPE as u32, 4, 0),
+        instruction(EQUAL, SO_ERROR as u32, 3, 0),
+        instruction(EQUAL, SO_PEERCRED as u32, 2, 0),
+        instruction(EQUAL, SO_PEERPIDFD as u32, 1, 0),
+        instruction(BPF_RET | BPF_K, DENY, 0, 0),
+        instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+    ]);
 }
