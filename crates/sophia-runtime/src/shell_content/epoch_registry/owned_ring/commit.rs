@@ -151,7 +151,9 @@ impl ContentEpochRegistry {
         if decision != Admission::Deferred {
             let frame = input.take().expect("peeked input remains owned");
             if decision == Admission::Accepted {
-                epoch.candidates.install_frame_scene(frame.scene);
+                epoch
+                    .candidates
+                    .install_frame_scene(frame.scene, frame.target_flags);
                 if let Some(copy) = &mut admission {
                     copy.metadata.frame = Some(epoch.candidates.frame_copy_binding(owner.output));
                 }

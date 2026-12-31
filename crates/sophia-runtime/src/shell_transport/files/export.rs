@@ -189,6 +189,9 @@ pub(in crate::shell_transport) use super::super::wire::{
 pub(in crate::shell_transport) enum Inbound {
     #[cfg(feature = "experimental-native-frame-transaction")]
     Frame(Box<ShellFrameRecord>),
+    /// A revision 20 commit, with one flags word for each of its targets.
+    #[cfg(feature = "experimental-target-pointer")]
+    FlaggedCommit(Box<ShellFrameRecord>, Vec<u32>),
     Negotiate(ShellV1ClientHello),
     ImageBegin(ShellImageMetadata),
     Content(TransactionId, Box<ShellContentRecord>),
@@ -265,6 +268,8 @@ pub(in crate::shell_transport) struct ShellFiles {
     descriptor: bool,
     /// The negotiated welcome's capability set, once negotiation completed.
     capabilities: u64,
+    #[cfg(feature = "experimental-target-pointer")]
+    shell_r20: bool,
     qid_base: u64,
     next_qid: u64,
     limits: Option<Vec<u8>>,

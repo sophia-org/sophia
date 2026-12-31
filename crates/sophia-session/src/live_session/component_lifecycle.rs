@@ -138,6 +138,18 @@ pub(super) fn prepare(
                     return Err("SFT is not compiled into this Session".into());
                 }
                 #[cfg(all(
+                    feature = "experimental-target-pointer",
+                    target_os = "linux",
+                    target_arch = "x86_64"
+                ))]
+                if config.shell_r20
+                    && admitted
+                        .iter()
+                        .any(|entry| entry.role == sophia_config::ShellComponentRole::Bar)
+                {
+                    owner.enable_shell_r20()?;
+                }
+                #[cfg(all(
                     feature = "experimental-linux-shell",
                     target_os = "linux",
                     target_arch = "x86_64"

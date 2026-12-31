@@ -377,6 +377,12 @@ impl ShellComponentTransport {
                 let limits_object = limits
                     .as_ref()
                     .map(|limits| {
+                        #[cfg(feature = "experimental-target-pointer")]
+                        if welcome.selected_revision == super::negotiation_panel::R20_REVISION {
+                            return crate::panel_r20::encode_limits(epoch, limits)
+                                .map(|bytes| (bytes, limits.clone()))
+                                .map_err(|_| ShellTransportError::WrongContentRecord);
+                        }
                         super::files::encode_limits_object(epoch, limits)
                             .map(|bytes| (bytes, limits.clone()))
                     })

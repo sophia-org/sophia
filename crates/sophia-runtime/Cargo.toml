@@ -17,6 +17,8 @@ experimental-private-wm-test = ["experimental-procage-wm", "test-support"]
 procage-headless = ["dep:procage"]
 experimental-procage-wm = ["procage-headless"]
 native-pixel-pull = ["experimental-resident-transfer", "experimental-native-frame-transaction"]
+# Draft shell revision 20 for the paired bar. No extension is offered yet.
+experimental-target-pointer = ["native-pixel-pull", "sophia-protocol/experimental-target-pointer"]
 observer-transport = ["sophia-file-authentication/observer-transport", "sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 panel-control-ring = ["sophia-9p/panel-control-ring", "dep:sophia-ring-transport"]
 # Default-off SFT store, wire and explicit per-epoch owner negotiation.

@@ -6,6 +6,8 @@ use super::*;
 pub struct ContentFrameCommit {
     pub transaction: TransactionId,
     pub scene: ContentCandidate,
+    /// One word for each of the scene's targets, in the same order.
+    pub target_flags: Vec<u32>,
     pub image: Option<crate::OwnedCopyImageRequest>,
     pub retire: Option<ContentRetireOnPresent>,
 }
@@ -54,7 +56,8 @@ impl ContentCandidateStore {
             .saturating_add(scene.surfaces.len().saturating_mul(64))
             .saturating_add(scene.placements.len().saturating_mul(32))
             .saturating_add(scene.targets.len().saturating_mul(48));
-        if !self.allowed_surface_count(scene.surfaces.len())
+        if commit.target_flags.len() != scene.targets.len()
+            || !self.allowed_surface_count(scene.surfaces.len())
             || scene.placements.len() > self.limits.max_candidate_placements as usize
             || scene.targets.len() > self.limits.max_candidate_targets as usize
             || bytes > self.limits.max_candidate_bytes as usize
@@ -89,7 +92,8 @@ impl ContentCandidateStore {
         Ok(())
     }
 
-    pub(crate) fn install_frame_scene(&mut self, scene: ContentCandidate) {
+    /// Both vectors passed `validate_frame_scene` as one commit.
+    pub(crate) fn install_frame_scene(&mut self, scene: ContentCandidate, target_flags: Vec<u32>) {
         let assembly = self
             .assemblies
             .get_mut(&scene.output)
@@ -98,6 +102,7 @@ impl ContentCandidateStore {
         assembly.surfaces = scene.surfaces;
         assembly.placements = scene.placements;
         assembly.targets = scene.targets;
+        assembly.target_flags = target_flags;
     }
 
     /// A complete scene ready for fresh validation, not a renderer submission.

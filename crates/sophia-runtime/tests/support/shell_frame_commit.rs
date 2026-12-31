@@ -134,6 +134,7 @@ fn frame(generation: u64, copying: bool) -> ContentFrameCommit {
     let rows = scene_record(request(if copying { 3 } else { 2 }).resource);
     ContentFrameCommit {
         transaction: tx(11),
+        target_flags: vec![0; rows.targets.len()],
         scene: ContentCandidate {
             grant: grant(),
             candidate_generation: generation,
@@ -230,6 +231,22 @@ fn full_scene_and_predecessor_survive_copy_close_and_native_handoff() {
             .scene
             .placements
             .push(scene_record(request(2).resource).placements.remove(0));
+        input.scene.targets = [1, 2]
+            .map(|target_id| ContentTarget {
+                surface_index: 0,
+                action_kind: 1,
+                target_id,
+                target_generation: 1,
+                action_id: 9,
+                bounds_px: ContentPixelRect {
+                    x: target_id as i32,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+            })
+            .into();
+        input.target_flags = vec![1, 18];
         let mut input = Some(input);
         let job = job(f.admit(&mut input, 4, 1));
         assert_eq!(f.finish(1, 1, 1), Err(ContentCandidateError::Budget));
@@ -297,6 +314,8 @@ fn full_scene_and_predecessor_survive_copy_close_and_native_handoff() {
         assert_eq!(candidates.ready_frame_commit(), None);
         let bundle = candidates.begin_submission(output(), 1, 3).unwrap();
         assert_eq!(bundle.placements.len(), 2);
+        let ids: Vec<_> = bundle.targets.iter().map(|t| t.target_id).collect();
+        assert_eq!((ids, &bundle.target_flags), (vec![1, 2], &vec![1, 18]));
         assert_eq!(bundle.placements[0].resource, request(3).resource);
         assert_eq!(bundle.placements[1].resource, request(2).resource);
         assert!(bundle.resource(request(1).resource).is_none());

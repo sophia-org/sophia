@@ -484,3 +484,116 @@ fn pending_stream_needs_room_before_bind_and_refuses_unsolicited_data() {
         assert_eq!(parent.used(), 0);
     }
 }
+
+#[cfg(all(
+    feature = "experimental-target-pointer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+mod r20 {
+    use super::*;
+    use sophia_protocol::shell_files::{ShellFileHeader, ShellFileKind, encode_shell_file_limits};
+
+    fn raised(n: u64) -> ContentLimits {
+        let mut limits = ContentLimits::prototype(ContentGrant {
+            connection_epoch: n,
+            content_grant_epoch: n,
+        });
+        limits.max_candidate_targets = 128;
+        limits.max_popout_extent_px = 2048;
+        limits
+    }
+
+    fn begin(n: u64) -> Option<(ShellComponentTransport, ContentEpochRegistry)> {
+        let (mut s, mut e) = base();
+        if !prepare_if_supported(&mut s) {
+            return None;
+        }
+        authorize(&mut s, std::process::id());
+        s.reserve_content(&mut e, raised(n)).unwrap();
+        Some((s, e))
+    }
+
+    /// Every offer of the contract's table, against a host with no extension.
+    #[test]
+    fn only_the_exact_base_is_selected_and_no_extension_is_offered() {
+        let table = include_str!("../../../../protocol/golden/sophia-shell-r20-selection.tsv");
+        let mut checked = 0;
+        for row in table.lines().filter(|l| l.starts_with("offer\t")) {
+            let f: Vec<_> = row.split('\t').collect();
+            let mask = u64::from_str_radix(&f[4][2..], 16).unwrap();
+            let (min, max) = (f[2].parse().unwrap(), f[3].parse().unwrap());
+            let Some((mut s, mut e)) = begin(1) else {
+                return;
+            };
+            s.begin_r20_negotiation(&e, 1, WAIT, POLICY).unwrap();
+            let got = s.select_negotiation(&mut e, 1, POLICY, offer(min, max, mask));
+            if (min, max, mask) == (20, 20, 0x3004_0781) {
+                let (w, limits) = got.unwrap();
+                assert_eq!((w.selected_revision, w.capabilities), (20, 0x3004_0783));
+                assert_eq!(limits, Some(raised(1)));
+            } else {
+                assert!(got.is_err(), "{}", f[1]);
+            }
+            s.disconnect(&mut e).unwrap();
+            checked += 1;
+        }
+        assert_eq!(checked, 18);
+    }
+
+    #[test]
+    fn neither_revision_reaches_the_other_on_one_connection() {
+        let Some((mut s, mut e)) = begin(1) else {
+            return;
+        };
+        s.begin_r20_negotiation(&e, 1, WAIT, POLICY).unwrap();
+        let hello = |revision| offer(revision, revision, 0x3004_0781);
+        for input in [hello(19), offer(19, 20, 0x3004_0781), hello(21)] {
+            assert!(s.select_negotiation(&mut e, 1, POLICY, input).is_err());
+        }
+        s.disconnect(&mut e).unwrap();
+        let (mut s, mut e) = base();
+        s.prepare_panel_listener().unwrap();
+        authorize(&mut s, std::process::id());
+        reserve(&mut s, &mut e, 2, ContentStoreProfile::Legacy);
+        s.begin_popout_negotiation(&e, 2, WAIT, POLICY).unwrap();
+        assert!(s.select_negotiation(&mut e, 2, POLICY, hello(20)).is_err());
+        let (w, _) = s.select_negotiation(&mut e, 2, POLICY, hello(19)).unwrap();
+        assert_eq!((w.selected_revision, w.capabilities), (19, 0x3004_0783));
+        s.disconnect(&mut e).unwrap();
+    }
+
+    #[test]
+    fn limits_are_whole_at_20_and_unchanged_at_19() {
+        use crate::shell_transport::files::encode_limits_object;
+        let bytes = crate::panel_r20::encode_limits(1, &raised(1)).unwrap();
+        assert_eq!(bytes.len(), 32 + 296);
+        let read = sophia_protocol::shell_r20::Limits::decode(&bytes, 0).unwrap();
+        assert_eq!(read.base, raised(1));
+        assert!(!read.hover_granted && !read.press_granted && !read.drag_granted);
+        // The larger limits never go out at 19, and 19 keeps its bytes.
+        assert!(encode_limits_object(1, &raised(1)).is_err());
+        let old = ContentLimits::prototype(raised(1).grant);
+        let header = ShellFileHeader {
+            kind: ShellFileKind::Limits,
+            connection_epoch: 1,
+            submission_id: 0,
+            sequence: 0,
+        };
+        assert_eq!(
+            encode_limits_object(1, &old).unwrap(),
+            encode_shell_file_limits(header, old).unwrap()
+        );
+    }
+
+    #[test]
+    fn one_past_either_ceiling_cannot_be_reserved() {
+        for (targets, popout, ok) in [(128, 2048, true), (129, 2048, false), (128, 2049, false)] {
+            let (mut s, mut e) = base();
+            let mut limits = raised(1);
+            limits.max_candidate_targets = targets;
+            limits.max_popout_extent_px = popout;
+            assert_eq!(s.reserve_content(&mut e, limits).is_ok(), ok);
+        }
+    }
+}

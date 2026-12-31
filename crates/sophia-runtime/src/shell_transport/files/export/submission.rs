@@ -20,6 +20,8 @@ impl ShellFiles {
             Ok(Inbound::Content(value.transaction, Box::new(value.record)))
         };
         let inbound = match kind {
+            #[cfg(feature = "experimental-target-pointer")]
+            ShellFileKind::FrameCommit if self.shell_r20 => self.decode_r20_commit(bytes)?,
             #[cfg(feature = "experimental-native-frame-transaction")]
             ShellFileKind::FrameStreamOpen
             | ShellFileKind::FrameStreamClose
@@ -363,3 +365,7 @@ enum SubmissionEffect {
     None,
     PublishImageRefusal { refusal: PendingImageRefusal },
 }
+
+#[cfg(all(test, feature = "experimental-target-pointer"))]
+#[path = "../../../../tests/support/r20_commit.rs"]
+mod r20_commit;

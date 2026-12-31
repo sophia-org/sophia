@@ -157,9 +157,9 @@ impl ContentEpochRegistry {
         {
             return Err(ContentStoreError::Stale);
         }
-        limits
-            .validate()
-            .map_err(|_| ContentStoreError::Malformed)?;
+        if !crate::panel_r20::limits_valid(&limits) {
+            return Err(ContentStoreError::Malformed);
+        }
         let reserve = limits
             .max_staging_bytes
             .checked_add(limits.max_resident_bytes)

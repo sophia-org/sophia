@@ -198,6 +198,16 @@ impl ShellComponentSession {
         let _ = enabled;
     }
 
+    /// The bar speaks draft shell revision 20 from its first attempt.
+    #[cfg(all(
+        feature = "experimental-target-pointer",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn enable_shell_r20(&mut self) -> Result<()> {
+        Ok(self.processes.enable_shell_r20()?)
+    }
+
     /// Frame transport accepts only the authenticated bar's owned-ring image source.
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub(crate) fn enable_frame_transactions(
