@@ -289,7 +289,7 @@ impl ShellComponentSession {
                 self.processes.grant_services(
                     slot,
                     super::super::service_provider::grant(
-                        host,
+                        &host.for_component(&selection.id),
                         services,
                         &selection.service_actions,
                     ),

@@ -667,7 +667,7 @@ fn two_services_keep_their_own_demand_facts_and_failures() {
         provider
             .negotiate_up_to(9)
             .contains(&ServiceFileEvent::Negotiated {
-                revision: 5,
+                revision: SERVICE_FILE_REVISION,
                 profile: ServiceProfile::Provider(ServiceId::Battery),
             })
     );
@@ -1059,14 +1059,18 @@ fn a_waiting_provider_is_woken_once_for_each_action() {
     assert_eq!(volume.asked().len(), 1);
 }
 
-/// Its records exist, but no owner here can shut down yet. Session supplies
-/// `session` itself, so nobody may provide it.
+/// Its records exist, but no owner here can shut down yet. What Session
+/// supplies itself, nobody may provide.
 #[test]
-fn power_is_not_offered_and_session_has_no_provider() {
+fn power_is_not_offered_and_what_session_supplies_has_no_provider() {
     let services = HostServices::new(false);
     for access in [
         reads(&[ServiceId::System, ServiceId::Power]),
+        // Nobody's in particular.
+        reads(&[ServiceId::System, ServiceId::Settings]),
         ServiceAccess::Provider(ServiceId::Power),
+        ServiceAccess::Provider(ServiceId::Theme),
+        ServiceAccess::Provider(ServiceId::Settings),
         ServiceAccess::Provider(ServiceId::Session),
     ] {
         let export =
@@ -1118,5 +1122,7 @@ fn network_needs_revision_4_and_loses_its_facts_after_three_seconds() {
     assert_eq!(network(&mut reader), Ok(Waiting));
 }
 
+#[path = "service_files/content.rs"]
+mod content;
 #[path = "service_files/session.rs"]
 mod session;

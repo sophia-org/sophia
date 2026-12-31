@@ -23,6 +23,8 @@ pub enum ServiceFileNode {
     Volume,
     Network,
     Session,
+    Theme,
+    Settings,
     Status,
 }
 
@@ -38,12 +40,14 @@ impl Node {
             Node::Volume => Some(ServiceId::Volume),
             Node::Network => Some(ServiceId::Network),
             Node::Session => Some(ServiceId::Session),
+            Node::Theme => Some(ServiceId::Theme),
+            Node::Settings => Some(ServiceId::Settings),
             _ => None,
         }
     }
 }
 
-const ENTRIES: [(&[u8], Node); 12] = [
+const ENTRIES: [(&[u8], Node); 14] = [
     (b"api", Node::Api),
     (b"limits", Node::Limits),
     (b"events", Node::Events),
@@ -55,6 +59,8 @@ const ENTRIES: [(&[u8], Node); 12] = [
     (b"volume", Node::Volume),
     (b"network", Node::Network),
     (b"session", Node::Session),
+    (b"theme", Node::Theme),
+    (b"settings", Node::Settings),
     (b"status", Node::Status),
 ];
 
@@ -148,10 +154,7 @@ impl Export for ServiceFileExport {
             (Node::Limits, _) => self.limits_bytes.len(),
             (Node::Events, _) => self.journal.size() as usize,
             (Node::Status, Some(Handle::Status(line))) => line.len(),
-            (
-                Node::System | Node::Battery | Node::Volume | Node::Network | Node::Session,
-                handle,
-            ) => {
+            (node, handle) if node.service().is_some() => {
                 let object = match handle {
                     Some(Handle::Service(_, object)) => Some(object),
                     _ => self
@@ -162,7 +165,7 @@ impl Export for ServiceFileExport {
                 };
                 object.map_or(0, |object| {
                     qid_path = object.qid;
-                    object.bytes.len()
+                    object.size()
                 })
             }
             (Node::Transaction, Some(Handle::Transaction(id))) => {
@@ -201,8 +204,7 @@ impl Export for ServiceFileExport {
             return Err(Errno::EACCES);
         }
         let handle = match node {
-            Node::System | Node::Battery | Node::Volume | Node::Network | Node::Session => {
-                let service = node.service().ok_or(Errno::EACCES)?;
+            node if let Some(service) = node.service() => {
                 if !self.speaks(service) || self.profile != ServiceProfile::Reader {
                     return Err(Errno::EACCES);
                 }
@@ -259,10 +261,13 @@ impl Export for ServiceFileExport {
                 return self.reads.read(&self.journal, offset, count);
             }
             (Node::Status, Handle::Status(line)) => line.as_bytes(),
-            (
-                Node::System | Node::Battery | Node::Volume | Node::Network | Node::Session,
-                Handle::Service(_, object),
-            ) => &object.bytes,
+            (_, Handle::Service(_, object)) => {
+                let mut bytes = slice(&object.bytes, offset, count);
+                let rest = count - bytes.len() as u32;
+                let offset = offset.saturating_sub(object.bytes.len() as u64);
+                bytes.extend(slice(&object.contents, offset, rest));
+                return Ok(ReadOutcome::Ready(bytes));
+            }
             (Node::Transaction, Handle::Transaction(id)) => {
                 &self.staged(*id).ok_or(Errno::ESTALE)?.bytes
             }

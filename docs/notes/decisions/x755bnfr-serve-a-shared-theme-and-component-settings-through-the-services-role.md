@@ -7,7 +7,7 @@ tags: [adr, services, shell, configuration]
 ---
 # Serve a shared theme and component settings through the services role
 
-**Accepted on 2026-12-30. Nothing here is built.**
+**Accepted on 2026-12-30.**
 
 ## Context
 
@@ -142,6 +142,12 @@ and a component cannot draw over the lock.
 - Two components can show different versions for a while, or until the operator
   corrects a file that one of them cannot use.
 - A host without a watcher needs `reload-profile` after an edit.
+- On Linux the watcher follows the name that the profile gives, not the target of
+  a link. Session sees the link replaced, but not an edit to the file behind it.
+  The operator then runs `reload-profile`, or names the real file.
+- **A client does nothing for either case.** It cannot see the path or tell why no
+  new version came. It keeps what it has, waits for the next announcement and
+  never polls or reconnects to look for a change.
 
 ### A separate small fix
 
