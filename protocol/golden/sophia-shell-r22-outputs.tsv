@@ -91,7 +91,7 @@ case	journal-full-bindings-alone	two bindings; one becomes Retiring under unchan
 case	bindings-revision-exhausted	bindings_revision at the largest value	a binding changes	no OutputBindings is published; Session ends the connection and settles every binding
 case	bindings-pin	r22 negotiated, published bindings revision 1	open output-bindings, publish revision 2 with unchanged facts, open again on same attach, read old fid and release it, reopen	new kind 9 qid at same generation, second open EBUSY, old fid reads revision 1, reopen reads 2
 refuse	bindings-file-hidden	before negotiation or a bar at revision 19 or 20	list root and walk output-bindings	name absent and walk refused
-case	bindings-limits	r22 with bit 34	budget current and older pin, frame a 176-byte AllocationResult	2048 additional snapshot bytes, 208 bytes framed, 13312 terminal bytes within 65536
+case	bindings-limits	r22 with bit 34 and without POPOUT_KEYS	budget current and older pin, frame a 176-byte AllocationResult	2048 additional snapshot bytes, 208 bytes framed, 13312 terminal bytes within 65536
 case	commit-binding-offset	output generation 7, binding generation 11	FrameCommit with scene starting at body offset 16	body offset 48 is 7, offset 56 is 11, scene offset 40 is 11
 refuse	hover-before-retirement-ack	Over 4 and None 5 outstanding after A retired	send Over 6 for B before either ack	ordinary and required Over both blocked
 refuse	binding-options-exclusive	trusted bar profile	set both output "DP-2" and outputs "each"	profile refused before launch
@@ -104,3 +104,4 @@ refuse	close-binding-retired	highest issued generation 5, generation 2 retired	F
 refuse	commit-binding-zero	highest issued generation 5, generation 2 retired	FrameCommit with binding generation 0	submit EINVAL, no event, connection retained, stream unchanged
 refuse	commit-binding-unissued	highest issued generation 5, generation 2 retired	FrameCommit with binding generation 6	FrameRefused reason 3, connection retained, stream unchanged
 refuse	commit-binding-retired	highest issued generation 5, generation 2 retired	FrameCommit with binding generation 2	FrameRefused reason 1, connection retained, stream unchanged
+case	bindings-limits-keys	r22 with bit 34 and POPOUT_KEYS	budget current and older pin, frame a 320-byte KeyLeaseInput	2048 additional snapshot bytes, 352 bytes framed, 22528 terminal bytes within 131072

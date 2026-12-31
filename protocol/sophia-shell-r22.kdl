@@ -96,7 +96,9 @@ rebind "SP1O" field="topology" carries="binding_generation"
 extend "ObjectPublished" field="object_kind" value=9 requires="MULTI_OUTPUT_BAR"
 // Same open pin and EBUSY rules as outputs. Read on each new qid even
 // when ObjectPublished.generation repeats. Two snapshots add 2048 bytes.
-// AllocationResult is 208 bytes framed. Terminal reserve is 13312 bytes.
+// Without POPOUT_KEYS, AllocationResult (208 framed bytes) gives a 65536
+// byte journal with 13312 bytes reserved. With POPOUT_KEYS, KeyLeaseInput
+// (352 framed bytes) gives 131072 journal bytes with 22528 reserved.
 object "OutputBindings" kind=9 path="output-bindings" requires="MULTI_OUTPUT_BAR" max-bytes=1024 proposed=#true
 // bindings_revision never wraps: exhaustion ends the connection. Outputs and
 // OutputBindings are announced together or not at all: room for both

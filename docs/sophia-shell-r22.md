@@ -265,9 +265,15 @@ the first pin is released. Each publication gets a fresh qid. A pinned
 fid continues to read its own version.
 
 The 1,024-byte cap adds 2,048 bytes to the bar's snapshot bound for the
-current object and one older pin. The largest terminal record is now
-an `AllocationResult` of 208 bytes including its 32-byte header. The
-journal still has 65,536 bytes and reserves 13,312 for 64 terminal records.
+current object and one older pin. For this revision size the journal
+from the largest framed event in the selected profile. Round the space
+for 256 events up to a power of two. Within that space reserve 64 slots
+of the same size for terminal responses.
+
+| Selection | Largest event including the header | Journal bytes | Reserved bytes |
+| --- | --- | ---: | ---: |
+| Without `POPOUT_KEYS` (both first-host selections) | `AllocationResult`, 208 bytes | 65,536 | 13,312 |
+| With `POPOUT_KEYS` | `KeyLeaseInput`, 352 bytes | 131,072 | 22,528 |
 
 Session publishes `OutputBindings` (*proposed* object) after every
 `Outputs` and whenever a binding changes. No two rows have the same
