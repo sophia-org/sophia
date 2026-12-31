@@ -116,6 +116,13 @@ separate settings for each output. Start with solid colours and static
 wallpapers. Follow with slideshows and animated or procedural backgrounds.
 Use the configured solid colour if the provider fails.
 
+**Linux 0.1 scope, 2026-12-31.** Mason included wallpaper in the
+[release](queue-01-critical-path.md#linux-acceptance). Start with a static
+image and a solid fallback for each logical output. Keep the provider
+independent of the bar and window manager. A still image needs no periodic
+updates. Slideshows, animation and procedural backgrounds can follow
+after 0.1.
+
 **Source review at `ac174e802`.**
 
 | Original part | State | Evidence |
@@ -144,16 +151,19 @@ Two costs need an answer before a role is designed:
   must be removed from that frame's plan, or fullscreen applications lose
   direct scanout.
 
-**Exit.** Demonstrate separate backgrounds on two outputs. Set explicit
-memory and update limits before choosing the image transfer mechanism.
+**Linux 0.1 exit.** Demonstrate separate static images on two outputs.
+Set explicit memory and update limits before choosing the image transfer
+mechanism. Account for the visible images and replacements awaiting
+retirement alongside the configured bar and launcher.
 Keep the other roles' grants unchanged. Verify the following cases.
 
 - The background sits below applications and shell content, reserves no
   work area and takes no input or focus. Refuse missing and foreign grants.
 - Resize, scale changes, removal and return use the current output geometry.
 - Omit fully obscured backgrounds from rendering. An opaque fullscreen
-  window retains direct scanout eligibility. Pause animation while hidden
-  or locked and resume only on a visible output.
+  window retains direct scanout eligibility. Shrinking it reveals the
+  image again. A locked output shows only the lock cover and its content.
+  Check that the static background causes no periodic presentation.
 - A provider crash restores the configured fill and releases storage
   after retirement.
 
@@ -161,6 +171,9 @@ Keep the other roles' grants unchanged. Verify the following cases.
 below one opaque fullscreen DMA-BUF window. The plan must omit the hidden
 image and remain eligible for direct scanout. Shrink the window and the
 image must return below it. This needs no protocol change.
+
+Future animation must pause while hidden or locked and resume only on
+a visible output.
 
 ### Original scope
 

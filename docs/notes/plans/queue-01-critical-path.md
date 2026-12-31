@@ -46,6 +46,12 @@ together. The [transient checks](ex9t6sny-component-contracts-for-a-full-native-
 need both Escape and a second popout owner from
 [expanded surface admission](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t537).
 
+Include [static wallpaper per output](queue-17-compositor-graphics-and-effects.md#t049)
+in the signed Linux desktop. Check the configured fallback, screen lock
+and an opaque fullscreen window. The background must stay out of hit
+testing and work areas, and a hidden image must leave direct scanout
+eligible.
+
 [Retire the old pixel ring](93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t492)
 only after the replacement serves every supported client and display
 configuration. Verify the [selected components and rollback](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)
