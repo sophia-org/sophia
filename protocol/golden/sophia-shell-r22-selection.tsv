@@ -1,0 +1,39 @@
+# Draft. Cases for selection, the launch shape, Limits and the one-output projection at revision 22. Names with m and a number are rows of the decision test matrix. kind (case or refuse), name, state, input, result
+case	select-none	launch selects several outputs	offer 22 to 22, required 0x430040781	welcome 0x430040783; Limits 328 bytes
+case	select-all	launch selects several outputs, host supports all four extensions	required 0x7f0040781	welcome 0x7f0040783
+case	select-pointer-only	launch selects several outputs	required 0x470040781	welcome 0x470040783
+case	select-openings-and-keys	launch selects several outputs, host supports all four extensions	required 0x730040781	welcome 0x730040783
+refuse	select-without-34	launch selects several outputs	offer 22 to 22, required 0x30040781	attach ends
+refuse	select-34-at-21	launch selects several outputs	offer 21 to 21, required 0x430040781	attach ends; bit 34 is valid at no earlier revision
+refuse	select-range-21-22	launch selects several outputs	offer 21 to 22, required 0x430040781	attach ends; both ends of the range are 22
+refuse	select-bit-35	launch selects several outputs	required 0xc30040781	attach ends
+refuse	select-bar-only-base	launch selects several outputs	required 0x410040781	attach ends; bit 29 is in the base
+refuse	welcome-drops-bit	client required 0x470040781	welcome 0x430040783	client refuses the selection and closes
+case	limits-three	selected	Limits max_bar_sources 3, bar_source_bytes 4194304	accepted
+case	limits-one	host funds one source	Limits max_bar_sources 1	accepted; one bar at most
+refuse	limits-zero-sources	selected	Limits max_bar_sources 0	client refuses the object and closes
+refuse	limits-four-sources	selected	Limits max_bar_sources 4	client refuses the object and closes
+refuse	limits-source-bytes	selected	Limits bar_source_bytes 8388608	client refuses the object and closes
+refuse	limits-312	selected	a Limits object of 312 bytes	client refuses the object and closes
+case	m25-one-output-then-second	several outputs selected, one output at launch	launch; then a second output is attached	the whole set is reserved before exec; row 2 becomes Bound; the component is granted a second bar with no new launch
+refuse	m26-no-source-for-first-bar	several outputs selected, account already spent	launch	the attempt is refused whole; nothing is launched and its reservation is released at once
+refuse	m27-legacy-client-multi-selection	several outputs selected	offer 19 to 19, required 0x30040781	attach ends; no welcome at 19; the set stays charged until the process is gone and settled; the next attempt is a fresh launch in the same shape
+refuse	m28-capable-client-existing-entry	existing entry, one source	offer 22 to 22, required 0x430040781	attach ends; no welcome at 22; the one source is released the same way; no second source is reserved
+case	m29-legacy-on-its-build	two outputs, existing entry, client offers the mask of the build	launch	Outputs holds one row, where today it would hold two; SP1D as today; one bar on the selected output; no bar and no reservation on the other
+refuse	m30-legacy-on-other-build	two outputs, existing entry, client offers the other build mask	launch	attach ends as today
+case	m31-legacy-preferred-output-absent	two outputs, the entry names an output that is absent	launch	the committed primary output is selected and pinned
+case	m32-legacy-selected-output-lost	two outputs, legacy bar on the selected one	the selected output is removed	the bar ends as today; no Outputs with zero rows is published first; the next launch selects again
+case	m33-legacy-other-output-changes	legacy bar on the selected output	another output is added, resized, then lost	no Outputs is published to the client; its one row, its facts_generation and the bar are unchanged
+case	legacy-named-output	two outputs, the entry names the second	launch	the second output is the one row
+case	legacy-pinned	legacy bar on the primary; the named output appears later	the named output is attached	the selection stays on the primary until a fresh launch
+refuse	shape-from-first-offer	existing entry	the component offers 22, is refused, and offers 22 again after the retry interval	refused again; the shape follows the profile only
+case	selection-changed-while-running	a legacy bar running	the profile gains the several-outputs selection	the running bar continues; the next launch reserves the set
+refuse	source-after-exec	attached at 22	the component asks for another source by any record	no record exists for it; an unknown record ends the connection
+case	select-overlay-budget	launch selects several outputs, host supports all four extensions, profile grants the overlay, three sources, launcher present	required 0x7f0040781	welcome 0x7f0040783; 60882944 bytes of 67108864 charged; 6225920 left
+refuse	fourth-bar-never-fits	the same reservation	a fourth source of three extents, 12595200 bytes	not reserved; max_bar_sources stays 3
+case	linux-two-sources	first Linux host, launcher present, one display at launch	offer 22 22, required 0x430040781	welcome 0x430040783; Limits max_bar_sources 2; 54579200 bytes charged, 12529664 left
+case	linux-with-pointer	first Linux host	offer 22 22, required 0x470040781	welcome 0x470040783; grants checked separately
+refuse	linux-unsupported-extension	first Linux host	offer 22 22, required 0x4b0040781	attach ends; no partial selection
+refuse	linux-unsupported-combination	first Linux host	offer 22 22, required 0x7f0040781	attach ends; no downgrade to pointer only
+refuse	linux-partial-reservation	first Linux host, room for one paired set only	launch with outputs "each"	refuse the whole launch before exec and release partial reservations once
+refuse	linux-source-custody-lost	first Linux host, launcher present, other charges settled, both exposed sources lack final custody receipts on each failed attempt	retry after each of two failures	46116864 bytes free after the first loss allows a retry, 37720064 after the second refuses the next launch before exec

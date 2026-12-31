@@ -409,26 +409,34 @@ applies to revision 19, including the paired Nix build. The second surface
 in that build is a popout.
 
 On 2026-12-31 niltempus accepted [one bar connection for every logical output](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#acceptance).
-The design still needs a contract and implementation. It calls for a bar
-on every eligible output by default. A mirror group counts once. The
-connection may have one popout open at a time. If the
-first bar cannot be funded, the launch fails. If a further bar cannot be
-funded, Session reports which output it skipped and leaves the others
-alone. A legacy client gets the output named in the profile or the
-committed primary if the preferred output is absent or unspecified.
+The [revision 22 draft](../../sophia-shell-r22.md) describes the proposed
+wire layout. The 0.1 desktop should select a bar on every eligible output
+by default. Each mirror group counts once. Only one popout may be open
+per bar connection.
 
-The [first step](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#one-bar-on-a-desktop-with-several-outputs)
-keeps a revision 19 or 20 pull bar on one selected logical output.
-The launcher can join on the output of its opening even when Session
-publishes more than one output. A second bar still needs its own
-source and binding on the same connection.
+Work in three steps for Linux 0.1.
 
-This is a Linux 0.1 requirement. Settle the draft and implement the
-binding lifecycle in Session and both SDKs. Specify how the trusted profile
-selects the sources before launch, what each costs, and how Session
-settles a binding before reusing a source. Start with a bar on one
-output, add a second, then unplug it during a copy. Show why the first
-stream remains valid and a late frame cannot reach a replacement bar.
+1. The [first step](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#one-bar-on-a-desktop-with-several-outputs)
+   gives a revision 19 or 20 pull bar one logical output for its launch.
+   Use the preferred connector when present and the committed primary
+   otherwise. Ambiguous names fail. A launcher joins on the output of
+   its opening even when Session publishes several outputs. Verify the
+   preference with a supervised bar and keep physical evidence separate.
+2. Run one revision 22 connection on two fixed outputs. Before exec,
+   reserve both source sets in full or refuse the launch. Verify the
+   [account](../../sophia-shell-r22.md#sources-and-bytes) with the
+   launcher present. If a later output has no free source, report the
+   reason and leave the funded bars alone. Check both SDKs with and
+   without pointer input. Each output must be able to make progress
+   while a copy on the other is delayed.
+3. Keep the connection through a display change. Add the second output,
+   unplug it during a copy, then return it under the same output ID.
+   Verify that the first stream survives, a late completion cannot reach
+   the new bar, and every reader finishes before its source is reused.
+   Include a scale-only change, a cancelled press and an open popout.
+   Keep stale pictures inert throughout the transition.
+
+
 Keep the surface counts in [t537](#t537) separate. The per-output cases
 in t101 and t081 and the retirement check in t492 need this evidence.
 

@@ -1,0 +1,107 @@
+# Draft. Cases for bindings, allocation, discovery and changes to the outputs at revision 22. Names with m and a number are rows of the decision test matrix. kind (case or refuse), name, state, input, result
+case	m01-side-by-side	two equal outputs, three sources	launch	both rows Bound with distinct generations and sources; a bar on each; each reserves only its own work area
+case	m02-unequal	two outputs of different width and height	grant on each	each AllocationResult has the pixel size of its output; neither picture is cut or stretched
+case	m03-stacked	one output above the other, a bar on each	press on the lower bar	Action names the lower bar allocation; the upper bar receives nothing
+case	m04-offset	two outputs with edges not aligned	click a target on the second	Action names the target under the pointer on its own output
+case	m05-negative-origin	profile positions below zero in X and in Y	launch	the published origin is nonnegative; results as m01 and m03; no record carries a position
+case	m06-gap	two outputs that do not touch	launch	as m01
+case	m07-mixed-scale	scale 1 and scale 2, thickness 26	grant on each	pixel heights 26 and 52; logical height 26 on both
+case	m08-unsupported-scale	one output at a scale placement refuses	launch	that row is None with reason 1; no bar and no reservation there; the other row is Bound and keeps its bar
+case	m09-mirror-group	two heads mirrored and one separate	launch	Outputs has two rows; two bindings; one bar for the group and one bar for the separate head
+case	m10-sources-exhausted	four eligible outputs, three sources	launch	three rows Bound; the fourth None with reason 2; no funded bar or work area changes
+case	m11-add	one output with a bar	a second output is attached	the first allocation, stream, credit and loan are untouched; the new row is Bound; a second bar is granted
+case	m12-remove-with-popout	bars on A and B, popout open on A with targets, a commit open on the stream of A	A is removed	input on A revoked at once; new work on A refused once row A is Retiring; the targets of the popout and the bar on A take no further activation; row A Retiring; the open commit gets its outcome once; popout then bar AllocationResult status 4 reason 7 once each; stream closed once; loan settled once; ResourceReleased once for each picture; row A absent; B continues
+case	m13-unplug-during-copy-confirmed	SP1Q issued for a loan on A	A is removed; the copy is confirmed complete	the result is discarded; ResourceStatus 4 reason 11, then SP1R reason 11, once; the source is bound to nothing before the binding is retired
+refuse	m13-unplug-during-copy-uncertain	SP1Q issued for a loan on A	A is removed; the copy reaches its deadline with completion uncertain	no SP1R; the connection ends; no source of the launch is used again until the process and the helper are gone
+case	m14-replug-same-identity	A retired with generation 5	A returns with the same output_id	row A Bound with a generation above every earlier one; a commit, credit or ack naming 5 is refused or has no effect
+case	m15-move	bars on A and B	B is repositioned	no AllocationResult; no new binding generation; reservation and hit testing follow the new position
+case	m16-reordered-rows	bars on A and B	Outputs is published with the rows in the other order	no binding changes; nothing is refused
+case	m17-resize-or-rescale	bars on A and B	A changes mode or scale	only A is settled and retired, with AllocationResult status 4 reason 8; output_generation of A is unchanged; row A Bound with a new generation on the same source; the component asks again on A; B is untouched
+case	m18-rollback	bars on A and B	a change to A is rolled back before row A is published as Retiring	both bindings as they were; input on A restored; nothing settled
+case	m18-rollback-after-retirement	row A published as Retiring with generation 5	the change is rolled back	the retirement runs to its end; generation 5 does not return; row A Bound with a fresh generation; nothing is settled twice
+case	m19-lock-and-unlock	bars on A and B	lock, then unlock	both covered; bindings kept; both return; no input replayed
+case	m20-memory-pressure	bars on A and B	a picture on A is cancelled with status 4 and reason 11	A offers again later; offers and commits on B proceed meanwhile
+case	bindings-follow-outputs	two outputs	Outputs is published	OutputBindings follows with the same facts_generation and one row for each output
+case	binding-left-out	profile leaves B out	launch	row B None with reason 3
+case	binding-settling	three sources bound, A lost and Retiring, C waiting	A was lost and is still settling	row C None with reason 4; when A has settled row C is Bound
+case	facts-generation-alone	bars on A and B	Outputs with a new facts_generation and equal rows	no record becomes stale
+case	request-current	row A Bound with generation 3	AllocationRequest for a bar on A with binding_generation 3	judged by the ordinary rules; the result repeats 3
+refuse	request-stale-binding	row A Bound with generation 6	AllocationRequest with binding_generation 3	status 2, reason 1
+refuse	request-unbound-output	row C None with reason 2, row A Bound with generation 3	AllocationRequest for a bar on C with binding_generation 3	status 2, reason 2
+refuse	request-zero-binding	row A Bound	AllocationRequest with binding_generation 0	submit EINVAL, no result event, connection kept
+refuse	request-second-bar	a bar on A	AllocationRequest for a second bar on A	status 2, reason 2; max_panels_per_output is 1
+case	discovery-two-bars	bars granted on A and B	read pixel-pull-v1 at offset 0	SP2D of 168 bytes with two rows, role 1, sources 1 and 2
+case	discovery-with-popout	bars on A and B, popout on B	read	SP2D of 232 bytes; the popout row has the source and binding of the bar on B and role 2
+case	discovery-none	no bar granted	read	SP2D of 40 bytes with count 0
+refuse	offer-wrong-source	A bound to source 1 and B bound to source 2	SP1O names A and its allocation but carries the binding generation of B	ESTALE; no copy is requested
+case	offer-source-by-binding	A bound to source 1 and B bound to source 2, each containing a distinct pattern	valid SP1O for A	Session reads source 1 only, regardless of which source the client last painted
+case	linux-two-then-third	two sources bound to A and B	add eligible output C	both bindings continue; C None reason 2 and no reservation
+case	output-bindings-announced	bar at revision 22 with MULTI_OUTPUT_BAR	ObjectPublished object_kind 9	accepted; use bindings_revision and matching Outputs facts
+refuse	output-bindings-older-bar	bar at revision 20	ObjectPublished object_kind 9	refused
+refuse	output-bindings-launcher	launcher at revision 19	ObjectPublished object_kind 9	refused
+refuse	offer-stale-binding	A retired with generation 5	SP1O with topology 5	ESTALE
+refuse	offer-second-loan-same-source	a loan outstanding on source 1	a second SP1O for source 1	refused as a second offer is today
+case	offer-loans-on-two-sources	a loan outstanding on source 1	SP1O on source 2	accepted; both proceed
+refuse	commit-stale-binding	A retired with generation 5	FrameCommit on a StreamKey with facts_generation 5	FrameRefused reason 1
+refuse	commit-other-output-surface	streams on A and B	a commit on the stream of A that places the bar of B	rejected as malformed, kind 3 reason 3
+case	credit-survives-sibling-loss	credit held on the stream of B	A is removed	the credit on B is honoured; the credit on A is not
+case	hover-crosses-outputs	TARGET_POINTER, hover on a target of the bar on A	the pointer moves to a target of the bar on B	PointerHover None with reason 1 for A, then Over for B
+case	lease-ends-on-loss	POPOUT_KEYS, a lease held on a popout on A	A is removed	KeyLeaseEnd with reason 1 before the allocations are settled
+refuse	ack-after-retirement	an Action pending on A	input on A is revoked; ActionAck arrives	no effect; the Action was cancelled with kind 3
+refuse	sp1d-at-22	attached at 22	a client expects SP1D	the read returns SP2D; SP1D is not produced at revision 22
+refuse	request-absent-output	row A Bound with generation 3, no output D in Outputs	AllocationRequest for a bar on D with binding_generation 3	status 2, reason 7
+refuse	request-retiring-binding	row A Retiring with generation 5	AllocationRequest with binding_generation 5	status 2, reason 1
+refuse	request-old-binding-output-absent	A retired with generation 5 and absent from Outputs	AllocationRequest for a bar on A with binding_generation 5	status 2, reason 1; line 2 comes before the state of the output
+refuse	request-other-binding	rows A and B Bound with generations 3 and 4	AllocationRequest for a bar on B with binding_generation 3	status 2, reason 1
+refuse	request-unissued-binding	highest generation issued is 6	AllocationRequest with binding_generation 9	AllocationResult status 2 reason 3 with request id and submitted generation, connection kept
+case	replug-during-drain	row A Retiring with generation 5 and output_generation 1	A returns with output_generation 2 before the retirement is complete	Outputs lists A with generation 2; OutputBindings keeps one row for A, Retiring, with output_generation 1 and generation 5; a request naming 5 is status 2 reason 1; when the retirement is complete the row is Bound with output_generation 2 and a fresh generation
+refuse	bindings-duplicate-output	attached at 22	an OutputBindings with two rows for one output_id, or one source in two rows	the client refuses the object and closes
+case	resize-keeps-source	three sources bound on A, B and C, D waiting with reason 2	A is resized	row A Bound again on its own source; row D stays None with reason 2
+refuse	work-while-retiring	row A published as Retiring, not yet removed	SP1O, FrameStreamOpen, FrameCommit or AllocationRequest naming generation 5	ESTALE; FrameRefused reason 1; FrameRefused reason 1; status 2 reason 1
+case	retire-children-first	bar, popout and overlay on A	A is removed	AllocationResult status 4 reason 7 for the overlay, then the popout, then the bar
+case	readers-before-retirement	A Retiring, a display read of its destination in progress	the read finishes	ResourceReleased once for each picture of A, then the binding is retired; the client sent no retire record
+case	late-retire-record	A retired, its pictures released by Session	the client sends a retire record for one of them	accepted; no effect; no second ResourceReleased
+refuse	permit-of-retired-binding	A retired with generation 5, bar on B live	a candidate with a pacing permit issued for generation 5	refused with reason 1; the component keeps its authority; B continues
+refuse	permit-not-current-live-binding	bar on B Bound	a candidate with a pacing permit that is not the current one for B	stale record; the component's authority is revoked, as today
+case	commit-popout-and-overlay-same-binding	CONTENT_OVERLAY, bars on A and B, popout and overlay both with parent the bar on A	commits on both streams	the stream of A carries bar, popout, overlay in that order; the stream of B carries its bar; SP2D of 296 bytes with roles 1, 1, 2, 4
+case	commit-popout-and-overlay-other-bindings	CONTENT_OVERLAY, popout with parent the bar on A, overlay with parent the bar on B	commits on both streams	the stream of A carries bar, popout; the stream of B carries bar, overlay; the overlay is painted in the source of B
+case	discovery-full	CONTENT_OVERLAY, three bars, one popout, one overlay	read	SP2D of 360 bytes with count 5
+refuse	overlay-bit-not-selected	attached with required 0x430040781	AllocationRequest with role 4, or a commit with a role 4 surface	malformed; SP2D never has a row of role 4 and its count is at most 4
+refuse	discovery-role-3	attached at 22	an SP2D row with role 3	the client refuses the record
+refuse	commit-four-surfaces	CONTENT_OVERLAY	a commit with four surfaces, or with the overlay before the popout	malformed
+case	overlay-lifetime-and-lock	CONTENT_OVERLAY, overlay on A, bars on A and B	overlay_lifetime_ms passes, or the session locks	AllocationResult status 4 reason 8 for the overlay; no reason 7; bindings kept
+case	overlay-revoked	CONTENT_OVERLAY, overlay on A	the permission is revoked	AllocationResult status 4 reason 12 for the overlay; the bars continue
+case	pointer-ack-crosses-retirement	TARGET_POINTER, Over sequence 4 unacknowledged on A	remove A, send None 5, pointer moves to B, acknowledge hover 5 after A retires, then acknowledge hover 6 after Over 6	ack 5 covers 4 and 5, Over 6 on B only after ack 5, ack 6 accepted
+refuse	pointer-ack-above-sent	TARGET_POINTER, highest hover sequence sent is 6, A retired	PointerAck hover 7	fatal, as at revision 20
+case	owed-ends-after-revocation	TARGET_POINTER, a press held on a target of the bar on A, an Action unacknowledged there	A is removed	the press is cancelled with reason 7 and the Action with kind 3, each once, after input was revoked; no fresh input for A
+case	resize-ends-hover-on-that-binding-only	TARGET_POINTER, hover on A, a press held on the bar on B	A is resized	hover on A ends with reason 6; the press on B continues
+case	late-retirement-crosses-fresh-binding	A resized: generation 2 retired, generation 5 Bound on A with a grant	FrameCommit and Candidate for generation 2 arrive, then a ResourceRetire for a picture of 2 already released	each record for 2 is refused as stale by line 2 without ending the connection; the retire is accepted and has no effect; the bar and stream of generation 5 are untouched
+refuse	generation-above-issued	last generation issued is 5	AllocationRequest with binding generation 6	AllocationResult status 2 reason 3 with request id and submitted generation, connection kept
+case	rolled-back-grant-uses-no-generation	last generation issued is 5; a binding for C is prepared and rolled back before OutputBindings is published	the next binding is published	it has generation 6; no generation was skipped
+case	generations-exhausted	the last generation issued is the largest u64	an output becomes eligible	its row is None with reason 5; bound bars continue; no number is reused
+case	bindings-change-without-facts-change	two outputs, C waiting with reason 4, Outputs unchanged	the retiring binding settles	OutputBindings is published with the next bindings_revision and the same facts_generation; C is Bound
+case	bindings-ahead-of-outputs	client holds Outputs facts 7; OutputBindings announced for facts 8	client reads it	the Outputs for facts 8 is earlier in the journal; the client reads it and sends no new bar request until the pair agrees
+case	outputs-ahead-of-bindings	client has read Outputs facts 8 and OutputBindings for facts 7	client would ask for a bar	it waits for the OutputBindings of facts 8, which follows; work on held bindings goes on
+case	pending-request-on-retiring-binding	A Bound with a popout request admitted and not yet granted; A lost	retirement of A	the pending request gets status 2, reason 1 and its own request id, once, before any allocation is ended; then the bar gets status 4 with request id 0
+case	rollback-before-retiring	A Bound; input revoked on A, row not yet Retiring; the change is rolled back	FrameCommit for A during the window	judged by the ordinary rules and not refused as stale; A keeps its generation; ends and cancels already sent stand
+refuse	popout-pair-draining	the popout on A was dismissed by Session; its pictures not yet all released	a popout request on B	status 2, reason 2 (Budget) until the last ResourceReleased for the first popout's pictures
+refuse	sp1o-topology-never-issued	two bindings, last issued generation 2	SP1O with topology 0 or 3	EINVAL by line 1 before checking for a mismatch, ESTALE for a retired generation
+case	journal-room-for-one-announcement	two bindings; an output is added; the journal has one ordinary place left	Session's next pass	neither Outputs nor OutputBindings is published and no qid is spent; after an acknowledgement frees a place both are announced, Outputs first; the journal progress timeout runs meanwhile
+case	journal-full-bindings-alone	two bindings; one becomes Retiring under unchanged facts; no ordinary place left	Session's next pass	no OutputBindings is published until one place is free; input on that binding is already revoked
+case	bindings-revision-exhausted	bindings_revision at the largest value	a binding changes	no OutputBindings is published; Session ends the connection and settles every binding
+case	bindings-pin	r22 negotiated, published bindings revision 1	open output-bindings, publish revision 2 with unchanged facts, open again on same attach, read old fid and release it, reopen	new kind 9 qid at same generation, second open EBUSY, old fid reads revision 1, reopen reads 2
+refuse	bindings-file-hidden	before negotiation or a bar at revision 19 or 20	list root and walk output-bindings	name absent and walk refused
+case	bindings-limits	r22 with bit 34 and without POPOUT_KEYS	budget current and older pin, frame a 176-byte AllocationResult	2048 additional snapshot bytes, 208 bytes framed, 13312 terminal bytes within 65536
+case	commit-binding-offset	output generation 7, binding generation 11	FrameCommit with scene starting at body offset 16	body offset 48 is 7, offset 56 is 11, scene offset 40 is 11
+refuse	hover-before-retirement-ack	Over 4 and None 5 outstanding after A retired	send Over 6 for B before either ack	ordinary and required Over both blocked
+refuse	binding-options-exclusive	trusted bar profile	set both output "DP-2" and outputs "each"	profile refused before launch
+refuse	open-binding-zero	highest issued generation 5, generation 2 retired	FrameStreamOpen with binding generation 0	submit EINVAL, no event, connection retained, stream unchanged
+refuse	open-binding-unissued	highest issued generation 5, generation 2 retired	FrameStreamOpen with binding generation 6	FrameRefused reason 3, connection retained, stream unchanged
+refuse	open-binding-retired	highest issued generation 5, generation 2 retired	FrameStreamOpen with binding generation 2	FrameRefused reason 1, connection retained, stream unchanged
+refuse	close-binding-zero	highest issued generation 5, generation 2 retired	FrameStreamClose with binding generation 0	submit EINVAL, no event, connection retained, stream unchanged
+refuse	close-binding-unissued	highest issued generation 5, generation 2 retired	FrameStreamClose with binding generation 6	FrameRefused reason 3, connection retained, stream unchanged
+refuse	close-binding-retired	highest issued generation 5, generation 2 retired	FrameStreamClose with binding generation 2	FrameRefused reason 1, connection retained, stream unchanged
+refuse	commit-binding-zero	highest issued generation 5, generation 2 retired	FrameCommit with binding generation 0	submit EINVAL, no event, connection retained, stream unchanged
+refuse	commit-binding-unissued	highest issued generation 5, generation 2 retired	FrameCommit with binding generation 6	FrameRefused reason 3, connection retained, stream unchanged
+refuse	commit-binding-retired	highest issued generation 5, generation 2 retired	FrameCommit with binding generation 2	FrameRefused reason 1, connection retained, stream unchanged
+case	bindings-limits-keys	r22 with bit 34 and POPOUT_KEYS	budget current and older pin, frame a 320-byte KeyLeaseInput	2048 additional snapshot bytes, 352 bytes framed, 22528 terminal bytes within 131072

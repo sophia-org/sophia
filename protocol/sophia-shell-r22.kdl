@@ -1,0 +1,170 @@
+// Draft. No host offers revision 22. Not a qualified contract.
+// sophia-shell-allocations.md reserves revision 22, bit 34 and object kind 9.
+// The layouts are proposed. All integers are little-endian unless tagged.
+// Text in docs/sophia-shell-r22.md.
+// Everything in sophia-shell-r21.kdl holds at revision 22 unless changed here.
+
+// Every row is an exact pair. minimum_revision = maximum_revision = 22.
+// Bit 34 is in the base and always required. E is any set of bits 30 to
+// 33: required = 0x430040781 | E, welcome = 0x430040783 | E, sixteen rows.
+// Session accepts these only for a launch whose trusted profile entry
+// selects several outputs, and accepts nothing else for such a launch.
+profile "sophia-shell-r22" revision=22 base="sophia-shell-r21" {
+    extension "TARGET_POINTER" bit=30 mask=0x40000000
+    extension "CONTENT_OVERLAY" bit=31 mask=0x80000000
+    extension "NAMED_OPENINGS" bit=32 mask=0x100000000
+    extension "POPOUT_KEYS" bit=33 mask=0x200000000
+    required "MULTI_OUTPUT_BAR" bit=34 mask=0x400000000
+    select-any base-required=0x430040781 base-welcome=0x430040783 extensions-mask=0x3c0000000 rows=16
+}
+
+// The first Linux host supports the base and TARGET_POINTER only.
+// The wire ceiling stays three. Reserve two complete paired sets before
+// exec. Each set has one helper, one source and four destinations.
+// Refuse the whole launch before exec if either set cannot be funded.
+// Release partial reservations once. An exposed source without a final
+// custody receipt stays charged until Session ends.
+// Only one popout can be open on the connection.
+launch "sophia-shell-r22" proposed=#true {
+    sources min=1 max=3 bytes=4194304
+    outstanding per-source=1
+    first-host "linux" sources=2 helpers=2 supported-extensions=0x40000000 {
+        destinations per-source=4 popout-pairs=2
+        account bytes=67108864 extent-charge=4198400 full-reservation=41984000 with-launcher=54579200 remaining=12529664
+    }
+}
+
+// The first 312 bytes are the revision 21 Limits with its rules.
+body "Limits" revision=22 size=328 prefix="sophia-shell-r21 Limits" prefix-size=312 proposed=#true {
+    field "max_bar_sources" type="u16" offset=312 min=1 max=3
+    field "reserved" type="u16" offset=314 value=0
+    field "bar_source_bytes" type="u32" offset=316 value=4194304
+    field "reserved_tail" type="u64" offset=320 value=0
+}
+
+// The first 136 bytes are the revision 21 request. binding_generation is
+// the binding of the named output, or of the parent bar for a popout or an
+// overlay. Judged in this order, first match: 1 zero or never issued,
+// malformed; 2 not Bound now (Retiring or retired, whatever its output is
+// now), status 2 reason 1; 3 Bound, output absent from Outputs, reason 7;
+// 4 Bound, output row None, reason 2; 5 Bound, another output or output
+// generation, reason 1; 6 ordinary rules. A binding stops being Bound for
+// this order when its row is published as Retiring.
+// Check connection, grant and channel first. For AllocationRequest and
+// FrameStreamOpen, FrameStreamClose and FrameCommit, zero fails submit
+// with EINVAL and no event. Above the last issued, return AllocationResult
+// status 2 reason 3 or FrameRefused reason 3 respectively. Keep the
+// connection in both cases. SP1O returns EINVAL for either value.
+body "AllocationRequest" revision=22 size=144 prefix="sophia-shell-r21 AllocationRequest" prefix-size=136 proposed=#true {
+    field "binding_generation" type="u64" offset=136 nonzero=#true
+}
+
+// The first 168 bytes are unchanged. Status 1 repeats the binding. Status
+// 2 and 3 carry the value the request named. Status 4 carries the binding
+// of the allocation. Its reason is 7 (OutputLost) only when the output left
+// Outputs, 8 (AllocationLost) for a resize, a rescale, a lock or the end of
+// the parent, and 12 (Revoked) for a revoked overlay, as at revision 20.
+body "AllocationResult" revision=22 size=176 prefix="sophia-shell-files-v1 AllocationResult" prefix-size=168 proposed=#true {
+    field "binding_generation" type="u64" offset=168 nonzero=#true
+}
+
+// At revision 22 these fields carry the binding generation of the record's
+// output in place of the Outputs generation. Offsets and sizes are those
+// of the existing layouts. Outputs.facts_generation keeps its meaning.
+// Candidate is standalone. In FrameCommit the scene starts at body byte
+// 16. Binding generation is at scene byte 40, output_generation at 32.
+rebind "FrameCommit.scene" field="facts_generation" offset=40 body-offset=56 carries="binding_generation"
+rebind "Candidate" field="facts_generation" offset=48 carries="binding_generation"
+rebind "StreamKey" field="facts_generation" offset=48 carries="binding_generation"
+rebind "FrameOutcome" field="facts_generation" offset=100 carries="binding_generation"
+rebind "SP1O" field="topology" carries="binding_generation"
+
+// Proposed object. Published after every Outputs and on every change of a
+// binding. One row for each Outputs row and one for each binding still
+// Retiring after its output left Outputs, in any order; output ids distinct.
+// An output that returns during the drain keeps its one Retiring row, with
+// the retiring output generation, until the retirement is complete.
+// facts_generation is that of the Outputs it accompanies.
+// state 1 Bound: binding_generation nonzero, source 1..=max_bar_sources,
+//   reason 0. state 2 Retiring: the retiring values, reason 0.
+// state 3 None: binding_generation 0, source 0, reason 1 unsupported
+//   scale, 2 every source bound, 3 left out by the profile, 4 a source is
+//   settling, 5 binding generations exhausted. A binding generation rises
+//   within the connection and is never used twice. A source number appears
+//   in at most one row.
+// At earlier revisions ObjectPublished retains its original value set.
+extend "ObjectPublished" field="object_kind" value=9 requires="MULTI_OUTPUT_BAR"
+// Same open pin and EBUSY rules as outputs. Read on each new qid even
+// when ObjectPublished.generation repeats. Two snapshots add 2048 bytes.
+// Without POPOUT_KEYS, AllocationResult (208 framed bytes) gives a 65536
+// byte journal with 13312 bytes reserved. With POPOUT_KEYS, KeyLeaseInput
+// (352 framed bytes) gives 131072 journal bytes with 22528 reserved.
+object "OutputBindings" kind=9 path="output-bindings" requires="MULTI_OUTPUT_BAR" max-bytes=1024 proposed=#true
+// bindings_revision never wraps: exhaustion ends the connection. Outputs and
+// OutputBindings are announced together or not at all: room for both
+// ObjectPublished records is checked before either qid is spent.
+// bindings_revision is 1 at first and rises by one. facts_generation is
+// that of the Outputs this was built from, which is published first.
+body-prefix "OutputBindings" size=48 {
+    field "transaction" type="u64" offset=0 nonzero=#true
+    field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
+    field "grant_content_epoch" type="u64" offset=16 nonzero=#true
+    field "facts_generation" type="u64" offset=24 nonzero=#true
+    field "row_count" type="u32" offset=32 max=19
+    field "reserved" type="u32" offset=36 value=0
+    field "bindings_revision" type="u64" offset=40 nonzero=#true
+}
+row "OutputBinding" size=40 {
+    field "output_id" type="u64" offset=0 nonzero=#true
+    field "output_generation" type="u64" offset=8 nonzero=#true
+    field "binding_generation" type="u64" offset=16
+    field "state" type="u16" offset=24 min=1 max=3
+    field "reason" type="u16" offset=26 max=5
+    field "source" type="u32" offset=28 max=3
+    field "reserved" type="u64" offset=32 value=0
+}
+
+// Proposed. Replaces SP1D on pixel-pull-v1 at revision 22. The prefix is
+// the ordinary 32 bytes. Rows in any order: one for the bar of each bound
+// output with a grant, one for the popout when granted and, with
+// CONTENT_OVERLAY, one for the overlay. role 1 bar, 2 popout, 4 overlay;
+// 3 is never valid. A popout or overlay row has the source and binding of
+// its parent bar. Size 40 + 64 * count, at most 360; count 0 is valid.
+// Without CONTENT_OVERLAY role 4 is malformed and count is at most 4.
+control "pixel-pull-v1" revision=22 proposed=#true {
+    read "SP2D" size="40 + 64 * count" {
+        field "count" type="u32" offset=32 max=5
+        field "reserved" type="u32" offset=36 value=0
+        repeat offset=40 size=64 min=0 max=5 {
+            field "allocation" type="u64" offset=0 nonzero=#true
+            field "allocation_generation" type="u64" offset=8 nonzero=#true
+            field "output" type="u64" offset=16 nonzero=#true
+            field "output_generation" type="u64" offset=24 nonzero=#true
+            field "width" type="u64" offset=32 nonzero=#true
+            field "height" type="u64" offset=40 nonzero=#true
+            field "binding_generation" type="u64" offset=48 nonzero=#true
+            field "source" type="u32" offset=56 min=1 max=3
+            field "role" type="u32" offset=60 values="1 2 4"
+        }
+    }
+    // SP1O, SP1Q and SP1R keep their layouts. One loan is outstanding for
+    // each source. Offer numbers are one series for the connection.
+    offer "SP1O" source="resolved-from-binding" outstanding="per-source" sequence="connection" unissued-binding="EINVAL" stale-binding="ESTALE"
+}
+
+// One frame stream for each bound output. A commit carries, in order, that
+// binding's bar, the popout when its parent is that bar and the overlay
+// when its parent is that bar. The two children may be on different
+// bindings. One popout and, with CONTENT_OVERLAY, one overlay on the
+// connection.
+scene "FrameCommit" stream="per-binding" order="bar popout overlay" popouts-per-connection=1 overlays-per-connection=1 surfaces-max=3
+
+// PointerAck keeps its revision 20 layout and names no binding. Sequences
+// are one series for each kind on the connection, across every output.
+account "PointerAck" scope="connection" per="kind" binding="none"
+
+// Revision 22 rule for Action.kind 5 (NAMED_OPENINGS): the record is bound
+// when sent to one presented bar and its binding, is never moved, and is
+// cancelled with kind 3 when input is revoked on that binding. A popout request
+// inherits the key claim only when its parent is on that binding.
+extend "Action" field="kind" value=5 bound="binding-at-send"

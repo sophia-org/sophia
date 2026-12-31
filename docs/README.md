@@ -16,9 +16,14 @@ wins when prose disagrees.
 
 - [GPU panel over 9P](panel-sheet.md) explains the deployed single-output bar, copy ownership, diagnosis and recovery.
 - [One 9P pixel file](sophia-pixel-pull-v1.md) binds application windows and [revision 19 components](sophia-shell-pull-v1.md) to the same private intake and release records.
-- [Shell revision 20](sophia-shell-r20.md) is a draft that adds pointer and overlay extensions to the revision 19 bar. No host offers it.
+- [Shell revision 20](sophia-shell-r20.md) defines pointer and overlay
+  extensions for the bar. Linux has an
+  [opt-in pointer implementation](building-on-sophia.md#pointer-input-for-a-bar-and-its-popout).
+  Revision 19 is the default. The overlay remains a draft.
 - [Shell revision 21](sophia-shell-r21.md) is a draft that adds named
   openings and keys in a popout to revision 20. No host offers it.
+- [Shell revision 22](sophia-shell-r22.md) is a draft that lets one bar
+  connection hold a bar on every logical output. No host offers it.
 - [Admin files, version 2](sophia-admin-files-v2.md) is a draft that lets a
   caller ask a component for a named opening. No host serves it.
 - [Retained frames for revision 18](sophia-shell-transfer-frames-v1.md) adds an explicit frame profile for accepted CPU resources.
