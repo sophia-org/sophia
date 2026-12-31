@@ -42,3 +42,6 @@ case	list-first-at-once	a new connection	its first NamedOpenings	taken at once; 
 case	cancel-on-lock	an Opening unacknowledged	lock	Action(kind 3) for it; nothing at unlock
 case	cancel-on-allocation-end	an Opening unacknowledged	the bar's allocation ends	Action(kind 3) for it
 control	repaint-keeps-opening	an Opening unacknowledged	the bar commits a new picture	no cancel; the ack is still accepted
+case	late-ack-after-cancel	an Opening cancelled at its deadline	ActionAck(disposition 1) for it	no effect; no association is created
+case	cancel-credit	an Opening sent with the queue otherwise full	its deadline passes	Action(kind 3) is still sent, from the credit reserved with the Opening
+case	list-waits-for-pending	an Opening for number 1 pending	NamedOpenings that gives number 1 another name	the list waits; it takes effect after the ActionAck or the cancel
