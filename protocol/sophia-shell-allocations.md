@@ -25,6 +25,8 @@ vendored snapshots retain their historical contracts and evidence.
 | 19 | 29 (`0x20000000`) | Retained bar with one optional popout | Requires bits 18 and 28 in the exact paired bar profile |
 | 20 | 30 (`TARGET_POINTER`, `0x40000000`) | [Target-based pointer input](../docs/notes/decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md) (t535) | Reserved for the revision 20 bar |
 | 20 | 31 (`CONTENT_OVERLAY`, `0x80000000`) | [Input-transparent overlay](../docs/notes/decisions/k3v8qd2m-admit-an-input-transparent-overlay-and-raise-two-component-content-limits.md) (t537 stage 1) | Reserved for the revision 20 bar with surface role 4 |
+| 21 | 32 (`NAMED_OPENINGS`, `0x100000000`) | [Named openings](../docs/notes/decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md) (t540) | Reserved for the revision 21 draft |
+| 21 | 33 (`POPOUT_KEYS`, `0x200000000`) | [Keys in a popout](../docs/notes/decisions/207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md) (t536) | Reserved for a presented bar popout |
 
 Revision 11 / bit 16 remains owned by draw even while t341 is deferred. Its
 DrawSettled event kind 54 also remains assigned to draw. Deferral does not make
@@ -297,3 +299,36 @@ extension, the reserved records and action value are invalid.
 Keep the earlier assignments of `DrawSettled` (54), `WheelSteps` (59)
 and `IndicatorStep` (282). The target step event has its own identifier
 and gives no authority to activate a window manager indicator.
+
+## Named openings and popout keys, 2026-12-31
+
+Reserve revision 21 for the joint draft. Revision 20 keeps its exact
+selection rules. No revision 21 record or capability is valid at revision 20.
+Keep the existing unsigned 64-bit mask throughout negotiation.
+
+For the retained bar, both ends of the range are 21. Let `E` be the union
+of the requested extensions from bits 30 through 33. Require exactly
+`0x30040781 | E` and welcome exactly `0x30040783 | E`. As in revision 20,
+an unsupported selection fails as a whole. The bar mask assigns no profile
+to another role.
+
+| Extension | Direction | Kind | Record |
+| --- | --- | --- | --- |
+| `NAMED_OPENINGS` | Candidate | 284 | `NamedOpenings` |
+| `POPOUT_KEYS` | Event | 65 | `KeyLeaseBegin` |
+| `POPOUT_KEYS` | Event | 66 | `KeyLeaseInput` |
+| `POPOUT_KEYS` | Event | 67 | `KeyLeaseEnd` |
+| `POPOUT_KEYS` | Candidate | 285 | `KeyLeaseAck` |
+
+Reserve `Action.kind` 5 for an opening under bit 32. Keep event 37 and
+`ActionAck` 265. Reserve bit 6 in the target word at offset 44 for
+`TAKES_KEYS` under bit 33, independently of the six pointer flags.
+
+An opening alone cannot grant keys. A click can start a lease without
+named openings. Starting one from a key-requested opening requires both
+extensions and Session's one-use association with the opening event.
+A control caller cannot create that association. The key grant defaults
+to denied. The launcher keeps its own records.
+
+These identifiers reserve space for the draft. The administrative catalog
+has its own version and limits. Its existing grammar stays unchanged.
