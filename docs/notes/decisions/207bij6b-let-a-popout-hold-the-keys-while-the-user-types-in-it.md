@@ -191,8 +191,10 @@ lease ends when Session decides the dismissal, not when the owner withdraws
 the popout, which may take until the acknowledgement deadline. Repeats stop
 and nothing more is delivered to the closing popout. The next fresh key is
 routed as usual, to the application, even while the popout is still drawn.
-A further Escape in that time is an ordinary key and does not extend the
-withdrawal. This differs from the case below, where the component fell
+A second fresh Escape in that time is an ordinary key: a binding may
+take it, and otherwise the focused application receives it. It does not
+extend the withdrawal. The repeats and the release of the Escape that closed
+the popout stay consumed. This differs from the case below, where the component fell
 behind and typing is held back.
 
 **No key falls through.** When a lease ends, Engine finishes each key that
@@ -273,8 +275,9 @@ then ends typing, and the next keys go to that window. This applies also to a
 popout that a key opened. The other course keeps the lease when pointer
 motion caused the change. It is kinder to that case. The WM contract names a pointer cause
 for a focus request, and that does not prove the cause of each focus change
-that is committed, so Session would need an exact link between the two. The reviewers differ on this
-one, and it is for niltempus to choose before acceptance.
+that is committed, so Session would need an exact link between the two. Both
+reviewers recommend ending the lease. It is for niltempus to choose before
+acceptance.
 
 **F. The launcher.** This record leaves the launcher as it is. Its swallowed
 repeat and its lease under a lock are separate questions.
@@ -305,7 +308,9 @@ Tests required before this is complete:
 - a second Escape after an aborted sequence, which closes the popout, and an
   Escape held from before the lease, which does not;
 - a key typed between a dismissal and the owner's withdrawal goes to the
-  application, and a second Escape then does not extend the withdrawal;
+  application; a second fresh Escape then goes to a binding or to the
+  application and does not extend the withdrawal, while the repeats and the
+  release of the closing Escape reach no one;
 - the same moment after a timeout or an overflow, where typing is held back;
 - a forced withdrawal while the renderer is busy;
 - overlapping key presses at the end of a lease lose no shortcut;
