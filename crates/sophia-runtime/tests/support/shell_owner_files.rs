@@ -27,7 +27,7 @@ impl Peer {
         Self::attach_revision(t, Some(ContentStoreProfile::Legacy), 13)
     }
 
-    /// The test host gives itself `TARGET_POINTER`; no welcome has it yet.
+    /// A connection as if already negotiated at revision 20.
     #[cfg(feature = "experimental-target-pointer")]
     pub fn attach_r20(t: &mut ShellComponentTransport) -> Self {
         Self::attach_revision(t, Some(ContentStoreProfile::Legacy), 20)
@@ -80,9 +80,10 @@ impl Peer {
                 ))
                 .unwrap();
         }
-        if revision == 20 {
+        #[cfg(feature = "experimental-target-pointer")]
+        let limits = if revision == 20 {
             export.pointer_permissions = t.pointer_permissions();
-            let limits = t.content_limits.clone().map(|limits| {
+            t.content_limits.clone().map(|limits| {
                 let bytes = crate::panel_r20::encode_limits(
                     t.connection_epoch,
                     &limits,
@@ -91,11 +92,11 @@ impl Peer {
                 )
                 .unwrap();
                 (bytes, limits)
-            });
-            export
-                .complete_negotiation_with_image_revision(limits, t.capabilities, revision)
-                .unwrap();
-        } else if revision == 13 {
+            })
+        } else {
+            limits
+        };
+        if matches!(revision, 13 | 20) {
             export
                 .complete_negotiation_with_image_revision(limits, t.capabilities, revision)
                 .unwrap();
