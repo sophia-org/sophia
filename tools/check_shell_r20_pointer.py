@@ -270,7 +270,7 @@ class Session:
         key = self.key(self.pointer)
         if self.held or self.plain or self.locked or self.swallow:
             return
-        if self.foreign:
+        if self.foreign or self.dismissed and self.broken != "dismissed-popout-takes-presses":
             self.swallow = True
             return
         if not key or not self.reachable(self.pointer):
@@ -835,6 +835,8 @@ def unlisted():
         "h-barrier-waits-for-the-release": (hp, own, dismissed + "move A; commit bar; mark; ack_all; up", "over A"),
         "h-barrier-waits-for-the-withdrawal": (hp, own, dismissed + "move A; up; mark; ack_all; commit bar", "over A"),
         "h-barrier-survives-a-lock": (hp, own, dismissed + "move A; lock; commit bar; unlock; mark; ack_all; up", "over A"),
+        # The second press was swallowed too, so its release is owed as well.
+        "h-barrier-waits-for-a-second-release": (hp, own, dismissed + "up; move A; down; commit bar; mark; ack_all; up", "over A"),
         "h-lost-device-settles-its-release": (hp, own, dismissed + "commit bar; mark; device_lost; move A", "over A"),
         "h-lost-device-ends-a-press": (hp, {"A": HP}, "move A; down; mark; device_lost", "none 7; end 3:7"),
         # The client was told of A. The pointer is on B, whose over still waits for an ack.
