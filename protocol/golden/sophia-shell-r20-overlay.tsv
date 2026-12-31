@@ -45,7 +45,13 @@ case	both-withdrawn-retire-popout-first	both shown and both withdrawn by a lock,
 case	both-withdrawn-retire-overlay-first	both shown and both withdrawn by a lock, now unlocked	bar alone unchanged, predecessor is the overlay picture; ResourceRetire for the popout picture after ResourceReleased	Presented; ResourceReleased overlay; ResourceReleased popout; each once
 case	both-withdrawn-separately	both shown	overlay lifetime passes, then the popout is withdrawn before the next commit	the same bar-only commit is accepted
 case	both-withdrawn-under-lock	both shown, locked	bar-only commit while the cover is installed	CandidateOutcome kind 3 reason 11 with renewed credit; nothing is retired; both pictures stay accepted
-case	both-withdrawn-retry-after-unlock	the commit above was cancelled, then unlock	bar-only commit with new ids, now with the other picture as predecessor	Presented; both released once in the new order
+case	both-withdrawn-retry-after-unlock	the commit above was cancelled, then unlock	at 1000 ms, bar-only commit with new ids, now with the other picture as predecessor	Presented; both released once in the new order
+case	cleanup-prolonged-cover	both withdrawn, locked for 10 s	bar-only commit cancelled at receipt time 0, redraws and motion arrive throughout	no commit before 1000 ms; then one attempt for each 1000 ms after the last cancellation; releases and loans settle meanwhile
+case	cleanup-one-child	only a popout was shown, locked	bar-only commit cancelled at receipt time 0	the same pacing: next attempt at 1000 ms
+case	cleanup-expired-credit	bar-only commit cancelled at receipt time 0 with a credit of 250 ms	the credit expires at 250 ms	the stream closes; no open before 1000 ms; then one open and one commit with its new credit
+case	cleanup-quiet-unlock	bar-only commit cancelled at receipt time 0, unlock at 400 ms	no motion, no new data	one attempt at 1000 ms; Presented; the retirements follow
+case	cleanup-lost-grant	bar-only commit cancelled at receipt time 0	the grant is revoked or the bar's allocation ends at 500 ms	no attempt and no open at 1000 ms
+case	cleanup-refused-before-admission	both withdrawn	bar-only commit gets FrameRefused	no terminal outcome and no credit follow; nothing is retired; this timer does not start
 case	both-withdrawn-render-failure	both shown and both withdrawn by a lock, now unlocked	bar-only commit fails in the renderer	CandidateOutcome kind 3 reason 9; nothing is retired; the same retry is accepted
 case	both-withdrawn-loan-held	both shown and both withdrawn by a lock, now unlocked, a loan for either still held	bar-only commit, then the copy finishes	the commit is accepted without waiting; ResourceStatus 4 and SP1R reason 11; the copy is never shown
 case	both-withdrawn-unused-picture	both shown and both withdrawn by a lock, now unlocked, and an accepted popout picture never presented	the sequence above, then ResourceRetire for the unused picture	three ResourceReleased, each once

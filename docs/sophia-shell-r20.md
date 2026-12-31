@@ -303,7 +303,9 @@ retires nothing. A commit that the lock cover overtakes ends as
 credit under the stream's usual rules. Both pictures stay the presented
 predecessors in the accounts of both peers, and neither is shown. The client
 tries again with a new candidate generation and new transaction ids, and may
-name either picture. It waits for the terminal outcome first.
+name either picture. An admitted commit owes a terminal outcome, and the client
+waits for it first. A `FrameRefused` before admission is not an outcome: no
+terminal follows, and it returns no credit.
 
 **A loan still held.** An offer or a copy for either allocation settles as
 cancelled, with `ResourceStatus` 4 and then `SP1R`, both with reason 11. It
@@ -314,6 +316,31 @@ Neither allocation returns, whatever arrives late. Each picture is released
 exactly once. The client asks for a new popout or overlay after both releases
 and receives a fresh allocation. An earlier request may be refused with
 reason 2 (Budget).
+
+### Retrying a cancelled cleanup
+
+A cleanup commit leaves out one or both withdrawn children and changes nothing
+else. While the lock cover is installed, every such commit is cancelled, and
+nothing tells the client about the unlock. The client therefore paces itself.
+
+When a cleanup commit ends as `CandidateOutcome` kind 3, reason 11, the client
+starts one monotonic timer of 1000 ms from the receipt of that outcome.
+
+- Until it is due, the client sends no commit and opens no stream. Redraws of
+  the bar are combined and wait. After the cleanup is presented, the next
+  commit may carry the newest bar picture.
+- When it is due, the client makes one fresh attempt, even without motion or
+  new data. If that is cancelled too, the timer starts again.
+- Throughout, the client keeps reading events and settles releases, loans and
+  every other obligation.
+- The credit can expire before the timer. The stream then closes as it does
+  today. The client does not keep or reuse that credit. When the timer is due
+  it opens a stream and commits with the new credit.
+- The client retries only while the same bar allocation and grant live. If
+  either ends, it drops the timer and the attempt.
+
+Session does not hold back the terminal outcome, its credit or a retirement for
+the unlock. They stay one step, as at revision 19.
 
 ### Risk
 

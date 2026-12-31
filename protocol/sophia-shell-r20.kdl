@@ -77,6 +77,9 @@ scene "FrameCommit" surfaces-max=3 order="bar popout? overlay?" changed-max=1 re
     // withdrawn both. The other picture needs a ResourceRetire after the
     // predecessor's ResourceReleased.
     reconcile surfaces="bar" bar-picture="unchanged" dropped="popout overlay" when="both withdrawn by Session" predecessor="popout | overlay" required=#true
+    // Client pacing for a cleanup of one or both withdrawn children, counted
+    // from receipt of CandidateOutcome kind 3, reason 11.
+    retry-after-cancel milliseconds=1000 clock="monotonic" attempts-per-timer=1
 }
 
 // ---------------------------------------------------------------------------
