@@ -355,6 +355,38 @@ fn a_file_selected_component_is_told_only_its_9p_endpoint() {
 
 #[cfg(feature = "native-session")]
 #[test]
+fn component_launch_accepts_only_a_regular_file_as_config() {
+    use sophia_session::shell_component_launch::ShellComponentLaunch;
+    let root = std::env::temp_dir().join(format!("component-config-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("settings")).unwrap();
+    let file = root.join("panel.kdl");
+    std::fs::write(&file, "// fixture").unwrap();
+    let prepare = |config: &std::path::Path| {
+        ShellComponentLaunch::new(
+            sophia_config::ShellComponentConfig {
+                id: "menu".into(),
+                role: ShellComponentRole::ApplicationLauncher,
+                executable: "/bin/true".into(),
+                config: Some(config.to_path_buf()),
+                reservation: None,
+                gpu: sophia_config::ShellGpuMode::Denied,
+                transport: sophia_config::ShellTransportSelection::NineP2000L,
+                services: Vec::new(),
+                service_actions: Vec::new(),
+            },
+            None,
+            None,
+            std::path::Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
+        )
+    };
+    assert!(prepare(&file).is_ok());
+    let refused = prepare(&root.join("settings")).err().unwrap().to_string();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(refused.contains("not a regular file"), "{refused}");
+}
+
+#[cfg(feature = "native-session")]
+#[test]
 fn component_launch_refuses_unadmitted_gpu_and_unbounded_panel() {
     use sophia_session::shell_component_launch::ShellComponentLaunch;
     let selection = sophia_config::ShellComponentConfig {

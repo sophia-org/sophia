@@ -103,6 +103,19 @@ pub struct ShellComponentConfig {
     pub service_actions: Vec<crate::ServiceName>,
 }
 
+/// The real path of a component's private `config`. Only a regular file is
+/// allowed, because a directory would show the component its other files.
+pub fn resolve_component_config(path: &std::path::Path) -> std::io::Result<PathBuf> {
+    let path = path.canonicalize()?;
+    if path.metadata()?.is_file() {
+        Ok(path)
+    } else {
+        Err(std::io::Error::other(
+            "component config is not a regular file",
+        ))
+    }
+}
+
 fn invalid(message: &str) -> DesktopProfileError {
     DesktopProfileError::Schema(format!("shell component: {message}"))
 }

@@ -286,6 +286,25 @@ fn component_config_resolution_is_opaque_and_never_executes_components() {
 }
 
 #[test]
+fn component_config_that_is_a_directory_is_refused() {
+    for symlink in [false, true] {
+        let fixture = Fixture::new();
+        fixture.component_profile(true);
+        let config = fixture.0.join("bar.kdl");
+        fs::remove_file(&config).unwrap();
+        if symlink {
+            fs::create_dir(fixture.0.join("settings")).unwrap();
+            std::os::unix::fs::symlink("settings", &config).unwrap();
+        } else {
+            fs::create_dir(&config).unwrap();
+        }
+        let output = fixture.component_command(true).output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("config is not a regular file"));
+    }
+}
+
+#[test]
 fn unresolved_component_config_refuses_before_policy_validation() {
     for deferred in [false, true] {
         let fixture = Fixture::new();
