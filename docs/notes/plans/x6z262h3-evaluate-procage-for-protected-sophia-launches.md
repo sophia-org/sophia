@@ -436,34 +436,24 @@ socket for sealed image offers beside the 9P listener after negotiation.
 The renderer uses its own `/proc/self/fd` to reach the image socket.
 It receives no password.
 
-Run this from the repository root on Linux with the pinned SDK sources,
-offline dependencies and Bubblewrap installed. Use a short path on a
-filesystem that permits execution.
+Run the [comparison](../../../tools/probes/t256/check-lock.sh) from the
+repository root as an ordinary user on x86-64 Linux with the pinned SDK,
+offline dependencies, Bubblewrap and an executable `/tmp`.
 
 ```sh
-(
-    set -eu
-    umask 022
-    private=$(mktemp -d /tmp/lk.XXXXXXXX)
-    trap 'rm -rf -- "$private"' EXIT
-    sdk=vendor/c-desktop-sdk/source/src
-    export SOPHIA_TEST_LOCK_PEER="$private/peer"
-    cc -std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -DSOPHIA_TEST_C_SDK \
-        -I"$sdk" crates/sophia-session/tests/support/lock_authentication_peer.c \
-        "$sdk"/nine_p/*.c "$sdk"/launch_auth/*.c "$sdk"/lock_files/*.c \
-        "$sdk"/image_channel/*.c "$sdk"/image_producer/*.c \
-        -o "$SOPHIA_TEST_LOCK_PEER"
-    export TMPDIR="$private" XDG_RUNTIME_DIR="$private"
-    cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
-        --features experimental-linux-lock --test linux_lock
-    cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
-        --features native-session,experimental-linux-lock,experimental-linux-services \
-        'lock_provider::tests::authentication::direct::' \
-        -- --include-ignored --skip direct_cpu_renderer_replaces_its_worker --test-threads=1
-)
+cargo-slot sophia tools/probes/t256/check-lock.sh
 ```
 
-Require three Runtime and three Session tests. Check both launchers for
+Run this step before entering any outer sandbox for `cargo xtask check`.
+The direct launcher requires the glibc loader, libc and libm to have UID
+0. An outer user namespace can show UID 65534 for the same files. In that
+case the comparison stops before compiling the peer. Keep the workspace
+gate in its usual sandbox. Each launcher still confines its own child.
+
+Require three Linux lock tests and the packaged role list check in
+Runtime, then three Session tests. The other two packaged role tests
+need the [separate guest](#check-packaged-linux-roles).
+Check both launchers for
 authenticated delivery, source release, a permitted frame, revocation
 without owner polling, a new registration and intact retained pixels.
 Reject a changed listener or config, extra grants and GPU substitution.
