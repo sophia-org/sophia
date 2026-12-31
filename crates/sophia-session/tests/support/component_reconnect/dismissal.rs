@@ -742,36 +742,25 @@ fn a_withdrawal_waits_for_the_frame_in_the_renderer_and_then_completes() {
     );
 }
 
-/// Another component holds a press. A popout opens and closes, both presented,
-/// while the pointer neither moves nor changes a button.
+/// A popout opens and closes, both presented, while the pointer neither moves
+/// nor changes a button. Seat 1 holds a press in another component and seat 2
+/// one in the popout's own.
 #[test]
-fn a_popout_that_came_and_went_under_a_still_pointer_ends_a_press_held_elsewhere() {
-    let other = {
-        let mut h = Harness::new();
-        let (key, mut peer, child, facts) = open_popout_with_facts(&mut h);
-        let first = h.backend.runtime_mut().take_presented_popout_owners();
-        assert_eq!(first.len(), 1);
-        submit_popout_frame(&mut h, key, &mut peer, &child, facts, 3);
-        h.backend.simulate_submit(output().id);
-        h.complete(key, &mut peer, 3);
-        let again = h.backend.runtime_mut().take_presented_popout_owners();
-        assert!(
-            again.is_empty(),
-            "a repaint of an open popout opens nothing"
-        );
-        let mut other = h.backend.runtime().input_projections()[0].content[0].clone();
-        other.popouts.clear();
-        other.grant.connection_epoch += 1000;
-        other.targets[0].grant = other.grant;
-        other
-    };
-    let at = other.targets[0].allocation_logical;
-    let mut state = ContentCaptureState::default();
-    let mut button = |state: &mut ContentCaptureState, pressed| {
+fn a_popout_that_came_and_went_under_a_still_pointer_ends_only_a_press_held_elsewhere() {
+    use ContentPointerDisposition::{Activated, Cancelled, Captured};
+    let mut h = Harness::new();
+    let (key, mut peer, child, facts) = open_popout_with_facts(&mut h);
+    let mut own = h.backend.runtime().input_projections()[0].content[0].clone();
+    own.popouts.clear();
+    let mut other = own.clone();
+    other.grant.connection_epoch += 1000;
+    other.targets[0].grant = other.grant;
+    let at = own.targets[0].allocation_logical;
+    let button = |state: &mut ContentCaptureState, seat, pressed| {
         resolve_content_pointer_stack(
             state,
-            SeatId::from_raw(1),
-            DeviceId::from_raw(2),
+            SeatId::from_raw(seat),
+            DeviceId::from_raw(seat),
             InputEventKind::PointerButton {
                 button: sophia_engine::CHROME_PRIMARY_BUTTON,
                 pressed,
@@ -780,37 +769,46 @@ fn a_popout_that_came_and_went_under_a_still_pointer_ends_a_press_held_elsewhere
                 x: f64::from(at.x),
                 y: f64::from(at.y),
             }),
-            std::slice::from_ref(&other),
+            std::slice::from_ref(if seat == 1 { &other } else { &own }),
             None,
             false,
         )
     };
-    assert_eq!(
-        button(&mut state, true),
-        ContentPointerDisposition::Captured
-    );
+    let mut state = ContentCaptureState::default();
+    // The opening was before these presses, and a repaint is not another one.
+    h.backend
+        .runtime_mut()
+        .end_presses_under_opened_popouts(&mut state);
+    assert_eq!(button(&mut state, 1, true), Captured);
+    submit_popout_frame(&mut h, key, &mut peer, &child, facts, 3);
+    h.backend.simulate_submit(output().id);
+    h.complete(key, &mut peer, 3);
+    h.backend
+        .runtime_mut()
+        .end_presses_under_opened_popouts(&mut state);
+    assert!(matches!(button(&mut state, 1, false), Activated(_)));
+
+    assert_eq!(button(&mut state, 1, true), Captured);
+    assert_eq!(button(&mut state, 2, true), Captured);
     let mut h = Harness::new();
     let (key, _peer, child) = open_popout(&mut h);
+    assert_eq!(key.grant, own.grant);
     assert!(
         h.backend
             .withdraw_popout(key.grant, OUTPUT, child.allocation)
     );
     flip(&mut h);
     assert!(bar_binding(&h, key).popouts.is_empty());
-    let owners = h.backend.runtime_mut().take_presented_popout_owners();
-    assert_eq!(owners.into_iter().collect::<Vec<_>>(), [key.grant]);
-    state.popout_presented(key.grant);
-    assert_eq!(
-        button(&mut state, false),
-        ContentPointerDisposition::Cancelled
-    );
-    // It ends no later press.
-    assert_eq!(
-        button(&mut state, true),
-        ContentPointerDisposition::Captured
-    );
-    assert!(matches!(
-        button(&mut state, false),
-        ContentPointerDisposition::Activated(_)
-    ));
+    h.backend
+        .runtime_mut()
+        .end_presses_under_opened_popouts(&mut state);
+    assert_eq!(button(&mut state, 1, false), Cancelled);
+    assert!(matches!(button(&mut state, 2, false), Activated(_)));
+
+    // Nothing is left over for a later press.
+    assert_eq!(button(&mut state, 1, true), Captured);
+    h.backend
+        .runtime_mut()
+        .end_presses_under_opened_popouts(&mut state);
+    assert!(matches!(button(&mut state, 1, false), Activated(_)));
 }

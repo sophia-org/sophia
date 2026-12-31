@@ -369,12 +369,11 @@ impl LiveProductionVisualRuntime {
                 b.grant == grant && b.popouts.iter().any(|p| p.allocation == popout.allocation)
             })
         };
-        self.presented_popout_owners.extend(
-            content
-                .iter()
-                .filter(|b| b.popouts.iter().any(|p| !was_shown(b.grant, p)))
-                .map(|b| b.grant),
-        );
+        for binding in &content {
+            if binding.popouts.iter().any(|p| !was_shown(binding.grant, p)) {
+                self.opened_popouts.add(binding.grant);
+            }
+        }
         let descriptor_projection = self.tab_frames.get(&output).and_then(|frame| {
             frame.rects().find_map(|rect| match rect.node {
                 sophia_engine::CompositorNodeId::DescriptorOverlay {

@@ -792,7 +792,12 @@ impl LiveProductionVisualRuntime {
         &self.input_projections
     }
 
-    pub fn take_presented_popout_owners(&mut self) -> BTreeSet<sophia_protocol::ContentGrant> {
-        std::mem::take(&mut self.presented_popout_owners)
+    /// Call before routing new events, so a press made after a popout closed
+    /// stays.
+    pub fn end_presses_under_opened_popouts(
+        &mut self,
+        captures: &mut sophia_engine::ContentCaptureState,
+    ) {
+        captures.popouts_opened(std::mem::take(&mut self.opened_popouts));
     }
 }

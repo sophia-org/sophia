@@ -1,7 +1,7 @@
 use sophia_engine::{
-    ContentCaptureState, ContentPointerDisposition as Outcome, PresentedContentBinding,
-    PresentedContentTarget, PresentedContentTransform, reconcile_content_continuity,
-    resolve_content_pointer_stack,
+    ContentCaptureState, ContentPointerDisposition as Outcome, OpenedPopouts,
+    PresentedContentBinding, PresentedContentTarget, PresentedContentTransform,
+    reconcile_content_continuity, resolve_content_pointer_stack,
 };
 use sophia_protocol::{
     ContentAllocationId, ContentGrant, ContentLogicalRect, ContentOutputId, ContentPixelRect,
@@ -268,7 +268,7 @@ fn a_press_held_on_the_bar_continues_when_its_popout_opens() {
         pointer(&mut state, &[before], 20.0, true),
         Outcome::Captured
     );
-    state.popout_presented(open[0].grant);
+    state.popouts_opened(OpenedPopouts::Of(open[0].grant));
     assert!(matches!(
         pointer(&mut state, &open, 20.0, false),
         Outcome::Activated(_)
@@ -399,4 +399,31 @@ fn stale_transform_cannot_open_a_clickthrough_hole_on_a_relocated_output() {
     let mut state = ContentCaptureState::default();
     assert_eq!(pointer(&mut state, &[old], 600.0, true), Outcome::Consumed);
     assert_eq!(pointer(&mut state, &[], 600.0, false), Outcome::Consumed);
+}
+
+#[test]
+fn popouts_opened_between_events_end_every_press_but_their_owners() {
+    let (own, other) = (component(1, 0), component(2, 200));
+    // Who opened popouts since the last event, and whether `own` keeps its press.
+    let cases: [(&[ContentGrant], bool); 5] = [
+        (&[], true),
+        (&[own.grant, own.grant], true),
+        (&[other.grant], false),
+        (&[own.grant, other.grant], false),
+        (&[other.grant, own.grant, own.grant], false),
+    ];
+    for (owners, kept) in cases {
+        let mut state = ContentCaptureState::default();
+        let own = std::slice::from_ref(&own);
+        assert_eq!(pointer(&mut state, own, 20.0, true), Outcome::Captured);
+        let mut opened = OpenedPopouts::default();
+        owners.iter().for_each(|owner| opened.add(*owner));
+        state.popouts_opened(opened);
+        let release = pointer(&mut state, own, 20.0, false);
+        assert_eq!(matches!(release, Outcome::Activated(_)), kept, "{owners:?}");
+        assert!(
+            kept || release == Outcome::Cancelled,
+            "the release stays owed"
+        );
+    }
 }

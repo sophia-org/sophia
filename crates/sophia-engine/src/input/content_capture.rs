@@ -29,6 +29,26 @@ pub struct PresentedContentTarget {
     pub bounds_px: ContentPixelRect,
 }
 
+/// Whose popouts were first shown since Session last asked. A press belongs to
+/// one component, so popouts of several owners end every press.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OpenedPopouts {
+    #[default]
+    None,
+    Of(ContentGrant),
+    OfSeveral,
+}
+
+impl OpenedPopouts {
+    pub fn add(&mut self, owner: ContentGrant) {
+        *self = match *self {
+            Self::None => Self::Of(owner),
+            Self::Of(first) if first == owner => Self::Of(owner),
+            _ => Self::OfSeveral,
+        };
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PresentedContentTransform {
     /// Committed root-space logical viewport; never a client-provided origin.
@@ -162,11 +182,15 @@ impl ContentCaptureState {
         }
     }
 
-    /// A popout of `owner` was shown. That ends every press held in another
-    /// component, even if the popout is gone again before the next event.
-    pub fn popout_presented(&mut self, owner: ContentGrant) {
+    /// Ends every press held in a component other than the popout's owner,
+    /// even if the popout is gone again before the next event.
+    pub fn popouts_opened(&mut self, opened: OpenedPopouts) {
         for capture in self.captures.values_mut() {
-            capture.valid &= capture.target.grant == owner;
+            capture.valid &= match opened {
+                OpenedPopouts::None => true,
+                OpenedPopouts::Of(owner) => capture.target.grant == owner,
+                OpenedPopouts::OfSeveral => false,
+            };
         }
     }
 
