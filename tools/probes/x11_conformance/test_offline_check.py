@@ -355,7 +355,7 @@ class OfflineCheckTests(unittest.TestCase):
             report = gate.preflight_versions(gate.ENVIRONMENT)
         self.assertEqual(set(report), {'rustc', 'cargo', 'rg', 'bash', 'git', 'python3',
                                        'cc', 'pkg-config', 'ldconfig'})
-        self.assertEqual(command.call_count, 10)
+        self.assertEqual(command.call_count, 9)
         for call in command.call_args_list:
             self.assertIn(call.args[0][-1], ('--version', '-Vv'))
             self.assertEqual(call.kwargs['env'], gate.ENVIRONMENT)
