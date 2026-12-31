@@ -1,5 +1,7 @@
 // Draft. No host serves version 2. sophia-admin-files-v1.kdl is unchanged.
-// Text: docs/sophia-admin-files-v2.md. Served under the directory "v2".
+// Text: docs/sophia-admin-files-v2.md. Served under the directory "v2" of
+// the host root only. The first open of a file other than api fixes a
+// connection to one version.
 // Tokens and spacing follow version 1 unless stated here.
 protocol "sophia_admin_v2" line-bytes=512 catalog-bytes=44296 directory="v2" {
     token "name" min-bytes=1 max-bytes=128
@@ -26,5 +28,5 @@ protocol "sophia_admin_v2" line-bytes=512 catalog-bytes=44296 directory="v2" {
     line "command" "component" "component-id" "opening" file="commands" max-component=32 max-per-component=8
     token "session-operation" "logout" "reload-profile" "restart-wm"
     // Never produced for owner component.
-    outcomes-excluded owner="component" "committed" "unchanged" "rejected" "indeterminate"
+    outcomes-excluded owner="component" "committed" "unchanged" "rejected"
 }

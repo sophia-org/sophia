@@ -12,19 +12,26 @@ It changes nothing else. The exact tokens are in
 
 ## Where it is served
 
-Version 2 is a directory `v2` beside the version 1 files, in the host root
-and in a delegated command root. It holds its own `api`, `info`, `commands`,
-`status` and `ctl`. The version 1 files do not move and do not change: the
-`api` line, the catalog, its generation, its count of at most 259 rows and
-its 39,432 bytes stay as they are, and they never list a component command.
+Version 2 is a directory `v2` beside the version 1 files in the host root. It
+holds its own `api`, `info`, `commands`, `status` and `ctl`. The version 1
+files do not move and do not change: the `api` line, the catalog, its
+generation, its count of at most 259 rows and its 39,432 bytes stay as they
+are, and they never list a component command. A listing of the root shows one
+new entry, `v2`. That is the only thing a version 1 client can notice.
+
+The delegated command root has no `v2`. Its only new owner would be denied
+there, and an operator would see component names that it can never use.
 
 A client that knows version 2 opens `v2/api`. If the directory is absent the
-host is older, and the client uses version 1 and has no component commands.
-A version 1 client never sees `v2`. Neither side negotiates.
+host is older, or the root is a delegated one, and the client uses version 1
+and has no component commands. Neither side negotiates.
 
-A connection uses one version. Its first write to `ctl` or to `v2/ctl` fixes
-which, and a write to the other is refused. The admission, the grant, the
-connection identity and the three deadlines in `info` are the same in both.
+A connection uses one version. Reading either `api` commits to nothing. The
+first open of any other file fixes the version, and an open of a file of the
+other set is then refused. A connection therefore has one catalog, one
+generation, one `status` and one request counter, as in version 1. The
+admission, the grant, the connection identity and the three deadlines in
+`info` are the same in both.
 
 ## What differs from version 1
 
@@ -81,10 +88,27 @@ current list holds the name. The catalog is still one immutable snapshot.
 
 **Generation.** Version 2 has a generation of its own. It rises when the
 version 1 catalog changes, when a component connects or is lost, and when a
-component replaces its list. The version 1 generation does not rise for the
-last two, so a version 1 client sees no change it cannot explain. An `invoke`
-whose generation is not current ends as `stale`, as in version 1, also when
-only a component's list changed.
+component replaces its list with a different one. An identical list raises
+nothing. The version 1 generation does not rise for a component.
+
+A rising number tells a client to read the catalog again. It does not by
+itself make an invoke stale. Session checks an invoke against the part of
+the snapshot that its row came from:
+
+- a `policy` or `session` invoke is stale only if the version 1 catalog
+  changed since that snapshot. Internally it carries the version 1 generation,
+  which is also what the WM is asked about at dispatch;
+- a `component` invoke is stale only if that component reconnected or
+  replaced its list since that snapshot.
+
+A component that keeps replacing its list can therefore never make `logout`
+or a WM action stale. How often a list may be replaced is bounded in the
+shell contract.
+
+**Without a WM.** Component rows need no WM. They are listed and served
+while the WM is absent, being replaced or stopped, whenever the component
+itself is connected. While the session is stopping they end as
+`unavailable`.
 
 ## Invoking a component command
 
@@ -94,13 +118,22 @@ give a popout the keys.
 
 | Outcome | When |
 | --- | --- |
-| `completed` | The component acknowledged the request. Nothing says that anything is shown. |
-| `unavailable` | The session is locked, the launcher is open, or the component or the name is gone since the snapshot was taken and the generation has not caught up. |
-| `overloaded` | The component already has an opening request pending, or its action ledger is full. |
-| `timed-out` | The component did not acknowledge within its action deadline. The ten-second command deadline still applies above that. |
-| `stale` | The generation is not current. |
-| `denied` | The caller has no control grant, or holds only an operator grant. Component commands are not eligible for the operator files, as Session operations are not. |
-| `rejected`, `committed`, `unchanged`, `indeterminate` | Never produced for this owner. |
+| `completed` | The component acknowledged the request as consumed. Nothing says that anything is shown. |
+| `unavailable` | Before the request is sent: the session is locked or stopping, the launcher is open, or the component or the name is gone. Also when the component acknowledges the request as stale, so that nothing was opened. |
+| `overloaded` | The component already has an opening request pending, or its action ledger is full. Nothing was sent. |
+| `timed-out` | The command deadline passed before the request was sent. Nothing was sent. |
+| `indeterminate` | The request was sent and its answer was lost: the component missed its deadline or was lost, or a lock or a Session stop came first. The component may have acted. A caller must not repeat a toggle on this outcome. |
+| `stale` | The row's part of the snapshot is not current. |
+| `denied` | The caller has no control grant. |
+| `rejected`, `committed`, `unchanged` | Never produced for this owner. |
+
+`timed-out` keeps its version 1 meaning, before dispatch. This is narrower
+than the accepted decision's wording, which names `timed-out` for a
+component that does not answer. The decision needs a line to match once the
+allocation owner has ruled.
+
+The command line takes the identity and the opening as two arguments. The
+`ID/NAME` spelling in the decision is the profile's binding syntax only.
 
 **Locked.** Component rows stay in the catalog while the session is locked,
 and every invoke of one ends as `unavailable`. Nothing is kept for the
@@ -115,4 +148,5 @@ says for a Session opening.
 ## Not in this draft
 
 A narrower grant for component commands alone, arguments, a reply that says
-what was shown, and any change to version 1 or to the operator files.
+what was shown, version 2 in the delegated root, and any change to version 1
+or to the operator files.

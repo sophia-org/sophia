@@ -22,8 +22,23 @@ case	downgrade	a version 2 client on a host without the v2 directory	uses versio
 case	stale-after-replace	snapshot at generation 31, the bar replaces its list, invoke with 31	stale
 case	locked	invoke of a listed component command while locked	unavailable; nothing happens at unlock
 case	launcher-open	invoke while the launcher is open	unavailable
-case	not-running	component lost after the snapshot, generation not yet read	unavailable or stale, never completed
 case	pending	second invoke for the same component while one is pending	overloaded
-case	no-ack	component never acknowledges	timed-out
-case	operator-grant	invoke through the operator files	denied
-case	mixed-version	a connection writes v2/ctl and then ctl	the second is refused
+refuse	empty-id	v2 command component  8:calendar	the id has at least one byte
+refuse	opening-empty	v2 command component bar 0:	the opening has at least one byte
+refuse	fifth-component	rows: openings for five ids	at most four components
+case	not-running-before-reread	component lost after the snapshot, invoke of its row	stale
+case	name-gone-at-dispatch	component connected and list unchanged, but the request cannot be sent because the bar's allocation ended	unavailable
+case	ack-stale	component acknowledges the request with disposition stale	unavailable
+case	no-ack	the request was sent and the component misses its deadline	indeterminate
+case	lost-after-send	the component is lost after the request was sent	indeterminate
+case	lock-after-send	a lock is taken after the request was sent and before the acknowledgement	indeterminate
+case	stop-after-send	Session stops after the request was sent	indeterminate
+case	deadline-before-send	the command deadline passes while another popout is still being withdrawn	timed-out; nothing was sent
+case	identical-list	a component publishes the same list again	the generation does not rise
+case	logout-during-replacement	a v2 session logout is invoked with a snapshot that a list replacement has since outdated	completed, not stale
+case	policy-during-replacement	a v2 policy invoke under the same condition	as version 1 would end it, not stale
+case	both-opened	a connection opens commands and then v2/commands	the second open is refused
+case	api-both	a connection reads api and v2/api and then opens v2/commands	accepted; the version is fixed at the third open
+case	delegated-root	an operator connection looks for v2	absent
+case	root-listing	a listing of the host root on a v2 host	the version 1 entries and one more, v2
+case	without-wm	invoke of a component row while the WM is being replaced	served as usual
