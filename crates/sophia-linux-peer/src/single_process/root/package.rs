@@ -17,8 +17,9 @@ pub struct ProcessPackage {
 }
 
 impl ProcessPackage {
-    /// A code list may narrow a fixed role's libraries or move them into
-    /// the store. It cannot add a name or supply two versions of one name.
+    /// A code list may narrow a role's fixed libraries. A CPU lock renderer
+    /// linked to graphics libraries can instead use the complete set below.
+    /// Neither form grants a render node or permits duplicate names.
     pub fn accepts_code<'a>(
         profile: &SingleProcess,
         libraries: impl Iterator<Item = &'a Path>,
@@ -36,16 +37,40 @@ impl ProcessPackage {
         ) {
             return false;
         }
-        let mut allowed: BTreeSet<_> = profile.libraries().iter().copied().collect();
+        let mut fixed: BTreeSet<_> = profile.libraries().iter().copied().collect();
+        // The loader resolves these even when the renderer uses only the CPU.
+        let mut graphics = if matches!(profile, SingleProcess::LockProvider { .. }) {
+            BTreeSet::from([
+                "libEGL.so.1",
+                "libGLESv2.so.2",
+                "libGLdispatch.so.0",
+                "libdl.so.2",
+                "libdrm.so.2",
+                "libgbm.so.1",
+                "libgcc_s.so.1",
+                "libpthread.so.0",
+                "librt.so.1",
+            ])
+        } else {
+            BTreeSet::new()
+        };
+        let mut needs_graphics = false;
         for path in libraries {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 return false;
             };
-            if !allowed.remove(name) {
+            if fixed.remove(name) {
+                continue;
+            }
+            if !graphics.remove(name) {
                 return false;
             }
+            needs_graphics = true;
         }
-        allowed.len() < profile.libraries().len()
+        if needs_graphics {
+            return fixed.is_empty() && graphics.is_empty();
+        }
+        fixed.len() < profile.libraries().len()
     }
 
     /// Only the interpreter and the selected program may execute. A font directory
