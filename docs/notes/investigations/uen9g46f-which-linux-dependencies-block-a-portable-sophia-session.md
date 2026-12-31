@@ -1709,6 +1709,14 @@ write access also failed the check, even on the original inode.
 The comparison ended before channel handoff or process creation.
 No installed desktop, display or input device took part.
 
+After the regular-file check landed in `64ba1ef63`, the x13 passed
+all twelve tests in each profile on `7e8a7125f`. Selection rejected
+a directory before reservation and preserved the system's `NotFound`
+error for a missing file. Changing the operator's original symlink
+did not redirect the selected path. A directory or a new symlink at
+that resolved path failed both a new request and the final check of
+the existing request.
+
 ### Outstanding launch checks
 
 The child mount setup must use the pins and verify the mounted objects.
