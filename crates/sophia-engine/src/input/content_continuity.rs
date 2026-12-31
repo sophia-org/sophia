@@ -28,7 +28,8 @@ pub fn same_content_target_authority(
     a: &PresentedContentTarget,
     b: &PresentedContentTarget,
 ) -> bool {
-    a.grant == b.grant
+    a.pointer == b.pointer
+        && a.grant == b.grant
         && a.output == b.output
         && a.interaction_generation == b.interaction_generation
         && a.allocation == b.allocation

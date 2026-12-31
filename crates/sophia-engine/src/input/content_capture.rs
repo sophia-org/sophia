@@ -1,3 +1,13 @@
+mod route;
+mod wheel;
+
+use super::{
+    ContentDragValue, ContentPointerCause, ContentPointerEvent, ContentPointerInput,
+    ContentPressOutcome, content_target_continues,
+};
+pub use route::*;
+use wheel::Wheel;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use sophia_protocol::{
@@ -114,7 +124,8 @@ struct ContentCapture {
     button: u32,
     target: PresentedContentTarget,
     transform: PresentedContentTransform,
-    valid: bool,
+    invalidated: Option<ContentPointerCause>,
+    drag: Option<ContentDragValue>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -150,6 +161,7 @@ impl Default for GlobalQuarantine {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ContentCaptureState {
     captures: BTreeMap<SeatId, ContentCapture>,
+    wheels: BTreeMap<SeatId, Wheel>,
     suppressed: BTreeSet<(SeatId, DeviceId, u32)>,
     quarantined: BTreeMap<DeviceId, QuarantinedDevice>,
     global_quarantine: Option<GlobalQuarantine>,
@@ -179,7 +191,7 @@ impl ContentCaptureState {
 
     pub fn revoke_targets(&mut self) {
         for capture in self.captures.values_mut() {
-            capture.valid = false;
+            capture.invalidated = Some(ContentPointerCause::Interrupted);
         }
     }
 
@@ -187,11 +199,16 @@ impl ContentCaptureState {
     /// even if the popout is gone again before the next event.
     pub fn popouts_opened(&mut self, opened: OpenedPopouts) {
         for capture in self.captures.values_mut() {
-            capture.valid &= match opened {
+            let kept = match opened {
                 OpenedPopouts::None => true,
                 OpenedPopouts::Of(owner) => capture.target.grant == owner,
                 OpenedPopouts::OfSeveral => false,
             };
+            if !kept {
+                capture
+                    .invalidated
+                    .get_or_insert(ContentPointerCause::Transient);
+            }
         }
     }
 
@@ -200,10 +217,12 @@ impl ContentCaptureState {
         self.suppressed
             .retain(|(_, suppressed_device, _)| *suppressed_device != device);
         self.quarantined.remove(&device);
+        self.wheels.retain(|_, wheel| wheel.device != device);
     }
 
     pub fn reset(&mut self) {
         self.captures.clear();
+        self.wheels.clear();
         self.suppressed.clear();
         self.quarantined.clear();
         self.global_quarantine = None;
@@ -276,7 +295,6 @@ impl ContentCaptureState {
         seat: SeatId,
         device: DeviceId,
         kind: InputEventKind,
-        _application_owned: bool,
     ) -> Option<ContentPointerDisposition> {
         let InputEventKind::PointerButton { button, pressed } = kind else {
             return self
@@ -347,233 +365,6 @@ fn covers(binding: &PresentedContentBinding, position: Point) -> bool {
                 .iter()
                 .any(|target| target_contains(target, local))
     })
-}
-
-/// The presented popout that a press here falls outside. A component drawn
-/// above the popout's owner is outside it, even where the two overlap.
-fn popout_left_by(
-    bindings: &[PresentedContentBinding],
-    position: Point,
-) -> Option<(&PresentedContentBinding, &PresentedContentPopout)> {
-    let owner = bindings
-        .iter()
-        .rposition(|binding| binding.authority_current && !binding.popouts.is_empty())?;
-    let (binding, above) = (&bindings[owner], &bindings[owner + 1..]);
-    let popout = binding.popouts.last()?;
-    let inside = binding.transform.local(position).is_some_and(|local| {
-        binding.allocations.iter().any(|(allocation, rect, _)| {
-            *allocation == popout.allocation && logical_contains(*rect, local)
-        })
-    }) && !above.iter().any(|upper| covers(upper, position));
-    (!inside).then_some((binding, popout))
-}
-
-/// Resolve once, against the topmost visible component. Never run the capture
-/// reducer once per layer: doing so can consume a release before its owner is
-/// inspected. Outside all components, retain the original capture for a later
-/// return, but another occluding component invalidates it without click-through.
-/// `popout_elsewhere` is a component whose popout is open on another output. A
-/// new press closes that popout, wherever on this output it lands.
-#[allow(clippy::too_many_arguments)]
-pub fn resolve_content_pointer_stack(
-    state: &mut ContentCaptureState,
-    seat: SeatId,
-    device: DeviceId,
-    kind: InputEventKind,
-    position: Option<Point>,
-    bindings: &[PresentedContentBinding],
-    popout_elsewhere: Option<&PresentedContentBinding>,
-    application_owned: bool,
-) -> ContentPointerDisposition {
-    let left = position.and_then(|point| {
-        let here = bindings.iter().any(|binding| !binding.popouts.is_empty());
-        popout_left_by(bindings, point).or_else(|| {
-            let binding = popout_elsewhere.filter(|b| !here && b.authority_current)?;
-            Some((binding, binding.popouts.last()?))
-        })
-    });
-    let binding = content_binding_at_point(bindings, position).or_else(|| {
-        let capture = state.captures.get(&seat)?;
-        bindings.iter().find(|binding| {
-            binding.grant == capture.target.grant && binding.output == capture.target.output
-        })
-    });
-    resolve(
-        state,
-        seat,
-        device,
-        kind,
-        position,
-        binding,
-        left,
-        application_owned,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn resolve_content_pointer_event(
-    state: &mut ContentCaptureState,
-    seat: SeatId,
-    device: DeviceId,
-    kind: InputEventKind,
-    position: Option<Point>,
-    binding: Option<&PresentedContentBinding>,
-    application_owned: bool,
-) -> ContentPointerDisposition {
-    // One component alone: a press beyond its viewport is not its to consume.
-    let left = binding.zip(position).and_then(|(binding, point)| {
-        binding.transform.local(point)?;
-        popout_left_by(std::slice::from_ref(binding), point)
-    });
-    resolve(
-        state,
-        seat,
-        device,
-        kind,
-        position,
-        binding,
-        left,
-        application_owned,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve(
-    state: &mut ContentCaptureState,
-    seat: SeatId,
-    device: DeviceId,
-    kind: InputEventKind,
-    position: Option<Point>,
-    binding: Option<&PresentedContentBinding>,
-    left: Option<(&PresentedContentBinding, &PresentedContentPopout)>,
-    application_owned: bool,
-) -> ContentPointerDisposition {
-    if let Some(disposition) = state.route_existing_sequence(seat, device, kind, application_owned)
-    {
-        return disposition;
-    }
-    if let Some(mut capture) = state.captures.remove(&seat) {
-        let current = binding
-            .filter(|binding| {
-                binding.authority_current
-                    && binding.grant == capture.target.grant
-                    && binding.output == capture.target.output
-                    && binding.transform == capture.transform
-            })
-            .and_then(|binding| {
-                binding
-                    .targets
-                    .iter()
-                    .find(|target| super::content_target_continues(target, &capture.target))
-            });
-        // Another component's open popout ends a press that is held here.
-        let popout_of_another = left.is_some_and(|(owner, _)| owner.grant != capture.target.grant);
-        capture.valid &= current.is_some() && !popout_of_another;
-        let InputEventKind::PointerButton { button, pressed } = kind else {
-            state.captures.insert(seat, capture);
-            return ContentPointerDisposition::Consumed;
-        };
-        if device != capture.device || button != capture.button {
-            if pressed {
-                state.remember_suppressed(seat, device, button);
-            }
-            state.captures.insert(seat, capture);
-            return ContentPointerDisposition::Consumed;
-        }
-        if pressed {
-            state.captures.insert(seat, capture);
-            return ContentPointerDisposition::Consumed;
-        }
-        if !capture.valid {
-            return ContentPointerDisposition::Cancelled;
-        }
-        return if position
-            .and_then(|point| capture.transform.local(point))
-            .is_some_and(|point| target_contains(&capture.target, point))
-        {
-            ContentPointerDisposition::Activated(current.expect("validated current target").clone())
-        } else {
-            ContentPointerDisposition::Consumed
-        };
-    }
-    if application_owned {
-        return ContentPointerDisposition::Pass;
-    }
-    if let Some((owner, popout)) = left
-        && let InputEventKind::PointerButton {
-            button,
-            pressed: true,
-        } = kind
-    {
-        // Retain the release debt before asking Session to notify the peer.
-        // Withdrawal, failed enqueue and reconnect cannot turn this click into
-        // an application press or an unmatched application release.
-        state.remember_suppressed(seat, device, button);
-        if owner.presentation_epoch == 0 || owner.candidate_generation == 0 {
-            return ContentPointerDisposition::Consumed;
-        }
-        return ContentPointerDisposition::OutsideDismiss(PresentedContentDismissal {
-            grant: owner.grant,
-            output: owner.output,
-            candidate_generation: owner.candidate_generation,
-            presentation_epoch: owner.presentation_epoch,
-            interaction_generation: owner.interaction_generation,
-            allocation: popout.allocation,
-        });
-    }
-    let Some(binding) = binding else {
-        return ContentPointerDisposition::Pass;
-    };
-    if !binding.authority_current {
-        if let InputEventKind::PointerButton {
-            button,
-            pressed: true,
-        } = kind
-        {
-            state.remember_suppressed(seat, device, button);
-        }
-        return ContentPointerDisposition::Consumed;
-    }
-    let Some(position) = position.and_then(|point| binding.transform.local(point)) else {
-        return ContentPointerDisposition::Pass;
-    };
-    let target = binding.targets.iter().find(|target| {
-        target.grant == binding.grant
-            && target.output == binding.output
-            && target_contains(target, position)
-    });
-    let occluded = binding
-        .allocations
-        .iter()
-        .any(|(_, logical, _)| logical_contains(*logical, position));
-    if target.is_none() && !occluded {
-        return ContentPointerDisposition::Pass;
-    }
-    let InputEventKind::PointerButton { button, pressed } = kind else {
-        return ContentPointerDisposition::Consumed;
-    };
-    if !pressed {
-        return ContentPointerDisposition::Consumed;
-    }
-    state.remember_suppressed(seat, device, button);
-    let Some(target) = target else {
-        return ContentPointerDisposition::Consumed;
-    };
-    if button != crate::CHROME_PRIMARY_BUTTON || state.captures.len() >= MAX_CONTENT_CAPTURE_SEATS {
-        return ContentPointerDisposition::Consumed;
-    }
-    state.suppressed.remove(&(seat, device, button));
-    state.captures.insert(
-        seat,
-        ContentCapture {
-            device,
-            button,
-            target: target.clone(),
-            transform: binding.transform.clone(),
-            valid: true,
-        },
-    );
-    ContentPointerDisposition::Captured
 }
 
 fn logical_contains(rect: ContentLogicalRect, point: Point) -> bool {

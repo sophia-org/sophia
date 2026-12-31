@@ -428,3 +428,6 @@ fn popouts_opened_between_events_end_every_press_but_their_owners() {
         );
     }
 }
+
+#[path = "support/content_pointer.rs"]
+mod pointer;
