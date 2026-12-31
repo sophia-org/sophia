@@ -495,8 +495,9 @@ A window manager follows the same pattern against
 [`sophia-shell-files-v1.kdl`](../protocol/sophia-shell-files-v1.kdl) own every
 number and byte, and they win where this text and they differ.
 
-Use a 9P2000.L client for the role files. The bar example also requires
-the negotiated image channel for pixels. The server speaks the
+Use a 9P2000.L client for the role files. The [revision 19 bar](#a-bar-with-an-optional-popout)
+uses one source supplied at launch. The [revision 10 example](#a-worked-bar)
+uses a negotiated image channel. The server speaks the
 [Sophia 9P profile](sophia-9p-profile.md). The server returns `EOPNOTSUPP` for
 `Tlcreate`, `Tmkdir` and `Tunlinkat`. Every file you use already exists in your root.
 
@@ -540,6 +541,7 @@ following files.
 | `ack` | write | Releasing events you have handled |
 | `limits`, `outputs` | read | Your grant's limits and output facts |
 | `owned-ring-v1` | write | Registering and offering pixels, once the image channel is ready |
+| `pixel-pull-v1` | read/write | Discovering allocations and offering pictures on the revision 19 pull path |
 
 ### Records, submit and what success means
 
@@ -623,9 +625,45 @@ pattern applies to `catalog` and `indicators` when available.
 A stale pin is never authority. Every request names the exact generation it
 acts on and Session checks it against current state.
 
-### Pixels go through the pixel ring
+### A bar with an optional popout
 
-For CPU pixels follow the [revision 10 amendment](sophia-shell-files.md#revision-10-owned-ring-cpu-images).
+On Linux x86-64, both desktop SDKs support a protected bar with one
+optional popout on one output. Use the
+[revision 19 profile](sophia-shell-pull-v1.md) with
+`0x30040781` in the request and exactly `0x30040783` in the welcome.
+Session chooses its bar profile at build time. There is no fallback.
+
+| Session build | Required bar mask | Can show a popout |
+| --- | --- | --- |
+| `native-pixel-pull` | `0x10040781` | No |
+| `native-pixel-popout` | `0x30040781` | Yes |
+
+The [Nix flake](../flake.nix) currently defaults to `sophia-pull`.
+Choose `sophia-pull-popout` for these examples. Neither feature is a
+Cargo default. Session must launch the client with a bar grant.
+
+- The [C example](../vendor/c-desktop-sdk/source/examples/panel/main.c)
+  uses the installed `sophia_shell_panel.h` and the
+  [C session API](../vendor/c-desktop-sdk/source/docs/coverage.md#private-bar-and-popout-profile).
+- The [Rust example](../vendor/rust-desktop-sdk/source/examples/sophia-panel-rs/src/main.rs)
+  uses `ShellClientOptions::panel_pull` and `ShellConnection::from_attached`.
+  The [Rust shell client](../vendor/rust-desktop-sdk/source/docs/contracts.md#private-bar-and-popout-profile)
+  enables this profile by default on Linux x86-64.
+
+Check that the role and launch sockets belong to the same live Session
+before sending on either. Keep the pins until disconnect. After the bar
+grant, bind the inherited pixel source once. The two surfaces share it.
+Wait for the SDK to return the source before drawing again, even after a
+cancelled offer. Keep reading events while waiting to retry.
+
+Acknowledge an outside dismissal and stop drawing the popout. Once its
+allocation ends, submit the unchanged bar and retire the last presented
+popout picture if there was one. Wait for `ResourceReleased`
+before reusing that picture's ID with the next generation.
+
+### Pixels on the revision 10 ring
+
+For this profile follow the [revision 10 amendment](sophia-shell-files.md#revision-10-owned-ring-cpu-images).
 The earlier byte-transfer description in the shell files contract is
 historical. The [export](../crates/sophia-runtime/src/shell_transport/files/export/objects.rs)
 has no `upload` directory. The [submission handler](../crates/sophia-runtime/src/shell_transport/files/export/submission.rs)

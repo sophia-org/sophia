@@ -16,9 +16,10 @@ trial on two monitors, how many outputs can a bar on that path present on?
 
 ## Current resumption
 
-Answered by reading, on 2026-12-30. Nothing was built or run. Two findings
-need an owner's decision and are listed under "Who needs the second output".
-No task, scope or exit was changed by this note.
+The first reading on 2026-12-30 covered the sources alone. The
+[guest comparison](#independent-bar-clients-on-2026-12-31) answers the
+questions about the two SDKs. The [second output](#who-needs-the-second-output)
+remains outside that comparison.
 
 ## Evidence
 
@@ -172,7 +173,7 @@ last in this list, and are not held back by this gap.
   not fail the session when a second monitor appears. That behavior is the
   undetermined item above and should be read from the code before a run.
 
-## Not determined
+## Not determined on 2026-12-30
 
 - Anything newer than the vendored SDK import.
 - Whether the C pair code builds inside the default archive.
@@ -180,3 +181,56 @@ last in this list, and are not held back by this gap.
   shown a popout in a live run. Lom's popout is recorded, as above.
 - What a user sees when the pull bar refuses two outputs, beyond the expected
   behavior read above.
+
+## Independent bar clients on 2026-12-31
+
+The [C client](../../../vendor/c-desktop-sdk/source/examples/panel/main.c)
+used the installed headers and static libraries from C SDK `0178334bb`.
+The [Rust client](../../../vendor/rust-desktop-sdk/source/examples/sophia-panel-rs/src/main.rs)
+built outside the SDK workspace. Its ten Sophia packages resolved from a
+local Git dependency on Rust SDK `0db8f731a`. The five Rust source files
+matched the pinned example. Both clients used the default SDK interfaces.
+
+Session came from Sophia `d7aec6cc7` with `native-pixel-popout`, cross-built
+on the Mini for Linux x86-64. The guests used existing builds of the window
+manager, Factotum and the intake helper. Both runs used revision 19, a
+single virtual 1280 by 800 output at scale 1 and virtual input. The
+[developer guide](../../building-on-sophia.md#a-bar-with-an-optional-popout)
+gives the two masks and the matching Session build.
+
+### Observations
+
+Under `~/dev/tmp-t534/g/out` on Crunch, `c-085514` and `rs-091106` each
+contain the input digests, console, steps and eleven screen captures.
+The Session binary digest starts with `eb7cc6899294`. The C and Rust
+client digests start with `e91929870678` and `e0e17a1b5627` respectively.
+
+- Each client presented a 1280 by 24 bar and a 240 by 160 popout. A click
+  inside the popout closed it. A press outside dismissed the next opening.
+- Lock hid both surfaces. On unlock the bar returned alone. Capture 8
+  still showed its open indicator. Capture 8b showed it closed after
+  another presentation, before the next click. Both clients reopened.
+- Critical memory pressure cancelled four picture offers in the measured
+  3.2 seconds. When pressure eased, each client showed both surfaces again
+  without further input. Capture 10 shows the open indicator and popout.
+- Each client stayed on connection epoch 1, exited successfully at logout
+  and left no child for the guest subreaper.
+
+At the preceding Rust revision `2bec039d5`, `rs-090009` used a workspace
+build. The separate build in `rs-090455` timed out in the driver. Session
+recorded candidate 1 as presented. Other output split the client's
+`presented bar` message across console lines 115 to 117. The same binary
+(`0b5cb5d06f00`) passed in `rs-090530`. The final revision borrows the
+retirement record on the paired path and avoids an unused clone on other
+builds. The separate client was rebuilt and run again at that revision.
+
+With Rust 1.96.1 the shell client library passed offline `cargo check` with
+default features and with defaults disabled on ARM64 macOS, ARM64 Linux,
+x86-64 Linux and x86-64 FreeBSD. Only x86-64 Linux ran the panel guests.
+
+### Limits
+
+These guests did not run the Nix package or a physical desktop. Neither
+showed cancellation of the first bar offer or a commit refused exactly at
+stream expiry. The separate Rust build used the local Git
+repository. No run here tests fetching a released revision from a public host. The one-output limit still applies.
