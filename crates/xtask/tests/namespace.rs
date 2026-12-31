@@ -165,6 +165,15 @@ mod kernel {
         assert_eq!(direct.status.code(), Some(125));
     }
 
+    #[test]
+    fn a_bind_may_cover_a_directory_that_holds_a_mount() {
+        let xtask = env!("CARGO_BIN_EXE_xtask");
+        let outer = format!("{SYSTEM} --tmpfs /tmp/inside --ro {xtask} /xtask");
+        let inner = "/xtask namespace --rw / / --proc /proc --dev /dev --ro /usr /tmp \
+                     --chdir / -- sh -c 'test -d /tmp/bin && ! touch /tmp/x && echo covered'";
+        says(&shell(&outer, inner), "covered\n");
+    }
+
     /// A tool that maps uid 0 itself needs `--map-root` around it.
     #[test]
     fn namespaces_nest_with_and_without_uid_zero() {

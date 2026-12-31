@@ -229,8 +229,11 @@ fn devices(at: &Path) -> Result<(), String> {
 fn restrict(at: &Path, writable: bool, device: bool) -> Result<(), String> {
     let table = std::fs::read(Path::new(OLD).join("proc/self/mountinfo"))
         .map_err(|e| format!("mountinfo: {e}"))?;
-    for (point, kept) in mountinfo(&table) {
-        if !point.starts_with(at) {
+    let mut found = false;
+    for (id, point, kept) in mountinfo(&table) {
+        // The table also lists mounts that this one now covers. Their paths
+        // lead somewhere else, or nowhere, for the program as well.
+        if !point.starts_with(at) || mount_id(&point) != Some(id) {
             continue;
         }
         let mut flags = kept | MountFlags::BIND | MountFlags::NOSUID;
@@ -240,22 +243,30 @@ fn restrict(at: &Path, writable: bool, device: bool) -> Result<(), String> {
         if !writable {
             flags |= MountFlags::RDONLY;
         }
-        match mount_remount(&point, flags, c"") {
-            Ok(()) => {}
-            // Out of our reach, so out of the program's reach as well.
-            Err(rustix::io::Errno::ACCESS) if point != at => {}
-            Err(e) => return Err(format!("restrict {}: {e}", point.display())),
-        }
+        mount_remount(&point, flags, c"")
+            .map_err(|e| format!("restrict {}: {e}", point.display()))?;
+        found |= point == at;
     }
-    Ok(())
+    found
+        .then_some(())
+        .ok_or_else(|| format!("no mount at {}", at.display()))
 }
 
-/// Mount point and per-mount flags of each line of proc_pid_mountinfo(5).
-fn mountinfo(table: &[u8]) -> Vec<(PathBuf, MountFlags)> {
+fn mount_id(point: &Path) -> Option<u64> {
+    use rustix::fs::{AtFlags, CWD, StatxFlags, statx};
+    let flags = AtFlags::SYMLINK_NOFOLLOW | AtFlags::NO_AUTOMOUNT;
+    let found = statx(CWD, point, flags, StatxFlags::MNT_ID).ok()?;
+    Some(found.stx_mnt_id)
+}
+
+/// Id, mount point and per-mount flags of each line of proc_pid_mountinfo(5).
+fn mountinfo(table: &[u8]) -> Vec<(u64, PathBuf, MountFlags)> {
     table
         .split(|byte| *byte == b'\n')
         .filter_map(|line| {
-            let mut fields = line.split(|byte| *byte == b' ').skip(4);
+            let mut fields = line.split(|byte| *byte == b' ');
+            let id = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
+            let mut fields = fields.skip(3);
             let point = PathBuf::from(OsString::from_vec(unescape(fields.next()?)));
             let flags = fields.next()?.split(|byte| *byte == b',').fold(
                 MountFlags::empty(),
@@ -274,7 +285,7 @@ fn mountinfo(table: &[u8]) -> Vec<(PathBuf, MountFlags)> {
                         }
                 },
             );
-            Some((point, flags))
+            Some((id, point, flags))
         })
         .collect()
 }
@@ -303,7 +314,7 @@ mod tests {
     fn mountinfo_keeps_flags_and_unescapes_the_mount_point() {
         let line = br"36 35 98:0 /mnt1 /mnt\0402\134x ro,noexec,relatime master:1 - ext3 /dev/r rw";
         let flags = MountFlags::RDONLY | MountFlags::NOEXEC | MountFlags::RELATIME;
-        assert_eq!(mountinfo(line), [(PathBuf::from(r"/mnt 2\x"), flags)]);
+        assert_eq!(mountinfo(line), [(36, PathBuf::from(r"/mnt 2\x"), flags)]);
         assert_eq!(mountinfo(b"\nshort line\n"), []);
     }
 }
