@@ -94,6 +94,10 @@ static void empty(const char *path)
 #define GUEST_TEST SHELL_TEST "packaged_pull_pair_shares_session_but_has_separate_leaves"
 #elif defined(SOPHIA_DIRECT_SHELL_TEST)
 #define GUEST_TEST SHELL_TEST "direct_launcher_logs_out_then_a_fault_kills_its_replacement"
+#elif defined(SOPHIA_NAMED_BAR_TEST)
+#define GUEST_TEST "live_session::metadata_shell::component_session::reconnect_tests::" \
+    "one_output::guest::guest_a_real_pull_bar_stays_on_its_connectors_output"
+#define WRAPPED_GUEST
 #else
 #define GUEST_TEST MENU_TEST "guest_bemenu_opens_draws_and_exits"
 #define WRAPPED_GUEST
@@ -127,6 +131,11 @@ int main(int argc, char **argv)
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/p1", "16", "134217728");
     group("/cg/lab/p2", "16", "134217728");
+#ifdef SOPHIA_NAMED_BAR_TEST
+    /* A leaf serves one launch, and this test makes four. */
+    group("/cg/lab/p3", "16", "134217728");
+    group("/cg/lab/p4", "16", "134217728");
+#endif
     group("/cg/lab/owner", "2048", "4294967296");
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/owner/session", "1536", "3221225472");
@@ -162,6 +171,10 @@ int main(int argc, char **argv)
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     empty("/cg/lab/p1");
     empty("/cg/lab/p2");
+#ifdef SOPHIA_NAMED_BAR_TEST
+    empty("/cg/lab/p3");
+    empty("/cg/lab/p4");
+#endif
     empty("/cg/lab/owner/session");
     empty("/cg/lab/owner/intake");
     unsigned long tasks = count("pids.peak");

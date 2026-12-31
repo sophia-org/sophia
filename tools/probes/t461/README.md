@@ -81,12 +81,23 @@ probe=tools/probes/t461/linux/pull
 bash "$probe/applications.sh" "$colour_c" "$colour_rs" "$focus"
 bash "$probe/applications.sh" --bar "$lom" "$seconds_config"
 bash "$probe/launcher.sh" "$bemenu" /usr/share/fonts/TTF/DejaVuSansMono.ttf
+bash "$probe/launcher.sh" --named-bar "$slider_rs"
 ```
 
 Require both pictures per client, the recorded role and supervisor
 outcomes and empty launch groups. The launcher also has to reopen under
 the original process before a fresh launch. These runs supply the
 display and do not change the running desktop.
+
+`--named-bar` takes the Rust SDK's `sophia-panel-rs` built with
+`experimental-target-pointer`. The script installs it in the guest as
+`sophia-slider-rs`. The tested build is from SDK revision
+`141d86edf`, sha256
+`65841ebd773dbd28e506c3fbd79c1803df28aae73627c339b78495ef477e6e7f`.
+The bar starts beside two supplied outputs and has to stay on the one its
+connector names after the primary moves, then exit with success. An absent
+connector falls back to the primary. For an ambiguous one Session has to
+report `service_failed` with `cause=layout`.
 
 ### Pressure admission
 

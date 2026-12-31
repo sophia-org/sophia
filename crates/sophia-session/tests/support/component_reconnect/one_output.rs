@@ -7,6 +7,14 @@ use crate::live_output_authority::LiveOutputAuthorityOwner;
 use crate::live_session::LivePublicPolicyState;
 use crate::live_session::metadata_shell::panel_service::Placement;
 
+#[cfg(all(
+    feature = "experimental-target-pointer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "one_output_guest.rs"]
+mod guest;
+
 const LEFT: OutputId = OutputId::from_raw(1);
 const RIGHT: OutputId = OutputId::from_raw(2);
 

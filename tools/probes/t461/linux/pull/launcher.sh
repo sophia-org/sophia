@@ -1,8 +1,19 @@
 #!/bin/bash
 # A trusted Bemenu ELF and a font. This command boots the disposable guest.
+# --named-bar CLIENT instead runs a pull bar on two outputs. CLIENT is the Rust
+# SDK's sophia-panel-rs built with experimental-target-pointer. The guest calls
+# it sophia-slider-rs. Tested with SDK 141d86edf.
 set -euo pipefail
 umask 077
-[[ $# == 2 && $1 == /* && -f $1 && -x $1 && $2 == /*.ttf && -f $2 ]] || exit 2
+client=bemenu-sophia check=launcher_check.py features=native-pixel-pull define=()
+if [[ ${1-} == --named-bar ]]; then
+    [[ $# == 2 && $2 == /* && -f $2 && -x $2 ]] || exit 2
+    client=sophia-slider-rs check=named_bar_check.py define=(-DSOPHIA_NAMED_BAR_TEST)
+    features+=,native-session,experimental-target-pointer
+    shift
+else
+    [[ $# == 2 && $1 == /* && -f $1 && -x $1 && $2 == /*.ttf && -f $2 ]] || exit 2
+fi
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=3
 test "$(uname -sm)" = 'Linux x86_64' && test "$(id -u)" != 0 || exit 2
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,11 +27,17 @@ build() {
     cc -static -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -pthread "$here/$1.c" -o "$image/$2"
 }
 build ../../../../qemu_reroot reroot
-install -m 755 "$1" "$image/usr/bin/bemenu-sophia"
-install -m 644 "$2" "$image/usr/share/fonts/"
-cc -static -O2 -Wall -Wextra -Werror "$here/launcher_init.c" -o "$image/init"
+install -m 755 "$1" "$image/usr/bin/$client"
+if [[ $client == bemenu-sophia ]]; then
+    install -m 644 "$2" "$image/usr/share/fonts/"
+else
+    # The reconnect fixture opens its profile by the path it was built from.
+    mkdir -p "$image$PWD/crates/sophia-session" "$image$PWD/tools/fixtures"
+    install -m 644 tools/fixtures/mixed_output_probe.kdl "$image$PWD/tools/fixtures/"
+fi
+cc -static -O2 -Wall -Wextra -Werror "${define[@]}" "$here/launcher_init.c" -o "$image/init"
 cargo-slot sophia cargo rustc --offline --locked --profile test --lib -p sophia-session \
-    --features native-pixel-pull --message-format=json-render-diagnostics \
+    --features "$features" --message-format=json-render-diagnostics \
     -- -D warnings >"$root/build"
 exe=$(python3 -c '
 import json, sys
@@ -40,7 +57,7 @@ EOF
     ln -s lib usr/lib64
     touch etc/ld.so.cache
     chmod 755 usr/bin/sophia-intake owner init reroot
-    sdk=(usr/bin/bemenu-sophia)
+    sdk=("usr/bin/$client")
     for exe in owner "${sdk[@]}"; do
         LC_ALL=C ldd "./$exe" >"$root/deps"
         if grep -q 'not found' "$root/deps"; then
@@ -54,10 +71,10 @@ EOF
         if [[ -e $dst ]]; then cmp "$lib" "$dst"; else install -m 755 "$lib" "$dst"; fi
     done <"$root/libs"
     find . -type d -exec chmod 755 {} +
-    sha256sum usr/share/fonts/*
+    [[ $client != bemenu-sophia ]] || sha256sum usr/share/fonts/*
     sha256sum init reroot usr/bin/sophia-intake owner "${sdk[@]}"
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"
 bash "$here/../boot.sh" "$root"
-python3 "$here/launcher_check.py" "$root/console"
+python3 "$here/$check" "$root/console"
