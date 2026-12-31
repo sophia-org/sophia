@@ -271,5 +271,29 @@ sets the actual limits within its byte, coverage and residency budgets.
 
 Reserve allocation and surface role 4 for an overlay under bit 31.
 Roles 1, 2 and 3 retain their panel, popout and native meanings. An overlay
-takes no input or work area and requires a live grant. The allocation does
-not assign new event kinds or change image, frame or envelope revisions.
+takes no input or work area and requires a live grant. The profile keeps
+the existing image, frame and envelope revisions.
+
+### Pointer records
+
+Reserve these shell file identifiers for revision 20 with
+`TARGET_POINTER`. Each record still requires the relevant grant and
+target flags.
+
+| Direction | Kind | Record |
+| --- | --- | --- |
+| Event | 60 | `PointerHover` |
+| Event | 61 | `PointerPress` |
+| Event | 62 | `PointerPressEnd` |
+| Event | 63 | `PointerDrag` |
+| Event | 64 | `PointerSteps` |
+| Candidate | 283 | `PointerAck` |
+
+Within the existing `Action` event (37), reserve `Action.kind` 4 for
+secondary activation under the press grant. Its reply remains `ActionAck`
+(265). The panel's `ContentTarget.action_kind` stays 1. Without the new
+extension, the reserved records and action value are invalid.
+
+Keep the earlier assignments of `DrawSettled` (54), `WheelSteps` (59)
+and `IndicatorStep` (282). The target step event has its own identifier
+and gives no authority to activate a window manager indicator.
