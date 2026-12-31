@@ -8,10 +8,10 @@ tags: [plan, shell, protocol]
 
 ## Scope and exit
 
-A native shell today can draw a bar, one popout, a launcher and a dock, and can
-react to clicks on declared targets. It cannot follow the pointer, take text in
-a panel, open a second popout, share a theme, be summoned by a key of its own,
-or show a notice from an ordinary application. The
+A native shell can draw a bar, one popout, a launcher and a dock, and can
+react to clicks on declared targets. Components can now follow a shared
+theme under a service grant. Pointer feedback, text in a panel, a second
+popout, named openings and application notices remain open. The
 [investigation](../investigations/itav5tja-what-native-shell-components-lack-for-a-toolkit-drawn-desktop-shell.md)
 found nine gaps. niltempus asked on 2026-12-30 for all nine to be on the
 critical path, on the ground that Sophia needs them for any full shell.
@@ -90,7 +90,7 @@ released inside a declared target. It cannot highlight what the pointer is
 over, tell a press from a release, see another button or follow a drag. Lom
 documents the lack of hover styling.
 
-The proposed record is [s41omo34](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md).
+The accepted decision is [s41omo34](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md).
 
 This is not a blank decision. [Target-resolved input](../../target-resolved-input.md#event-classes-pacing-and-failure)
 already specifies three parts and lists continuous shell targets as open:
@@ -102,28 +102,18 @@ already specifies three parts and lists continuous shell targets as open:
 - hover and pressed feedback is chosen by Engine among looks committed in
   advance, and the client is not told.
 
-The decision is which parts to activate and which to amend. The third does not
-fit the pull profile as written, which allows one placement for a surface. The
-record must choose between amending that profile and telling the client about
-enter and leave so that it draws its own feedback. The reviewer who knows the
-pull path leans to enter and leave with a normalized drag and no raw
-coordinates in a first version. A pull commit carries one changed picture
-after a full repaint, so client-drawn hover needs a latency measurement before
-anyone promises it.
+The decision calls for client-drawn feedback, target identities and
+normalized drag values. Hover, press and drag have separate grants. Wheel
+steps come with press. The measurement used a click to trigger a repaint.
+It supports the choice of client drawing. The motion-to-picture check in
+the exit still needs the pointer records.
 
-The record must also settle:
-
-- whether hover, press and modifiers are separate grants, since modifiers
-  disclose keyboard state while an application has focus;
-- one owner for scroll. t040 is deferred and covers wheel steps on indicators;
-- what may change in a repaint during a drag without ending the capture.
-  Capture survives only while target identity, generation, action, bounds,
-  allocation and scale are equal, so a slider's track is the target, not its
-  thumb;
-- enter and leave when a surface appears, moves or leaves under a still
-  pointer, bound to presentation and not to submission;
-- cursor shape over a component, touch, and two seats, even if only to exclude
-  them.
+The pointer contract must preserve capture only while target identity,
+generation, action, bounds, allocation and scale stay equal. A slider uses
+its track as the target so the thumb can move. Recompute hover when a
+surface appears, moves or leaves under a still pointer at presentation.
+Modifiers, client-selected cursors, touch and a second seat stay outside
+this grant. The decision folds the wheel steps from t040 into t535.
 
 Motion cannot share the action journal, which is capped and expires on a
 one-second acknowledgement. Other buttons are suppressed during a capture
@@ -172,12 +162,11 @@ transient overlay such as a volume display.
 
 The work has two stages, in one task.
 
-**Stage 1: an overlay and the existing limits.** A transient overlay takes no
-input and no reservation. Engine must pass input through it. Today any
-allocation takes the presses under it, and an open popout takes the next press
-anywhere on its output and hides the application cursor across it. The
-decision says whether an overlay can open without the bar, who ends it when
-its owner hangs, and whether the pixel and target limits rise.
+**Stage 1: overlay and existing limits.** The
+[decision](../decisions/k3v8qd2m-admit-an-input-transparent-overlay-and-raise-two-component-content-limits.md)
+admits one input-transparent overlay for a granted pull bar. It reserves no
+space. Session bounds its lifetime even if the owner stops answering.
+The same stage raises the popout extent and the scene target limit.
 
 **Stage 2: more popouts and sources.** Popouts for roles other than the bar,
 more than one target for a component, and a source sized to its targets. This
@@ -206,11 +195,12 @@ other surfaces working.
 **Transients across components.** Owner: Engine input and presentation. Needed
 before stage 2 of t537, or in the same change.
 
-An outside press dismisses a bar popout and a lock withdraws it. A press
-inside a launcher, dock or edge stacked above the bar does not.
-`content_binding_at_point` searches from the top, stops at the first match and
-checks only that binding for a popout. This is read from the code and no test
-covers it. Nothing found in Session closes a popout when the launcher opens.
+The [decision](../decisions/p7n4xw9c-let-one-component-at-a-time-hold-interactive-transients.md)
+gives the launcher precedence. At `452bb3972`, opening the launcher withdraws
+the popout without waiting for its owner. An outside press on any output
+dismisses the popout and activates nothing underneath. The
+[test review](../investigations/freko26m-which-popout-dismissals-the-shell-tests-exercise.md)
+records which cases still need proof. The task remains open.
 
 Exit: a stated rule for which transient surfaces may be open together and what
 closes each, held by Engine. Components exchange no messages. Tests cover a
@@ -220,39 +210,18 @@ owners, Escape once t536 allows it, a popout whose owner has stopped
 answering, and a withdrawal deferred by a busy renderer while the component
 still runs.
 
-A second finding from reading: while the launcher holds focus, pointer routing
-considers only the launcher's surface, so an open popout stays up and no press
-dismisses it. The first three gaps need no wire change, so this task can start
-before t537. Proposed records, both on branch `t537/component-surfaces` at
-`a4e15797a` and not yet on master: `p7n4xw9c` for this rule and `k3v8qd2m` for
-stage 1 of t537.
-
 ### t539
 
 **Theme and settings shared by components.** Owner: Session launch policy and
 configuration.
 
-Each component may read one `config` path. Its home is empty. Components that
-should look alike have no common file to read, and a change cannot reach them
-while they run. On Linux a bound file is expected to keep its old content
-after an atomic replacement, which is not tested. Lom's first need here is
-reload: a config file replaced by an editor is not seen today.
-
-The [investigation](../investigations/eipak3w6-how-shell-components-can-share-a-theme-and-follow-its-changes.md)
-of 2026-12-30 recommends that Session read one file named by the operator and
-serve its bytes, unparsed, as a `theme` object in the
-[services role](../../sophia-service-files.md). That reuses the reader grant
-and version announcements, needs no file grant on macOS and leaves the shell
-layout alone. It needs a new service revision and a size limit of its own,
-since a service record is 1,024 bytes today.
-
-This starts with a decision record, like t535 to t537. niltempus decides the
-size limit, whether components may switch one after another, and whether
-programs started by a recipe may read the theme. The record must compare the
-recommendation with a read-only directory grant, and say what it does for a
-component's own settings, which the theme object does not carry. It must also
-settle the difference the investigation found between the launch code, which
-accepts a directory for `config`, and the contract, which allows a file.
+A component's private `config` file cannot by itself keep several running
+components on a shared theme. The
+[decision](../decisions/x755bnfr-serve-a-shared-theme-and-component-settings-through-the-services-role.md)
+uses service revision 6 to deliver a shared theme and separate settings.
+Each reader switches when it has a whole version. The same decision calls
+for a separate launch check that rejects a directory as a component's
+`config` file. The theme delivery test does not exercise that check.
 
 Exit: an accepted decision, then the desktop profile can grant several
 components the same read-only theme source. A component learns of a new

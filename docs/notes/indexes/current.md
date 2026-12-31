@@ -135,6 +135,10 @@ decision. Tasks t534 to t541 own the work.
 records the SDK and Session defaults before t534, and that a bar on the pull
 path presents on one output. It names who must settle the second output.
 
+[Which popout dismissals the shell tests exercise](../investigations/freko26m-which-popout-dismissals-the-shell-tests-exercise.md)
+compares the eight cases in t538 with the Engine and Session tests. It
+distinguishes cancellation of a late frame from completed withdrawal.
+
 [Which custody polls protect an obligation that channel liveness cannot](../investigations/px8oi1bw-which-custody-polls-protect-an-obligation-that-channel-liveness-cannot.md)
 maps the owner's 27 per-frame launch-custody polls to the Session action each
 guards and to the wake routes that already exist; it separates a readiness
