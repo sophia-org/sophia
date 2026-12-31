@@ -208,8 +208,9 @@ surface covers it, and nothing while locked.
 **Is client-drawn hover fast enough on the pull path?** No measured number
 exists. The path has one source loan and one frame credit, so a hover change
 waits for any frame in flight and then needs a full repaint, a copy, a commit
-and a presentation. Moving from a bar item to a popout item changes two
-pictures and takes two presentations. The reviewer estimates 17 to 50 ms at
+and a presentation. An open popout already ends hover on the bar, so moving
+inside it changes one picture. Two pictures change together only around
+opening and closing, which is the upper bound. The reviewer estimates 17 to 50 ms at
 60 Hz from that cadence. Credit also lapses after a quarter of a second, so the
 first hover after idle may reopen the stream first. Measure idle and busy
 separately, at the 95th percentile, on a bar alone and on a bar with a popout,
