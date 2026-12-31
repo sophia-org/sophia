@@ -1,6 +1,6 @@
 use super::*;
-use sophia_protocol::Size;
 use sophia_engine::{BackgroundPixels, CompositorRgb8};
+use sophia_protocol::Size;
 use sophia_runtime::image_budget::ImageBudget;
 use std::{
     fs,
@@ -226,9 +226,6 @@ fn a_smaller_reservation_refuses_and_refunds() {
     let file = folder.file(&with_samples(b"P6\n2 1\n255\n", &[0; 6]));
     let budget = ImageBudget::new(4);
     let reservation = LiveBackgroundImage::reserve(&budget, size(1, 1)).unwrap();
-    assert_eq!(
-        load(&file, reservation).err(),
-        Some("ppm-size")
-    );
+    assert_eq!(load(&file, reservation).err(), Some("ppm-size"));
     assert_eq!(budget.used(), 0);
 }

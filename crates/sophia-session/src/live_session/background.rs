@@ -8,7 +8,7 @@ use sophia_backend_live::{
     LiveProductionVisualRuntime,
 };
 use sophia_config::DesktopWallpaper;
-use sophia_engine::{CompositorRgb8, HeadlessOutput};
+use sophia_engine::{BackgroundPixels, CompositorRgb8, HeadlessOutput};
 use sophia_protocol::OutputId;
 use sophia_runtime::image_budget::ImageBudget;
 use std::{
@@ -33,9 +33,16 @@ struct Selection {
 struct Output {
     target: LiveBackgroundTarget,
     setting: DesktopWallpaper,
-    image: Image,
+    fill: Image,
+    installed: Option<Image>,
     pending: bool,
     revision: u64,
+}
+
+impl Output {
+    fn visible(&self) -> &Image {
+        self.installed.as_ref().unwrap_or(&self.fill)
+    }
 }
 
 struct Reading {
@@ -48,6 +55,7 @@ pub(super) struct Backgrounds {
     budget: ImageBudget,
     files: ImageBudget,
     revision: u64,
+    changed: bool,
     selection: Option<Selection>,
     outputs: BTreeMap<OutputId, Output>,
     // Renderer copies may survive a replacement and even an output's removal.
@@ -62,6 +70,7 @@ impl Backgrounds {
             files: budget.within(PIXEL_LIMIT - SOLID_ROOM),
             budget,
             revision: 0,
+            changed: false,
             selection: None,
             outputs: BTreeMap::new(),
             retained: Vec::new(),
@@ -104,21 +113,11 @@ impl Backgrounds {
                 .values()
                 .any(|output| !runtime.background_target_current(&output.target))
         {
-            let capabilities = if settings.iter().any(|setting| setting.connector.is_some()) {
-                native.output_capabilities().unwrap_or_default()
-            } else {
-                Vec::new()
-            };
             self.reconcile(runtime, selection, &topology.outputs, |output| {
-                let primary = native.primary_head_index(output);
-                let connector = capabilities.iter().find(|cap| {
-                    cap.head()
-                        .and_then(|id| native.head_index_for_output_head(output, id))
-                        .is_some_and(|index| Some(index) == primary)
-                });
+                let names = native.primary_connector_names(output);
                 choose(
                     settings,
-                    connector.map(|cap| (cap.connector_key(), cap.connector_name())),
+                    names.as_ref().map(|(key, name)| (key.as_str(), *name)),
                 )
             });
         }
@@ -132,9 +131,7 @@ impl Backgrounds {
         outputs: &[HeadlessOutput],
         choice: impl Fn(OutputId) -> Option<&'a DesktopWallpaper>,
     ) {
-        let reload = self
-            .selection
-            .is_none_or(|old| old.profile != selection.profile);
+        let refresh_files = self.selection.is_none();
         let mut previous = std::mem::take(&mut self.outputs);
         for output in outputs {
             let Some(target) = runtime.background_target(output.id) else {
@@ -147,23 +144,25 @@ impl Backgrounds {
             let old = previous.remove(&output.id);
             let Some(setting) = choice(output.id) else {
                 if old.is_some() {
-                    let _ = runtime.replace_background(&target, revision, None);
+                    self.changed |= runtime
+                        .replace_background(&target, revision, None)
+                        .unwrap_or(false);
                 }
                 continue;
             };
-            // Retain the committed pixels over rollback. Reacquire the target
-            // even for an identical output so an old worker cannot install.
-            let (image, pending) = if let Some(old) = old.filter(|old| {
-                !reload && old.target.output() == target.output() && old.setting == *setting
-            }) {
-                (
-                    old.image,
-                    old.pending
-                        || self
-                            .reading
-                            .as_ref()
-                            .is_some_and(|job| job.revision == old.revision),
-                )
+            // Keep committed pixels through rollback and unrelated profile
+            // changes. A result in flight cannot be moved to a new target.
+            let next = if let Some(mut old) =
+                old.filter(|old| old.target.output() == target.output() && old.setting == *setting)
+            {
+                old.pending |= (refresh_files && setting.image.is_some())
+                    || self
+                        .reading
+                        .as_ref()
+                        .is_some_and(|job| job.revision == old.revision);
+                old.target = target;
+                old.revision = revision;
+                old
             } else {
                 let color = setting.color;
                 let solid = LiveBackgroundImage::solid(
@@ -174,30 +173,30 @@ impl Backgrounds {
                         blue: color.blue,
                     },
                 );
-                let Ok(solid) = solid else {
-                    let _ = runtime.replace_background(&target, revision, None);
+                let Ok(fill) = solid else {
+                    self.changed |= runtime
+                        .replace_background(&target, revision, None)
+                        .unwrap_or(false);
                     failed(output.id, "fill-budget");
                     continue;
                 };
-                (solid, setting.image.is_some())
-            };
-            if runtime
-                .replace_background(&target, revision, Some(image.clone()))
-                .is_err()
-            {
-                failed(output.id, "placement");
-                continue;
-            }
-            self.outputs.insert(
-                output.id,
                 Output {
                     target,
                     setting: setting.clone(),
-                    image,
-                    pending,
+                    fill,
+                    installed: None,
+                    pending: setting.image.is_some(),
                     revision,
-                },
-            );
+                }
+            };
+            match runtime.replace_background(&next.target, revision, Some(next.visible().clone())) {
+                Ok(changed) => self.changed |= changed,
+                Err(_) => {
+                    failed(output.id, "placement");
+                    continue;
+                }
+            }
+            self.outputs.insert(output.id, next);
         }
         self.selection = Some(selection);
     }
@@ -206,6 +205,19 @@ impl Backgrounds {
         &mut self,
         runtime: &mut LiveProductionVisualRuntime,
         wake: impl Fn() -> sophia_wake::Notifier,
+    ) {
+        self.advance(runtime, &wake);
+        // The native service pass has already run this turn. Wake it once
+        // after a real change instead of waiting for unrelated input.
+        if std::mem::take(&mut self.changed) {
+            wake().notify();
+        }
+    }
+
+    fn advance(
+        &mut self,
+        runtime: &mut LiveProductionVisualRuntime,
+        wake: &impl Fn() -> sophia_wake::Notifier,
     ) {
         if let Some(job) = self.reading.as_ref() {
             let result = match job.result.try_recv() {
@@ -216,14 +228,20 @@ impl Backgrounds {
             let job = self.reading.take().expect("pending background read");
             self.install(runtime, job, result);
         }
+        if !self.outputs.values().any(|out| out.pending) {
+            return;
+        }
+        self.retained.retain(|(_, image)| image.strong_count() > 0);
+        let active: u64 = self
+            .outputs
+            .values()
+            .filter_map(|out| out.installed.as_ref())
+            .map(|image| image.bytes().len() as u64)
+            .sum();
         for (&id, output) in &mut self.outputs {
-            if !std::mem::take(&mut output.pending) {
+            if !output.pending {
                 continue;
             }
-            let Some(path) = output.setting.image.clone() else {
-                continue;
-            };
-            self.retained.retain(|(_, image)| image.strong_count() > 0);
             if self
                 .retained
                 .iter()
@@ -231,14 +249,48 @@ impl Backgrounds {
                 .count()
                 >= 2
             {
-                failed(id, "retiring");
+                // The last reader wakes us after refunding the pixels.
                 continue;
             }
             let size = output.target.output().size;
-            let Ok(reservation) = LiveBackgroundImage::reserve(&self.files, size) else {
+            let bytes = u64::try_from(size.width)
+                .ok()
+                .zip(u64::try_from(size.height).ok())
+                .and_then(|(w, h)| w.checked_mul(h)?.checked_mul(4))
+                .unwrap_or(u64::MAX);
+            let held = output
+                .installed
+                .as_ref()
+                .map_or(0, |image| image.bytes().len() as u64);
+            if bytes > PIXEL_LIMIT - SOLID_ROOM - (active - held) {
+                output.pending = false;
                 failed(id, "image-budget");
                 continue;
+            }
+            if bytes > PIXEL_LIMIT - SOLID_ROOM - active {
+                // A single large image can fit, but two copies cannot.
+                // Make its precharged fill visible so the old frame can retire.
+                let Some(revision) = self.revision.checked_add(1) else {
+                    return;
+                };
+                if let Ok(changed) =
+                    runtime.replace_background(&output.target, revision, Some(output.fill.clone()))
+                {
+                    self.changed |= changed;
+                    self.revision = revision;
+                    output.installed = None;
+                }
+                return;
+            }
+            let Ok(reservation) = LiveBackgroundImage::reserve(&self.files, size) else {
+                // The live set fits. A retired copy still holds the debit.
+                continue;
             };
+            output.pending = false;
+            let Some(path) = output.setting.image.clone() else {
+                continue;
+            };
+            let reservation = reservation.with_release_wake(wake());
             let (send, result) = mpsc::sync_channel(1);
             let notifier = wake();
             let spawn = std::thread::Builder::new()
@@ -283,16 +335,16 @@ impl Backgrounds {
         let Some(revision) = self.revision.checked_add(1) else {
             return;
         };
-        if runtime
-            .replace_background(&job.target, revision, Some(image.clone()))
-            .is_err()
-        {
-            failed(id, "stale");
-            return;
+        match runtime.replace_background(&job.target, revision, Some(image.clone())) {
+            Ok(changed) => self.changed |= changed,
+            Err(_) => {
+                failed(id, "stale");
+                return;
+            }
         }
         self.revision = revision;
         self.retained.push((id, Arc::downgrade(&image)));
-        output.image = image;
+        output.installed = Some(image);
     }
 }
 
@@ -318,3 +370,7 @@ fn choose<'a>(
         .and_then(|(key, name)| named(key).or_else(|| named(name)))
         .or_else(|| settings.iter().find(|item| item.connector.is_none()))
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/background.rs"]
+mod tests;

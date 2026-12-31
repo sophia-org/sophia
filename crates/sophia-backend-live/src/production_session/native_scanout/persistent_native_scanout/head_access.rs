@@ -140,6 +140,16 @@ impl LiveProductionNativeScanout {
             self.head_index_for_head(record.head)
         }
 
+        /// The adopted primary of a mirror group. No new DRM probe, so a
+        /// settings refresh cannot accidentally use uncommitted connector facts.
+        pub fn primary_connector_names(&self, output: OutputId) -> Option<(String, &str)> {
+            let index = self.primary_head_index(output)?;
+            let head = self.heads.get(index)?;
+            let record = self.head_table.head(head.head)?;
+            let name = record.connector_name.as_str();
+            Some((self.card(index).connector_key(name), name))
+        }
+
         /// The logical output of each connector. Reads nothing from the device.
         pub fn connector_outputs(&self) -> Vec<(String, OutputId)> {
             self.heads
