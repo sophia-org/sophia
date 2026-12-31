@@ -151,6 +151,56 @@ Two costs need an answer before a role is designed:
   must be removed from that frame's plan, or fullscreen applications lose
   direct scanout.
 
+### Static image budget for Linux 0.1
+
+Use this proposed budget to test the first provider. Session chooses the
+source for each logical output and owns one pixel account across reloads
+and changes of layout. Keep that account separate from the shell. Charge
+the full, tightly packed image before allocating it. An output and its
+mirrors share the same immutable CPU pixels.
+
+| Storage for two logical outputs | Bytes |
+| --- | ---: |
+| 2560 × 1440 at four bytes a pixel | 14,745,600 |
+| 1920 × 1080 at four bytes a pixel | 8,294,400 |
+| Both images plus both replacements | 46,080,000 |
+| Proposed wallpaper pixel limit of 44 MiB | 46,137,344 |
+| Two paired bar sources and a launcher, including destinations | 54,579,200 |
+| Both wallpaper generations and that shell reservation | 100,659,200 |
+
+The last row counts actual image bytes in this example. The shell's
+separate 64 MiB limit leaves 12,529,664 bytes for other shell work.
+The bar calculation uses five extents per output and the launcher uses
+three. Each 4 MiB extent costs 4,198,400 bytes under the
+[transfer accounting rule](../../../crates/sophia-runtime/src/private_transfer.rs).
+Neither total includes decoding, metadata or GPU storage.
+
+Allow one load at a time. Keep at most two full images per output,
+including any being filled or still used by a renderer. Keep only the
+latest pending request if another arrives. The final reader releases
+the charge. Removing an output or changing a setting cannot reset the
+account. Reserve room for the configured solid fill first. An opaque
+one-pixel fill needs four bytes per logical output. If an image cannot
+fit, the fill must still work. Bound encoded input and decoder scratch
+separately before enabling file loading. Never poll for a new frame on
+a timer.
+
+On two physical heads the renderer can use up to three
+[target slots](../../../crates/sophia-renderer-native-egl/src/gbm_platform/scanout/context.rs)
+per head. Each has a [texture cache](../../../crates/sophia-renderer-native-egl/src/gl/cpu_cache.rs)
+shared by CPU layers, with limits of 32 entries and 64 MiB. A copy of
+each wallpaper in every slot would occupy 69,120,000 bytes for one
+generation, twice that for two. Measure actual uploads and retention.
+These estimates exclude temporary uploads, scanout buffers, driver
+overhead and overlap during a topology change.
+
+A fullscreen client can hide the image only when the layer covers the
+head and the exact buffer proves opacity. Test a single matching XRGB
+DMA-BUF against ARGB at full layer opacity, an ambiguous source and a
+retained renderer image. The latter three must keep the background.
+Cover the transition back to composition and verify that the pixels
+reappear after a resize.
+
 **Linux 0.1 exit.** Demonstrate separate static images on two outputs.
 Set explicit memory and update limits before choosing the image transfer
 mechanism. Account for the visible images and replacements awaiting
