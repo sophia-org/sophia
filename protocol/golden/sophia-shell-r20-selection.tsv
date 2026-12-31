@@ -1,0 +1,31 @@
+# Private draft. offer: name, minimum, maximum, required, extensions this host implements, outcome
+offer	accept-base	20	20	0x0000000030040781	0x00000000c0000000	welcome:20:0x0000000030040783
+offer	accept-pointer	20	20	0x0000000070040781	0x00000000c0000000	welcome:20:0x0000000070040783
+offer	accept-overlay	20	20	0x00000000b0040781	0x00000000c0000000	welcome:20:0x00000000b0040783
+offer	accept-both	20	20	0x00000000f0040781	0x00000000c0000000	welcome:20:0x00000000f0040783
+offer	accept-base-on-host-without-extensions	20	20	0x0000000030040781	0x0000000000000000	welcome:20:0x0000000030040783
+offer	refuse-pointer-not-implemented	20	20	0x0000000070040781	0x0000000080000000	end-attach
+offer	refuse-overlay-not-implemented	20	20	0x00000000b0040781	0x0000000040000000	end-attach
+offer	refuse-both-when-one-is-not-implemented	20	20	0x00000000f0040781	0x0000000040000000	end-attach
+offer	refuse-range-from-19	19	20	0x0000000030040781	0x00000000c0000000	end-attach
+offer	refuse-range-to-21	20	21	0x0000000030040781	0x00000000c0000000	end-attach
+offer	refuse-revision-19-with-extension	19	19	0x0000000070040781	0x00000000c0000000	end-attach
+offer	refuse-missing-popout-bit	20	20	0x0000000010040781	0x00000000c0000000	end-attach
+offer	refuse-missing-frames-bit	20	20	0x0000000070000781	0x00000000c0000000	end-attach
+offer	refuse-missing-input-bit	20	20	0x0000000070040681	0x00000000c0000000	end-attach
+offer	refuse-bit-1-required	20	20	0x0000000030040783	0x00000000c0000000	end-attach
+offer	refuse-owned-ring-bit	20	20	0x0000000030048781	0x00000000c0000000	end-attach
+offer	refuse-unassigned-bit-32	20	20	0x0000000130040781	0x00000000c0000000	end-attach
+offer	refuse-launcher-mask	20	20	0x00000000100009a0	0x00000000c0000000	end-attach
+# reply: name, required by the client, selected revision, capabilities, client action
+reply	accept-base	0x0000000030040781	20	0x0000000030040783	accept
+reply	accept-pointer	0x0000000070040781	20	0x0000000070040783	accept
+reply	accept-overlay	0x00000000b0040781	20	0x00000000b0040783	accept
+reply	accept-both	0x00000000f0040781	20	0x00000000f0040783	accept
+reply	refuse-dropped-extension	0x00000000f0040781	20	0x0000000070040783	close
+reply	refuse-unrequested-extension	0x0000000070040781	20	0x00000000f0040783	close
+reply	refuse-revision-19	0x0000000030040781	19	0x0000000030040783	close
+reply	refuse-revision-21	0x0000000030040781	21	0x0000000030040783	close
+reply	refuse-missing-bit-1	0x0000000030040781	20	0x0000000030040781	close
+reply	refuse-unknown-bit	0x0000000030040781	20	0x0000000130040783	close
+reply	refuse-swapped-extensions	0x0000000070040781	20	0x00000000b0040783	close

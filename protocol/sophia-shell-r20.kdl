@@ -1,0 +1,37 @@
+// Private draft. No host offers revision 20. Not a qualified contract.
+// sophia-shell-allocations.md owns the revision and bits. Text:
+// docs/sophia-shell-r20.md. Untagged integers are little-endian.
+
+// Every row is an exact pair. minimum_revision = maximum_revision = 20.
+profile "sophia-shell-r20" revision=20 base="sophia-shell-pull-popout-v1" {
+    extension "TARGET_POINTER" bit=30 mask=0x40000000
+    extension "CONTENT_OVERLAY" bit=31 mask=0x80000000
+    select required=0x30040781 welcome=0x30040783
+    select required=0x70040781 welcome=0x70040783 extensions="TARGET_POINTER"
+    select required=0xb0040781 welcome=0xb0040783 extensions="CONTENT_OVERLAY"
+    select required=0xf0040781 welcome=0xf0040783 extensions="TARGET_POINTER CONTENT_OVERLAY"
+}
+
+// The first 264 bytes are the "Limits" body of sophia-shell-files-v1.kdl with
+// its normative rules. Two ceilings differ, for every row above.
+body "Limits" revision=20 size=296 prefix="sophia-shell-files-v1 Limits" prefix-size=264 {
+    ceiling "max_candidate_targets" offset=136 max=128
+    ceiling "max_popout_extent_px" offset=196 max=2048
+
+    // Zero unless TARGET_POINTER was selected.
+    field "hover_granted" type="u16" offset=264 max=1
+    field "press_granted" type="u16" offset=266 max=1
+    field "drag_granted" type="u16" offset=268 max=1
+    field "reserved" type="u16" offset=270 value=0
+    // Open: t535 sets the unit, minimum and maximum of these two. Both are
+    // nonzero exactly when drag_granted is 1.
+    field "drag_axis_steps" type="u32" offset=272
+    field "drag_max_rate_millihz" type="u32" offset=276
+
+    // Zero unless CONTENT_OVERLAY was selected. max_overlays is the grant.
+    // The other three are nonzero exactly when it is 1.
+    field "max_overlays" type="u32" offset=280 max=1
+    field "max_overlay_extent_px" type="u32" offset=284 max=1024
+    field "max_overlay_bytes" type="u32" offset=288 max=1048576
+    field "overlay_lifetime_ms" type="u32" offset=292 max=10000
+}
