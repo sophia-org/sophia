@@ -98,9 +98,95 @@ both clients can encounter the problem. They do not compare their speeds
 or establish where in the routing path the problem occurs.
 
 [Launcher focus](../../sophia-shell-files.md) requires an actual presentation.
-The interval between acceptance and presentation needs a
+The interval between acceptance and presentation led to a
 [controlled check](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t548).
 The trial predates the native namespace package on Crunch. Its evidence is
 in `~/.local/state/sophia/development-evidence/launcher-trial-20261231/` on
 Crunch, with SHA256SUMS digest
 `4aa6ceb2e46ef3592e26a21a8f2e7419f489b259141fb9a103f55f78ffd869b6`.
+
+### Acceptance and the first focus
+
+At `e612a381b`, the deterministic Session test accepted an opening and
+sent key 30 while the picker was still unavailable. Surface 13, the
+previously focused application, received the press. At `c07499425`, the
+same route delivered nothing to either side. The tests also held the
+first picture back and separately withheld focus after presentation.
+The replacement test checked the close at the ten-second limit before
+pixel removal, which needs a native display in that fixture.
+
+### Disposable guests
+
+Crunch built both fixes as `sophia-pull-popout` with the pins of
+`niltempus-2e57c3b729ff51fb59a3`. Each launcher ran in its own KVM guest
+with scripted input and software rendering. These are failures among the
+same 39 input checks per run.
+
+| Launcher | Released `6b4d68c4a` | First fix `c07499425` | Renewal fix `7cfaba598` |
+| --- | ---: | ---: | ---: |
+| Packaged launcher (Bemenu) | 9 | 0 | 0 |
+| Development launcher (Konche) | 9 | 0 | 0 |
+
+The original baseline scoring reported nine and seven failures. Applying
+the updated input checks to those recordings gave nine for each launcher.
+Both first-fix guests passed the input checks but failed teardown with
+three tasks left. The final harness stops its own helpers and checks for
+clean shutdown. Both final runs drained the login group and powered down.
+
+For each launcher, the harness sent 20 letters after the acceptance log
+in the first run and 19 in the final run. None reached the old window.
+In the final Bemenu run, two letters sent 19 and 31 ms after the shortcut
+did reach the window before the acceptance log arrived at 53 and 46 ms
+respectively. The log can lag acceptance. The deterministic test above
+establishes the route on either side of the actual decision.
+
+The held key and Escape stayed private. The menu still opened and matched
+the control with only a fresh `p` typed. A click reached the window. Typing
+resumed after dismissal, unlock and expiry. The guests did not timestamp
+focus, force a later stall, switch seats or exercise physical devices.
+
+| Commit | SHA256 of the Sophia binary |
+| --- | --- |
+| `c07499425` | `b72aa33a24bb40e0c96f7d8c7377dc0a3bf321b91842493e046408f391667943` |
+| `7cfaba598` | `882a6588f22793a327c3dc693cc010f0bee81f0d6d831f676bc370bb79fa397a` |
+
+Crunch retains the recordings under `~/.local/state/sophia/development-evidence/`.
+
+| Directory | SHA256 of `SHA256SUMS` |
+| --- | --- |
+| `t548-early-keys-20261231-baseline-2` | `e3791712658143696618f649ea1583988193874368a6ade4d0275981fc5e4e52` |
+| `t548-c07499425-guests` | `bcc28a18ae8c6abbe25bcc8de8c66c8bd07b0aa4ccb707ae026f996f4c2fecb7` |
+| `t548-7cfaba598-guests` | `e30dac8a47b6f0c2db2727edc485db207a6a3082b74e12f83d10e1ef42fbb021` |
+
+### Losing focus on a later picture
+
+A second picture was ready to display when the launcher acknowledged
+a text edit. That picture still showed the previous revision. On display
+it invalidated the old focus and could not receive a new one. The
+acknowledgement left no input waiting to time out.
+
+A Linux Session test on `c07499425` serviced that opening every 100 ms.
+After 5.066 seconds the launcher was still connected without focus and
+typing was still blocked. A separate control with a full queue lost its
+connection after 2.024 seconds. The wire reported `queue_full`.
+
+At `7cfaba598`, Session starts a five-second wait when a later picture
+loses focus. The test advances the clock to one nanosecond before the
+limit, then to the limit. Expiry closes only the matching opening and
+returns new typing to the application. Another test restores focus with
+a third picture before the deadline. A fresh opening after expiry gets
+its own clock.
+
+The Mini retains the test-only patch against `c07499425` and its failing
+run in `~/.local/state/sophia/t548-p5/` as `repaint-reproduction.patch`
+and `renew-red4.log`. The patch recreates tree
+`0c689e48e0d12428adf0f3be4928ee342f723f27`. All 56 focused Session tests
+and strict Clippy for Engine and Session passed on x86-64 Linux. The
+vendored portal client still warned about its use of `fetch_update`.
+To repeat the tests, run
+
+```sh
+cargo test --locked --offline -p sophia-session --lib --features native-session -- \
+  reconnect_tests::picker reconnect_tests::coordination launcher_input_routing \
+  session_lock_route_tests session_question_route_tests
+```

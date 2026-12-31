@@ -162,21 +162,39 @@ host offers it yet.
 
 ### t548
 
-**Input between launcher acceptance and presentation.** Session owns the
-opening and Engine owns input routing. The [two-client guest trial](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#typing-during-launcher-startup)
-found a letter in the previously focused window. Trace the interval from
-accepting an opening until the first presented picture. The launcher
-still needs that picture before it receives a focus lease.
+**Typing while the launcher opens.** The [two-launcher guest trial](../investigations/c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#typing-during-launcher-startup)
+found letters in the previously focused window. The window manager first
+commits the action. Session then accepts the opening (`open_requested`).
+Until acceptance, typing follows its usual route.
 
-Exit requires a deterministic check with the first presentation held
-back. Type immediately before acceptance, during the delay and after
-presentation. The previous application must receive no ordinary input
-intended for the accepted opening. No input may reach an unpresented
-launcher. Specify whether early keys are consumed or held. Any held input
-must be bounded, tied to this opening and discarded on failure, dismissal,
-lock, timeout or replacement. Test release and repeat across each boundary,
-keep protected shortcuts available, and verify ordinary routing resumes.
-Repeat with both launchers in a disposable session.
+From acceptance until the first `NativeFocus` or the end of the opening,
+Session consumes new ordinary key presses, including an unbound Escape.
+Neither the application nor the launcher receives them. Escape leaves the
+opening in progress. Presentation alone does not grant focus.
+
+Engine tracks the seat, keyboard and key until release. It stores no text
+for replay. An application that received a press still gets its release.
+Session consumes the repeats and release of each withheld press, even
+if focus changes. Acceptance stops application repeat. Protected shortcuts
+keep priority. Modifier, click and wheel routing stay unchanged.
+
+The first request must be sent within five seconds of acceptance. Session
+allows five seconds from sending to first focus, including presentation.
+If the first launcher exits early, Session can try one replacement.
+Neither attempt can extend the ten-second limit from acceptance.
+
+If a later picture invalidates focus, the same input rules apply again.
+Session allows five seconds from that loss to restore focus for the
+current picture. Repaints, retries and a full event queue cannot extend
+the wait. Lock takes over the keyboard without pausing a running deadline.
+At expiry Session closes only the matching opening on that grant. The
+desktop can route fresh typing even if the close record must wait.
+
+For the exit check, hold back presentation, then hold back focus. Test
+typing before acceptance, in both waits and after focus. Verify release
+and repeat on two keyboards, protected shortcuts, failure, dismissal,
+lock, replacement and timeout. Repeat with both launchers in a disposable
+session and report any typing before acceptance separately.
 
 ### t536
 
