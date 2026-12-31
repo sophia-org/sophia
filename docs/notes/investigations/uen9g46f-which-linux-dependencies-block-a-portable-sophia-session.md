@@ -1581,7 +1581,43 @@ and checked refusal of a stream from a different reservation even when
 the generation and service matched. It also checked the wrong service
 and an ended launch.
 
-Keep Bubblewrap as the default. Real battery files, a responding
-sound server and volume actions, installed Session startup and rollback
-remain separate checks. These results cover neither a Nix closure nor
-another distribution's provider images.
+Bean left battery and sound checks to the x13. Installed Session
+startup and rollback remain open. These results cover neither a Nix
+closure nor another distribution's provider images.
+
+### Battery and simulated sound on the x13
+
+2026-12-30. The [four-provider and action checks](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-all-four-providers-and-volume-actions)
+passed on the x13 at `12a0a8375` with the same provider sources
+(`8ae67d6`). The Mini cross-built the Linux test binaries with Rust
+1.96.1. The x13 ran them as an ordinary user on x86-64 Void,
+`6.18.71_1`, with Bubblewrap 0.13.1 installed. All 22 parent tests passed.
+They covered nine Session provider cases, five service connections,
+four individual comparisons, one launch refusal with a working image,
+one run of all four providers and two volume action checks.
+
+One Session provider owner, one Factotum and one in-process reader
+ran all four native providers. The configured Bubblewrap executable
+and named endpoint were absent. Each child had the expected Linux
+backend and a distinct launch generation. System reported memory,
+Battery reported charge from the laptop, Network published a reading
+and Volume found a default device. Lock withdrew all four immediately.
+Demand stayed inactive and the readings stayed absent through sixteen
+more turns. Unlock restored all four readings under their original
+generations. Stopping Network withdrew its grant. Its replacement
+published under a fresh generation. The other three kept theirs.
+Dropping the owner retired all four grants.
+
+The System image signed in normally. Adding one unapproved environment
+entry to its launch prevented sign-in. The private transport stayed
+selected through the 1, 5 and 30 second retry delays. The fourth
+failure stopped the provider. The fixture advanced its clock to check
+the delays. A missing program followed the same schedule.
+
+Each volume action test had a fresh private PipeWire server with
+simulated devices. The SDK reader ran under Bubblewrap in both tests.
+With each provider launcher it set the level to 33 percent, muted the
+output and changed the default device. The reader saw both the receipts
+and the new values. The runs used no physical audio device. They did
+not start a desktop, test a packaged closure or establish that the
+system can do without Bubblewrap.
