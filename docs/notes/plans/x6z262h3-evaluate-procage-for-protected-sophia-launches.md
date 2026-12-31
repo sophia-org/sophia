@@ -743,14 +743,17 @@ cover the provider owner and the two action paths.
 
 ### Check packaged Linux providers
 
-Use `experimental-linux-services` alone on x86-64 Linux. Each program
-may have a sibling `<executable>.sophia-elf` in the
-[role list format](#check-packaged-linux-roles). A provider can list
-only `libc.so.6` and `libgcc_s.so.1`, once per name. No fonts. Link the
-interpreter and library search paths into the program. An absent list
-selects the fixed glibc layout only outside the store. An empty, invalid
-or writable list always ends the attempt. The service profile still
-selects the files, sockets and descriptors. No profile setting changes.
+Use `experimental-linux-services` alone on x86-64 Linux. Each program in
+the Nix store requires a sibling `<executable>.sophia-elf` in the
+[role list format](#check-packaged-linux-roles). Outside the store, a
+program without a list uses the fixed glibc layout. Link the interpreter
+and library search paths into the program.
+
+Root must own the list. Mode `0644` is allowed. Session refuses empty or
+invalid lists and any list that the group or others can write. List one
+or both of `libc.so.6` and `libgcc_s.so.1`, once per name. Omit fonts.
+The service profile still selects the files, sockets and descriptors.
+No profile setting changes.
 
 Use two disposable images without Bubblewrap. Run as an ordinary user
 with an empty private `XDG_RUNTIME_DIR`. Build the tests separately.
