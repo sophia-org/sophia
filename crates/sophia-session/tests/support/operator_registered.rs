@@ -7,10 +7,7 @@ use rustix::{
     net::{AddressFamily, SocketFlags, SocketType, socketpair},
 };
 use sha2::{Digest, Sha256};
-use std::{
-    os::fd::{AsFd, OwnedFd},
-    process::Command,
-};
+use std::os::fd::{AsFd, OwnedFd};
 
 const PROGRAM: &str = "/assistant";
 
