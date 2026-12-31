@@ -505,7 +505,14 @@ impl ShellComponentTransport {
         output: ContentOutputId,
         candidate_generation: u64,
     ) -> Result<(), ShellTransportError> {
-        self.content_renderer_failed_with_clock(epochs, grant, output, candidate_generation, None)
+        self.reject_submission(
+            epochs,
+            grant,
+            output,
+            candidate_generation,
+            sophia_protocol::ContentReason::RendererFailed,
+            None,
+        )
     }
 
     /// Settle the exact native result using the current owner clock.
@@ -522,21 +529,42 @@ impl ShellComponentTransport {
         candidate_generation: u64,
         now_msec: u64,
     ) -> Result<(), ShellTransportError> {
-        self.content_renderer_failed_with_clock(
+        self.reject_submission(
             epochs,
             grant,
             output,
             candidate_generation,
+            sophia_protocol::ContentReason::RendererFailed,
             Some(now_msec),
         )
     }
 
-    fn content_renderer_failed_with_clock(
+    /// As `content_renderer_failed_at`, for a submission the lock cover overtook.
+    pub fn content_submission_cancelled_at(
         &mut self,
         epochs: &mut crate::ContentEpochRegistry,
         grant: sophia_protocol::ContentGrant,
         output: ContentOutputId,
         candidate_generation: u64,
+        now_msec: u64,
+    ) -> Result<(), ShellTransportError> {
+        self.reject_submission(
+            epochs,
+            grant,
+            output,
+            candidate_generation,
+            sophia_protocol::ContentReason::Cancelled,
+            Some(now_msec),
+        )
+    }
+
+    fn reject_submission(
+        &mut self,
+        epochs: &mut crate::ContentEpochRegistry,
+        grant: sophia_protocol::ContentGrant,
+        output: ContentOutputId,
+        candidate_generation: u64,
+        reason: sophia_protocol::ContentReason,
         now_msec: Option<u64>,
     ) -> Result<(), ShellTransportError> {
         self.validate_completion_grant(epochs, grant)?;
@@ -550,14 +578,14 @@ impl ShellComponentTransport {
         let candidates = epochs
             .candidates_mut(grant)
             .ok_or(ShellTransportError::MissingCapability)?;
-        #[cfg(feature = "experimental-native-frame-transaction")]
-        if let Some(now) = now_msec {
-            candidates.renderer_failed_at(output, candidate_generation, now)?;
-        } else {
-            candidates.renderer_failed(output, candidate_generation)?;
+        match now_msec {
+            Some(now) if reason == sophia_protocol::ContentReason::Cancelled => {
+                candidates.submission_cancelled_at(output, candidate_generation, now)?;
+            }
+            #[cfg(feature = "experimental-native-frame-transaction")]
+            Some(now) => candidates.renderer_failed_at(output, candidate_generation, now)?,
+            _ => candidates.renderer_failed(output, candidate_generation)?,
         }
-        #[cfg(not(feature = "experimental-native-frame-transaction"))]
-        candidates.renderer_failed(output, candidate_generation)?;
         if connected {
             self.flush_content_completion_events(epochs, now_msec)?;
         }
@@ -853,6 +881,22 @@ macro_rules! transport_facade {
                 now_msec: u64,
             ) -> Result<(), ShellTransportError> {
                 self.state.content_renderer_failed_at(
+                    &mut self.content_epochs,
+                    grant,
+                    output,
+                    candidate_generation,
+                    now_msec,
+                )
+            }
+
+            pub fn content_submission_cancelled_at(
+                &mut self,
+                grant: sophia_protocol::ContentGrant,
+                output: ContentOutputId,
+                candidate_generation: u64,
+                now_msec: u64,
+            ) -> Result<(), ShellTransportError> {
+                self.state.content_submission_cancelled_at(
                     &mut self.content_epochs,
                     grant,
                     output,

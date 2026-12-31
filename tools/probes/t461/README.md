@@ -151,6 +151,11 @@ the login limits, a test policy and a seconds clock. It launches the
 packaged Session directly inside a disposable guest. It does not
 exercise the greeter, host seat handoff or physical scanout.
 
+Use the paired release and its default WM launcher. Forcing the
+experimental native WM backend makes this package refuse startup.
+Run the two synthetic checks on the Linux host with the same
+`/usr/bin/busybox.static` as the guest.
+
 ```sh
 mkdir -m700 "$OUT"
 nix-store -qR "$RELEASE" > "$OUT/closure"
@@ -163,6 +168,8 @@ bash window_failure.sh
 bash desktop.sh "$RELEASE" "$OUT/closure" "$OUT/clock.kdl" "$OUT/series" \
     boot-intake session intake boot-session intake session
 bash desktop.sh "$RELEASE" "$OUT/closure" "$OUT/clock.kdl" "$OUT/refocus" focus
+python3 -B shape_controls.py
+python3 -B shutdown_controls.py
 python3 -B desktop_controls.py "$OUT/series" "$OUT/refocus/1-focus"
 python3 -B desktop_check.py "$OUT/refocus/1-focus" focus
 ```
@@ -184,6 +191,19 @@ pictures, source settlement, Session exit and an empty login group.
 Keep client shutdown errors separate from the Session exit. Only
 the protocol checks distinguish a cancellation before a request from
 one after a request. The console alone cannot establish that distinction.
+
+At each sample, match each intake PID and start tick to the executable
+in the release closure. Require one helper with four destination files
+for the two-surface bar and two destinations each for Bemenu and every
+native window. Keep the same helpers across pressure and recovery.
+These samples check the launch arguments. The separate popout tests
+exercise the second pair of buffers.
+
+Require both shell clients to exit successfully between frontend stop
+and shell quiescence. A guest subreaper waits for Session separately
+from the fixture processes. Fail if any application or broker is left
+for the subreaper, even when all groups eventually empty. The subreaper
+cannot prove retirement of aliases held outside those processes.
 
 ## Portable queue accounting and receiver
 

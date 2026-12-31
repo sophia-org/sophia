@@ -115,6 +115,88 @@ fn lock_cancels_only_unsubmitted_panel_work_and_preserves_the_grant() {
     assert_eq!(h.owner.work_area_bands().len(), 1);
 }
 
+/// A candidate Session accepted must get its outcome while the cover is up. A
+/// client waits a bounded time for it, and a lock has no bound.
+#[test]
+fn a_candidate_accepted_before_the_lock_is_answered_under_the_cover() {
+    for repaint_queued in [true, false] {
+        let mut h = Harness::new();
+        let (key, mut peer, _lease) = h.connect(0);
+        let (_menu, _menu_peer, neighbor) = h.connect(1);
+        if repaint_queued {
+            h.candidate(key, &mut peer, 1);
+            h.backend.simulate_submit(output().id);
+            h.complete(key, &mut peer, 1);
+            h.candidate(key, &mut peer, 2);
+            assert!(h.backend.claims().is_empty());
+        } else {
+            // Another frame is in flight, so the repaint is still owed.
+            h.debt(key, &mut peer, neighbor);
+        }
+        let receipt = h.backend.runtime().input_projections()[0]
+            .content
+            .iter()
+            .find(|b| b.grant == key.grant)
+            .unwrap()
+            .presentation_epoch;
+        h.backend.queue_lock(Some(lock_cover()));
+        h.service_in(&[output()], ComponentPresentation::Covered);
+        if repaint_queued {
+            h.backend.simulate_submit(output().id);
+        }
+        h.backend.simulate_completion(output().id);
+        h.service_in(&[output()], ComponentPresentation::Covered);
+        assert!(h.backend.retry().unwrap());
+        h.backend.simulate_submit(output().id);
+        h.backend.simulate_completion(output().id);
+        assert!(
+            h.backend.runtime().input_projections()[0]
+                .content
+                .is_empty(),
+            "the cover is what the output shows"
+        );
+        let mut answer = None;
+        for _ in 0..200 {
+            h.service_in(&[output()], ComponentPresentation::Covered);
+            h.owner
+                .with_service(key, |_, t| t.poll_io().unwrap())
+                .unwrap();
+            if let Some((_, ShellContentRecord::CandidateOutcome(outcome))) =
+                peer.poll_content().unwrap()
+            {
+                answer = Some((outcome.candidate_generation, outcome.kind, outcome.reason));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let expected = if repaint_queued {
+            (2, 2, 0)
+        } else {
+            (2, 3, ContentReason::Cancelled as u16)
+        };
+        assert_eq!(answer, Some(expected), "repaint_queued={repaint_queued}");
+        assert_eq!(h.owner.work_area_bands().len(), 1);
+
+        // Unlock shows the last picture the client was told is presented.
+        h.backend.queue_lock(None);
+        h.backend.simulate_submit(output().id);
+        h.backend.simulate_completion(output().id);
+        let shown = &h.backend.runtime().input_projections()[0].content;
+        let shown = shown.iter().find(|b| b.grant == key.grant).unwrap();
+        assert!(shown.authority_current);
+        assert_eq!(
+            shown.candidate_generation,
+            if repaint_queued { 2 } else { 1 }
+        );
+        if !repaint_queued {
+            assert_eq!(shown.presentation_epoch, receipt);
+        }
+        h.candidate(key, &mut peer, 3);
+        h.backend.simulate_submit(output().id);
+        h.complete(key, &mut peer, 3);
+    }
+}
+
 #[test]
 fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
     use ShellIndicatorActivationStatus::{Accepted, Stale};

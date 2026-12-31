@@ -369,6 +369,11 @@ pub struct LiveShellContentRemoval {
 }
 
 type ShellContentKey = (OutputId, LiveShellContentLayer);
+type CoveredCandidate = (
+    sophia_protocol::ContentGrant,
+    sophia_protocol::ContentOutputId,
+    u64,
+);
 
 /// Geometry is captured with admission, never reconstructed from a later layout.
 /// The pair moves and rolls back as one owner when native queueing refuses.
@@ -380,7 +385,14 @@ struct AdmittedShellContent {
     retained_content_epoch: Option<u64>,
     interaction_revoked: bool,
     transform: sophia_engine::PresentedContentTransform,
+    /// Set until this candidate is first shown. A cover shown sooner restores
+    /// what it replaced. The displayed frame leases those pixels until then.
+    unpresented: Option<ReplacedShellContent>,
 }
+
+/// The same grant's picture that an unpresented candidate replaced, if any.
+#[derive(Clone, Debug, PartialEq)]
+struct ReplacedShellContent(Option<Box<AdmittedShellContent>>);
 
 /// Retains policy order only for surfaces present in Engine's committed scene.
 /// Policy may name a newly admitted surface before matching pixels commit; it
@@ -511,6 +523,9 @@ pub struct LiveProductionVisualRuntime {
     session_notice: Option<session_notice::Installed>,
     policy_presentation_revocation: Option<LivePolicyPresentationRevocation>,
     shell_content: BTreeMap<ShellContentKey, AdmittedShellContent>,
+    /// At most one renderer result per output and layer. A retry must name
+    /// the same grant, output generation and candidate, even after unlock.
+    covered_candidates: BTreeMap<ShellContentKey, CoveredCandidate>,
     tab_bars: Vec<sophia_engine::TabBarProjection>,
     native_tabs_presented: Option<bool>,
     tab_frames: BTreeMap<OutputId, sophia_engine::CompositorDamageList>,

@@ -41,12 +41,32 @@ echo 'desktop devices ready'
         read -r now rest < /proc/uptime
         echo "desktop tick=$at t=$now group=$group limit=$limit bytes=$bytes swap=$swap peak=$peak$events"
     }
+    # Guest-only. Keep descriptor numbers private. The final argument is capacity.
+    intake_shape() {
+        IFS= read -r statline <"/proc/$pid/stat"
+        # Fields after the last ')' start at 3. Field 22 is starttime.
+        set -- ${statline##*) }
+        start=${20}
+        argc=0
+        capacity=
+        while IFS= read -r -d '' arg; do
+            if [ "$argc" = 0 ]; then
+                [ "$arg" = "$exe" ] || exit 1
+            else
+                case "$arg" in ''|*[!0-9]*) exit 1;; esac
+                capacity=$arg
+            fi
+            argc=$((argc+1))
+        done <"/proc/$pid/cmdline"
+        echo "desktop intake pid=$pid start=$start argc=$argc capacity=$capacity"
+    }
     census() {
         echo "desktop sample=$1"
         for scope in owner/session owner/intake native/p[1234] shell/p[12]; do
             while read -r pid; do
                 exe=$(readlink "/proc/$pid/exe" || true)
                 echo "desktop member=$scope pid=$pid exe=$exe"
+                case "$scope:$exe" in owner/intake:*/bin/sophia-intake) intake_shape;; esac
             done <"$scope/cgroup.procs"
             snapshot "$1" "$scope"
         done

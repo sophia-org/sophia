@@ -743,3 +743,63 @@ fn confined_logout_preserves_exit_status_and_escalates_only_after_grace() {
     }
     std::fs::remove_dir(root).unwrap();
 }
+
+/// A dead inner program can still be an orphan. With the launcher stopped
+/// it cannot relay a signal, reap, or exit before the inner pidfd fires.
+#[cfg(target_os = "linux")]
+#[test]
+fn confined_client_and_broker_end_before_their_launchers() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::process::{Signal, pidfd_send_signal};
+
+    for (process, role) in [
+        (
+            SupervisedProcessKind::NamespaceClient,
+            ProtectionDomainRole::NamespaceClient,
+        ),
+        (
+            SupervisedProcessKind::MetadataBroker,
+            ProtectionDomainRole::MetadataBroker,
+        ),
+    ] {
+        let spec = ProcessLaunchSpec::new("/usr/bin/sleep")
+            .arg("30")
+            .process_group()
+            .protection_domain(ProtectionDomainSpec::bubblewrap([role]).unwrap());
+        let mut owner = ProcessSupervisor::new(process, spec);
+        owner
+            .apply(SupervisorCommand::StartProcess {
+                process,
+                delay: Duration::ZERO,
+            })
+            .unwrap();
+        let pid = owner.child_id().unwrap();
+        let launcher = sophia_linux_peer::child_exit_handle(pid).unwrap();
+        let inner = sophia_linux_peer::child_exit_handle(owner.peer_id().unwrap()).unwrap();
+        pidfd_send_signal(&launcher, Signal::STOP).unwrap();
+        wait_for_exits("stopped launcher", || {
+            std::fs::read_to_string(format!("/proc/{pid}/status"))
+                .unwrap()
+                .lines()
+                .any(|line| line.starts_with("State:\tT"))
+        });
+        owner.request_termination().unwrap();
+        let mut events = [
+            PollFd::new(&inner, PollFlags::IN),
+            PollFd::new(&launcher, PollFlags::IN),
+        ];
+        let ready = poll(
+            &mut events,
+            Some(&Timespec {
+                tv_sec: 1,
+                tv_nsec: 0,
+            }),
+        );
+        let _ = pidfd_send_signal(&launcher, Signal::CONT);
+        owner.terminate().unwrap();
+        assert_eq!(ready.unwrap(), 1, "{process:?}");
+        assert!(events[0].revents().contains(PollFlags::IN));
+        assert!(!events[0].revents().contains(PollFlags::HUP));
+        assert!(owner.exit_status().unwrap().code().is_some());
+    }
+}

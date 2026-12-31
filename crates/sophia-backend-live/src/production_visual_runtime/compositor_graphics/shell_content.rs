@@ -173,6 +173,7 @@ impl LiveProductionVisualRuntime {
                 retained_content_epoch: None,
                 transform,
                 interaction_revoked: false,
+                unpresented: None,
             },
         );
         let previous_retirement = self.retained_projection_retirements.insert(key, grant);
@@ -196,6 +197,7 @@ impl LiveProductionVisualRuntime {
             }
             return Err(error);
         }
+        self.remember_replaced_content(key, previous);
         Ok(true)
     }
 
@@ -222,6 +224,8 @@ impl LiveProductionVisualRuntime {
         &mut self,
         grant: sophia_protocol::ContentGrant,
     ) -> usize {
+        self.covered_candidates
+            .retain(|_, (owner, _, _)| *owner != grant);
         // A replacement launcher starts closed. Stop recomposing its predecessor,
         // but keep displayed pixels occluding input until a new frame lands.
         let before = self.shell_content.len();
@@ -236,6 +240,11 @@ impl LiveProductionVisualRuntime {
                         binding.authority_current = false;
                     }
                 }
+            }
+        }
+        for owned in self.shell_content.values_mut() {
+            if owned.frame.grant == grant {
+                owned.unpresented = None;
             }
         }
         let before = self.retained_projection_retirements.len();
@@ -296,7 +305,22 @@ impl LiveProductionVisualRuntime {
             .collect();
         let before = self.shell_content.len();
         self.shell_content.retain(|key, _| retained.contains(key));
+        self.covered_candidates
+            .retain(|key, _| outputs.iter().any(|output| output.id == key.0));
         Ok(before.saturating_sub(self.shell_content.len()))
+    }
+
+    /// A completed cover, not absence of content, proves this candidate
+    /// can never be shown. Retain the result across a full output queue.
+    pub fn shell_candidate_covered(
+        &self,
+        output: sophia_protocol::ContentOutputId,
+        grant: sophia_protocol::ContentGrant,
+        candidate_generation: u64,
+    ) -> bool {
+        self.covered_candidates
+            .values()
+            .any(|receipt| *receipt == (grant, output, candidate_generation))
     }
 
     pub fn shell_content_presentation_epoch(
@@ -440,15 +464,17 @@ impl LiveProductionVisualRuntime {
         // native frame as `bind_shell_retirement_claims` binds a queued one.
         let grant = frame.grant;
         let candidate_generation = frame.candidate_generation;
-        self.shell_content.insert(
+        let previous = self.shell_content.insert(
             key,
             AdmittedShellContent {
                 frame,
                 retained_content_epoch: None,
                 transform,
                 interaction_revoked: false,
+                unpresented: None,
             },
         );
+        self.remember_replaced_content(key, previous);
         self.queued_shell_retirements
             .entry((key.0, native_frame))
             .or_default()

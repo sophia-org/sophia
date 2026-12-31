@@ -13,6 +13,28 @@ use std::time::Instant;
 const TRANSACTION: TransactionId = TransactionId::from_raw(1);
 
 impl LiveApplicationLaunches {
+    /// The owner loop has ended and the process guard has cancelled every
+    /// child. Workers retain their slots through wait, dispatch shutdown and
+    /// any required leaf check. Give all of them one shared deadline before
+    /// reporting cleanup. A timeout never frees a slot.
+    pub(in crate::live_session) fn finish_retirement(&self, failures: &mut Vec<String>) {
+        let Some(prepared) = &self.prepared else {
+            return;
+        };
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            let remaining = prepared.service.occupied();
+            if remaining == 0 {
+                return;
+            }
+            if Instant::now() >= deadline {
+                failures.push(format!("unresolved application retirements: {remaining}"));
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     /// One turn of a session that is to end. True once nothing is waited for.
     ///
     /// `again` is a request by key, which ends a wait that has begun. The desktop

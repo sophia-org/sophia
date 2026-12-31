@@ -287,3 +287,99 @@ fn a_popout_withdrawn_under_the_lock_cover_does_not_return_at_unlock() {
         assert_eq!(runtime.tab_frames[&id].content_images().count(), 1);
     }
 }
+
+/// The cover is shown before an accepted candidate could be. Unlock restores
+/// what that candidate replaced, but never a popout.
+#[test]
+fn a_candidate_the_cover_overtook_leaves_only_the_bar_it_replaced() {
+    for replaces_a_bar in [true, false] {
+        let outputs = outputs();
+        let id = outputs[0].id;
+        let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+        let scene = LiveProductionCpuScene::new(outputs[0].size);
+        let mut target = Target::new(&outputs);
+        let grant = grant();
+        let mut resources =
+            sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(grant)).unwrap();
+        let [bar, popup, next] = [1, 2, 3].map(|id| {
+            upload(
+                &mut resources,
+                grant,
+                ContentResourceId { id, generation: 1 },
+            )
+        });
+        let mut receipt = None;
+        if replaces_a_bar {
+            let (frame, ..) = with_popout(outputs[0], grant, bar, popup);
+            runtime
+                .set_shell_content_on_target(frame, &scene, Some(&mut target))
+                .unwrap();
+            target.complete(id);
+            runtime.publish_presented_input_layers(&target);
+            receipt = runtime.shell_content_presentation_epoch(id, grant, 1);
+            assert!(receipt.is_some());
+        }
+        // Someone else's repaint is in flight, so this candidate's is owed.
+        let frames = runtime
+            .retained_output_head_composition_frames(&scene, &target)
+            .unwrap();
+        target
+            .queue_retained_batch(frames, &BTreeSet::from([id]))
+            .unwrap();
+        target.begin_render(id);
+        target.finish_render(id);
+        runtime
+            .set_shell_content_on_target(
+                shell_frame(outputs[0], 2, next),
+                &scene,
+                Some(&mut target),
+            )
+            .unwrap();
+        assert!(!target.queue.pending(id), "the repaint is still owed");
+        runtime
+            .set_session_lock_on(cover(), &scene, Some(&mut target))
+            .unwrap();
+        assert!(target.flip(id, None));
+        runtime.publish_presented_input_layers(&target);
+        let output = sophia_protocol::ContentOutputId {
+            id: id.raw(),
+            generation: 1,
+        };
+        assert!(!runtime.shell_candidate_covered(output, grant, 2));
+        runtime
+            .queue_retained_projection(&scene, &mut target)
+            .unwrap();
+        target.complete(id);
+        runtime.publish_presented_input_layers(&target);
+        assert!(runtime.shell_candidate_covered(output, grant, 2));
+        assert!(!runtime.shell_candidate_covered(output, grant, 1));
+        let later = sophia_protocol::ContentOutputId {
+            generation: 2,
+            ..output
+        };
+        assert!(!runtime.shell_candidate_covered(later, grant, 2));
+
+        runtime
+            .set_session_lock_on(None, &scene, Some(&mut target))
+            .unwrap();
+        target.complete(id);
+        runtime.publish_presented_input_layers(&target);
+        assert_eq!(
+            runtime.shell_content_presentation_epoch(id, grant, 1),
+            receipt
+        );
+        assert_eq!(
+            runtime.tab_frames[&id].content_images().count(),
+            usize::from(replaces_a_bar)
+        );
+        assert!(
+            runtime.input_projections[0]
+                .content
+                .iter()
+                .all(|binding| binding.popouts.is_empty())
+        );
+        assert!(runtime.shell_candidate_covered(output, grant, 2));
+        runtime.revoke_shell_content_retirement_claims(grant);
+        assert!(!runtime.shell_candidate_covered(output, grant, 2));
+    }
+}

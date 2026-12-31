@@ -523,6 +523,7 @@ fn revoke_candidate(fixture: &mut Fixture) {
                 viewport: Rect::default(),
                 layout_generation: 1,
             },
+            unpresented: None,
         },
     );
 }
