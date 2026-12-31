@@ -332,6 +332,7 @@ impl LiveProductionVisualRuntime {
                 descriptor_occlusion,
                 content,
             );
+            self.drop_overtaken_content(output);
             tracing::trace!(
                 output = output.raw(),
                 presented_scene_surfaces,
@@ -470,19 +471,21 @@ impl LiveProductionVisualRuntime {
             binding.presentation_epoch = previous
                 .filter(|old| same_content_binding(Some(old), Some(binding)))
                 .map_or(projection.epoch.max(1), |old| old.presentation_epoch);
-            if binding.authority_current
-                && let Some(owned) = self.shell_content.values_mut().find(|owned| {
-                    owned.frame.output == output
-                        && owned.frame.content_output == binding.output
-                        && owned.frame.grant == binding.grant
-                        && owned.frame.candidate_generation == binding.candidate_generation
-                })
-            {
-                // Repainting the same candidate restores its receipt. A new
-                // press still needs the continuity minted above.
-                binding.presentation_epoch = *owned
-                    .retained_content_epoch
-                    .get_or_insert(binding.presentation_epoch);
+            let owned = self.shell_content.values_mut().find(|owned| {
+                owned.frame.output == output
+                    && owned.frame.content_output == binding.output
+                    && owned.frame.grant == binding.grant
+                    && owned.frame.candidate_generation == binding.candidate_generation
+            });
+            if let Some(owned) = owned {
+                owned.unpresented = None;
+                if binding.authority_current {
+                    // Repainting the same candidate restores its receipt. A new
+                    // press still needs the continuity minted above.
+                    binding.presentation_epoch = *owned
+                        .retained_content_epoch
+                        .get_or_insert(binding.presentation_epoch);
+                }
             }
             for target in &mut binding.targets {
                 target.presentation_epoch = binding.presentation_epoch;

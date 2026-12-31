@@ -1,6 +1,81 @@
 use super::*;
 
 impl LiveProductionVisualRuntime {
+    pub(super) fn remember_replaced_content(
+        &mut self,
+        key: ShellContentKey,
+        previous: Option<AdmittedShellContent>,
+    ) {
+        self.covered_candidates.remove(&key);
+        if key.1 == LiveShellContentLayer::Launcher {
+            return;
+        }
+        let owned = self.shell_content.get_mut(&key).expect("just installed");
+        let previous = previous.filter(|old| old.frame.grant == owned.frame.grant);
+        owned.unpresented = Some(ReplacedShellContent(match previous {
+            Some(AdmittedShellContent {
+                unpresented: Some(older),
+                ..
+            }) => older.0,
+            shown => shown.map(Box::new),
+        }));
+    }
+
+    fn shows_session_lock(&self, output: OutputId) -> bool {
+        self.tab_frames.get(&output).is_some_and(|list| {
+            list.commands.iter().any(|command| {
+                matches!(command, sophia_engine::CompositorDisplayCommand::Rect(rect)
+                    if matches!(rect.node, CompositorNodeId::SessionLock { .. }))
+            })
+        })
+    }
+
+    /// Once an output shows the cover, no frame can show a candidate it
+    /// overtook. Put back what that candidate replaced, for unlock to restore.
+    /// Lock withdraws every popout, so none may return. Session finds the
+    /// candidate gone and cancels it. A launcher closes through its own removal.
+    pub(in crate::production_visual_runtime) fn drop_overtaken_content(
+        &mut self,
+        output: OutputId,
+    ) {
+        if self.session_lock.is_none() || !self.shows_session_lock(output) {
+            return;
+        }
+        for layer in [
+            LiveShellContentLayer::Shell,
+            LiveShellContentLayer::Dock,
+            LiveShellContentLayer::Edge,
+        ] {
+            let key = (output, layer);
+            let Some(replaced) = self
+                .shell_content
+                .get_mut(&key)
+                .and_then(|owned| owned.unpresented.take())
+            else {
+                continue;
+            };
+            let frame = self
+                .shell_content
+                .remove(&key)
+                .expect("unpresented candidate")
+                .frame;
+            self.covered_candidates.insert(
+                key,
+                (
+                    frame.grant,
+                    frame.content_output,
+                    frame.candidate_generation,
+                ),
+            );
+            if let Some(mut shown) = replaced.0 {
+                for popout in shown.frame.popouts.clone() {
+                    remove_popout(&mut shown.frame, popout.allocation, popout.surface_index);
+                }
+                self.shell_content.insert(key, *shown);
+            }
+        }
+    }
+
     /// Withdraw one allocation while preserving its parent and sibling pixels.
     /// Existing frames keep their resource leases through ordinary retirement.
     pub fn withdraw_shell_popout(
@@ -57,17 +132,11 @@ impl LiveProductionVisualRuntime {
         // settled. Admission/queued custody is not a presentation witness.
         let epoch = self.shell_content_presentation_epoch(key.0, grant, candidate);
         // The cover shows no shell content, so nothing needs a repaint. Unlock
-        // composes this frame again, and must find it without the popout. A
-        // candidate the cover overtook gets its first presentation then.
+        // composes this frame again, and must find it without the popout.
         if self.session_lock.is_some() {
+            let covered = self.shows_session_lock(key.0);
             let owned = self.shell_content.get_mut(&key).expect("checked owner");
             let presented = epoch.or(owned.retained_content_epoch);
-            let covered = self.tab_frames.get(&key.0).is_some_and(|list| {
-                list.commands.iter().any(|command| {
-                    matches!(command, sophia_engine::CompositorDisplayCommand::Rect(rect)
-                        if matches!(rect.node, CompositorNodeId::SessionLock { .. }))
-                })
-            });
             if presented.is_none() && !covered {
                 return Ok(false);
             }

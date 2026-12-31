@@ -629,6 +629,30 @@ impl LiveContentSession {
                 Err(e) => return Err(e),
             }
         }
+        // The runtime dropped a candidate the lock cover overtook. It can never
+        // present, and the client waits only so long for its outcome.
+        if let Some(index) = self.pending.iter().position(|pending| {
+            runtime.shell_candidate_covered(
+                pending.output,
+                pending.grant,
+                pending.candidate_generation,
+            )
+        }) {
+            let pending = &self.pending[index];
+            return match transport.content_submission_cancelled_at(
+                pending.grant,
+                pending.output,
+                pending.candidate_generation,
+                self.now_msec(),
+            ) {
+                Ok(()) => {
+                    self.pending.remove(index);
+                    Ok(true)
+                }
+                Err(ShellTransportError::ContentQueueSaturated) => Ok(false),
+                Err(error) => Err(error),
+            };
+        }
         let Some((index, epoch)) = self
             .pending
             .iter()
