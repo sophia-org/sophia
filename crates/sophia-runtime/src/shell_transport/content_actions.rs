@@ -55,7 +55,7 @@ impl ShellComponentTransport {
             if action.kind == sophia_protocol::shell_r20::pointer::ACTION_SECONDARY
                 && !self.pointer.permissions.press
             {
-                return Err(ShellTransportError::MissingCapability);
+                return Err(ShellTransportError::WrongContentRecord);
             }
             if self
                 .action_cancellations

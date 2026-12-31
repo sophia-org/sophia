@@ -195,7 +195,8 @@ pub(in crate::shell_transport) enum Inbound {
     #[cfg(feature = "experimental-target-pointer")]
     FlaggedCommit(Box<ShellFrameRecord>, Vec<u32>),
     #[cfg(feature = "experimental-target-pointer")]
-    PointerAck(sophia_protocol::shell_r20::pointer::PointerAck),
+    /// With the highest sequence of its kind that the journal held on receipt.
+    PointerAck(sophia_protocol::shell_r20::pointer::PointerAck, u64),
     Negotiate(ShellV1ClientHello),
     ImageBegin(ShellImageMetadata),
     Content(TransactionId, Box<ShellContentRecord>),
@@ -276,6 +277,8 @@ pub(in crate::shell_transport) struct ShellFiles {
     shell_r20: bool,
     #[cfg(feature = "experimental-target-pointer")]
     pub(in crate::shell_transport) pointer_permissions: crate::ContentPointerPermissions,
+    #[cfg(feature = "experimental-target-pointer")]
+    pointer_appended: pointer::Appended,
     qid_base: u64,
     next_qid: u64,
     limits: Option<Vec<u8>>,

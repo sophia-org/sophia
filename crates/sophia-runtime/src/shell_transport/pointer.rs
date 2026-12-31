@@ -38,7 +38,8 @@ pub enum ContentPointerMessage {
     },
 }
 
-/// The highest sequence sent and the highest acknowledged, for one kind.
+/// The highest sequence queued and the highest acknowledged, for one kind. A
+/// queued record counts as outstanding before the client can read it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ContentPointerCount {
     pub sent: u64,
@@ -289,9 +290,9 @@ impl ShellComponentTransport {
     }
 
     /// Applies every acknowledgement that arrived. One for another grant, or
-    /// for a record that was never sent, ends the connection.
+    /// for a record that was not in the journal yet, ends the connection.
     pub(super) fn apply_pointer_acks(&mut self) -> Result<(), ShellTransportError> {
-        while let Some(ack) = self
+        while let Some((ack, appended)) = self
             .files_mut()
             .and_then(|files| files.export_mut().take_pointer_ack())
         {
@@ -304,7 +305,7 @@ impl ShellComponentTransport {
                 pointer::AckKind::Drag => &mut progress.drag,
                 pointer::AckKind::Steps => &mut progress.steps,
             };
-            if ack.sequence > count.sent {
+            if ack.sequence > appended {
                 return Err(ShellTransportError::WrongActivation);
             }
             // A late or repeated one changes nothing.

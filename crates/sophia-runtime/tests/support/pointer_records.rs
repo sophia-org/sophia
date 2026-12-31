@@ -319,6 +319,45 @@ fn acks_are_cumulative_for_their_own_kind_and_get_a_receipt() {
 }
 
 #[test]
+fn a_queued_record_is_outstanding_but_cannot_be_acknowledged_yet() {
+    // Whether the record reaches the journal before the ack, or only between
+    // the ack and its judgement.
+    for early in [false, true] {
+        let mut fixture = fixture(12);
+        let state = &mut fixture.transport.state;
+        let epochs = &fixture.transport.content_epochs;
+        let mut peer = Peer::attach_r20(state);
+        let grant = state.content_grant.unwrap();
+        assert!(state.reserve_pointer(epochs, 1, false));
+        state.send_pointer(epochs, tx(1), 1, NONE).unwrap();
+        assert_eq!(state.pointer_progress().hover.outstanding(), 1);
+        if !early {
+            assert!(Peer::drain(state));
+            let event = peer.read(state, 1).remove(0);
+            peer.ack(state, &event);
+        }
+        let value = PointerAck {
+            submission_id: 1,
+            transaction: tx(90),
+            grant,
+            kind: AckKind::Hover,
+            sequence: 1,
+        };
+        ack(&mut peer, state, value, |_| {}).unwrap();
+        assert!(Peer::drain(state));
+        let applied = state.apply_pointer_acks();
+        let count = state.pointer_progress().hover;
+        if early {
+            assert!(matches!(applied, Err(ShellTransportError::WrongActivation)));
+            assert_eq!(count, Count { sent: 1, acked: 0 });
+        } else {
+            applied.unwrap();
+            assert_eq!(count, Count { sent: 1, acked: 1 });
+        }
+    }
+}
+
+#[test]
 fn an_ack_that_is_wrong_is_refused_or_ends_the_connection() {
     let mut fixture = fixture(12);
     let state = &mut fixture.transport.state;
@@ -456,7 +495,7 @@ fn a_secondary_action_reaches_a_client_with_the_capability_only() {
     let refused = state.send_content_action(epochs, tx(3), &action(grant, ACTION_SECONDARY, 9));
     assert!(matches!(
         refused,
-        Err(ShellTransportError::MissingCapability)
+        Err(ShellTransportError::WrongContentRecord)
     ));
     assert_eq!(state.output.records(), 0);
 }
