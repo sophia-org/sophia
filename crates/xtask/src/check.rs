@@ -298,15 +298,20 @@ fn layout(repo: &Path) -> Result<(), String> {
         .map_err(|error| format!("could not run source-layout audit: {error}"))?;
     let mut text = String::from_utf8(output.stdout)
         .map_err(|error| format!("source-layout audit emitted non-UTF-8: {error}"))?;
-    text.push_str(
-        &String::from_utf8(output.stderr)
-            .map_err(|error| format!("source-layout audit emitted non-UTF-8: {error}"))?,
-    );
-    // AN ERROR THIS CANNOT READ IS NOT AN ERROR THIS MAY IGNORE. Unrecognised
-    // failures used to be dropped by the filter below and the audit's own exit
-    // status is never decisive here -- it is non-zero whenever any debt stands,
-    // which is always -- so a check added with a message of its own would have
-    // been invisible to this gate rather than enforced by it.
+    let diagnostics = String::from_utf8(output.stderr)
+        .map_err(|error| format!("source-layout audit emitted non-UTF-8: {error}"))?;
+    // Only a complete audit may be compared with the ledger. Status 1 is
+    // expected for reported findings, including debt already on the ledger.
+    let expected_status = if diagnostics.is_empty() { 0 } else { 1 };
+    if output.status.code() != Some(expected_status)
+        || diagnostics.lines().any(|line| !line.starts_with("error: "))
+    {
+        return Err(format!(
+            "source-layout audit did not complete ({}):\n{diagnostics}",
+            output.status
+        ));
+    }
+    text.push_str(&diagnostics);
     let unreadable = text
         .lines()
         .filter(|line| line.starts_with("error: "))
@@ -571,3 +576,6 @@ fn command_quiet(repo: &Path, program: &str, arguments: &[&str]) -> Result<(), S
         Err(format!("{program} {arguments:?} exited with {status}"))
     }
 }
+
+#[path = "../tests/support/source_layout.rs"]
+mod source_layout_tests;

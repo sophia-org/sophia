@@ -1,6 +1,23 @@
 #!/bin/sh
 set -eu
 
+# Status 1 means reported findings. Status 2 means the scan did not finish.
+if ! rg --version >/dev/null 2>&1; then
+    echo 'source-layout audit requires a working ripgrep (rg) on PATH' >&2
+    exit 2
+fi
+
+matches_source() {
+    if rg --no-config -q "$1" "$2"; then
+        return 0
+    else
+        result=$?
+    fi
+    [ "$result" -eq 1 ] && return 1
+    printf 'ripgrep failed on %s (status %s)\n' "$2" "$result" >&2
+    exit 2
+}
+
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ledger="$root/docs/source-layout-exceptions.txt"
 # Accumulated across every pass. Each pass below runs inside an `if`, which
@@ -34,7 +51,7 @@ while IFS= read -r file; do
         */src/*/*/*/tests/*.rs|*/src/*/*/*/*/tests.rs|*/src/*/*/*/*/tests/*.rs)
             ;;
         *)
-            if rg -q '#\[cfg\(test\)\]|#\[test\]' "$file" &&
+            if matches_source '#\[cfg\(test\)\]|#\[test\]' "$file" &&
                 ! is_recorded inline-tests "$relative"; then
                 printf '%s\n' "error: inline tests in $relative" >&2
                 status=1
@@ -44,7 +61,7 @@ while IFS= read -r file; do
     case "$relative" in
         crates/sophia-cli/*|*/src/main.rs) ;;
         *)
-            if rg -q '(^|[^[:alnum:]_])(eprintln!|println!)' "$file" &&
+            if matches_source '(^|[^[:alnum:]_])(eprintln!|println!)' "$file" &&
                 ! is_recorded direct-printing "$relative"; then
                 printf '%s\n' "error: direct library printing in $relative" >&2
                 status=1
@@ -54,7 +71,11 @@ while IFS= read -r file; do
 done
 exit "$status"
 }
-then :; else overall=1; fi
+then :
+else
+    [ "$?" -eq 1 ] || exit 2
+    overall=1
+fi
 
 # Tests answer to a ceiling of their own, and a higher one than production.
 # A wire fixture or a table of refusals is one dense table with one owner,

@@ -61,8 +61,8 @@ fn build_jobs_default_to_every_cpu_and_honor_a_positive_override() {
 }
 
 #[test]
-fn recorded_nice_is_the_callers_and_parses_hostile_command_names() {
-    use output_file_performance::process::{nice_field, niceness};
+fn nice_field_parses_command_names_with_spaces_and_parentheses() {
+    use output_file_performance::process::nice_field;
     // Field 19 counts from the last ')', past a name holding ") (" and spaces.
     let stat = |nice: &str| {
         format!(
@@ -73,7 +73,15 @@ fn recorded_nice_is_the_callers_and_parses_hostile_command_names() {
     assert_eq!(nice_field(&stat("19")), Some(19));
     assert_eq!(nice_field(&stat("0")), Some(0));
     assert_eq!(nice_field("4242 (truncated) S 1 2"), None);
-    // nice(1) without arguments prints the niceness it inherited from us.
+}
+
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "requires Linux procfs and nice without a command"
+)]
+fn recorded_nice_is_the_callers() {
+    use output_file_performance::process::niceness;
     let inherited = std::process::Command::new("nice").output().unwrap();
     assert!(inherited.status.success());
     let inherited: i32 = String::from_utf8(inherited.stdout)
