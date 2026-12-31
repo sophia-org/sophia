@@ -55,7 +55,8 @@ This plan allocates no revision, capability bit or record number.
 ### t534
 
 **The pull path in both SDKs.** Owner: the shell role contract and the two SDK
-repositories. Depends on t461.
+repositories. Depends on t461. Assigned on 2026-12-31 to the agent that
+published the SDKs for t539.
 
 The current pixel path is private in name. Lom already uses it from the public
 Rust SDK as a source dependency. The C adapters are built only by special
@@ -124,9 +125,14 @@ hover and press has an ordered end on leave, cancel, withdrawal, lock, output
 loss and device removal. Tests cover denial, a stale target, a moved or
 withdrawn surface during a drag, a flood that does not delay another
 component, and a lock taken while a target is hovered and while it is pressed,
-after which nothing looks active at unlock. A client in each SDK shows hover
-and a drag in a disposable desktop, with the measured delay from motion to
-picture.
+after which the client is told that nothing is hovered or pressed. A look
+drawn before the lock may show until the bar's first changed picture after
+unlock, as the decision accepts. A client in each SDK shows hover and a drag
+in a disposable desktop, with the measured delay from motion to picture,
+including once across an unlock that withdrew a popout.
+
+The contract is drafted as [shell revision 20](../../sophia-shell-r20.md). No
+host offers it yet.
 
 ### t536
 
@@ -208,7 +214,8 @@ launcher opened over a popout, a press on another component, a press on the
 bar itself while its popout is open, a press on another output, two popout
 owners, Escape once t536 allows it, a popout whose owner has stopped
 answering, and a withdrawal deferred by a busy renderer while the component
-still runs.
+still runs. Two of these cannot be shown yet: two popout owners wait for
+stage 2 of t537, and Escape waits for t536.
 
 ### t539
 
@@ -247,6 +254,9 @@ command reaches a named surface of another component, such as a bar's popout.
 [Scripting](../../scripting.md) lists shell discovery and invocation as future
 extensions.
 
+A [proposed decision](../decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md)
+awaits acceptance.
+
 Exit: a component can advertise a bounded set of named openings. The profile
 can bind a key to one, and an authorized caller can request one through the
 existing control path. An opening carries no arguments beyond its name. Tests
@@ -268,6 +278,19 @@ default profile, with its actions resolved against what was presented. The
 contract states the bounds on senders and live notices, what a presenter
 learns about the sender, and what happens with no presenter. History and
 do-not-disturb stay client features unless a contract is needed for them.
+
+## Held for release acceptance
+
+niltempus decided on 2026-12-31 that these are checked in one sitting at the
+next release, not in sessions of their own:
+
+- t538 on real hardware: a launcher opened over a popout, an outside press on
+  another component and on another output;
+- a second monitor: a pull bar when a second output is present at login and
+  when one is added while it runs, as read in
+  [ldrcw6um](../investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md);
+- hover across an unlock that withdrew a popout, once a host offers
+  revision 20.
 
 ## Connections
 

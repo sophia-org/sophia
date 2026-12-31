@@ -12,6 +12,7 @@ code, and accepting a design does not qualify a release.
 | Record | Status | Scope |
 | --- | --- | --- |
 | [Overlay and component content limits](../decisions/k3v8qd2m-admit-an-input-transparent-overlay-and-raise-two-component-content-limits.md) | Accepted 2026-12-30 | Stage 1 of t537. A short-lived surface that takes no input, popouts up to 2048 pixels on an axis and 128 targets. No code yet. |
+| [Named openings](../decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md) | Proposed 2026-12-31 | The t540 proposal. A component advertises up to 8 named openings; a profile key or a host-admin caller asks for one with no arguments, and the request follows the launcher's row of the transient rule. |
 | [Interactive transients](../decisions/p7n4xw9c-let-one-component-at-a-time-hold-interactive-transients.md) | Accepted 2026-12-30 | The t538 rule. One component at a time holds popouts or the launcher, and Engine closes them. No code yet. |
 | [Pointer input by target](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md) | Accepted 2026-12-30 | The t535 choice. A component learns which of its targets the pointer is on, a press, a normalized drag and scroll steps, under three grants and with no coordinates. |
 | [Shared theme and component settings](../decisions/x755bnfr-serve-a-shared-theme-and-component-settings-through-the-services-role.md) | Accepted 2026-12-30 | The t539 choice. Session serves a theme and each component's settings as objects in the services role. |
