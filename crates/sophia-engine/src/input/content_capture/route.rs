@@ -183,6 +183,31 @@ impl ContentCaptureState {
         input
     }
 
+    /// Settle only the departing device's obligations before remove_device
+    /// forgets them. A wheel can own a count without a held button.
+    pub fn departing_pointer_input(
+        &mut self,
+        seat: SeatId,
+        device: DeviceId,
+    ) -> Option<ContentPointerInput> {
+        if self.captures.get(&seat).is_some_and(|c| c.device == device) {
+            return Some(self.cancel_content_pointer(seat));
+        }
+        let mut change = result(Disposition::Consumed);
+        change.discard_steps = self.wheels.get(&seat).is_some_and(|w| w.device == device);
+        if self
+            .hovered
+            .get(&seat)
+            .is_some_and(|h| h.device == Some(device))
+        {
+            change.hover.clear = self
+                .hovered
+                .remove(&seat)
+                .map(|h| (h.target.grant, Cause::Interrupted));
+        }
+        (change.discard_steps || change.hover.clear.is_some()).then_some(change)
+    }
+
     /// A lock or question owns this release. Settle only a known button debt.
     /// An unmatched release cannot lift quarantine or report any feedback.
     pub fn observe_covered_release(&mut self, seat: SeatId, device: DeviceId, button: u32) {
@@ -420,7 +445,13 @@ impl ContentCaptureState {
         let tentative = matches!(input.event, Some(Event::Press { .. }));
         let dragging = (!tentative && held.is_some_and(|capture| capture.drag.is_some()))
             || matches!(input.event, Some(Event::End { drag: Some(_), .. }));
+        let source = packet
+            .map(|(device, _)| device)
+            .or_else(|| self.hovered.get(&seat).and_then(|h| h.device));
         input.hover = self.hover(seat, hover, hit.bindings, blocking, dismissing);
+        if let Some(h) = self.hovered.get_mut(&seat) {
+            h.device = source;
+        }
         // Release can itself be the first return to the held bar. Session
         // restores over for the inside release, then clears it after the end.
         if hit.outside

@@ -250,9 +250,8 @@ fn route_input_events_with_launcher<'content>(
                 if let Some(state) = content_captures.as_deref_mut() {
                     #[cfg(feature = "experimental-target-pointer")]
                     if let Some(bar) = &mut bar_input
-                        && state.content_pointer_device(event.seat) == Some(event.device)
+                        && let Some(cancel) = state.departing_pointer_input(event.seat,event.device)
                     {
-                        let cancel = state.cancel_content_pointer(event.seat);
                         bar.deliver(state, event.seat, &cancel, 7)?;
                     }
                     state.remove_device(event.device);

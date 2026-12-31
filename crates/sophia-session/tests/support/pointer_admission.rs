@@ -135,6 +135,7 @@ fn route(
         .route(
             peer,
             Observation {
+                permit_new: true,
                 grant: target(99).grant,
                 input: event,
                 hover,
@@ -434,6 +435,7 @@ fn engine_slider_and_held_button_use_one_ordered_stream() {
             false,
         );
         let obs = Observation {
+            permit_new: true,
             grant: binding.grant,
             input: &input,
             hover: engine.content_hover(seat),
@@ -550,4 +552,162 @@ fn no_press_activation_and_secondary_are_all_or_nothing() {
         assert_eq!(q.records.len(), 1);
         assert_eq!((q.held, q.place), (1, false));
     }
+}
+
+#[test]
+fn waiting_steps_follow_a_continuing_target_to_its_latest_presentation() {
+    let mut t = target(1);
+    let mut q = peer(16);
+    let mut state = PointerState::default();
+    let step = input(Some(Event::Steps {
+        target: t.clone(),
+        vertical: 1,
+        horizontal: 0,
+    }));
+    for _ in 0..2 {
+        assert!(route(&mut state, &mut q, &[&t], Some(&t), &step));
+    }
+    assert_eq!(q.progress.steps.sent, 1);
+    t.presentation_epoch = 3;
+    t.candidate_generation = 2;
+    route(&mut state, &mut q, &[&t], Some(&t), &input(None));
+    q.progress.steps.acked = 1;
+    state.flush(&mut q, 99, 60_000).unwrap();
+    assert_eq!(
+        q.records.last(),
+        Some(&Message::Steps {
+            place: place(&t),
+            vertical: 1,
+            horizontal: 0
+        })
+    );
+    assert_eq!(q.progress.hover.sent, 1);
+}
+
+#[test]
+fn a_wheel_count_never_survives_removal_of_its_device() {
+    use sophia_engine::{
+        ContentCaptureState, PresentedContentBinding, PresentedContentTransform,
+        resolve_content_pointer_input,
+    };
+    use sophia_protocol::{DeviceId, InputEventKind as Kind, Point, Rect, SeatId};
+    let t = target(1);
+    let binding = PresentedContentBinding {
+        grant: t.grant,
+        output: t.output,
+        candidate_generation: 1,
+        presentation_epoch: 1,
+        interaction_generation: 1,
+        transform: PresentedContentTransform {
+            viewport: Rect {
+                x: 0,
+                y: 0,
+                width: 256,
+                height: 24,
+            },
+            layout_generation: 1,
+        },
+        authority_current: true,
+        targets: vec![t.clone()],
+        popouts: vec![],
+        allocations: vec![(t.allocation, t.allocation_logical, t.allocation_pixel)],
+    };
+    let seat = SeatId::from_raw(1);
+    let device = DeviceId::from_raw(1);
+    let other = DeviceId::from_raw(2);
+    let mut engine = ContentCaptureState::default();
+    let mut state = PointerState::default();
+    let mut q = peer(32);
+    for _ in 0..2 {
+        let wheel = resolve_content_pointer_input(
+            &mut engine,
+            seat,
+            device,
+            Kind::PointerAxis {
+                vertical_v120: 120,
+                horizontal_v120: 0,
+            },
+            Some(Point { x: 10., y: 10. }),
+            std::slice::from_ref(&binding),
+            None,
+            false,
+        );
+        route(
+            &mut state,
+            &mut q,
+            &[&t],
+            engine.content_hover(seat),
+            &wheel,
+        );
+    }
+    assert!(state.steps.is_some());
+    assert!(engine.departing_pointer_input(seat, other).is_none());
+    let change = engine.departing_pointer_input(seat, device).unwrap();
+    assert!(change.discard_steps);
+    route(
+        &mut state,
+        &mut q,
+        &[&t],
+        engine.content_hover(seat),
+        &change,
+    );
+    engine.remove_device(device);
+    let movement = resolve_content_pointer_input(
+        &mut engine,
+        seat,
+        other,
+        Kind::PointerMotion,
+        Some(Point { x: 160., y: 10. }),
+        std::slice::from_ref(&binding),
+        None,
+        false,
+    );
+    route(
+        &mut state,
+        &mut q,
+        &[&t],
+        engine.content_hover(seat),
+        &movement,
+    );
+    q.progress.steps.acked = 1;
+    q.progress.hover.acked = q.progress.hover.sent;
+    state.flush(&mut q, 30, 60_000).unwrap();
+    assert_eq!(q.progress.steps.sent, 1);
+    assert_eq!(q.held, 0);
+}
+
+#[test]
+fn refusing_a_stale_press_still_settles_the_previous_hover_and_count() {
+    let t = target(1);
+    let gone = target(2);
+    let mut state = PointerState::default();
+    let mut q = peer(8);
+    assert!(q.reserve(2, false));
+    state.current(&mut q, &t).unwrap();
+    state.accumulate(&t, 1, 0);
+    let mut request = input(Some(Event::Press {
+        target: gone,
+        drag: Some(value(21)),
+    }));
+    request.discard_steps = true;
+    request.hover.clear = Some((t.grant, Cause::Left));
+    let obs = Observation {
+        grant: t.grant,
+        input: &request,
+        permit_new: false,
+        hover: None,
+        external: 5,
+        now_usec: 20,
+        rate: 60_000,
+    };
+    assert!(!state.route(&mut q, obs, std::iter::once(&t)).unwrap());
+    assert!(state.press.is_none() && state.steps.is_none());
+    assert_eq!(q.held, 0);
+    assert_eq!(
+        q.records.last(),
+        Some(&Message::Hover {
+            over: None,
+            reason: 1
+        })
+    );
 }

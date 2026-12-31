@@ -238,12 +238,6 @@ impl ContentCaptureState {
         }
     }
 
-    /// The physical owner needs to end only the departing device's press
-    /// before discarding its release debt. Never exported on the wire.
-    pub fn content_pointer_device(&self, seat: SeatId) -> Option<DeviceId> {
-        self.captures.get(&seat).map(|capture| capture.device)
-    }
-
     pub fn remove_device(&mut self, device: DeviceId) {
         self.captures.retain(|_, capture| capture.device != device);
         self.suppressed

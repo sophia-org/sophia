@@ -275,6 +275,7 @@ fn drag_message(press_id: u64, value: Value, last: bool) -> Message {
 struct Observation<'a> {
     grant: sophia_protocol::ContentGrant,
     input: &'a ContentPointerInput,
+    permit_new: bool,
     hover: Option<&'a Target>,
     external: u16,
     now_usec: u64,
@@ -291,6 +292,7 @@ impl PointerState {
         let Observation {
             grant,
             input,
+            permit_new,
             hover,
             external,
             now_usec,
@@ -311,14 +313,19 @@ impl PointerState {
             .filter(|(g, _)| *g == grant)
             .map(|(_, cause)| cause);
         let clear_last = inside && clear == Some(Cause::Transient);
-        if input.discard_steps
-            || self.steps.as_ref().is_some_and(|count| {
-                !presented
-                    .clone()
-                    .any(|t| content_target_continues(&count.target, t))
-            })
-        {
+        if input.discard_steps {
             self.steps = None;
+        } else if let Some(count) = &mut self.steps {
+            // A repaint may change the wire identity even when the same
+            // physical track survives. Never send the old picture's epoch.
+            if let Some(current) = presented
+                .clone()
+                .find(|t| content_target_continues(&count.target, t))
+            {
+                count.target = current.clone();
+            } else {
+                self.steps = None;
+            }
         }
         // Compare the last over we sent, not just the target Engine left.
         if let Some(old) = &self.reported {
@@ -330,6 +337,13 @@ impl PointerState {
             } else if !clear_last && self.wanted.is_none() && clear.is_some() {
                 self.clear(out, 1)?;
             }
+        }
+        // A denied new target must still settle the old hover and wheel.
+        if !permit_new {
+            if clear_last {
+                self.clear(out, 3)?;
+            }
+            return Ok(false);
         }
         let mut accepted = true;
         match &input.event {
@@ -510,16 +524,16 @@ impl super::super::LiveContentSession {
             },
             _ => None,
         };
-        if let Some(target) = new_target.filter(|t| t.grant == grant)
-            && (!self.input_requested
-                || !presented.clone().any(|t| t == target)
-                || (target.pointer.hover && !permissions.hover)
-                || (target.pointer.press && !permissions.press)
-                || (target.pointer.is_drag() && !permissions.drag)
-                || (matches!(input.event, Some(Event::Steps { .. })) && !permissions.press))
-        {
-            return Ok(false);
-        }
+        let permit_new = new_target
+            .filter(|t| t.grant == grant)
+            .is_none_or(|target| {
+                self.input_requested
+                    && presented.clone().any(|t| t == target)
+                    && (!target.pointer.hover || permissions.hover)
+                    && (!target.pointer.press || permissions.press)
+                    && (!target.pointer.is_drag() || permissions.drag)
+                    && (!matches!(input.event, Some(Event::Steps { .. })) || permissions.press)
+            });
         let hover = hover.filter(|t| permissions.hover && presented.clone().any(|p| p == *t));
         let now_msec = self.now_msec();
         let mut out = Connection {
@@ -531,6 +545,7 @@ impl super::super::LiveContentSession {
         let obs = Observation {
             grant,
             input,
+            permit_new,
             hover,
             external,
             now_usec: action_monotonic_usec(),
