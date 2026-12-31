@@ -227,15 +227,17 @@ class Session:
 
     def reachable(self, name):
         popout = any(t["popout"] for t in self.targets.values())
-        return name in self.targets and not self.foreign and not self.dismissed and (
+        dismissed = self.dismissed and self.broken != "dismissed-popout-takes-presses"
+        return name in self.targets and not self.foreign and not dismissed and (
             not popout or self.targets[name]["popout"])
 
     def want(self):
         key = self.key(self.pointer)
         if self.locked or self.swallow or self.dismissed or not self.flags(key) & HOVER:
             return None
-        if self.held:
-            return key if key == self.held else None
+        holding = self.held or self.broken != "click-frees-hover" and self.plain
+        if holding:
+            return key if key == holding and not self.foreign else None
         return key if self.reachable(self.pointer) else None
 
     def settle(self, reason=1):
@@ -266,7 +268,7 @@ class Session:
 
     def down(self):
         key = self.key(self.pointer)
-        if self.held or self.plain or self.locked:
+        if self.held or self.plain or self.locked or self.swallow:
             return
         if self.foreign:
             self.swallow = True
@@ -316,7 +318,7 @@ class Session:
     def secondary(self):
         key = self.key(self.pointer)
         flags = self.flags(key)
-        if self.held or self.plain or self.locked or not self.reachable(self.pointer):
+        if self.held or self.plain or self.locked or self.swallow or not self.reachable(self.pointer):
             return
         if flags & PRESS and (not flags & DRAG or self.broken == "secondary-on-track"):
             self.activate(4, key)
@@ -348,7 +350,8 @@ class Session:
         flags = self.flags(key)
         if self.locked or self.swallow or not self.reachable(self.pointer) or not flags & STEPS:
             return
-        if self.held and self.held != key and self.broken != "steps-elsewhere-during-press":
+        holding = self.held or self.plain
+        if holding and holding != key and self.broken != "steps-elsewhere-during-press":
             return
         if self.held and self.held_flags & DRAG and self.broken != "steps-during-drag":
             return
@@ -460,6 +463,9 @@ class Session:
         if self.told and (moved(self.told) or not scene[self.told[0]]["flags"] & HOVER):
             if self.broken == "replaced-directly" and self.want() and not self.held:
                 self.say(self.want())
+            elif self.broken == "replaced-behind-a-waiting-over" and self.key(self.pointer) != (
+                    self.told[0], (self.key(self.told[0]) or (0, 0))[1]):
+                pass
             elif self.broken != "lost-hover-is-silent" or moved(self.told):
                 self.say(None, 2 if self.broken != "none-without-reason" else 0)
         if changed(self.held) and (moved(self.held) or self.broken != "press-outlives-flags"):
@@ -500,9 +506,16 @@ class Session:
             self.end_press(3, reason)
         self.plain, self.count = None, [0, 0]
 
+    def device_lost(self):
+        """The pointer's device goes away, and with it any release that it still owed."""
+        self.interrupt(7)
+        self.pointer, self.swallow = None, False
+
     def lock(self):
         if self.broken != "lock-keeps-hover":
             self.interrupt(8)
+        if self.broken == "lock-ends-the-barrier":
+            self.swallow = self.dismissed = False
         self.locked = True
         self.out.append({"locked": True})
 
@@ -802,6 +815,38 @@ def rulings():
     }
 
 
+def unlisted():
+    """Rulings of 2026-12-31 that the golden table does not list yet."""
+    h, p, hp, hpd = dict(hover=1), dict(press=1), dict(hover=1, press=1), dict(hover=1, press=1, drag=1)
+    own = {"A": HP, "P": (HP, {"popout": True})}
+    dismissed = "move P; ack_all; dismiss; ack_all; "
+    return {
+        "h-held-target-left-under-own-popout": (hp, {"A": HP}, "move A; ack_all; down; commit popout; mark; move; up", "none 1; end 2"),
+        "h-held-target-replaced-under-own-popout": (hp, {"A": HP}, "move A; ack_all; down; commit popout; mark; commit popout-next; up",
+                                                    "none 2; end 3:2"),
+        "h-release-under-own-popout-in-order": (hpd, {"A": HOVER | PX}, "move A 10; ack_all; down; ack_all; mark; commit popout; "
+                                                "move; move A 20; up", "none 1; over A; drag 20 final; end 1; none 3"),
+        "h-held-click-under-own-popout": (h, {"A": HOVER}, "move A; ack_all; down; commit popout; mark; up", "act 1 A; none 3"),
+        "h-held-click-keeps-hover": (h, {"A": HOVER, "B": HOVER}, "move A; ack_all; down; mark; move B; ack_all; up", "none 1; over B"),
+        "h-held-click-keeps-steps": (p, {"A": STEPS_V, "B": STEPS_V}, "move A; down; move B; wheel 1; move A; wheel 2; up",
+                                     "steps 2,0; act 1 A"),
+        "h-dismissed-popout-takes-no-press": (hp, own, dismissed + "up; mark; move P; down; up; move A; down; up; commit bar",
+                                              "over A"),
+        "h-barrier-waits-for-the-release": (hp, own, dismissed + "move A; commit bar; mark; ack_all; up", "over A"),
+        "h-barrier-waits-for-the-withdrawal": (hp, own, dismissed + "move A; up; mark; ack_all; commit bar", "over A"),
+        "h-barrier-survives-a-lock": (hp, own, dismissed + "move A; lock; commit bar; unlock; mark; ack_all; up", "over A"),
+        "h-lost-device-settles-its-release": (hp, own, dismissed + "commit bar; mark; device_lost; move A", "over A"),
+        "h-lost-device-ends-a-press": (hp, {"A": HP}, "move A; down; mark; device_lost", "none 7; end 3:7"),
+        # The client was told of A. The pointer is on B, whose over still waits for an ack.
+        "h-reported-target-replaced-behind-a-waiting-over": (h, {"A": HOVER, "B": HOVER},
+                                                             "move A; move B; mark; commit first-next; ack 1 1; outstanding 1 1; ack 1 2",
+                                                             "none 2; over B"),
+        "h-reported-target-withdrawn-behind-a-waiting-over": (h, {"A": HOVER, "B": HOVER},
+                                                              "move A; move B; mark; commit without-first; ack 1 1; ack 1 2",
+                                                              "none 2; over B"),
+    }
+
+
 def brief(r):
     name = r["send"]
     if name == "PointerHover":
@@ -822,6 +867,9 @@ def run(limits, targets, script):
     scenes = {"same": targets, "empty": {"Z": 0}, "bar": {n: f for n, f in targets.items() if n != "P"},
               "popout": targets | {"P": (HOVER, {"popout": True})}, "plain-popout": targets | {"P": (0, {"popout": True})},
               "moved": {n: (f, {"bounds": 2}) for n, f in targets.items() if not isinstance(f, tuple)},
+              "popout-next": {n: (f, {"generation": 2}) for n, f in targets.items()} | {"P": (HOVER, {"popout": True})},
+              "first-next": targets | {"A": (targets.get("A"), {"generation": 2})},
+              "without-first": {n: f for n, f in targets.items() if n != "A"},
               "next": {n: (f, {"generation": 2}) for n, f in targets.items() if not isinstance(f, tuple)}}
     if script == "sweep":
         s.move("A", 0)
@@ -925,6 +973,10 @@ def check_golden():
         assert in_flags(ruled[name][3]) == targets, (name, in_flags(ruled[name][3]), targets)
         records = [re.sub(r"^(act \d) \w$", r"\1", r) for r in expected.split("; ") if r]
         assert in_brief(ruled[name][5]) == records, (name, in_brief(ruled[name][5]), records)
+        s, shown = run(limits, targets, script)
+        assert shown == expected, (name, shown, expected)
+        assert not problems(s.out), (name, problems(s.out))
+    for name, (limits, targets, script, expected) in unlisted().items():
         s, shown = run(limits, targets, script)
         assert shown == expected, (name, shown, expected)
         assert not problems(s.out), (name, problems(s.out))
@@ -1034,7 +1086,8 @@ BROKEN = """no-flush no-over-at-release ordinary-ignores-acks required-ignores-a
 outside-is-inside secondary-on-track drag-press-ignores-acks no-rate no-clamp lock-keeps-hover ack-goes-back
 no-retry steps-survive admit-without-place none-without-reason cancel-without-reason replaced-directly
 steps-elsewhere-during-press press-outlives-flags lost-hover-is-silent final-before-over
-three-blocks-every-press cancel-has-new-event cancel-lowers-the-mark cancel-names-another-target steps-during-drag drag-keeps-steps step-blocks-drag refused-press-drops-steps""".split()
+three-blocks-every-press cancel-has-new-event cancel-lowers-the-mark cancel-names-another-target steps-during-drag drag-keeps-steps step-blocks-drag refused-press-drops-steps
+click-frees-hover dismissed-popout-takes-presses lock-ends-the-barrier replaced-behind-a-waiting-over""".split()
 # These need a particular input, or show only as a missing or stale record.
 NEEDS_INPUT = {"no-retry": "still-pointer-reported-after-ack", "steps-survive": "steps-count-dropped-on-leave",
                "outside-is-inside": "press-release-outside", "admit-without-place": "press-no-room",
@@ -1042,7 +1095,10 @@ NEEDS_INPUT = {"no-retry": "still-pointer-reported-after-ack", "steps-survive": 
                "three-blocks-every-press": "f-press-without-hover-at-three",
                "step-blocks-drag": "g-outstanding-step-allows-drag",
                "drag-keeps-steps": "g-waiting-steps-discarded-at-drag",
-               "refused-press-drops-steps": "g-refused-drag-keeps-waiting-steps"}
+               "refused-press-drops-steps": "g-refused-drag-keeps-waiting-steps",
+               "click-frees-hover": "h-held-click-keeps-hover",
+               "dismissed-popout-takes-presses": "h-dismissed-popout-takes-no-press",
+               "lock-ends-the-barrier": "h-barrier-survives-a-lock"}
 
 
 def check_crossing():
@@ -1059,7 +1115,7 @@ def check_random(count=4000):
         assert not found, (seed, found[:3])
     for rule in BROKEN:
         if rule in NEEDS_INPUT:
-            limits, targets, script, expected = (scenarios() | rulings())[NEEDS_INPUT[rule]]
+            limits, targets, script, expected = (scenarios() | rulings() | unlisted())[NEEDS_INPUT[rule]]
             Session.broken = rule
             try:
                 s, shown = run(limits, targets, script)
@@ -1079,7 +1135,7 @@ def main(args):
         for case, name, data, good in vectors():
             print(case, name, BODIES[name][0], data.hex(), "accept" if good else "refuse", sep="\t")
     elif args == ["scenarios"]:
-        for name, (limits, targets, script, _) in (scenarios() | rulings()).items():
+        for name, (limits, targets, script, _) in (scenarios() | rulings() | unlisted()).items():
             print(json.dumps({"case": name, "input": script, "trace": run(limits, targets, script)[0].out}))
     elif len(args) == 2 and args[0] == "trace":
         found = problems([json.loads(line) for line in open(args[1]) if line.strip()])
@@ -1095,6 +1151,7 @@ def main(args):
         check_random()
         print(f"ok: 6 layouts, {len(table)} record vectors, {len(scenarios())} ordered cases, 14 refusals, "
               f"{len(rulings())} ruling cases with 7 refusals, "
+              f"{len(unlisted())} cases not in the table yet, "
               f"4000 random runs, {len(BROKEN)} broken rules noticed")
     else:
         print(__doc__, file=sys.stderr)
