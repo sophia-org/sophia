@@ -244,8 +244,7 @@ serve its bytes, unparsed, as a `theme` object in the
 [services role](../../sophia-service-files.md). That reuses the reader grant
 and version announcements, needs no file grant on macOS and leaves the shell
 layout alone. It needs a new service revision and a size limit of its own,
-since a service record is 1,024 bytes today. The note is on branch
-`t539/theme-source` at `a1820b09d` and is not yet on master.
+since a service record is 1,024 bytes today.
 
 This starts with a decision record, like t535 to t537. niltempus decides the
 size limit, whether components may switch one after another, and whether
@@ -261,6 +260,14 @@ version without a relaunch. The contract says whether components switch
 together or one after another, and a test shows the stated behavior with two
 components. A bad or missing file keeps the last good version. No write access
 and no path outside the grant is added.
+
+Closed on 2026-12-30 at master `959f1ae7f`. Evidence is in the
+[investigation](../investigations/eipak3w6-how-shell-components-can-share-a-theme-and-follow-its-changes.md)
+and the [decision](../decisions/x755bnfr-serve-a-shared-theme-and-component-settings-through-the-services-role.md):
+service revision 6 in both SDKs, a guest run with two confined components
+following four theme versions, and the full gate at `6d9b90f4d`. Not shown in
+a guest: a lock, a stalled reader and a C client. Not shown at all: a physical
+desktop.
 
 ### t540
 
