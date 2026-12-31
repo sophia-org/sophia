@@ -21,19 +21,14 @@ use std::sync::Arc;
     )
 ))]
 mod linux;
+mod owned_filesystem;
+#[cfg(target_os = "linux")]
+pub mod power_supply;
 #[cfg(all(
     target_os = "linux",
     any(feature = "test-support", feature = "experimental-linux-wm")
 ))]
 mod private_role;
-#[cfg(all(
-    target_os = "linux",
-    any(feature = "test-support", feature = "experimental-linux-wm")
-))]
-use private_role::validate_private_wm;
-mod owned_filesystem;
-#[cfg(target_os = "linux")]
-pub mod power_supply;
 use owned_filesystem::OwnedProtectionFilesystem;
 pub use owned_filesystem::{ProtectionFilesystemEntry, ProtectionFilesystemManifest};
 
@@ -166,15 +161,6 @@ impl ProtectionDomainSpec {
         let roles = roles.into_iter().collect::<BTreeSet<_>>();
         validate_role_composition(&roles)?;
         Ok(Self::new(ProtectionBackendKind::Bubblewrap, roles))
-    }
-
-    /// Opt-in, direct Linux WM. The executable is its only path grant.
-    #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
-    pub fn linux_wm_probe() -> Self {
-        Self::new(
-            ProtectionBackendKind::LinuxWmProbe,
-            BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
-        )
     }
 
     /// Experimental single-process WM. Grant the candidate and checkpoint
@@ -361,6 +347,11 @@ pub enum ProtectionBackendKind {
     Bubblewrap,
     #[cfg(all(target_os = "linux", feature = "experimental-linux-wm"))]
     LinuxWmProbe,
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
+    LinuxMetadataBroker {
+        device: u64,
+        inode: u64,
+    },
     #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
     LinuxProvider(sophia_protocol::service_files::ServiceId),
     #[cfg(all(target_os = "macos", feature = "procage-headless"))]
@@ -473,6 +464,14 @@ pub(crate) fn spawn_protected_with_io(
             "launch channel has multiple companions".into(),
         ));
     }
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
+    if matches!(
+        domain.backend,
+        ProtectionBackendKind::LinuxMetadataBroker { .. }
+    ) {
+        let extra = channel.is_some() || stderr.is_some() || pipes.is_some() || exec_gate.is_some();
+        return linux::broker(process, launch, domain, extra);
+    }
     #[cfg(all(target_os = "linux", feature = "experimental-linux-services"))]
     if matches!(domain.backend, ProtectionBackendKind::LinuxProvider(_))
         || channel
@@ -548,7 +547,7 @@ pub(crate) fn spawn_protected_with_io(
             any(feature = "test-support", feature = "experimental-linux-wm")
         ))]
         let extra = if let Some(stream) = channel.role_stream {
-            validate_private_wm(
+            private_role::validate_private_wm(
                 process,
                 launch,
                 domain,

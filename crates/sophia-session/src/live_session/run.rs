@@ -554,7 +554,7 @@ fn run_session(
     let mut metadata_broker = config
         .wm_process
         .is_some()
-        .then(|| start_broker(&config.bubblewrap))
+        .then(|| LiveMetadataBroker::start_selected(&config, start_broker))
         .transpose()?;
     let mut component_catalog = component_catalog::ComponentCatalog::default();
     let mut session_launches = SessionLaunchQueue::default();

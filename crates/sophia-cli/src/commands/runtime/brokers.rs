@@ -3,6 +3,7 @@ mod files;
 
 pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
     if args.iter().any(|arg| arg == "metadata-broker-files-serve") {
+        run_required_protection_probe()?;
         files::run()?;
         return Ok(true);
     }

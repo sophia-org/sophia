@@ -29,28 +29,61 @@ impl LiveMetadataBroker {
         executable: &std::path::Path,
         bubblewrap: &std::path::Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_with(|listener| {
+            let socket = listener.socket_path().to_path_buf();
+            let domain = sophia_runtime::ProtectionDomainSpec::bubblewrap([
+                sophia_runtime::ProtectionDomainRole::MetadataBroker,
+            ])?
+            .bubblewrap_path(bubblewrap)
+            .path(sophia_runtime::ProtectionPath::read_only(
+                socket
+                    .parent()
+                    .expect("metadata broker socket always has a parent"),
+            ))?;
+            let spec = ProcessLaunchSpec::new(executable)
+                .arg("metadata-broker-files-serve")
+                .env(SOPHIA_BROKER_9P_SOCKET_ENV, &socket)
+                .env("SOPHIA_BROKER_DEFAULT_DISCLOSURE", "class-only")
+                .process_group()
+                .protection_domain(domain);
+            Ok(spec)
+        })
+    }
+
+    pub(super) fn start_selected(
+        config: &PersistentXtermSessionConfig,
+        ordinary: impl FnOnce(&std::path::Path) -> Result<Self, Box<dyn std::error::Error>>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
+        if config.wm_launch == WmLaunch::Native {
+            let sibling = std::env::current_exe()?.with_file_name("sophia-metadata-broker");
+            return Self::start_native(&sibling);
+        }
+        ordinary(&config.bubblewrap)
+    }
+
+    #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
+    fn start_native(executable: &std::path::Path) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_with(|listener| {
+            let domain = sophia_runtime::ProtectionDomainSpec::linux_metadata_broker(listener)?;
+            Ok(ProcessLaunchSpec::new(executable)
+                .process_group()
+                .protection_domain(domain))
+        })
+    }
+
+    fn start_with(
+        prepare: impl FnOnce(
+            &BrokerFileListener,
+        ) -> Result<ProcessLaunchSpec, Box<dyn std::error::Error>>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let directory = std::env::temp_dir().join(format!(
             "sophia-live-metadata-broker-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
         ));
         let listener = BrokerFileListener::bind(&directory, rustix::process::geteuid().as_raw())?;
-        let socket = listener.socket_path().to_path_buf();
-        let domain = sophia_runtime::ProtectionDomainSpec::bubblewrap([
-            sophia_runtime::ProtectionDomainRole::MetadataBroker,
-        ])?
-        .bubblewrap_path(bubblewrap)
-        .path(sophia_runtime::ProtectionPath::read_only(
-            socket
-                .parent()
-                .expect("metadata broker socket always has a parent"),
-        ))?;
-        let spec = ProcessLaunchSpec::new(executable)
-            .arg("metadata-broker-files-serve")
-            .env(SOPHIA_BROKER_9P_SOCKET_ENV, &socket)
-            .env("SOPHIA_BROKER_DEFAULT_DISCLOSURE", "class-only")
-            .process_group()
-            .protection_domain(domain);
+        let spec = prepare(&listener)?;
         let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::MetadataBroker, spec);
         supervisor.apply(sophia_runtime::SupervisorCommand::StartProcess {
             process: SupervisedProcessKind::MetadataBroker,
@@ -90,8 +123,7 @@ impl LiveMetadataBroker {
             "sophia_live_metadata_broker schema=1 status=ready protected=true peer_pid={} revision=2 transport=9p",
             peer_pid,
         );
-        // The unreaped direct child is the wrapper. The application peer
-        // authenticated by the broker transport may be a different process.
+        // Monitor the direct child. Only Bubblewrap has a separate inner peer.
         let exit_fd = supervisor
             .child_id()
             .and_then(|id| rustix::process::Pid::from_raw(id as i32))

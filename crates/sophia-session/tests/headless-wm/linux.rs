@@ -84,7 +84,10 @@ fn native_linux_matches_bubblewrap() {
     assert!(native == control, "different frames across launchers");
 }
 
-fn recover(domain: ProtectionDomainSpec, backend: ProtectionBackendKind) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn recover(
+    domain: ProtectionDomainSpec,
+    backend: ProtectionBackendKind,
+) -> (Vec<u8>, Vec<u8>) {
     use sophia_config::{
         ConfigGeneration, DesktopAuthority, DesktopProfileActivationKey, desktop_profile_fragment,
         load_prepared_desktop_profile,

@@ -13,6 +13,7 @@ mod root;
 /// mount list, extra environment or caller-supplied syscall policy.
 pub enum SingleProcess {
     WindowManager,
+    MetadataBroker(File),
     System,
     Battery(Vec<std::path::PathBuf>),
     Network,
@@ -23,6 +24,7 @@ impl SingleProcess {
     pub fn executable(&self) -> &'static str {
         match self {
             Self::WindowManager => "/wm",
+            Self::MetadataBroker(_) => "/broker",
             _ => "/provider",
         }
     }
@@ -56,6 +58,8 @@ pub fn restrict_single_process_on_exec(
         // after fork. The kernel copies the filter before the call returns.
         unsafe {
             command.pre_exec(move || {
+                // Keep the broker socket pinned through the mount identity check.
+                let _pinned = &profile;
                 if matches!(profile, SingleProcess::Battery(_)) {
                     filter::battery_directory(rules.as_raw_fd())?;
                 }

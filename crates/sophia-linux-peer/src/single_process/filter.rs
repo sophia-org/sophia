@@ -151,8 +151,8 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
         instruction(LOAD, std::mem::offset_of!(seccomp_data, nr) as u32, 0, 0),
     ];
     // The loader needs openat and execve. Landlock limits the inodes.
-    // The common profile allows byte I/O on inherited streams. Only the
-    // sound provider can create sockets, limited below to local streams.
+    // The common profile allows byte I/O on inherited streams. The broker
+    // and sound provider can also connect to a local stream in their root.
     for call in [
         SYS_execve,
         SYS_close,
@@ -225,15 +225,30 @@ pub(super) fn syscalls(profile: &SingleProcess) -> Vec<libc::sock_filter> {
             extra.push(SYS_getsockopt);
             ioctls.extend([SIOCGIWNAME as u32, SIOCETHTOOL as u32]);
         }
-        SingleProcess::Volume(_) => {
+        SingleProcess::Volume(_) | SingleProcess::MetadataBroker(_) => {
+            let mut kind = SOCK_STREAM | SOCK_CLOEXEC;
+            if matches!(profile, SingleProcess::MetadataBroker(_)) {
+                // The 9P client connects nonblocking and checks SO_ERROR
+                // if the connection completes asynchronously.
+                kind |= SOCK_NONBLOCK;
+                code.extend([
+                    instruction(EQUAL, SYS_getsockopt as u32, 0, 6),
+                    instruction(LOAD, args + 8, 0, 0),
+                    instruction(EQUAL, SOL_SOCKET as u32, 0, 2),
+                    instruction(LOAD, args + 16, 0, 0),
+                    instruction(EQUAL, SO_ERROR as u32, 1, 0),
+                    instruction(BPF_RET | BPF_K, DENY, 0, 0),
+                    instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),
+                ]);
+            }
             // Only local stream sockets, in an isolated network namespace
-            // and a root containing just the granted sound server directory.
+            // and a private root with just the selected endpoint grant.
             code.extend([
                 instruction(EQUAL, SYS_socket as u32, 0, 8),
                 instruction(LOAD, args, 0, 0),
                 instruction(EQUAL, AF_UNIX as u32, 0, 5),
                 instruction(LOAD, args + 8, 0, 0),
-                instruction(EQUAL, (SOCK_STREAM | SOCK_CLOEXEC) as u32, 0, 3),
+                instruction(EQUAL, kind as u32, 0, 3),
                 instruction(LOAD, args + 16, 0, 0),
                 instruction(EQUAL, 0, 0, 1),
                 instruction(BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0),

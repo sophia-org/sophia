@@ -32,13 +32,14 @@ impl Mount {
             directory: metadata.is_dir(),
             data: target.starts_with("proc")
                 || target.starts_with("sys")
-                || target == Path::new("pulse"),
+                || target == Path::new("pulse")
+                || target == Path::new("broker.sock"),
         })
     }
 
     // The inherited fd belongs to the parent's mount namespace. Clone in
     // the child's namespace and verify the detached mount against the inode
-    // pinned by Landlock before using it. No second lookup after this check.
+    // pinned by the parent before using it. No second lookup after this check.
     fn clone_file(&self) -> io::Result<i32> {
         // SAFETY: NUL-terminated source, empty stat storage filled by fstat.
         // The child exits on any failure, closing all detached mounts.
@@ -94,6 +95,15 @@ impl Root {
         };
         match profile {
             SingleProcess::WindowManager | SingleProcess::Network => {}
+            SingleProcess::MetadataBroker(socket) => {
+                use std::os::unix::fs::FileTypeExt;
+                if !socket.metadata()?.file_type().is_socket() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                // Pin just the socket. The child cannot see its host directory.
+                root.mounts
+                    .push(Mount::new(socket, Path::new("broker.sock"))?);
+            }
             SingleProcess::System => {
                 for name in ["/proc/stat", "/proc/meminfo"] {
                     root.read_only(Path::new(name))?;

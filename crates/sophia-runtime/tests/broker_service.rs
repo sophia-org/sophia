@@ -1,5 +1,6 @@
-//! Kernel socket admission tests. Evidence is synthetic here; actual protected
-//! supervisor launch is a separate production gate.
+//! The listener uses Linux peer credentials. Socket tests supply evidence.
+//! Session tests launch the protected peer.
+#![cfg(target_os = "linux")]
 use sophia_9p::Errno;
 use sophia_protocol::broker_files::*;
 use sophia_runtime::{
@@ -253,4 +254,63 @@ fn status_is_read_over_the_admitted_connection() {
     client.join().unwrap();
     drop(service);
     assert!(!path.exists());
+}
+
+#[cfg(feature = "experimental-linux-broker")]
+#[test]
+fn direct_broker_rejects_extra_authority_and_a_replaced_socket() {
+    use sophia_runtime::{
+        LaunchChannel, ProcessLaunchSpec, ProcessSupervisor, ProcessSupervisorError,
+        ProtectionDomainSpec, ProtectionPath, SupervisedProcessKind, SupervisorCommand,
+    };
+    use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+
+    let listener = listener("pinned");
+    let domain = ProtectionDomainSpec::linux_metadata_broker(&listener).unwrap();
+    let process = SupervisedProcessKind::MetadataBroker;
+    let spec = ProcessLaunchSpec::new(std::env::current_exe().unwrap())
+        .process_group()
+        .protection_domain(domain.clone());
+    let refused = |spec: ProcessLaunchSpec, reason: &str| {
+        let mut owner = ProcessSupervisor::new(process, spec);
+        let result = owner.apply(SupervisorCommand::StartProcess {
+            process,
+            delay: Duration::ZERO,
+        });
+        let Err(ProcessSupervisorError::ProtectionDomainFailed { message, .. }) = result else {
+            panic!("expected a launch refusal, got {result:?}");
+        };
+        assert!(message.contains(reason), "{message}");
+        assert!(owner.child_id().is_none());
+        assert!(owner.protection_evidence().is_none());
+    };
+    let changed = "broker socket or launch policy changed";
+    refused(spec.clone().arg("extra"), changed);
+    refused(
+        spec.clone()
+            .env("SOPHIA_BROKER_DEFAULT_DISCLOSURE", "other"),
+        changed,
+    );
+    refused(
+        spec.clone().env("SOPHIA_PIXEL_SOURCE_FD", "4"),
+        "ReservedEnvironment",
+    );
+    refused(
+        spec.clone().protection_domain(
+            domain
+                .path(ProtectionPath::read_only("/etc/hosts"))
+                .unwrap(),
+        ),
+        "expected one broker socket",
+    );
+    let mut owner = ProcessSupervisor::new(process, spec.clone());
+    let (_, channel) = LaunchChannel::reserve(1).unwrap();
+    assert!(owner.start_with_launch_channel(channel).is_err());
+    assert!(owner.child_id().is_none());
+
+    let path = listener.socket_path();
+    std::fs::remove_file(path).unwrap();
+    let _other = UnixListener::bind(path).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    refused(spec, changed);
 }

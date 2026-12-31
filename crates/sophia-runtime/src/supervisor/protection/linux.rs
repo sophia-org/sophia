@@ -62,44 +62,17 @@ pub(super) fn spawn(
     profile: sophia_linux_peer::SingleProcess,
     network: Option<std::os::fd::OwnedFd>,
 ) -> Result<ProtectedProcess, Error> {
-    let uid = rustix::process::geteuid().as_raw();
-    if uid == 0 || uid != rustix::process::getuid().as_raw() {
-        return Err(failed("requires an ordinary user"));
-    }
-    let executable = image(program, uid)?;
-    // Resolve the ABI interpreter symlink on the host. Accept only its
-    // root-owned glibc siblings, irrespective of the distribution layout.
-    let interpreter = Path::new("/lib64/ld-linux-x86-64.so.2")
-        .canonicalize()
-        .map_err(failed)?;
-    let loader = image(&interpreter, 0)?;
-    let wm = matches!(profile, sophia_linux_peer::SingleProcess::WindowManager);
-    let libraries = [
-        image(&interpreter.with_file_name("libc.so.6"), 0)?,
-        image(
-            &interpreter.with_file_name(if wm { "libm.so.6" } else { "libgcc_s.so.1" }),
-            0,
-        )?,
-    ];
-    // These names resolve only after the private root has been installed.
-    let mut command = Command::new(profile.executable());
+    let mut command = command(&profile);
     command
-        .env_clear()
-        .env("LD_LIBRARY_PATH", "/lib")
         .env(LAUNCH_AUTH_FD_ENV, launch.as_raw_fd().to_string())
         .env(
-            if wm {
+            if matches!(profile, sophia_linux_peer::SingleProcess::WindowManager) {
                 "PROBE_ROLE_FD"
             } else {
                 crate::supervisor::SERVICE_FD_ENV
             },
             role.as_raw_fd().to_string(),
-        )
-        .current_dir("/")
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        );
     if matches!(profile, sophia_linux_peer::SingleProcess::Volume(_)) {
         command.env("PULSE_SERVER", "unix:/pulse/native");
     }
@@ -120,6 +93,49 @@ pub(super) fn spawn(
         )
         .map_err(failed)?;
     }
+    start(program, command, domain, profile, Some(reservation))
+}
+
+fn command(profile: &sophia_linux_peer::SingleProcess) -> Command {
+    let mut command = Command::new(profile.executable());
+    command
+        .env_clear()
+        .env("LD_LIBRARY_PATH", "/lib")
+        .current_dir("/")
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
+fn start(
+    program: &Path,
+    mut command: Command,
+    domain: &ProtectionDomainSpec,
+    profile: sophia_linux_peer::SingleProcess,
+    reservation: Option<LaunchReservation>,
+) -> Result<ProtectedProcess, Error> {
+    let uid = rustix::process::geteuid().as_raw();
+    if uid == 0 || uid != rustix::process::getuid().as_raw() {
+        return Err(failed("requires an ordinary user"));
+    }
+    let executable = image(program, uid)?;
+    // Resolve the ABI interpreter symlink on the host. Accept only its
+    // root-owned glibc siblings, irrespective of the distribution layout.
+    let interpreter = Path::new("/lib64/ld-linux-x86-64.so.2")
+        .canonicalize()
+        .map_err(failed)?;
+    let loader = image(&interpreter, 0)?;
+    let wm = matches!(profile, sophia_linux_peer::SingleProcess::WindowManager);
+    let libraries = [
+        image(&interpreter.with_file_name("libc.so.6"), 0)?,
+        image(
+            &interpreter.with_file_name(if wm { "libm.so.6" } else { "libgcc_s.so.1" }),
+            0,
+        )?,
+    ];
+    // These names resolve only after the private root has been installed.
     sophia_linux_peer::restrict_single_process_on_exec(
         &mut command,
         &executable,
@@ -139,7 +155,7 @@ pub(super) fn spawn(
     Ok(ProtectedProcess {
         child: ProcessHandle::LinuxDirect(child, pidfd),
         inside: None,
-        launch_reservation: Some(reservation),
+        launch_reservation: reservation,
         evidence: ProtectionDomainEvidence {
             backend: domain.backend,
             supervisor_pid: pid,
@@ -153,3 +169,20 @@ pub(super) fn spawn(
 mod provider;
 #[cfg(feature = "experimental-linux-services")]
 pub(super) use provider::provider;
+
+#[cfg(feature = "experimental-linux-wm")]
+impl ProtectionDomainSpec {
+    /// Opt-in, direct Linux WM. The executable is its only path grant.
+    pub fn linux_wm_probe() -> Self {
+        use super::{BTreeSet, ProtectionBackendKind, ProtectionDomainRole};
+        Self::new(
+            ProtectionBackendKind::LinuxWmProbe,
+            BTreeSet::from([ProtectionDomainRole::SpatialPolicy]),
+        )
+    }
+}
+
+#[cfg(feature = "experimental-linux-broker")]
+mod broker;
+#[cfg(feature = "experimental-linux-broker")]
+pub(super) use broker::broker;
