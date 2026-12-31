@@ -57,7 +57,7 @@ None carries a coordinate, a motion history, a device or a seat.
 component repaints from the records below. The precommitted alternatives stay
 specified and unused. They need a second placement that the pull profile does
 not have. This choice stands only if the measured delay from motion to picture
-is acceptable. See the open question.
+is acceptable. See the measurement.
 
 **3. Hover is one replaceable state.** One `Hover` record names a target or
 none. Session holds one pending value for each connection and seat. A sweep
@@ -90,7 +90,7 @@ for each seat, one pending value, a flush on the pacing tick, and room
 reserved for the final value and the end. The target is the track. A thumb
 that moves cannot be the target, because a target whose bounds change ends its
 own capture. The client paints the thumb, so it trails the pointer by the
-delay in the open question.
+delay in the measurement.
 
 A capture continues across a repaint while the grant, output, output
 transform, interaction generation, allocation and its rectangles, scale
@@ -203,24 +203,46 @@ surface covers it, and nothing while locked.
 - The shell layout, golden records and both SDKs change together, and an
   independent C client and a Rust client must read the same records.
 
-## Open question
+## Measurement, 2026-12-30
 
-**Is client-drawn hover fast enough on the pull path?** No measured number
-exists. The path has one source loan and one frame credit, so a hover change
-waits for any frame in flight and then needs a full repaint, a copy, a commit
-and a presentation. An open popout already ends hover on the bar, so moving
-inside it changes one picture. Two pictures change together only around
-opening and closing, which is the upper bound. The reviewer estimates 17 to 50 ms at
-60 Hz from that cadence. Credit also lapses after a quarter of a second, so the
-first hover after idle may reopen the stream first. Measure idle and busy
-separately, at the 95th percentile, on a bar alone and on a bar with a popout,
-before acceptance becomes final.
+The question was whether client-drawn feedback is fast enough on the pull
+path. niltempus set the pass mark: a 95th percentile within three refresh
+periods of the display under test, with no automatic fallback line.
 
-niltempus set the pass mark on 2026-12-30: a 95th percentile within three
-refresh periods of the display under test passes. That is up to two refreshes
-from the path as read, plus one of margin. There is no automatic fallback
-line. Above three refreshes he tries hover on the real machine and decides. The
-hardware run is on crunch, in an isolated test session.
+The run was on crunch, on DP-2 at 1920x1080 and 60.000 Hz, in an isolated
+session on its own VT with the daily desktop logged out. It used the installed
+release `niltempus-9151749b60886c305c21` (Sophia `089e79ad2`), the trial
+client at Lom `e2d2de1`, and the tools at `79096e1a0` on branch
+`t535/hover-delay-tools`, which also holds the procedure and the guest proof.
+A click stood in for hover, since it takes the same route and no hover record
+exists. Each cell is 200 joined clicks after 20 discarded.
+
+| Cell | Click to picture, p95 | In refreshes |
+| --- | --- | --- |
+| Bar | 19.29 ms | 1.16 |
+| Popout | 21.18 ms | 1.27 |
+| Bar and popout both change | 37.28 ms | 2.24 |
+| Bar, while it repaints | 33.07 ms | 1.98 |
+| Popout, while the bar repaints | 32.91 ms | 1.97 |
+| Both, while the bar repaints | 49.55, 49.66 and 49.35 ms | 2.97, 2.98 and 2.96 |
+
+Every click was joined and none faulted. No commit happened in a minute
+without clicks. A known wait of 100 ms against 120 ms in the client raised the
+mean from 111.99 ms to 131.83 ms, a rise of 19.84 ms, so the method sees a
+delay of that size.
+
+Every cell is within the mark. The slowest has almost no margin: three runs
+agree on 2.96 to 2.98 refreshes, and their slowest clicks took about 50.5 ms.
+In that cell the client needs about 24 ms to commit two pictures behind a
+frame in flight, and the picture then waits one refresh. It arises around a
+popout opening or closing while the bar repaints. Moving inside an open popout
+changes one picture.
+
+Limits. The procedure asked for two full passes. niltempus ran one, and then
+the slowest cell twice more, so the other cells have one run each. Injected
+clicks show the software path only. One display rate was tested. The results
+are in `/home/niltempus/hover-1`, `hover-2` and `hover-3` on crunch, and the
+settings in `~/.local/state/sophia/development-evidence/t535-hover-delay-01/`.
 
 The two other questions in the first draft are settled above: what is on
 screen at unlock, in point 10, and what a repaint may change during a drag, in
@@ -248,7 +270,7 @@ D. **The fallback.** If the measurement fails, amend the pull
 
 ## Acceptance and connections
 
-niltempus accepted this on 2026-12-30 with the choices as recommended. The basis is one model for the four component records of that day: what a component may learn or cover follows Sophia's accepted contracts, what the user sees follows the conventions that panel shells already follow, and sizes, counts and timeouts are defaults that may change without a successor record. He accepted the disclosure stated above: Hyprland gives every client the pointer's coordinates inside its own surface without a grant, and this gives less. Choices A, B and C are taken as recommended. Acceptance is conditional on the measurement in the open question, and choice D waits for it. No wire, SDK or code change precedes that result. The [plan](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+niltempus accepted this on 2026-12-30 with the choices as recommended. The basis is one model for the four component records of that day: what a component may learn or cover follows Sophia's accepted contracts, what the user sees follows the conventions that panel shells already follow, and sizes, counts and timeouts are defaults that may change without a successor record. He accepted the disclosure stated above: Hyprland gives every client the pointer's coordinates inside its own surface without a grant, and this gives less. Choices A, B and C are taken as recommended. Acceptance was conditional on the measurement above. It passed on 2026-12-30, so the acceptance is final and choice D, the fallback, is not needed. The contract, layout and SDK work may start. The [plan](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
 owns the exit and [todo.md](../../../todo.md) the state of t535 and t040. The
 [investigation](../investigations/itav5tja-what-native-shell-components-lack-for-a-toolkit-drawn-desktop-shell.md)
 holds the evidence that led here. [Content shells](../../content-shell.md#input-and-dismissal)

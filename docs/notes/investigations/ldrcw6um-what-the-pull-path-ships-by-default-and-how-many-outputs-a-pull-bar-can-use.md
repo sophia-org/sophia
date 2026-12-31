@@ -1,0 +1,182 @@
+---
+id: ldrcw6um
+date: 2026-12-30
+kind: investigation
+status: closed
+tags: [investigation, shell, protocol, sdk]
+---
+# What the pull path ships by default and how many outputs a pull bar can use
+
+## Question
+
+Before [t534](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t534)
+starts, what do the two SDKs and Session build and install by default for the
+component pull path, and which independent clients already use it? Before any
+trial on two monitors, how many outputs can a bar on that path present on?
+
+## Current resumption
+
+Answered by reading, on 2026-12-30. Nothing was built or run. Two findings
+need an owner's decision and are listed under "Who needs the second output".
+No task, scope or exit was changed by this note.
+
+## Evidence
+
+Sophia `4ee5691ad`, with the SDK copies it vendors (import `72b8b3c98`). The
+SDK checkouts on the reading machine were older, so newer commits on the SDK
+remotes were not read. The client is Lom at `11d0125`, whose base `b8e22f1` is
+the commit pinned for release `niltempus-9151749b60886c305c21`.
+
+## What ships by default
+
+**C SDK.** The default target builds `libsophia-9p.a` and
+`libsophia-desktop.a`. `install` copies them, their pkg-config files and the
+headers in `src/`, except `sophia_shared_memory.h`
+(`vendor/c-desktop-sdk/source/GNUmakefile:187-191`). The pull code in
+`src/st1/` is added only when `LAUNCHER_PULL=1`, and that build refuses
+`install` (`GNUmakefile:18-24`). The bar and popout interface is in
+`src/st1/panel.h`, which is not installed. Special targets build and check it:
+`pull-peer`, `check-pull`, `check-launcher-pull` and `check-panel-pair`.
+
+**Rust SDK.** The pull path is behind the feature `experimental-panel-pull` in
+`sophia-shell-client` (`vendor/rust-desktop-sdk/source/crates/sophia-shell-client/Cargo.toml:29`).
+No default feature enables it, and it compiles on Linux x86-64 only. A crate
+that depends on the SDK with default features does not get it.
+
+**Session.** `native-pixel-pull` and `native-pixel-popout` are in no default
+Cargo feature set (`crates/sophia-cli/Cargo.toml:43`,
+`crates/sophia-session/Cargo.toml:131`). The Nix default package does enable
+`native-pixel-pull` (`flake.nix:129`). The popout is only in the package
+`sophia-pull-popout` (`flake.nix:154`). So "default" has two answers: off for
+a plain Cargo build, on without the popout for the packaged desktop.
+
+**Clients.** The C `pull-peer` (`src/tests/st1_peer.c`) and the Rust
+`private-panel-st1` example present a bar alone, against a Session test binary
+in a guest (`tools/probes/t461/linux/pull/shell.sh`). A bar with a popout
+exists only against a socket pair (`src/tests/panel_pair_test.c`) and against
+golden records (`tests/support/panel_pair.rs`). No independent C or Rust
+client built from the installed SDK libraries presents a bar and a popout
+against a live Session. Lom does: the
+[host checks](nifmad90-which-pixel-storage-checks-pass-on-each-host.md)
+record its calendar popout at the crunch login and in guest boots of the
+assembled desktop. The `sophia-agent`
+launcher takes a WM, a layout and an application, and has no option that
+starts a shell component (`tools/disposable_agent.py`, checked against its
+`--help`). Its build is pinned at `ede5d5085`, from before the pull path was
+qualified. Whether its trial installation could carry a component in its own
+profile was not checked.
+
+The present pull tooling under `tools/probes/t461/linux/pull/` and two Session
+test supports name particular clients. The
+[independence rule](../../style-guide.md) treats those as debt. A proof for
+t534 needs generic SDK clients and must not extend them.
+
+## One output
+
+A bar on the pull path presents on exactly one output.
+
+- The profile record "describes one allocation and output"
+  (`docs/sophia-shell-pull-v1.md:48`). Its second entry is the popout, which
+  must be on the same output.
+- The runtime joins exactly one panel for a pull binding
+  (`crates/sophia-runtime/src/shell_transport/files/panel/listener.rs:245-267`).
+- The client refuses to start at revision 19 unless Session publishes one
+  output (Lom `src/service.rs:382-387`).
+- The login that qualified t461 on crunch used one output
+  ([host checks](nifmad90-which-pixel-storage-checks-pass-on-each-host.md)).
+
+The structures around it are already per output: Session publishes facts and
+keeps work-area claims for each output, and Engine builds bindings for each.
+Memory is not the limit. Two 24-pixel bars need about 420 KiB of the 4 MiB
+source. The limits are the one-target record and the join.
+
+The installed profile enables two outputs, DP-2 and HDMI-A-2. With a second
+monitor attached, the bar is expected to refuse to start. What the desktop
+shows then was not determined.
+
+The earlier pixel path presented a panel on every output. The
+[shell files contract](../../sophia-shell-files.md) still lists "Panel
+allocation per output with its reservation" among what the bar must do
+(`docs/sophia-shell-files.md:1333`). No note records the loss on the pull
+path.
+
+## A second output with a pull bar, as read
+
+Read on 2026-12-30 at Sophia `4ee5691ad` and Lom `11d0125`. No monitor was
+attached and nothing was run, so every statement here is what the code is
+expected to do.
+
+**At startup with two outputs.** Session publishes facts for both outputs.
+The client refuses and exits (Lom `src/service.rs:382-387`). Session records
+`sophia_shell_component schema=1 status=start_failed` with the slot and a
+cause, and goes on (`crates/sophia-session/src/live_session/component_service.rs:266-290`).
+Failures and the next retry time are kept for each component slot
+(`live_session/metadata_shell/component_session.rs:105-119`), and the retries
+are spaced out with a `start_backoff` record. So the bar is expected to be
+absent and retried at widening intervals for as long as two outputs are
+active. The launcher's slot is not charged.
+
+**While a pull bar is running.** A change of topology is a rebuild. The owner
+loop pauses shell presentation first
+(`live_session/owner_loop/topology_phase.rs:222-234`), which stops every
+component and not the bar alone
+(`component_session.rs`, `set_presentation_available` and `stop_all`). After
+the new topology settles, the components start again. The launcher is
+expected to return. The bar then meets the startup case above. If a changed
+set of facts ever reaches a running client without a rebuild, the client ends
+with "content output facts changed; restart required" (Lom
+`src/service/observations.rs:112-115`) and is started again by the same
+policy.
+
+**Containment.** The loss is expected to stay with the bar's slot once the
+rebuild has settled. Two limits on that statement:
+
+- The rebuild interrupts every component, so the launcher is stopped and
+  started once at the moment the monitor appears.
+- The pause runs under the owner loop's error return
+  (`live_session/owner_loop.rs:904-905`). A stop or a revocation that fails
+  there ends the loop. Whether either can fail in this case was not read.
+
+Not read: what the work area does while the bar is absent, whether the retry
+interval has a ceiling, whether the bar returns by itself when the second
+monitor leaves, and what Session shows the user. None of this is evidence for
+or against any exit. It says only what to expect before a trial.
+
+## Who needs the second output
+
+The gap is specific: t101 and t081 ask for a native panel on every output,
+and a bar on the pull path cannot present one. No trial of that acceptance on
+two monitors should run until it is settled, and evidence from the earlier
+pixel path, or from any other transport, does not count for it. Lock checks
+and access diagnostics on two outputs have requirements of their own, given
+last in this list, and are not held back by this gap.
+
+- **t101 and t081.** Their exits ask for two outputs on the installed release
+  and for native panel presentation on every output
+  ([plan](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t101)).
+  The installed release cannot do that for the bar. The role that coordinates their release and proof
+  must either wait for a pull path with a panel on each output, or have
+  niltempus change the exit. Lom's t006 and t008 are the peer tasks.
+- **t492.** The old ring may go only when no supported client or installed
+  desktop still needs it
+  ([plan](../plans/93fqmk14-critical-path-to-portable-shared-pixel-memory-and-native-application-windows.md#t492)).
+  A desktop with two monitors still needs it for the bar. The same coordinating role must name the per-output panel as a
+  condition, or record that it is dropped.
+- **t537, stage 2.** "More than one target for a component, and a source sized
+  to its targets" is the nearest existing scope. A panel on each output is not
+  in its accepted stage 1 and has not been added to stage 2. Adding it is a
+  decision for niltempus, with a record of its own, since two bars also raise
+  the question of which one owns a popout.
+- **t297 and t387.** Their two-output and hotplug cases concern the lock cover
+  and the grant. They do not need a bar on the second output, but the bar must
+  not fail the session when a second monitor appears. That behavior is the
+  undetermined item above and should be read from the code before a run.
+
+## Not determined
+
+- Anything newer than the vendored SDK import.
+- Whether the C pair code builds inside the default archive.
+- Whether an independent client built from the installed SDK libraries has
+  shown a popout in a live run. Lom's popout is recorded, as above.
+- What a user sees when the pull bar refuses two outputs, beyond the expected
+  behavior read above.
