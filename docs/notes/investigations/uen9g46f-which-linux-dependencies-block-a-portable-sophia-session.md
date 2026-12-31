@@ -1621,3 +1621,43 @@ output and changed the default device. The reader saw both the receipts
 and the new values. The runs used no physical audio device. They did
 not start a desktop, test a packaged closure or establish that the
 system can do without Bubblewrap.
+
+## Native Linux metadata broker
+
+2026-12-30. The [broker comparison](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#compare-the-linux-metadata-broker)
+passed on the x13 with Sophia `0fcec2036` on `3fddbd2cf`. The Mini
+cross-built the Linux binaries with Rust 1.96.1. The x13 ran them in
+a temporary directory as an ordinary user with the installed private
+WM and profile from release `niltempus-1d8cf31a1169207de2b7`. The
+helper required the glibc loader, libc and libgcc_s. Session itself
+also linked the seat, input and graphics libraries.
+
+The first broker timed out before admission. Its filter allowed only
+the blocking socket used by Volume. The 9P client opens a nonblocking
+Unix stream and uses `SO_ERROR` to check a pending connection. Giving
+the broker that exact socket type and option fixed startup. Volume
+kept its blocking socket rule.
+
+Session selected the native broker with `--wm-launch=native` and
+`/usr/bin/false` as its Bubblewrap path. The native WM changed focus,
+retired and recovered the committed frame on a fresh launch. The
+same broker then handled disclosure, rejected a different client,
+revoked an obsolete action and retired the surface. The native WM
+and Bubblewrap control produced the same frames in a separate run.
+
+The native broker's kernel peer PID matched the direct child.
+Owner drop, termination and closure of the driver all left no child
+to wait for. The Bubblewrap test that closes the driver deliberately
+printed `UnexpectedEof` on the child side. The owner detected the
+exit and reaped it. The independent shutdown test stopped the wrapper
+and verified that both broker and namespace client ended first.
+
+The Linux tests also refused a replaced socket, an unrelated peer,
+a missing role, an extra channel, extra paths, arguments and caller
+environment. The WM and provider probes and all fifteen Session
+provider checks passed. On macOS the ten custody and filesystem tests
+passed. The listener and its kernel credential tests are Linux-only.
+
+The scene was synthetic. No login or physical display changed. This
+run did not qualify a Nix-built broker, WM profile reload or a desktop
+without Bubblewrap installed.

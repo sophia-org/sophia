@@ -156,14 +156,10 @@ backend or silently start a host process.
    before publishing. Keep both choices explicit and the default intact.
 2. **Start a WM without Bubblewrap.** Even a native WM triggers
    [broker startup](../../../crates/sophia-session/src/live_session/run.rs).
-   Move the [metadata broker](../../../crates/sophia-session/src/live_session/metadata_broker.rs)
-   next. Keep its dedicated socket directory read-only. The child must
-   connect so Session can check its kernel UID and PID and require
-   [broker evidence](../../sophia-broker-files.md#endpoint-and-authority).
-   A socket pair created by Session would identify the creator. Test
-   disclosure, rejection of a different peer, broker loss and WM recovery.
-   The broker runs the Session executable today. Pin its loader and the
-   libraries it needs, including the packaged paths. Grant no whole store.
+   The [direct broker trial](#compare-the-linux-metadata-broker)
+   covers this path for one private pair. Preserve kernel UID and PID
+   admission and the dedicated socket when qualifying packaged images.
+   Pin the loader and required libraries. Grant no whole store.
    Cover the ordinary WM policy, checkpoint and live reload before defaulting
    to the new launcher.
 3. **Complete the login.** Move output and lock providers, then shell
@@ -267,6 +263,54 @@ The [direct launch results](../investigations/uen9g46f-which-linux-dependencies-
 cover one private role. A host file that exists and a missing file
 must both give `ENOENT` outside the child's four files. Check effective
 and permitted capabilities are empty.
+
+## Compare the Linux metadata broker
+
+Build both binaries with `sophia-cli/experimental-linux-broker`.
+Keep `sophia-metadata-broker` next to `sophia`. Only this build with
+`--wm-launch=native` selects the direct broker. A missing helper or
+failed launch ends startup. Ordinary and private Bubblewrap launches
+still run the broker command inside the Session executable. The
+provider choice remains independent.
+
+The helper runs the same [broker loop](../../../crates/sophia-cli/src/commands/runtime/brokers/files.rs).
+It needs the [direct WM host](#compare-the-direct-linux-wm) with
+`libgcc_s.so.1` in place of `libm.so.6`. Session grants one private
+socket, mounted read-only at `/broker.sock`. It checks the socket
+identity at launch and the child connects from its own PID. Keep
+[admission and disclosure](../../sophia-broker-files.md#endpoint-and-authority)
+unchanged. No launch channel or extra descriptor accompanies this role.
+
+Use a disposable directory with execution allowed. Build the paired
+images and the Session test executable on the same revision.
+
+```sh
+cargo-slot sophia cargo build --locked --offline -p sophia-cli \
+    --features experimental-linux-broker --bins
+cargo-slot sophia cargo test --locked --offline -p sophia-runtime \
+    --features experimental-linux-broker --test broker_service
+cargo-slot sophia cargo test --locked --offline -p sophia-session --lib \
+    --features native-session,experimental-linux-broker --no-run
+```
+
+Copy both binaries and the test executable printed by Cargo into the
+disposable directory. Name the test executable `session`. Supply the
+[private profile and action](#linux-wm-control) and run there.
+
+```sh
+export SOPHIA_TEST_BUBBLEWRAP=/usr/bin/bwrap
+export SOPHIA_TEST_EXECUTABLE="$PWD/sophia"
+export SOPHIA_TEST_NATIVE_BROKER="$PWD/sophia-metadata-broker"
+./session live_broker_files:: --ignored --test-threads=1
+./session native_linux_matches_bubblewrap --ignored --test-threads=1
+```
+
+Require both WM launches to recover the same frame. The native pair
+must keep the same broker through WM replacement, then admit a surface,
+apply its metadata and retire its grants. Check that supervisor shutdown,
+driver closure and owner drop all reap the child. The [x13 comparison](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#native-linux-metadata-broker)
+uses a synthetic scene. Test installed startup, packaged loading and
+live policy reload separately before changing the default.
 
 ## Compare Linux service providers
 
