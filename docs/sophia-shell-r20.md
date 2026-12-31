@@ -80,11 +80,13 @@ Session can revoke the overlay while the bar stays connected and shown. Then:
 
 1. Session withdraws a shown overlay at once, without waiting for its owner,
    and sends its `AllocationResult` with status 4 (Invalidated) and reason
-   `Revoked`. The bar, its popout, their targets and the frame stream continue.
+   12 (Revoked). The bar, its popout, their targets and the frame stream continue.
 2. A frame that still shows the overlay is rejected with `CandidateOutcome`
    kind 3, reason 11 (Cancelled). It is not a renderer failure.
-3. Session refuses every further overlay request on this connection with an
-   ordinary rejected `AllocationResult`. The component stays connected.
+3. Session refuses every further overlay request on this connection with
+   `AllocationResult` status 2 (Rejected), reason 4 (Unauthorized). A request
+   when Limits never granted an overlay gets the same answer. The component
+   stays connected.
 4. The permission does not return on this connection, even if the profile
    grants it again. A new connection reads its own Limits.
 
