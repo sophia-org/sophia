@@ -137,9 +137,20 @@ pub(super) struct Backgrounds {
 }
 
 impl Backgrounds {
-    pub(super) fn retain_outputs(&mut self, outputs: &[HeadlessOutput]) {
-        self.entries
-            .retain(|_, entry| outputs.contains(&entry.output));
+    /// The first ordinary composition can run before Session refreshes its
+    /// placements. Carry pixels across adoption only on the same native heads.
+    pub(super) fn retain_native(
+        &mut self,
+        outputs: &[HeadlessOutput],
+        adopted: &LiveProductionOutputRuntimeSet,
+    ) {
+        self.entries.retain(|&output, entry| {
+            outputs.contains(&entry.output)
+                && entry
+                    .heads
+                    .as_ref()
+                    .is_some_and(|heads| adopted.native_heads(output) == Some(heads))
+        });
     }
 
     /// Filter the staged copy only. No headless or prior-owner entry can
@@ -149,12 +160,12 @@ impl Backgrounds {
         current: &LiveProductionOutputRuntimeSet,
         proposed: &LiveResolvedOutputTopology,
     ) {
-        self.retain_outputs(&proposed.outputs);
+        self.retain_native(&proposed.outputs, current);
         self.entries.retain(|&output, entry| {
-            entry.heads.as_ref().is_some_and(|heads| {
-                current.native_heads(output) == Some(heads)
-                    && heads.matches_candidate(output, proposed)
-            })
+            entry
+                .heads
+                .as_ref()
+                .is_some_and(|heads| heads.matches_candidate(output, proposed))
         });
     }
 

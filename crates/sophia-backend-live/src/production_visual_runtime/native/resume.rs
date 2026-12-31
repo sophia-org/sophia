@@ -168,7 +168,8 @@ impl LiveProductionVisualRuntime {
             })
             .collect::<Vec<_>>();
         self.retain_shell_content_outputs(&descriptors)?;
-        self.backgrounds.retain_outputs(&descriptors);
+        self.backgrounds
+            .retain_native(&descriptors, &resumed_outputs);
         self.outputs = resumed_outputs;
         self.native_suspended = false;
         self.resume_input_projections()?;
