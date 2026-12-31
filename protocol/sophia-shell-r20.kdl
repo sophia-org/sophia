@@ -91,8 +91,9 @@ candidate "PointerAck" kind=283
 // Accounting, with "outstanding" meaning sent and not yet acknowledged:
 //   an ordinary change is sent only when none is outstanding; a newer value
 //     replaces the one waiting in Session;
-//   a required one, which makes the client's state current before an ordered
-//     record, is sent when at most one is outstanding;
+//   a required one, which makes the client's state current before a
+//     PointerPress, a PointerSteps or an Action of kind 1 or 4 that follows
+//     no press, is sent when at most one is outstanding;
 //   an end (state 2, reason 2 to 8) is reserved when a state 1 record is sent
 //     and is always sent.
 // So at most three are outstanding, and whenever a target was named its end
@@ -142,6 +143,8 @@ body "PointerPress" size=128 {
 }
 
 // outcome 1 released inside the target, 2 released outside it, 3 cancelled.
+// This record also sets the client's hover state: the pressed target after
+// outcome 1 if it has HOVER, none otherwise.
 // reason is 0 unless outcome=3. No acknowledgement. After outcome 1 on a
 // target that is not a drag target, one Action of kind 1 follows, and its
 // acknowledgement deadline starts at this record.
@@ -213,9 +216,10 @@ body "PointerSteps" size=128 {
 // record of that kind with a sequence up to and including the one named.
 // Session keeps two numbers for each kind, the highest sent and the highest
 // acknowledged, and nothing else. A sequence at or below the highest
-// acknowledged is a late or repeated ack and is ignored. One above the
-// highest sent is ignored too, as an unknown ActionAck is. A wrong grant is
-// fatal, as for ActionAck. No ack is needed to lock, withdraw or revoke.
+// acknowledged is a late or repeated ack and is accepted with no effect.
+// One above the highest sent is fatal, and so is a wrong grant. Sequences
+// belong to the connection, are never 0 and never wrap. No ack is needed to
+// lock, withdraw or revoke.
 body "PointerAck" size=40 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
