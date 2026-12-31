@@ -1,0 +1,74 @@
+# Draft. Cases for POPOUT_KEYS at revision 21. kind (case, control or refuse), name, state, input, result
+case	flag-in-popout	keys_granted 1	commit a popout target with TAKES_KEYS	accepted
+refuse	flag-on-bar	keys_granted 1	TAKES_KEYS on a bar target	commit malformed
+refuse	flag-on-overlay	keys_granted 1, CONTENT_OVERLAY	TAKES_KEYS on an overlay target	commit malformed
+refuse	flag-without-grant	keys_granted 0	TAKES_KEYS on a popout target	commit malformed
+refuse	flag-with-drag	TARGET_POINTER, drag_granted 1	TAKES_KEYS with DRAG_X	commit malformed
+refuse	flag-without-bit	POPOUT_KEYS not selected	bit 6 set	commit malformed, as a reserved bit is today
+case	click-starts	popout presented with key target T	click T	Action(kind 1, T); KeyLeaseBegin(cause 1, T), before any ActionAck
+control	presented-without-click	popout presented with key target T	type a	no record; the application receives a
+case	type-and-ack	lease held	type a, b	KeyLeaseInput(seq 1, Text a); KeyLeaseInput(seq 2, Text b); KeyLeaseAck(2) settles both; the application receives neither
+case	named-kinds	lease held	Left, Backspace, Down, Page Up, Return	kinds 2, 6, 9, 10, 17, each with empty text
+case	fields	lease held	Tab, Shift+Tab	kinds 18, 19
+case	altgr	lease held	AltGr with a text key	Text with the layout's character
+case	control-deletions	lease held	Control+Backspace, Control+U, Control+K	kinds 16, 14, 15
+case	unclaimed-modified-key	lease held	Alt+x with no binding	no record, and the application receives nothing
+case	shortcut-first	lease held, a binding on Logo+Return	Logo+Return	the binding fires; no KeyLeaseInput
+case	sequence-completed	lease held, a two-key sequence bound	both keys	the binding fires; no input for either key
+case	sequence-abandoned	lease held, a two-key sequence bound	first key, then timeout	no input for the first key, then or later
+case	escape-closes	lease held	bare Escape	KeyLeaseEnd(reason 2); Action(kind 2); no KeyLeaseInput; the application receives no Escape press, repeat or release
+case	escape-bound	lease held, the profile binds bare Escape	bare Escape	the popout closes; the binding does not fire
+case	escape-aborts-sequence	lease held, a sequence pending	Escape	the sequence is aborted; lease and popout stay
+case	escape-after-abort	after escape-aborts-sequence	a second fresh Escape	the popout closes
+case	escape-held-before	Escape held when the lease began	its repeats	no close
+case	escape-interrupts-hold	lease held, a hold being decided	Escape	the hold is interrupted without firing; lease and popout stay
+case	key-after-dismissal	Escape decided, the owner has not withdrawn yet	type a	the application receives a; no KeyLeaseInput
+case	second-escape-after-dismissal	Escape decided, the owner has not withdrawn yet	a fresh Escape	a binding or the application receives it; the withdrawal is not extended
+case	outside-press	lease held	press outside the popout	KeyLeaseEnd(reason 2); Action(kind 2)
+case	repeat	lease held	hold a	KeyLeaseInput(Text a, repeat 0), then records with repeat 1 at the keyboard's rate, each only after the last was acknowledged
+case	repeat-slow-client	lease held, client acknowledges late	hold a	one repeat outstanding at most; skipped repeats are never sent
+case	repeat-not-for-accept	lease held	hold Return	one Accept
+case	held-before-lease	a held when the lease begins by click	keep holding, release	no KeyLeaseInput; the application's repeat stops and it receives the release
+case	held-across-end	a pressed during the lease	the lease ends, release a	the application receives no repeat and no release
+case	overlapping-at-end	two keys down as the lease ends, one a shortcut modifier	complete the shortcut	the shortcut fires
+case	ack-late	inputs 1 to 3 acknowledged	KeyLeaseAck(2)	no effect
+case	ack-repeated	input 3 acknowledged	KeyLeaseAck(3) again	no effect
+case	ack-after-end	the lease ended with input 4 unacknowledged	KeyLeaseAck(lease, 4)	no effect
+case	ack-above-sent	highest sent 3	KeyLeaseAck(4)	KeyLeaseEnd(reason 11); connection and popout stay
+case	ack-unknown-lease	lease 5 held	KeyLeaseAck(lease 9, 1)	KeyLeaseEnd(reason 11) for lease 5; connection stays
+refuse	ack-wrong-grant	lease held	KeyLeaseAck with another grant epoch	fatal, as for every record
+case	deadline	input 1 unacknowledged	action_ack_timeout_ms passes	KeyLeaseEnd(reason 9); Session withdraws the popout; the bar stays; typing reaches no application until the withdrawal is complete and every non-modifier key is up
+case	overflow	32 inputs unacknowledged	a real key	KeyLeaseEnd(reason 10); the key is consumed; the rest as for deadline
+case	shortcut-during-holdback	after deadline, withdrawal not complete	a bound shortcut, the lock key	both work at once
+case	stops-acking-while-held	a held, the client stops acknowledging	wait	one repeat outstanding, then KeyLeaseEnd(reason 9); the bar keeps running
+case	repaint-keeps	inputs queued	the popout commits a picture with a key target	same lease; no input lost; no key reaches the application between the pictures
+case	repaint-without-target	lease held	the popout commits a picture with no key target	KeyLeaseEnd(reason 7); the popout stays
+case	click-other-target	lease held	click a target without TAKES_KEYS	Action(kind 1); the lease stays
+case	click-second-key-target	lease held from T	click key target U	Action(kind 1, U); no second KeyLeaseBegin
+case	lock	lease held, text queued	lock	KeyLeaseEnd(reason 4) before the cover; nothing delivered after unlock; a key held across the lock neither repeats nor arrives
+case	revoked	lease held, a key held	the grant is revoked	KeyLeaseEnd(reason 8); no repeat after it; the popout stays; a later commit with TAKES_KEYS is malformed
+case	switcher	lease held	the switcher's chord, modifier held through the opening	KeyLeaseEnd(reason 5); the popout stays; the switcher works
+case	sheet-and-capture	lease held	the reference sheet opens; a WM capture that takes keys	KeyLeaseEnd(reason 5) in each
+case	focus-changed	lease held, focus follows the pointer	the pointer moves onto another window	KeyLeaseEnd(reason 6); the next key goes to that window
+control	pointer-no-focus-change	lease held	pointer motion that changes no focus	no record
+case	focus-shortcut	lease held	a shortcut that moves window focus	the shortcut fires; KeyLeaseEnd(reason 6)
+case	launcher-opens	lease held	the launcher's key	KeyLeaseEnd(reason 3); the popout is withdrawn
+case	popout-withdrawn	lease held	the bar releases its popout	KeyLeaseEnd(reason 1)
+case	no-credit	no two queue credits free	click key target T	Action(kind 1, T) and no KeyLeaseBegin
+case	opening-lease	both bits, keys_granted 1, key caused Action(kind 5, event 40), acknowledged	AllocationRequest(role 2, opening_event_id 40) within opening_claim_ms; first picture has a key target	KeyLeaseBegin(cause 2, target 0 0) at first presentation; keys typed before it went to the application
+control	opening-by-caller	the same, asked by a caller on the admin files	AllocationRequest(opening_event_id of that Action)	popout judged ordinarily; no lease
+control	opening-no-id	key-caused opening acknowledged	AllocationRequest(opening_event_id 0)	no lease
+control	opening-used-id	the association was used once	a second request with the same id	no lease
+control	opening-late	key-caused opening acknowledged	the request after opening_claim_ms	no lease
+control	opening-other-request-first	key-caused opening acknowledged	an unrelated popout request, then a matching one	no lease for either
+control	opening-already-open	the popout was open before the key	key; the bar keeps its popout	no lease
+control	opening-later-alone	association dropped	the bar opens a popout on its own	no lease
+control	opening-no-key-target	claim accepted	first picture has no key target	no KeyLeaseBegin
+control	opening-lock-drops	key-caused opening acknowledged	lock, unlock, then the matching request	no lease
+refuse	opening-id-on-modify	both bits	AllocationRequest(operation 2, opening_event_id 40)	malformed
+refuse	opening-id-without-openings	POPOUT_KEYS only	AllocationRequest(opening_event_id 40)	malformed
+case	request-size	revision 21, no extension	AllocationRequest of 136 bytes with opening_event_id 0	accepted; one of 128 bytes is malformed
+refuse	input-kind-12	-	a client decodes KeyLeaseInput(kind 12)	refused by the reader
+refuse	input-text-on-accept	-	KeyLeaseInput(kind 17) with text	refused by the reader
+refuse	input-repeat-on-field	-	KeyLeaseInput(kind 18, repeat 1)	refused by the reader
+case	launcher-unchanged	launcher open at revision 21	type	NativeInput as today; no KeyLease record
