@@ -106,7 +106,7 @@ fn run(grant_only: bool) {
     let listener = &published.namespace.listeners[0].listener;
     let second_listener = &published.namespace.listeners[1].listener;
     let executable = std::env::current_exe().unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
         .unwrap()
         .path(ProtectionPath::read_only(endpoint))
         .unwrap()

@@ -8,7 +8,7 @@ fn start_child(rig: &mut Rig, protected: bool) {
         .process_group();
     if protected {
         spec = spec.protection_domain(
-            sophia_runtime::ProtectionDomainSpec::bubblewrap([
+            sophia_runtime::ProtectionDomainSpec::linux_namespace([
                 sophia_runtime::ProtectionDomainRole::OutputAuthority,
             ])
             .unwrap(),

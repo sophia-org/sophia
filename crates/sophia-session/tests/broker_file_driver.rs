@@ -30,7 +30,7 @@ fn fixture() -> (BrokerFileDriver<u64>, UnixStream) {
     let listener = BrokerFileListener::bind(path, rustix::process::geteuid().as_raw()).unwrap();
     let stream = UnixStream::connect(listener.socket_path()).unwrap();
     let evidence = ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid: std::process::id(),
         roles: [ProtectionDomainRole::MetadataBroker].into_iter().collect(),

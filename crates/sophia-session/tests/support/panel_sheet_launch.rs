@@ -201,15 +201,8 @@ fn scheduler_spends_unauthenticated_sheet_before_reserving_and_retries_ordinary(
         device_number: 3,
         physical_device: root.join("gpu"),
     };
-    let mut owner = ShellComponentSession::prepare(
-        &roles,
-        28,
-        Some(device),
-        &root,
-        POLICY,
-        &root.join("missing-bwrap"),
-    )
-    .unwrap();
+    let mut owner =
+        ShellComponentSession::prepare(&roles, 28, Some(device), &root, POLICY).unwrap();
     // Canonicalization at prepare must fail before either ordinary launch.
     fs::remove_file(&config).unwrap();
     let missing = config.canonicalize().unwrap_err();

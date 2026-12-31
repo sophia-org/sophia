@@ -81,7 +81,7 @@ pub(super) fn launch(
     let (stdout, rx) = UnixStream::pair().unwrap();
     rx.set_read_timeout(Some(WAIT)).unwrap();
     tx.set_write_timeout(Some(WAIT)).unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ROLE])
+    let domain = ProtectionDomainSpec::linux_namespace([ROLE])
         .unwrap()
         .inherited_fds([0, 1])
         .unwrap()
@@ -99,7 +99,7 @@ pub(super) fn launch(
     let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::Shell, spec)
         .with_exec_gate(child)
         .with_pipes([stdin.into(), stdout.into()]);
-    // Keep the spawning thread alive for Bubblewrap's parent-death policy.
+    // Keep the spawning thread alive for the monitor's parent-death policy.
     let placement = std::thread::spawn(move || {
         let end = Instant::now() + WAIT;
         let wrapper = loop {

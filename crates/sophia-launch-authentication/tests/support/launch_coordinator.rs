@@ -58,7 +58,8 @@ fn replacement_retires_old_registrations_and_preserves_supervisor_generations() 
         ProcessLaunchSpec::new("/usr/bin/sleep")
             .arg("30")
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
+                    .unwrap(),
             ),
     );
     supervisor.start_with_launch_channel(old_channel).unwrap();

@@ -137,7 +137,7 @@ impl Session {
             Program::Peer(program) | Program::Volume(program) => program.to_owned(),
             _ => std::env::current_exe().unwrap(),
         };
-        let domain = ProtectionDomainSpec::bubblewrap([role])
+        let domain = ProtectionDomainSpec::linux_namespace([role])
             .unwrap()
             .path(ProtectionPath::read_only(&executable))
             .unwrap()
@@ -302,7 +302,7 @@ fn the_volume_provider_obeys_a_reader_from_its_sandbox() {
 }
 
 /// Run with the same SDK reader on a fresh copy of the simulated server.
-/// No named socket or Bubblewrap command is prepared for the provider.
+/// No named socket or Linux namespace command is prepared for the provider.
 #[cfg(feature = "experimental-linux-services")]
 #[test]
 #[ignore = "requires SOPHIA_VOLUME_PROVIDER and SIMULATED_SOUND"]

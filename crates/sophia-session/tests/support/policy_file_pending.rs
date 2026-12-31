@@ -57,7 +57,7 @@ fn child(socket: &Path, mode: &str, role: Option<ProtectionDomainRole>) -> Proce
         .env("SOPHIA_PENDING_TEST_MARKERS", &markers);
     if let Some(role) = role {
         spec = spec.protection_domain(
-            ProtectionDomainSpec::bubblewrap([role])
+            ProtectionDomainSpec::linux_namespace([role])
                 .unwrap()
                 .path(ProtectionPath::read_only(socket.parent().unwrap()))
                 .unwrap()

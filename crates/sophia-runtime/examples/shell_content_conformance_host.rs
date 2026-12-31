@@ -70,9 +70,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut epochs = ContentEpochRegistry::new(64 * 1024 * 1024)
         .map_err(sophia_runtime::ShellTransportError::from)?;
     let socket = owner.socket_path().to_path_buf();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?.path(
-        ProtectionPath::read_only(socket.parent().ok_or("shell socket lacks a parent")?),
-    )?;
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])?
+        .path(ProtectionPath::read_only(
+            socket.parent().ok_or("shell socket lacks a parent")?,
+        ))?;
     let spec = ProcessLaunchSpec::new(client)
         .arg("content-proof")
         .arg("--socket")

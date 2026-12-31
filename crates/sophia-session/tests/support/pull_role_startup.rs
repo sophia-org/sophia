@@ -25,7 +25,7 @@ fn startup(launches: &LaunchCoordinator, role: ProtectionDomainRole) -> Startup 
     };
     let spec = ProcessLaunchSpec::new("/usr/bin/sleep")
         .arg("20")
-        .protection_domain(ProtectionDomainSpec::bubblewrap([role]).unwrap());
+        .protection_domain(ProtectionDomainSpec::linux_namespace([role]).unwrap());
     Startup::new(
         ProcessSupervisor::new(process, spec),
         SupervisorCommand::StartProcess {

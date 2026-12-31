@@ -10,7 +10,7 @@ use sophia_runtime::{
 #[test]
 fn a_host_network_socket_beside_a_wm_stream_is_refused_before_the_handoff() {
     refused(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ServiceProvider]).unwrap(),
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::ServiceProvider]).unwrap(),
         |startup| {
             startup.host_network = Some(HostNetwork::open().unwrap());
             startup.wm_stream = Some(WmStreamHandoff::pair().unwrap().1);

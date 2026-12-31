@@ -10,7 +10,8 @@ use sophia_session::launch_authentication::files::TransportBudget;
 fn endpoint_binding_requires_the_exact_captured_service_scope_and_owner() {
     let mut f = Fixture::new();
     let id = f.reserve();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap();
+    let domain =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell]).unwrap();
     let mut supervisor = ProcessSupervisor::new(
         SupervisedProcessKind::Shell,
         ProcessLaunchSpec::new("/usr/bin/sleep")

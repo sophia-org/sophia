@@ -63,7 +63,6 @@ fn exercise(peer: &Path, stage: &str, direct: bool) {
     #[cfg(all(target_os = "linux", feature = "experimental-linux-output"))]
     if direct {
         config.wm_launch = WmLaunch::Native;
-        config.bubblewrap = "/usr/bin/false".into();
     }
     config.output_process = Some(peer.to_str().unwrap().to_owned());
     config.output_process_args = vec![

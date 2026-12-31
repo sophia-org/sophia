@@ -516,7 +516,7 @@ fn missing_supervised_process_cannot_construct_a_worker_assignment() {
 /// domain. A test that launches a real domain uses `from_supervisor`.
 fn unprotected_fixture(peer_pid: u32) -> crate::ProtectionDomainEvidence {
     crate::ProtectionDomainEvidence {
-        backend: crate::ProtectionBackendKind::Bubblewrap,
+        backend: crate::ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid,
         roles: [crate::ProtectionDomainRole::OutputAuthority].into(),

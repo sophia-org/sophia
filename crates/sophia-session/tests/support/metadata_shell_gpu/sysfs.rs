@@ -140,7 +140,7 @@ fn projection_contains_only_the_selected_pci_render_node_closure() {
         "the projection must have an exact allowlist"
     );
 
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
         .unwrap()
         .read_only_filesystem("/sys", planned.sysfs)
         .unwrap();

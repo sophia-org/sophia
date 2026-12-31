@@ -113,7 +113,7 @@ fn joined_epochs(frame_transactions: bool, terminal_only: bool, revisions: &[(u1
             .begin_authenticated_negotiation(
                 key,
                 &ProtectionDomainEvidence {
-                    backend: ProtectionBackendKind::Bubblewrap,
+                    backend: ProtectionBackendKind::LinuxNamespace,
                     supervisor_pid: std::process::id(),
                     peer_pid: std::process::id(),
                     roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

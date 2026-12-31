@@ -346,11 +346,12 @@ fn process_supervisor_replaces_only_an_inactive_launch_spec() {
 }
 
 #[test]
-fn bubblewrap_supervisor_reports_the_actual_role_peer() {
+fn namespace_supervisor_reports_the_actual_role_peer() {
     if std::env::var_os("SOPHIA_RUN_PROTECTION_DOMAIN_SMOKE").is_none() {
         return;
     }
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap();
+    let domain =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::SpatialPolicy]).unwrap();
     let mut supervisor = ProcessSupervisor::new(
         SupervisedProcessKind::WindowManager,
         ProcessLaunchSpec::new("/usr/bin/sleep")
@@ -372,7 +373,7 @@ fn bubblewrap_supervisor_reports_the_actual_role_peer() {
 }
 
 #[test]
-fn bubblewrap_mounts_owned_filesystems_read_only_without_host_tree_disclosure() {
+fn namespace_mounts_owned_filesystems_read_only_without_host_tree_disclosure() {
     if std::env::var_os("SOPHIA_RUN_PROTECTION_DOMAIN_SMOKE").is_none() {
         return;
     }
@@ -387,7 +388,7 @@ fn bubblewrap_mounts_owned_filesystems_read_only_without_host_tree_disclosure() 
         .file("devices/gpu/vendor", b"0x1002\n".to_vec())
         .unwrap();
     filesystem.symlink("selected", "devices/gpu").unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::SpatialPolicy])
         .unwrap()
         .read_only_filesystem("/sys", filesystem)
         .unwrap()
@@ -495,7 +496,7 @@ fn every_role_sees_a_present_store_read_only_and_runs_from_it() {
         ));
         let _ = std::fs::remove_dir_all(&evidence);
         std::fs::create_dir(&evidence).unwrap();
-        let domain = ProtectionDomainSpec::bubblewrap([role])
+        let domain = ProtectionDomainSpec::linux_namespace([role])
             .unwrap()
             .path(ProtectionPath::read_write_at(&evidence, "/evidence"))
             .unwrap();
@@ -592,7 +593,7 @@ fn protected_sleep(process_group: bool) -> (ProcessSupervisor, std::os::fd::Owne
     let mut spec = ProcessLaunchSpec::new("/usr/bin/sleep")
         .arg("30")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::OutputAuthority]).unwrap(),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::OutputAuthority]).unwrap(),
         );
     if process_group {
         spec = spec.process_group();
@@ -701,7 +702,7 @@ fn confined_logout_preserves_exit_status_and_escalates_only_after_grace() {
         ("", None, true),
         ("exit 0", None, false),
     ] {
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .unwrap()
             .path(ProtectionPath::read_write_at(&root, "/evidence"))
             .unwrap();
@@ -765,7 +766,7 @@ fn confined_client_and_broker_end_before_their_launchers() {
         let spec = ProcessLaunchSpec::new("/usr/bin/sleep")
             .arg("30")
             .process_group()
-            .protection_domain(ProtectionDomainSpec::bubblewrap([role]).unwrap());
+            .protection_domain(ProtectionDomainSpec::linux_namespace([role]).unwrap());
         let mut owner = ProcessSupervisor::new(process, spec);
         owner
             .apply(SupervisorCommand::StartProcess {

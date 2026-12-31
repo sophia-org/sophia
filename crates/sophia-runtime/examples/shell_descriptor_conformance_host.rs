@@ -55,9 +55,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let mut epochs = ContentEpochRegistry::new(64 * 1024 * 1024).map_err(|e| format!("{e:?}"))?;
     let socket = transport.socket_path().to_path_buf();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?.path(
-        ProtectionPath::read_only(socket.parent().ok_or("shell socket lacks a parent")?),
-    )?;
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])?
+        .path(ProtectionPath::read_only(
+            socket.parent().ok_or("shell socket lacks a parent")?,
+        ))?;
     let bar_proof = client_mode == "--bar-proof";
     let mut spec = ProcessLaunchSpec::new(client)
         .arg(&client_mode)
@@ -235,7 +236,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if response.visible || !response.entries.is_empty() {
             return Err("final empty snapshot was not withdrawn".into());
         }
-        // Exercise the admitted client's handler, not bwrap's launcher process.
+        // Exercise the admitted client's handler, not the namespace monitor.
         // Group termination remains the supervisor's error/unwind cleanup.
         let peer = rustix::process::Pid::from_raw(
             supervisor.peer_id().ok_or("missing admitted peer")? as i32,

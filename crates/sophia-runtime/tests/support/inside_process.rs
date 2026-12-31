@@ -1,14 +1,16 @@
 //! A launch that fails must not leave its program behind either.
 #![cfg(test)]
 use super::*;
-use std::process::Command;
 
-/// Bubblewrap as a launch starts it, ended by its caller at any moment.
+/// A real supervised namespace monitor, stopped by the caller at any moment.
 fn launcher() -> Child {
-    Command::new("/usr/bin/bwrap")
-        .args(["--unshare-user", "--unshare-pid", "--new-session"])
-        .args(["--die-with-parent", "--as-pid-1", "--ro-bind", "/", "/"])
-        .args(["--", "/usr/bin/sleep", "30"])
+    use crate::supervisor::protection::namespace_command;
+    use crate::{ProcessLaunchSpec, ProtectionDomainRole, ProtectionDomainSpec};
+    let launch = ProcessLaunchSpec::new("/usr/bin/sleep").arg("30");
+    let domain =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell]).unwrap();
+    namespace_command(&launch, &domain, |_| {})
+        .unwrap()
         .spawn()
         .unwrap()
 }

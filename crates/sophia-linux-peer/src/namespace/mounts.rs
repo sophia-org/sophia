@@ -44,12 +44,7 @@ fn open(path: &Path) -> io::Result<File> {
 
 impl Root {
     pub(super) fn new() -> io::Result<Self> {
-        let lib64 = match std::fs::read_link("/lib64").as_deref() {
-            Ok(path) if path == Path::new("usr/lib64") || path == Path::new("/usr/lib64") => {
-                c"usr/lib64"
-            }
-            _ => c"usr/lib",
-        };
+        let lib64 = lib64_target(std::fs::read_link("/lib64").ok().as_deref());
         Ok(Self {
             pins: Vec::new(),
             dirs: [c"dev", c"etc", c"home", c"proc", c"run", c"tmp"]
@@ -285,3 +280,15 @@ impl Pin {
         }
     }
 }
+
+fn lib64_target(link: Option<&Path>) -> &'static CStr {
+    match link {
+        Some(path) if path == Path::new("usr/lib64") || path == Path::new("/usr/lib64") => {
+            c"usr/lib64"
+        }
+        _ => c"usr/lib",
+    }
+}
+
+#[path = "../../tests/support/lib64.rs"]
+mod lib64;

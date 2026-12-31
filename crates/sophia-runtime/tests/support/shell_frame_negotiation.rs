@@ -36,7 +36,7 @@ impl Owner {
         state
             .authorize_authenticated_peer(
                 &crate::ProtectionDomainEvidence {
-                    backend: crate::ProtectionBackendKind::Bubblewrap,
+                    backend: crate::ProtectionBackendKind::LinuxNamespace,
                     supervisor_pid: std::process::id(),
                     peer_pid: std::process::id(),
                     roles: [crate::ProtectionDomainRole::MetadataShell]

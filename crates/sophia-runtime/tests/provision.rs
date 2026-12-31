@@ -116,7 +116,8 @@ impl Fixture {
             .arg("--exact")
             .arg("issuer_child")
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
+                    .unwrap(),
             );
         let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
         supervisor.start_with_launch_channel(child).unwrap();

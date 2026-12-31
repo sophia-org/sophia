@@ -147,3 +147,6 @@ impl Drop for ProtectedSpawn {
         self.cancel();
     }
 }
+
+#[path = "../../tests/support/spawn_delay.rs"]
+mod spawn_delay;

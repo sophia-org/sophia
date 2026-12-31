@@ -114,7 +114,7 @@ fn protected_exchange(external: Option<PathBuf>) {
         f.tick(end);
     }
     let executable = external.unwrap_or_else(|| std::env::current_exe().unwrap());
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::OutputAuthority])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::OutputAuthority])
         .unwrap()
         .path(ProtectionPath::read_only(root.0.join("endpoint")))
         .unwrap()

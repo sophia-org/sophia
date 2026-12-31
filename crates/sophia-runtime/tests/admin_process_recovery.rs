@@ -22,8 +22,13 @@ fn foreign_namespace_child() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[path = "support/foreign_namespace.rs"]
+mod foreign_namespace;
+
+#[cfg(target_os = "linux")]
 #[test]
-#[ignore = "explicit nested namespace admission proof; requires bubblewrap"]
+#[ignore = "explicit nested namespace admission proof"]
 fn foreign_namespace_cannot_use_administrative_files() {
     let f = Fixture::new();
     assert_eq!(
@@ -33,30 +38,17 @@ fn foreign_namespace_cannot_use_administrative_files() {
             .unwrap(),
         catalog(7)
     );
-    let status = Command::new("bwrap")
-        .args([
-            "--die-with-parent",
-            "--unshare-user",
-            "--unshare-pid",
-            "--unshare-net",
-            "--ro-bind",
-            "/",
-            "/",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-        ])
-        .arg(std::env::current_exe().unwrap())
-        .args([
-            "--ignored",
-            "--exact",
-            "foreign_namespace_child",
-            "--nocapture",
-        ])
-        .env("SOPHIA_ADMIN_DENIED_SOCKET", f.service.socket_path())
-        .status()
-        .unwrap();
+    let status =
+        foreign_namespace::client(&std::env::current_exe().unwrap(), f.service.socket_path())
+            .args([
+                "--ignored",
+                "--exact",
+                "foreign_namespace_child",
+                "--nocapture",
+            ])
+            .env("SOPHIA_ADMIN_DENIED_SOCKET", f.service.socket_path())
+            .status()
+            .unwrap();
     assert!(
         status.success(),
         "namespace proof prerequisites or denial failed"

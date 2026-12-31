@@ -23,7 +23,7 @@ fn roles_share_input_but_new_publications_and_late_input_still_progress() {
     .unwrap();
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

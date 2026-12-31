@@ -183,7 +183,7 @@ fn run_kind(kind: PeerKind) {
     while f.book.phase(id) != Some(Phase::Ready) {
         f.tick(end);
     }
-    let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])
+    let mut domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
         .unwrap()
         .path(ProtectionPath::read_only(socket.parent().unwrap()))
         .unwrap()

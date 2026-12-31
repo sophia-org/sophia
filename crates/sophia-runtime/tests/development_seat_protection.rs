@@ -1,7 +1,6 @@
 //! Opt-in compatibility control for the development launcher's inherited
 //! Landlock scopes and seccomp filter. The caller installs those restrictions
 //! before this test starts. No PAM, Session, device or host-root operation.
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use sophia_runtime::{
@@ -10,10 +9,8 @@ use sophia_runtime::{
 };
 
 #[test]
-#[ignore = "requires the development scope/filter entry and qualified private bubblewrap"]
+#[ignore = "requires the development scope/filter entry and Linux namespaces"]
 fn an_ordinary_protected_child_runs_under_development_restrictions() {
-    let bubblewrap = PathBuf::from(std::env::var_os("SOPHIA_TEST_BUBBLEWRAP").unwrap());
-    assert!(bubblewrap.is_absolute());
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
     assert!(status.lines().any(|line| line == "NoNewPrivs:\t1"));
     assert!(status.lines().any(|line| line == "Seccomp:\t2"));
@@ -23,9 +20,8 @@ fn an_ordinary_protected_child_runs_under_development_restrictions() {
     ));
     // Exclusive creation: a stale run refuses rather than overwriting it.
     std::fs::create_dir(&evidence).unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::SpatialPolicy])
         .unwrap()
-        .bubblewrap_path(bubblewrap)
         .path(ProtectionPath::read_write_at(&evidence, "/evidence"))
         .unwrap();
     let script = "set -eu; test ! -e /dev/dri; test ! -e /dev/input; \

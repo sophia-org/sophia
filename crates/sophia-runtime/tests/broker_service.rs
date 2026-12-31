@@ -24,7 +24,7 @@ impl BrokerFileEffects for Owner {
 }
 fn evidence() -> ProtectionDomainEvidence {
     ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid: std::process::id(),
         roles: [ProtectionDomainRole::MetadataBroker].into_iter().collect(),

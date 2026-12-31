@@ -182,7 +182,7 @@ fn foreign_connectors_cannot_spend_authentication_capacity_while_locked() {
 /// domain. A test that launches a real domain uses `from_supervisor`.
 fn unprotected_fixture(peer_pid: u32) -> crate::ProtectionDomainEvidence {
     crate::ProtectionDomainEvidence {
-        backend: crate::ProtectionBackendKind::Bubblewrap,
+        backend: crate::ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid,
         roles: [crate::ProtectionDomainRole::LockProvider].into(),

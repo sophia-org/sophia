@@ -14,12 +14,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(label: &str, program: &str) -> Self {
-        Self::with_launcher(
-            label,
-            program,
-            ServiceName::System,
-            &Launcher::Bubblewrap(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH.into()),
-        )
+        Self::with_launcher(label, program, ServiceName::System, &Launcher::Namespace)
     }
 
     fn with_launcher(
@@ -255,7 +250,7 @@ fn each_configured_service_has_its_own_provider_and_retries() {
             selection(ServiceName::Battery, "/usr/bin/sleep"),
         ],
         &base,
-        &Launcher::Bubblewrap(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH.into()),
+        &Launcher::Namespace,
         || {
             raw += 1;
             Ok(sophia_protocol::NamespaceId::from_raw(raw))
@@ -281,7 +276,7 @@ fn a_volume_provider_waits_for_the_sound_server_and_reaches_only_its_directory()
     std::fs::create_dir_all(&root).unwrap();
     let spec = || {
         let domain =
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ServiceProvider]).unwrap();
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::ServiceProvider]).unwrap();
         ProcessLaunchSpec::new("/usr/bin/true").protection_domain(domain)
     };
     assert_eq!(volume::grant(spec(), &root), Ok(None));
@@ -326,28 +321,21 @@ fn only_a_network_provider_is_given_the_host_network_socket() {
 
 #[test]
 fn select_one_service_launcher_and_require_none_for_an_empty_list() {
-    let path = Path::new("/missing/bwrap");
-    let choice = |args: &[&str]| {
-        Launcher::parse(
-            &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
-            path,
-        )
-    };
+    let path = Path::new("/missing/providers");
+    let choice =
+        |args: &[&str]| Launcher::parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     let default = choice(&[]).unwrap();
-    assert_eq!(default, Launcher::Bubblewrap(path.into()));
-    assert_eq!(choice(&["--service-launch=bubblewrap"]).unwrap(), default);
+    assert_eq!(default, Launcher::Namespace);
+    assert_eq!(choice(&["--service-launch=namespace"]).unwrap(), default);
     assert!(choice(&["--service-launch"]).is_err());
     assert!(choice(&["--service-launch=other"]).is_err());
-    assert!(choice(&["--service-launch=bubblewrap", "--service-launch=native"]).is_err());
+    assert!(choice(&["--service-launch=namespace", "--service-launch=native"]).is_err());
     let native = choice(&["--service-launch=native"]);
     assert_eq!(
         native.is_ok(),
         cfg!(feature = "experimental-linux-services")
     );
-    for launcher in [
-        default,
-        native.unwrap_or_else(|_| Launcher::Bubblewrap(path.into())),
-    ] {
+    for launcher in [default, native.unwrap_or(Launcher::Namespace)] {
         let empty = ServiceProviders::prepare(
             &[],
             path,

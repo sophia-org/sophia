@@ -146,7 +146,7 @@ fn indicators_do_not_exist_before_negotiation_or_without_bit_9() {
     let (mut transport, directory) = transport();
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
@@ -205,7 +205,7 @@ fn indicators_object_publish_pin_republish_and_activate_cross_the_file_wire() {
     let (mut transport, directory) = transport();
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

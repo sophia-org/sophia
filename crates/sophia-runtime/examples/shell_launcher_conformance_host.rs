@@ -39,7 +39,7 @@ fn finish_client(
     epochs: &mut ContentEpochRegistry,
     supervisor: &mut ProcessSupervisor,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Signal the authenticated client, not bwrap's leader: killing the leader
+    // Signal the authenticated client, not the namespace monitor: killing the leader
     // invokes --die-with-parent before the client can handle SIGTERM.
     let peer_pid =
         rustix::process::Pid::from_raw(supervisor.peer_id().ok_or("missing admitted peer")? as i32)
@@ -94,9 +94,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut epochs =
         ContentEpochRegistry::new(64 * 1024 * 1024).map_err(|error| format!("{error:?}"))?;
     let socket = transport.socket_path().to_path_buf();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?.path(
-        ProtectionPath::read_only(socket.parent().ok_or("socket parent")?),
-    )?;
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])?
+        .path(ProtectionPath::read_only(
+            socket.parent().ok_or("socket parent")?,
+        ))?;
     let spec = ProcessLaunchSpec::new(client)
         .arg("--serve")
         .env("SOPHIA_SHELL_9P_SOCKET", &socket)

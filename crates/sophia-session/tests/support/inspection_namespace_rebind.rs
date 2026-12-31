@@ -86,7 +86,7 @@ fn rebind_preserves_the_authenticated_root_and_open_fid() {
     let executable = std::env::current_exe().unwrap();
     // Bind the owner directory, so both immutable generations are visible.
     // The peer never chooses policy or follows the publisher's current symlink.
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
         .unwrap()
         .path(ProtectionPath::read_only(names.directory()))
         .unwrap()

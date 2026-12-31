@@ -181,13 +181,14 @@ fn authenticated_bar() {
                 0,
                 |_, socket| {
                     let config = Path::new("/bar.kdl");
-                    let domain =
-                        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
-                            .unwrap()
-                            .path(ProtectionPath::read_only(socket.parent().unwrap()))
-                            .unwrap()
-                            .path(ProtectionPath::read_only(config))
-                            .unwrap();
+                    let domain = ProtectionDomainSpec::linux_namespace([
+                        ProtectionDomainRole::MetadataShell,
+                    ])
+                    .unwrap()
+                    .path(ProtectionPath::read_only(socket.parent().unwrap()))
+                    .unwrap()
+                    .path(ProtectionPath::read_only(config))
+                    .unwrap();
                     Ok(ProcessLaunchSpec::new("/usr/bin/lom-pull")
                         .arg("--serve")
                         .env("SOPHIA_SHELL_BAR_THICKNESS", "24")

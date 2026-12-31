@@ -39,7 +39,7 @@ impl Host {
         .unwrap();
         server
             .authorize_protected_peer(&ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: std::process::id(),
                 roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

@@ -114,7 +114,7 @@ fn protected_exchange(external: Option<PathBuf>) {
             .unwrap()
             .success()
     );
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::SpatialPolicy])
         .unwrap()
         .path(ProtectionPath::read_only(&executable))
         .unwrap()

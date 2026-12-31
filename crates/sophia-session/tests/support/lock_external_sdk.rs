@@ -104,7 +104,7 @@ fn exchange(upload: bool, replacement: bool) {
         while f.book.phase(id) != Some(Phase::Ready) {
             f.tick(end);
         }
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
             .unwrap()
             .path(ProtectionPath::read_only(root.0.join("endpoint")))
             .unwrap()

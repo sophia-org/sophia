@@ -227,7 +227,8 @@ impl Probe {
         ProcessSupervisor::new(
             SupervisedProcessKind::Shell,
             ProcessLaunchSpec::new(&self.0).arg(hex).protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
+                    .unwrap(),
             ),
         )
     }
@@ -373,7 +374,8 @@ fn another_spawn_cannot_activate_a_reserved_launch_with_the_same_number() {
         ProcessLaunchSpec::new("/usr/bin/sleep")
             .arg("10")
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
+                    .unwrap(),
             ),
     );
     supervisor.start_with_launch_channel(foreign).unwrap();
@@ -397,7 +399,8 @@ fn failed_spawn_retires_registration_and_burns_its_generation() {
         SupervisedProcessKind::Shell,
         ProcessLaunchSpec::new("/nonexistent-sophia-launch-authentication-probe")
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
+                    .unwrap(),
             ),
     );
     assert!(supervisor.start_with_launch_channel(channel).is_err());

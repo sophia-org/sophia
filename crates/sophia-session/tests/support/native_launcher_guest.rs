@@ -114,7 +114,7 @@ fn catalog(
                 id: id.into(),
                 // Only the catalog is exercised, never an application launch.
                 executable: match launch {
-                    Launch::Wrapped => "/usr/bin/bwrap",
+                    Launch::Wrapped => "/proc/self/exe",
                     #[cfg(feature = "experimental-linux-shell")]
                     Launch::Direct => "/owner",
                 }
@@ -187,13 +187,7 @@ impl Desktop {
             wake: sophia_wake::Wake::new().unwrap(),
             owner,
             slot,
-            launch: component_launch::ShellComponentLaunch::new(
-                menu,
-                None,
-                None,
-                Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
-            )
-            .unwrap(),
+            launch: component_launch::ShellComponentLaunch::new(menu, None, None).unwrap(),
             catalog,
             launches,
             display: SessionContentFixture::new(&[OUTPUT]).unwrap(),

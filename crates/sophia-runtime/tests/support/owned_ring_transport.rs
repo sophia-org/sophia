@@ -262,7 +262,7 @@ fn listen(directory: &std::path::Path) -> (ShellComponentTransport, ContentEpoch
     transport
         .authorize_authenticated_peer(
             &ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: std::process::id(),
                 roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

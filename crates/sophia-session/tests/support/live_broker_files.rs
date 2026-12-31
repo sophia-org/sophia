@@ -7,11 +7,10 @@ use sophia_protocol::{
 };
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_TEST_EXECUTABLE as an absolute path"]
 fn protected_broker_exit_wakes_the_owner_and_fallback_reaps() {
     let executable = std::path::PathBuf::from(std::env::var_os("SOPHIA_TEST_EXECUTABLE").unwrap());
-    let bubblewrap = std::path::PathBuf::from(std::env::var_os("SOPHIA_TEST_BUBBLEWRAP").unwrap());
-    check_exit(|| LiveMetadataBroker::start_executable(&executable, &bubblewrap).unwrap());
+    check_exit(|| LiveMetadataBroker::start_executable(&executable).unwrap());
 }
 
 fn reaped(pid: u32) {
@@ -64,12 +63,11 @@ fn check_exit(start: impl Fn() -> LiveMetadataBroker) {
 }
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_TEST_EXECUTABLE as an absolute path"]
 fn protected_live_broker_routes_and_retires_native_metadata() {
     let executable = std::path::PathBuf::from(std::env::var_os("SOPHIA_TEST_EXECUTABLE").unwrap());
-    let bubblewrap = std::path::PathBuf::from(std::env::var_os("SOPHIA_TEST_BUBBLEWRAP").unwrap());
-    assert!(executable.is_absolute() && bubblewrap.is_absolute());
-    check_metadata(LiveMetadataBroker::start_executable(&executable, &bubblewrap).unwrap());
+    assert!(executable.is_absolute());
+    check_metadata(LiveMetadataBroker::start_executable(&executable).unwrap());
 }
 
 #[cfg(all(target_os = "linux", feature = "experimental-linux-broker"))]
@@ -119,22 +117,19 @@ fn native_wm_recovers_with_the_session_broker_connected() {
             "--session-mode=normal".into(),
             format!("--wm-process={}", wm.display()),
             format!("--wm-launch={choice}"),
-            "--bubblewrap=/usr/bin/false".into(),
             "--factotum-agent=/usr/bin/false".into(),
             "--factotum-pam-helper=/usr/bin/false".into(),
         ])
         .unwrap()
     };
-    for choice in ["bubblewrap", "private-bubblewrap"] {
-        let error = LiveMetadataBroker::start_selected(&parse(choice), |program| {
-            assert_eq!(program, std::path::Path::new("/usr/bin/false"));
-            Err("control selected".into())
-        })
-        .err()
-        .unwrap();
+    for choice in ["namespace", "private-namespace"] {
+        let error =
+            LiveMetadataBroker::start_selected(&parse(choice), || Err("control selected".into()))
+                .err()
+                .unwrap();
         assert_eq!(error.to_string(), "control selected");
     }
-    let mut broker = LiveMetadataBroker::start_selected(&parse("native"), |_| {
+    let mut broker = LiveMetadataBroker::start_selected(&parse("native"), || {
         panic!("native selection tried the ordinary launcher")
     })
     .unwrap();

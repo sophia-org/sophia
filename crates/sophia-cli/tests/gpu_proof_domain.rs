@@ -49,10 +49,11 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
         "relative_file_endpoint",
     ] {
         let _ = fs::remove_file(&marker);
-        let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
-            .unwrap()
-            .path(ProtectionPath::read_write(&root))
-            .unwrap();
+        let mut domain =
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
+                .unwrap()
+                .path(ProtectionPath::read_write(&root))
+                .unwrap();
         if case != "missing_device" {
             domain = domain
                 .device(ProtectionDevice::required_at(
@@ -211,7 +212,7 @@ fn valid_proof_ran(root: &Path, inherited: &[i32]) -> bool {
     )
     .unwrap();
     fs::set_permissions(&client, fs::Permissions::from_mode(0o700)).unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
         .unwrap()
         .path(ProtectionPath::read_write(root))
         .unwrap()

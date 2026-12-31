@@ -307,9 +307,10 @@ fn serve_with_c_peer(
     let mut epochs =
         ContentEpochRegistry::new(64 * 1024 * 1024).map_err(ShellTransportError::from)?;
     let socket = owner.socket_path().to_path_buf();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?.path(
-        ProtectionPath::read_only(socket.parent().ok_or("socket parent")?),
-    )?;
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])?
+        .path(ProtectionPath::read_only(
+            socket.parent().ok_or("socket parent")?,
+        ))?;
     let spec = ProcessLaunchSpec::new(&peer)
         .arg("content-serve")
         .env(FILE_SOCKET_ENV, &socket)

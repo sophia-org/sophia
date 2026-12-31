@@ -73,7 +73,6 @@ fn session_with_config(root: &Path, config: Option<std::path::PathBuf>) -> Shell
         ShellContentAdmissionPolicy::Granted {
             discrete_input: true,
         },
-        std::path::Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
     )
     .unwrap();
     owner.set_presentation_available(true).unwrap();

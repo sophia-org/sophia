@@ -90,35 +90,14 @@ fn install(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
         _ => return Err(Error::InvalidBinding(store.into())),
     };
-    let usr = Path::new("/usr");
     let cache = Path::new("/etc/ld.so.cache");
-    root.bind(usr, usr, false).map_err(failed)?;
-    if have_store {
-        root.bind(store, store, false).map_err(failed)?;
-    }
     if cache.try_exists().map_err(failed)? {
         root.bind(cache, cache, false).map_err(failed)?;
     }
-    if !program.starts_with(usr) && !(have_store && program.starts_with(store)) {
-        root.bind(program, program, false)
-            .map_err(|_| Error::InvalidExecutable(program.into()))?;
-    }
-    for binding in &domain.paths {
-        let target = &binding.destination;
-        if have_store && paths_overlap(target, store) {
-            return Err(Error::InvalidBinding(target.clone()));
-        }
-        let writable = match binding.access {
-            ProtectionPathAccess::ReadOnly => false,
-            ProtectionPathAccess::ReadWrite => true,
-        };
-        // An explicit grant of a system binary adds no mount. Never allow
-        // an alias or writable subtree to shadow the read-only system tree.
-        if !writable && target.starts_with(usr) && target == &binding.source && target.exists() {
-            continue;
-        }
-        root.bind(&binding.source, target, writable)
-            .map_err(|_| Error::InvalidBinding(binding.source.clone()))?;
+    for binding in bindings(domain, program, have_store)? {
+        let writable = binding.access == ProtectionPathAccess::ReadWrite;
+        root.bind(&binding.source, &binding.destination, writable)
+            .map_err(|_| Error::InvalidBinding(binding.source))?;
     }
     for device in &domain.devices {
         let invalid = || Error::InvalidBinding(device.source.clone());
@@ -131,4 +110,52 @@ fn install(
         .map_err(|_| invalid())?;
     }
     root.install(command).map_err(failed)
+}
+
+/// Plan the fixed system tree and grants together. A user grant may never
+/// shadow a store, and a program in that store needs no separate mount.
+#[cfg(any(
+    test,
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
+pub(super) fn bindings(
+    domain: &ProtectionDomainSpec,
+    program: &Path,
+    have_store: bool,
+) -> Result<Vec<ProtectionPath>, Error> {
+    let store = Path::new("/nix/store");
+    let usr = Path::new("/usr");
+    let mut paths = vec![ProtectionPath::read_only(usr)];
+    if have_store {
+        paths.push(ProtectionPath::read_only(store));
+    }
+    if !(program.starts_with(usr)
+        || program.starts_with("/bin")
+        || have_store && program.starts_with(store))
+    {
+        paths.push(ProtectionPath::read_only(program));
+    }
+    for binding in &domain.paths {
+        let target = &binding.destination;
+        if have_store && paths_overlap(target, store) {
+            return Err(Error::InvalidBinding(target.clone()));
+        }
+        // Never permit an alias or writable subtree to replace system files.
+        if target.starts_with(usr) || target.starts_with("/bin") {
+            if binding.access == ProtectionPathAccess::ReadOnly
+                && target == &binding.source
+                && target.exists()
+            {
+                continue;
+            }
+            return Err(Error::InvalidBinding(target.clone()));
+        }
+        if !paths.contains(binding) {
+            paths.push(binding.clone());
+        }
+    }
+    Ok(paths)
 }

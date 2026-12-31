@@ -57,7 +57,7 @@ impl Peer {
         );
         let mut f = Fixture::new();
         let id = f.reserve();
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .unwrap()
             .path(ProtectionPath::read_only(&directory))
             .unwrap();

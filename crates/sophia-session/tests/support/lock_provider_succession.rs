@@ -1,6 +1,6 @@
 //! Protected provider replacement keeps the owner responsive and waits for
 //! reap plus the service's retirement marker before a fresh grant/launch.
-//! The application ignores TERM, but Bubblewrap may end its namespace without
+//! The application ignores TERM, but the monitor may end its namespace without
 //! delivering that signal; this is not a two-second grace-duration claim.
 //! The ordering itself, reap and marker in either order before any start, is
 //! the deterministic control in tests/session_lock_succession.rs
@@ -94,7 +94,7 @@ fn a_protected_provider_replacement_does_not_hold_the_owner_step() {
         .arg(&ready)
         .process_group()
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
                 .unwrap()
                 .path(ProtectionPath::read_write(&reports))
                 .unwrap(),

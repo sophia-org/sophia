@@ -402,7 +402,7 @@ fn drive(stale: bool) {
         .begin_authenticated_negotiation(
             key,
             &ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: std::process::id(),
                 roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

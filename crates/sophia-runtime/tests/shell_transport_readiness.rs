@@ -40,7 +40,7 @@ fn transport() -> ShellComponentTransport {
     .unwrap();
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
@@ -120,7 +120,7 @@ fn a_held_role_does_not_offer_its_backlog() {
     );
     endpoint
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::SpatialPolicy].into(),

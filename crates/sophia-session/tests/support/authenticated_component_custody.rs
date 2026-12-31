@@ -395,7 +395,7 @@ impl Launch {
         key: ComponentConnectionKey,
         socket: &Path,
     ) -> Result<ProcessLaunchSpec, String> {
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .map_err(|e| e.to_string())?
             .path(ProtectionPath::read_only(socket.parent().unwrap()))
             .map_err(|e| e.to_string())?
@@ -656,7 +656,6 @@ fn joined_launcher_evidence_requires_exact_current_negotiation() {
         ShellContentAdmissionPolicy::Granted {
             discrete_input: true,
         },
-        Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
     )
     .unwrap();
     let namespaces = factotum::namespaces();

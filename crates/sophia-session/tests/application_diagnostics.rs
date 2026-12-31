@@ -114,7 +114,8 @@ fn prepared_diagnostics_follow_the_real_host_and_protected_supervisor() {
             .stdin_null();
         if protected {
             spec = spec.protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
+                    .unwrap(),
             );
         }
         let mut supervisor = ProcessSupervisor::new_with_stderr(

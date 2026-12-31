@@ -24,7 +24,7 @@ fn panel_default_wire_refuses_lean_then_negotiates_it_on_recovery() {
         .unwrap();
     owner.enable_lean_frame_transactions().unwrap();
     let evidence = ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid: std::process::id(),
         roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

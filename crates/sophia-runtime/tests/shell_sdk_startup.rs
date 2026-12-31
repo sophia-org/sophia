@@ -58,7 +58,7 @@ fn independent_sdk_startup_reads_negotiation_and_optional_limits() {
         );
         transport
             .authorize_protected_peer(&ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: child.0.id(),
                 roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

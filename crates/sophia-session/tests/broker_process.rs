@@ -22,8 +22,7 @@ use std::{
 
 fn launch<A: BrokerFileEffects>(owner: A) -> (ProcessSupervisor, BrokerFileService<A>) {
     let executable = PathBuf::from(std::env::var_os("SOPHIA_TEST_EXECUTABLE").unwrap());
-    let bubblewrap = PathBuf::from(std::env::var_os("SOPHIA_TEST_BUBBLEWRAP").unwrap());
-    assert!(executable.is_absolute() && bubblewrap.is_absolute());
+    assert!(executable.is_absolute());
     let directory = std::env::temp_dir().join(format!(
         "sophia-native-broker-process-{}-{}",
         std::process::id(),
@@ -34,9 +33,8 @@ fn launch<A: BrokerFileEffects>(owner: A) -> (ProcessSupervisor, BrokerFileServi
     ));
     let listener =
         BrokerFileListener::bind(directory, rustix::process::geteuid().as_raw()).unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataBroker])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataBroker])
         .unwrap()
-        .bubblewrap_path(bubblewrap)
         .path(ProtectionPath::read_only(
             listener.socket_path().parent().unwrap(),
         ))
@@ -70,7 +68,7 @@ fn launch<A: BrokerFileEffects>(owner: A) -> (ProcessSupervisor, BrokerFileServi
 }
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_TEST_EXECUTABLE as an absolute path"]
 fn protected_native_broker_preserves_all_operations_and_atomic_lowering() {
     let (mut supervisor, service) = launch(BrokerFileOwner::new(1).unwrap());
     let mut driver = BrokerFileDriver::new(service);
@@ -321,7 +319,7 @@ fn idle(driver: &mut BrokerFileDriver<u32>, duration: Duration, polling: bool) {
 }
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_TEST_EXECUTABLE as an absolute path"]
 fn protected_native_broker_first_admission_after_three_second_idle() {
     let (mut supervisor, service) = launch(BrokerFileOwner::new(1).unwrap());
     let mut driver = BrokerFileDriver::new(service);
@@ -337,7 +335,7 @@ fn protected_native_broker_first_admission_after_three_second_idle() {
 }
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_TEST_EXECUTABLE as an absolute path"]
 fn protected_native_broker_refuses_after_unserviced_ack_deadline() {
     let (mut supervisor, service) = launch(BrokerFileOwner::new(1).unwrap());
     let mut driver = BrokerFileDriver::new(service);
@@ -366,7 +364,7 @@ fn protected_native_broker_refuses_after_unserviced_ack_deadline() {
 }
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_TEST_EXECUTABLE as an absolute path"]
 fn protected_native_broker_candidate_after_polled_interval() {
     let (mut supervisor, service) = launch(BrokerFileOwner::new(1).unwrap());
     let mut driver = BrokerFileDriver::new(service);
@@ -380,7 +378,7 @@ fn protected_native_broker_candidate_after_polled_interval() {
 }
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_TEST_EXECUTABLE as an absolute path"]
 fn protected_native_broker_retries_pressure_without_replacing_response() {
     struct Pressured {
         attempts: usize,

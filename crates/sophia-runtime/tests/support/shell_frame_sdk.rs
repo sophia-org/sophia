@@ -268,7 +268,7 @@ fn lifecycle(case: Case) {
         .state
         .authorize_authenticated_peer(
             &crate::ProtectionDomainEvidence {
-                backend: crate::ProtectionBackendKind::Bubblewrap,
+                backend: crate::ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: peer.pid(),
                 peer_pid: peer.pid(),
                 roles: [crate::ProtectionDomainRole::MetadataShell]

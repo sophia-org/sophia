@@ -266,7 +266,7 @@ fn private_stream_activates_a_profile_and_commits_a_layout_across_restart() {
     refused(
         f.spec
             .clone()
-            .protection_domain(ProtectionDomainSpec::bubblewrap([ROLE]).unwrap()),
+            .protection_domain(ProtectionDomainSpec::linux_namespace([ROLE]).unwrap()),
     );
     let mut missing = ProcessSupervisor::new(WM, f.spec.clone());
     assert!(

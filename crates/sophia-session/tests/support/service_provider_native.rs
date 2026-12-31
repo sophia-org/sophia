@@ -5,10 +5,7 @@ use sophia_protocol::service_files::ServiceState::{Available, Unsupported, Waiti
 use sophia_runtime::ProtectionBackendKind;
 
 fn compare(name: ServiceName, verify: fn(Fixture)) {
-    for launcher in [
-        Launcher::Native,
-        Launcher::Bubblewrap(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH.into()),
-    ] {
+    for launcher in [Launcher::Native, Launcher::Namespace] {
         eprintln!("{} {launcher:?}", name.as_str());
         verify(fixture(name, &launcher));
     }
@@ -19,7 +16,7 @@ fn fixture(name: ServiceName, launcher: &Launcher) -> Fixture {
         .join(format!("sophia-{}", name.as_str()));
     assert!(path.is_absolute() && path.is_file());
     let setup = Fixture::with_launcher(name.as_str(), path.to_str().unwrap(), name, launcher);
-    let named = matches!(launcher, Launcher::Bubblewrap(_));
+    let named = matches!(launcher, Launcher::Namespace);
     assert_eq!(setup.provider.transport.named(), named);
     assert_eq!(setup.provider.spec.environment.is_empty(), !named);
     setup
@@ -36,7 +33,7 @@ fn live(f: &Fixture) -> u64 {
     };
     let proof = child.supervisor.protection_evidence().unwrap();
     if f.provider.transport.named() {
-        assert_eq!(proof.backend, ProtectionBackendKind::Bubblewrap);
+        assert_eq!(proof.backend, ProtectionBackendKind::LinuxNamespace);
     } else {
         assert_eq!(
             proof.backend,
@@ -261,11 +258,7 @@ pub(super) fn check_packages() {
         std::env::var_os("SOPHIA_TEST_PROVIDERS").as_deref(),
         Some(bin.as_os_str())
     );
-    assert!(
-        !Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH)
-            .try_exists()
-            .unwrap()
-    );
+    assert!(!Path::new("/usr/bin/bwrap").try_exists().unwrap());
     for (service, check) in [
         (ServiceName::System, check_system as fn(Fixture)),
         (ServiceName::Battery, check_battery),

@@ -20,7 +20,7 @@ fn single_shell_files_negotiate_and_reconnect_without_retained_content() {
     .unwrap();
     for epoch in 1..=2 {
         host.authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

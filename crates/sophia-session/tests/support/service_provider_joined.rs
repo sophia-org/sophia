@@ -29,8 +29,7 @@ fn four_native_providers_share_lock_and_keep_separate_authority() {
     let mut auth = factotum::Fixture::with_namespaces(registry.clone());
     let wake = sophia_wake::Wake::new().unwrap();
     let missing = sandbox.join("absent");
-    let launcher =
-        Launcher::parse(&["--service-launch=native".into()], &missing.join("bwrap")).unwrap();
+    let launcher = Launcher::parse(&["--service-launch=native".into()]).unwrap();
     let mut providers = ServiceProviders::prepare(
         &selections,
         &missing.join("endpoint"),

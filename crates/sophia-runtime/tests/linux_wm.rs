@@ -49,7 +49,6 @@ fn incomplete_streams_or_wider_grants_never_fall_back() {
         spec(&path).env("PROBE_ROLE_FD", "1"),
         spec(&path).env("SOPHIA_WM_9P_SOCKET", "named"),
         spec(&path).current_dir("/"),
-        spec(&path).protection_domain(domain.clone().bubblewrap_path("/missing")),
         spec(&path).protection_domain(domain.clone().inherited_fds([0]).unwrap()),
         spec(&path).protection_domain(
             domain

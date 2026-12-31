@@ -19,7 +19,6 @@ fn shell(launches: &LaunchCoordinator) -> LiveMetadataShell {
         sophia_config::ShellGpuMode::Denied,
         None,
         None,
-        std::path::Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
     )
     .unwrap();
     shell.base_launch_spec.args = vec!["20".into()];

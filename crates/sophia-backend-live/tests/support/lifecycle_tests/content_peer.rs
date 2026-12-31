@@ -128,7 +128,7 @@ fn run(client: &Path, wrong_action_epoch: bool) -> Result<(), Box<dyn std::error
         ContentEpochRegistry::new(64 * 1024 * 1024).map_err(ShellTransportError::from)?,
     );
     let socket = owner.0.socket_path().to_path_buf();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])?
         .path(ProtectionPath::read_only(&directory))?;
     let spec = ProcessLaunchSpec::new(client.to_path_buf())
         .arg("content-lifecycle")

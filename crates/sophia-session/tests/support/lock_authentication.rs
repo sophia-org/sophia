@@ -154,7 +154,8 @@ impl Joined {
             ProcessLaunchSpec::new(&self.probe.0)
                 .arg(hex)
                 .protection_domain(
-                    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider]).unwrap(),
+                    ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
+                        .unwrap(),
                 ),
         );
         let channel = self.f.book.take_channel(self.id, Instant::now()).unwrap();

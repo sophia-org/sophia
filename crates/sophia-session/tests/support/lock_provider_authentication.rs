@@ -1,9 +1,6 @@
 //! Normal provider owner, real Factotum, protected SDK peer and actual service.
 use super::*;
-use std::{
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
-    path::PathBuf,
-};
+use std::{os::unix::fs::DirBuilderExt, path::PathBuf};
 
 struct Directory(PathBuf);
 impl Directory {
@@ -128,7 +125,7 @@ fn normal_provider_owner_authenticates_and_recovers_after_factotum_loss() {
         .arg(&report)
         .process_group()
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
                 .unwrap()
                 .path(ProtectionPath::read_only(socket.parent().unwrap()))
                 .unwrap()
@@ -303,9 +300,6 @@ fn exhausted_launch_capacity_keeps_the_locked_provider_unavailable_and_backs_off
 #[test]
 fn slow_protected_spawn_does_not_block_and_cancelled_completion_cannot_authorize() {
     let directory = Directory::new("slow");
-    let bubblewrap = directory.0.join("bwrap");
-    std::fs::write(&bubblewrap, "#!/bin/sh\nif [ \"$1\" = --version ]; then /usr/bin/sleep 2; fi\nexec /usr/bin/bwrap \"$@\"\n").unwrap();
-    std::fs::set_permissions(&bubblewrap, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut auth = factotum::Fixture::new();
     let transport = LockFileTransport::bind_for_supervised_uid(
         directory.0.join("endpoint"),
@@ -317,9 +311,7 @@ fn slow_protected_spawn_does_not_block_and_cancelled_completion_cannot_authorize
     let base = ProcessLaunchSpec::new("/usr/bin/sleep")
         .arg("30")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])
-                .unwrap()
-                .bubblewrap_path(&bubblewrap),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider]).unwrap(),
         );
     let wake = sophia_wake::Wake::new().unwrap();
     let mut provider = LockProvider::with_service(
@@ -340,6 +332,9 @@ fn slow_protected_spawn_does_not_block_and_cancelled_completion_cannot_authorize
         auth.tick();
         provider.poll(Instant::now(), &mut auth.coordinator);
     }
+    // Withhold the real worker result until cancellation. A slow machine
+    // cannot accidentally turn this into a post-authorization test.
+    let release = provider.spawning.as_mut().unwrap().delay_completion();
     let start = Instant::now();
     provider.poll(start, &mut auth.coordinator);
     assert!(
@@ -349,6 +344,7 @@ fn slow_protected_spawn_does_not_block_and_cancelled_completion_cannot_authorize
     let old = provider.registration.unwrap();
     provider.replace_process(Instant::now(), &mut auth.coordinator);
     assert_eq!(auth.coordinator.phase(old), Some(Phase::Retiring));
+    release();
     // Suppress this test's next launch, but continue the real cancellation/reap.
     provider.restart_at = Some(deadline + Duration::from_secs(10));
     while provider.spawning.is_some()
@@ -407,7 +403,7 @@ fn isb_image_offer_crosses_through_the_normal_provider_owner() {
         .arg("image")
         .process_group()
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
                 .unwrap()
                 .path(ProtectionPath::read_only(socket.parent().unwrap()))
                 .unwrap()

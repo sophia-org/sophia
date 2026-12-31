@@ -13,7 +13,7 @@ use std::time::Duration;
 const PROGRAM: &str = include_str!("support/window_without_manager.py");
 
 #[test]
-#[ignore = "runs a supervised window manager in bubblewrap; tools/check_control_protocol.sh --live-owner"]
+#[ignore = "runs a supervised window manager in a Linux namespace; tools/check_control_protocol.sh --live-owner"]
 fn a_window_manager_that_keeps_crashing_is_stopped_and_comes_back_when_asked() {
     let scratch = process::Scratch::new();
     let root = scratch.0.as_path();

@@ -31,9 +31,8 @@ impl Supplies {
 
     /// What a shell script prints inside a provider's sandbox.
     fn inside(&self, script: &str) -> String {
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ServiceProvider])
-            .unwrap()
-            .bubblewrap_path(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH);
+        let domain =
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::ServiceProvider]).unwrap();
         let output = self.0.with_extension("output");
         std::fs::write(&output, "").unwrap();
         let domain = grant(domain, &self.0)

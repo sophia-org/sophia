@@ -12,7 +12,8 @@ fn startup(launches: &LaunchCoordinator, delay: Duration, now: Instant) -> Start
         ProcessLaunchSpec::new("/usr/bin/sleep")
             .arg("20")
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::SpatialPolicy])
+                    .unwrap(),
             ),
     );
     Startup::new(

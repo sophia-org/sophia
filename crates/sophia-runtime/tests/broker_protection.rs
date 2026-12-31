@@ -27,11 +27,8 @@ impl Drop for Marker {
 }
 
 #[test]
-#[ignore = "requires SOPHIA_TEST_BUBBLEWRAP naming a qualified absolute executable"]
+#[ignore = "requires Linux user namespaces"]
 fn protected_broker_is_admitted_from_real_supervisor_evidence() {
-    let bubblewrap =
-        PathBuf::from(std::env::var_os("SOPHIA_TEST_BUBBLEWRAP").expect("bubblewrap path"));
-    assert!(bubblewrap.is_absolute());
     let unique = format!(
         "sophia-native-broker-protected-{}-{}",
         std::process::id(),
@@ -47,9 +44,8 @@ fn protected_broker_is_admitted_from_real_supervisor_evidence() {
         rustix::process::geteuid().as_raw(),
     )
     .unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataBroker])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataBroker])
         .unwrap()
-        .bubblewrap_path(bubblewrap)
         .path(ProtectionPath::read_only(
             listener.socket_path().parent().unwrap(),
         ))

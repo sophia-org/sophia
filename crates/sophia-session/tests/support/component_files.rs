@@ -21,7 +21,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub fn evidence() -> ProtectionDomainEvidence {
     ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid: std::process::id(),
         roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

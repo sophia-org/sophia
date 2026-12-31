@@ -39,7 +39,7 @@ fn protected_identity_must_still_belong_to_the_wrapper() {
     // of the retained wrapper. Model discovery of a subsequently reused PID.
     child.peer_pid = std::process::id();
     child.protection = Some(ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: child.child.id(),
         peer_pid: child.peer_pid,
         roles: [ProtectionDomainRole::OutputAuthority]
@@ -62,7 +62,7 @@ fn rejected_live_pid_stays_dead_through_output_worker_reassignment() {
     let child = supervisor.child.as_mut().unwrap();
     child.peer_pid = std::process::id();
     child.protection = Some(ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: child.child.id(),
         peer_pid: child.peer_pid,
         roles: [ProtectionDomainRole::OutputAuthority]

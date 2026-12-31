@@ -66,8 +66,10 @@ fn start(owner: &mut ShellComponentProcesses) -> ComponentConnectionKey {
                 Ok(ProcessLaunchSpec::new("/usr/bin/sleep")
                     .arg("20")
                     .protection_domain(
-                        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
-                            .unwrap(),
+                        ProtectionDomainSpec::linux_namespace([
+                            ProtectionDomainRole::MetadataShell,
+                        ])
+                        .unwrap(),
                     ))
             },
             ShellContentAdmissionPolicy::Granted {

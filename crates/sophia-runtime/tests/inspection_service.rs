@@ -466,42 +466,40 @@ fn four_peer_sixteen_fid_and_eight_pending_limits_are_real_socket_bounds() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[path = "support/foreign_namespace.rs"]
+mod foreign_namespace;
+
+#[cfg(target_os = "linux")]
 #[test]
 fn same_uid_in_another_namespace_cannot_use_discovered_observer_socket() {
     let fixture = Fixture::new();
     fixture.publish(snapshot(), None);
-    let status = std::process::Command::new("/usr/bin/bwrap")
-        .args([
-            "--unshare-user",
-            "--unshare-pid",
-            "--unshare-net",
-            "--ro-bind",
-            "/",
-            "/",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-        ])
-        .arg(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "namespace_denied_child",
-            "--ignored",
-            "--test-threads=1",
-        ])
-        .env(
-            "SOPHIA_INSPECTION_TEST_SOCKET",
-            fixture
-                .service
-                .socket_path()
-                .expect("host inspection endpoint"),
-        )
-        .status()
-        .unwrap();
+    let status = foreign_namespace::client(
+        &std::env::current_exe().unwrap(),
+        fixture
+            .service
+            .socket_path()
+            .expect("host inspection endpoint"),
+    )
+    .args([
+        "--exact",
+        "namespace_denied_child",
+        "--ignored",
+        "--test-threads=1",
+    ])
+    .env(
+        "SOPHIA_INSPECTION_TEST_SOCKET",
+        fixture
+            .service
+            .socket_path()
+            .expect("host inspection endpoint"),
+    )
+    .status()
+    .unwrap();
     assert!(
         status.success(),
-        "namespace proof requires working bubblewrap; it cannot silently skip"
+        "namespace proof requires working Linux namespaces; it cannot silently skip"
     );
 }
 

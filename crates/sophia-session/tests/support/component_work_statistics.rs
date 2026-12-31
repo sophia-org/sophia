@@ -7,7 +7,7 @@ fn shell_work_statistics_forward_only_the_exact_opt_in() {
         .arg("--serve")
         .env("SOPHIA_SHELL_9P_SOCKET", "/private/shell.sock")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap(),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell]).unwrap(),
         );
     for value in [
         None,
@@ -52,7 +52,6 @@ fn only_sheet_selection_omits_serve() {
         },
         Some(24),
         None,
-        Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
     )
     .unwrap();
     let key = ComponentConnectionKey {

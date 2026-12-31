@@ -1,4 +1,4 @@
-//! Fresh per-spawn fd custody through the production supervisor and Bubblewrap.
+//! Fresh per-spawn fd custody through the production supervisor and Linux namespaces.
 //! This does not yet join the child relay, Factotum or role authentication.
 
 use sophia_runtime::{
@@ -21,7 +21,7 @@ mod launch_custody_timing;
 
 fn launch(program: &std::path::Path) -> ProcessLaunchSpec {
     ProcessLaunchSpec::new(program).protection_domain(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap(),
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell]).unwrap(),
     )
 }
 fn eof(mut stream: UnixStream) {
@@ -86,7 +86,7 @@ fn protected_issuer_hands_off_only_auth_and_the_send_only_packet_endpoint() {
     let spec = ProcessLaunchSpec::new(&probe.0)
         .arg("--issuer")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
         );
     let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
     let (mut auth, packets, handoff) = LaunchChannel::reserve_for_issuer(1).unwrap();
@@ -123,7 +123,7 @@ fn protected_issuer_hands_off_only_auth_and_the_send_only_packet_endpoint() {
 fn ordinary_protected_application_gets_only_the_auth_channel() {
     let probe = Probe::build();
     let spec = ProcessLaunchSpec::new(&probe.0).protection_domain(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
     );
     let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
     let (mut auth, handoff) = LaunchChannel::reserve(1).unwrap();

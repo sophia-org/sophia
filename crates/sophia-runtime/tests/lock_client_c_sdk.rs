@@ -162,7 +162,7 @@ fn exchange(scratch: &Scratch, client: &Path, language: &str) {
         .authorize_assignee(
             // Declared, not real: this child is launched with no protection domain.
             LockFileAssignee::from_evidence(ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: child.peer_id().unwrap(),
                 roles: [ProtectionDomainRole::LockProvider].into(),

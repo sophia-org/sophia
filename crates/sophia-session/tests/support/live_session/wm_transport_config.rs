@@ -167,18 +167,18 @@ fn selected_wm_socket_does_not_change_profile_output_or_checkpoint_grants() {
 #[test]
 fn wm_launch_selection_never_falls_back() {
     use crate::live_session::WmLaunch;
-    assert_eq!(WmLaunch::parse(&[], false).unwrap(), WmLaunch::Bubblewrap);
+    assert_eq!(WmLaunch::parse(&[], false).unwrap(), WmLaunch::Namespace);
     assert_eq!(
-        WmLaunch::parse(&["--wm-launch=bubblewrap".into()], true).unwrap(),
-        WmLaunch::Bubblewrap
+        WmLaunch::parse(&["--wm-launch=namespace".into()], true).unwrap(),
+        WmLaunch::Namespace
     );
     for arg in ["--wm-launch", "--wm-launch=", "--wm-launch=auto"] {
         assert!(WmLaunch::parse(&[arg.into()], true).is_err());
     }
-    for name in ["native", "private-bubblewrap"] {
+    for name in ["native", "private-namespace"] {
         let arg = format!("--wm-launch={name}");
         assert!(WmLaunch::parse(std::slice::from_ref(&arg), false).is_err());
-        assert!(WmLaunch::parse(&[arg.clone(), "--wm-launch=bubblewrap".into()], true).is_err());
+        assert!(WmLaunch::parse(&[arg.clone(), "--wm-launch=namespace".into()], true).is_err());
         #[cfg(not(all(target_os = "linux", feature = "experimental-linux-wm")))]
         assert!(WmLaunch::parse(&[arg], true).is_err());
     }
@@ -191,23 +191,17 @@ fn private_wm_launch_has_no_named_endpoint_or_profile_grants() {
     for (name, backend) in [
         ("native", ProtectionDomainSpec::linux_wm_probe()),
         (
-            "private-bubblewrap",
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap(),
+            "private-namespace",
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::SpatialPolicy]).unwrap(),
         ),
     ] {
         let mut args = vec![
             "--wm-process=/usr/bin/true".into(),
             format!("--wm-launch={name}"),
-            "--bubblewrap=/usr/bin/false".into(),
             "--session-mode=normal".into(),
             "--factotum-agent=/usr/bin/false".into(),
             "--factotum-pam-helper=/usr/bin/false".into(),
         ];
-        let backend = if name == "private-bubblewrap" {
-            backend.bubblewrap_path("/usr/bin/false")
-        } else {
-            backend
-        };
         let config = isolated_session_config(&args).unwrap();
         let launch = PreparedPublicPolicyLaunch::new(&config).unwrap();
         let key = sophia_config::DesktopProfileActivationKey::from(&config.desktop_profile);

@@ -1,8 +1,4 @@
-//! The extracted Bubblewrap command and the exclusive application role. The
-//! argument builder is private, so these sit beside it: an existing role's
-//! command must be exactly the argument list it always was, with nothing
-//! added to the host environment Bubblewrap itself inherits, and no
-//! supervised process may be launched into an application domain.
+//! The role command, grant boundaries and exclusive application role.
 #![cfg(test)]
 use super::*;
 
@@ -38,7 +34,7 @@ fn peer_readiness_retains_an_already_exited_process_status() {
     let pid = child.id();
     let status = child.wait().unwrap();
     assert_eq!(
-        wait_for_bubblewrap_peer(&mut child, pid),
+        wait_for_namespace_peer(&mut child, pid),
         Err(ProtectionDomainLaunchError::ExitedBeforeReady {
             process: pid,
             status
@@ -47,58 +43,65 @@ fn peer_readiness_retains_an_already_exited_process_status() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn working_directory_never_adds_a_host_binding() {
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
+    let domain =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap();
     let program = Path::new("/usr/bin/true");
     let base = ProcessLaunchSpec::new(program);
-    let original = bubblewrap_arguments(&base, &domain, program, None).unwrap();
-    let mut expected = original.clone();
-    let position = expected.iter().position(|arg| arg == "--chdir").unwrap() + 1;
-    expected[position] = "/not-visible-on-purpose".into();
     let selected = base.clone().current_dir("/not-visible-on-purpose");
-    assert_eq!(
-        bubblewrap_arguments(&selected, &domain, program, None).unwrap(),
-        expected,
-        "selecting a working directory must not grant visibility"
+    let args = namespace::bindings(&domain, program, false).unwrap();
+    assert!(
+        !args
+            .iter()
+            .any(|grant| selected.working_directory.as_ref() == Some(&grant.destination))
+    );
+    assert!(
+        namespace_command(&selected, &domain, |_| {})
+            .unwrap()
+            .status()
+            .is_err()
     );
     for path in ["relative", "/tmp/../host"] {
         let selected = base.clone().current_dir(path);
         assert!(matches!(
-            bubblewrap_arguments(&selected, &domain, program, None),
+            namespace_command(&selected, &domain, |_| {}),
             Err(ProtectionDomainLaunchError::InvalidWorkingDirectory(_))
         ));
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn every_existing_role_builds_exactly_its_argument_list() {
-    assert!(
-        Path::new(DEFAULT_BUBBLEWRAP_PATH).is_file(),
-        "command compatibility proof requires Bubblewrap"
-    );
     let program = Path::new("/usr/bin/true");
     let grant = std::env::current_exe().unwrap();
     let grant = grant.parent().unwrap();
     for role in EXISTING_ROLES {
-        let domain = ProtectionDomainSpec::bubblewrap([role])
+        let domain = ProtectionDomainSpec::linux_namespace([role])
             .unwrap()
             .path(ProtectionPath::read_only(grant))
             .unwrap();
         let launch = ProcessLaunchSpec::new(program)
             .arg("--fixture")
             .env("SOPHIA_FIXTURE", "1");
-        let command = bubblewrap_command(&launch, &domain, |_| {}).unwrap();
-        let expected = bubblewrap_arguments(&launch, &domain, program, visible_store()).unwrap();
-        assert_eq!(command.get_program(), Path::new(DEFAULT_BUBBLEWRAP_PATH));
+        let command = namespace_command(&launch, &domain, |_| {}).unwrap();
+        assert_eq!(command.get_program(), program);
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
-            expected.iter().map(OsString::as_os_str).collect::<Vec<_>>(),
+            ["--fixture"],
             "{role:?}"
         );
-        // The launch environment reaches the domain only through --setenv;
-        // Bubblewrap's own environment is the host's, untouched.
-        assert_eq!(command.get_envs().count(), 0, "{role:?}");
+        let env: Vec<_> = command
+            .get_envs()
+            .map(|(name, value)| (name.to_str().unwrap(), value.unwrap().to_str().unwrap()))
+            .collect();
+        assert_eq!(
+            env,
+            [("PATH", "/usr/bin"), ("PWD", "/"), ("SOPHIA_FIXTURE", "1")],
+            "{role:?}"
+        );
         assert_eq!(command.get_current_dir(), None, "{role:?}");
     }
 }
@@ -106,7 +109,8 @@ fn every_existing_role_builds_exactly_its_argument_list() {
 #[test]
 fn no_supervised_process_launches_into_an_application_domain() {
     let domain =
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ConfinedXApplication]).unwrap();
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::ConfinedXApplication])
+            .unwrap();
     // A program that does not exist: the role is refused before the program
     // is even looked at, as it was before the command was extracted.
     let launch = ProcessLaunchSpec::new("/nonexistent-sophia-application");
@@ -130,31 +134,36 @@ fn the_application_role_composes_with_nothing() {
         .chain([ProtectionDomainRole::NamespaceClient])
     {
         assert_eq!(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ConfinedXApplication, other]),
+            ProtectionDomainSpec::linux_namespace([
+                ProtectionDomainRole::ConfinedXApplication,
+                other
+            ]),
             Err(ProtectionDomainSpecError::ExclusiveRole {
                 exclusive: ProtectionDomainRole::ConfinedXApplication,
                 conflicting: other,
             })
         );
     }
-    assert!(ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ConfinedXApplication]).is_ok());
+    assert!(
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::ConfinedXApplication]).is_ok()
+    );
 }
 
 #[test]
 fn namespace_clients_cannot_borrow_desktop_role_custody() {
     let role = ProtectionDomainRole::NamespaceClient;
     let client = SupervisedProcessKind::NamespaceClient;
-    let domain = ProtectionDomainSpec::bubblewrap([role]).unwrap();
+    let domain = ProtectionDomainSpec::linux_namespace([role]).unwrap();
     let launch = ProcessLaunchSpec::new("/nonexistent-sophia-namespace-client");
     for other in EXISTING_ROLES {
         assert!(
             matches!(
-                ProtectionDomainSpec::bubblewrap([role, other]),
+                ProtectionDomainSpec::linux_namespace([role, other]),
                 Err(ProtectionDomainSpecError::ExclusiveRole { .. })
             ),
             "namespace-client custody must not compose with desktop roles"
         );
-        let foreign = ProtectionDomainSpec::bubblewrap([other]).unwrap();
+        let foreign = ProtectionDomainSpec::linux_namespace([other]).unwrap();
         assert!(
             matches!(
                 spawn_protected_with_io(client, &launch, &foreign, None, None, None, None),
@@ -178,17 +187,6 @@ fn namespace_clients_cannot_borrow_desktop_role_custody() {
     ));
 }
 
-#[test]
-fn lib64_uses_only_the_two_supported_usr_targets() {
-    for link in ["usr/lib64", "/usr/lib64"] {
-        assert_eq!(lib64_target(Some(Path::new(link))), "usr/lib64");
-    }
-    for link in ["usr/lib", "/usr/lib", "/private", "usr/../etc"] {
-        assert_eq!(lib64_target(Some(Path::new(link))), "usr/lib");
-    }
-    assert_eq!(lib64_target(None), "usr/lib");
-}
-
 #[cfg(all(
     target_os = "linux",
     target_arch = "x86_64",
@@ -201,7 +199,7 @@ fn a_wm_and_a_pixel_source_cannot_share_a_launch() {
     let process = SupervisedProcessKind::WindowManager;
     for domain in [
         ProtectionDomainSpec::linux_wm_probe(),
-        ProtectionDomainSpec::bubblewrap([role]).unwrap(),
+        ProtectionDomainSpec::linux_namespace([role]).unwrap(),
     ] {
         let program = std::env::current_exe().unwrap();
         let domain = domain.path(ProtectionPath::read_only(&program)).unwrap();
@@ -244,7 +242,7 @@ fn a_wm_and_a_pixel_source_cannot_share_a_launch() {
 fn only_a_provider_gets_the_host_network_and_nothing_beside_it() {
     let program = std::env::current_exe().unwrap();
     let launch = |role, process, name: Option<&str>, second: bool| {
-        let domain = ProtectionDomainSpec::bubblewrap([role])
+        let domain = ProtectionDomainSpec::linux_namespace([role])
             .unwrap()
             .path(ProtectionPath::read_only(&program))
             .unwrap();
@@ -323,7 +321,7 @@ fn the_host_network_shares_a_launch_with_neither_a_panel_nor_a_wm() {
             SupervisedProcessKind::WindowManager,
         ),
     ] {
-        let domain = ProtectionDomainSpec::bubblewrap([role])
+        let domain = ProtectionDomainSpec::linux_namespace([role])
             .unwrap()
             .path(ProtectionPath::read_only(&program))
             .unwrap();

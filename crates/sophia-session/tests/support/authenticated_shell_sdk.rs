@@ -72,7 +72,7 @@ fn exercise(rust: bool) {
                             .arg(name)
                             .arg(&report)
                             .protection_domain(
-                                ProtectionDomainSpec::bubblewrap([
+                                ProtectionDomainSpec::linux_namespace([
                                     ProtectionDomainRole::MetadataShell,
                                 ])
                                 .unwrap()

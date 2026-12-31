@@ -26,11 +26,11 @@ mod interactive;
 mod launch;
 
 fn spec(program: &Path) -> ProcessLaunchSpec {
-    wm_launch(program, bubblewrap_domain())
+    wm_launch(program, namespace_domain())
 }
 
-fn bubblewrap_domain() -> ProtectionDomainSpec {
-    ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy]).unwrap()
+fn namespace_domain() -> ProtectionDomainSpec {
+    ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::SpatialPolicy]).unwrap()
 }
 
 fn wm_launch(program: &Path, domain: ProtectionDomainSpec) -> ProcessLaunchSpec {
@@ -68,19 +68,19 @@ fn a_private_wm_stream_cannot_gain_a_second_resource_or_an_issuer() {
 
 #[test]
 #[ignore = "requires a paired private WM, profile and action on Linux"]
-fn a_private_wm_recovers_over_bubblewrap() {
-    recover(bubblewrap_domain(), ProtectionBackendKind::Bubblewrap);
+fn a_private_wm_recovers_in_a_namespace() {
+    recover(namespace_domain(), ProtectionBackendKind::LinuxNamespace);
 }
 
 #[cfg(feature = "experimental-linux-wm")]
 #[test]
 #[ignore = "requires a private WM, profile, action and the Linux comparison host"]
-fn native_linux_matches_bubblewrap() {
+fn direct_linux_matches_namespace() {
     let native = recover(
         ProtectionDomainSpec::linux_wm_probe(),
         ProtectionBackendKind::LinuxWmProbe,
     );
-    let control = recover(bubblewrap_domain(), ProtectionBackendKind::Bubblewrap);
+    let control = recover(namespace_domain(), ProtectionBackendKind::LinuxNamespace);
     assert!(native == control, "different frames across launchers");
 }
 
@@ -135,7 +135,7 @@ pub(super) fn recover(
         assert_eq!(evidence.backend, backend);
         assert_eq!(
             evidence.supervisor_pid != evidence.peer_pid,
-            backend == ProtectionBackendKind::Bubblewrap
+            backend == ProtectionBackendKind::LinuxNamespace
         );
         assert_eq!(supervisor.child_id(), Some(evidence.supervisor_pid));
         assert_eq!(supervisor.peer_id(), Some(evidence.peer_pid));

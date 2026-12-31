@@ -27,7 +27,7 @@ fn installed_kleis_survives_idle_and_submits_a_lock_image() {
         .arg("--no-gpu")
         .process_group()
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider])
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider])
                 .unwrap()
                 .path(ProtectionPath::read_only(&directory))
                 .unwrap(),

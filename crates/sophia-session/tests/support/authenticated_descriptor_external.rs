@@ -17,7 +17,6 @@ fn supplied_descriptor_client_authenticates_and_recovers() {
         sophia_config::ShellGpuMode::Denied,
         None,
         None,
-        std::path::Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
     )
     .unwrap();
     shell

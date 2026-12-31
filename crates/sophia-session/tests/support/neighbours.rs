@@ -309,7 +309,7 @@ impl Session {
         self.begin_assigned(
             key,
             &ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid,
                 roles: [ProtectionDomainRole::MetadataShell].into(),

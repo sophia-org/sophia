@@ -279,7 +279,7 @@ fn evidence(
     roles: impl IntoIterator<Item = ProtectionDomainRole>,
 ) -> ProtectionDomainEvidence {
     ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid,
         roles: roles.into_iter().collect(),

@@ -106,7 +106,7 @@ impl Fixture {
         if self.bar {
             self.transport
                 .authorize_protected_peer(&ProtectionDomainEvidence {
-                    backend: ProtectionBackendKind::Bubblewrap,
+                    backend: ProtectionBackendKind::LinuxNamespace,
                     supervisor_pid: std::process::id(),
                     peer_pid: pid,
                     roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

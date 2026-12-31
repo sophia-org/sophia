@@ -173,7 +173,7 @@ fn an_independent_c_provider_refuses_byte_uploads_without_custody() {
 /// domain. A test that launches a real domain uses `from_supervisor`.
 fn unprotected_fixture(peer_pid: u32) -> sophia_runtime::ProtectionDomainEvidence {
     sophia_runtime::ProtectionDomainEvidence {
-        backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+        backend: sophia_runtime::ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid,
         roles: [sophia_runtime::ProtectionDomainRole::LockProvider].into(),

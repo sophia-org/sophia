@@ -103,7 +103,7 @@ impl Fixture {
         .unwrap();
         transport
             .authorize_protected_peer(&ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: pid,
                 peer_pid: pid,
                 roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

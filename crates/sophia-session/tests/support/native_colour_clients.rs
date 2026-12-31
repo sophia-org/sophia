@@ -41,7 +41,7 @@ fn exercise_colour(client: &str, group: &str, parent: &super::image_budget::Imag
     let launch = ProcessLaunchSpec::new(&exe)
         .arg("--native")
         .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
         );
     let (mut running, reference) = start(&mut f, launch, deadline);
     let pid = running.peer_id().unwrap();

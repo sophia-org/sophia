@@ -5,13 +5,13 @@ use sophia_runtime::AdminClient;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
-#[ignore = "runs a supervised policy process in bubblewrap; tools/check_control_protocol.sh --live-owner"]
+#[ignore = "runs a supervised policy process in a Linux namespace; tools/check_control_protocol.sh --live-owner"]
 fn real_owner_commits_actions_and_confirms_replacement_commit() {
     owner_run(false);
 }
 
 #[test]
-#[ignore = "runs a supervised policy process in bubblewrap; tools/check_control_protocol.sh --live-owner"]
+#[ignore = "runs a supervised policy process in a Linux namespace; tools/check_control_protocol.sh --live-owner"]
 fn real_owner_commits_delegated_focus_and_fences_takeover() {
     owner_run(true);
 }

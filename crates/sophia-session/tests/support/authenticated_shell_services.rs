@@ -49,14 +49,16 @@ fn one_launch_signs_in_twice_and_losing_the_reader_leaves_the_bar() {
                     .env(SOPHIA_SERVICE_9P_SOCKET_ENV, "/supplied/by/the/profile")
                     .env(READER_PROGRESS, &progress)
                     .protection_domain(
-                        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
-                            .unwrap()
-                            .path(ProtectionPath::read_only(socket.parent().unwrap()))
-                            .unwrap()
-                            .path(ProtectionPath::read_only(&program))
-                            .unwrap()
-                            .path(ProtectionPath::read_write(&progress))
-                            .unwrap(),
+                        ProtectionDomainSpec::linux_namespace([
+                            ProtectionDomainRole::MetadataShell,
+                        ])
+                        .unwrap()
+                        .path(ProtectionPath::read_only(socket.parent().unwrap()))
+                        .unwrap()
+                        .path(ProtectionPath::read_only(&program))
+                        .unwrap()
+                        .path(ProtectionPath::read_write(&progress))
+                        .unwrap(),
                     ))
             },
             ShellContentAdmissionPolicy::Denied,

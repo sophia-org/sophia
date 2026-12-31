@@ -19,7 +19,7 @@ fn identity(path: &Path) -> LiveRenderDeviceIdentitySnapshot {
 
 fn base() -> ProcessLaunchSpec {
     ProcessLaunchSpec::new("/bin/true").protection_domain(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell]).unwrap(),
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell]).unwrap(),
     )
 }
 
@@ -207,7 +207,7 @@ fn granted_gpu_client_runs_inside_the_lock_provider_domain() {
         .unwrap(),
     };
     let launch = ProcessLaunchSpec::new(client).protection_domain(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::LockProvider]).unwrap(),
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::LockProvider]).unwrap(),
     );
     for direct in [false, true] {
         let mode = if direct {

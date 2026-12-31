@@ -21,7 +21,10 @@ mod darwin_fifo;
 #[cfg(target_os = "macos")]
 mod darwin_launch;
 mod exec_gate;
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub mod namespace;
 #[cfg(all(target_os = "linux", feature = "experimental-linux-direct"))]
 mod single_process;

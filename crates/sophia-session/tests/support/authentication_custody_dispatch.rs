@@ -49,7 +49,7 @@ impl Joined {
         let nonce_path = directory.0.join("nonce");
         let mut fixture = Fixture::new();
         let id = fixture.reserve();
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .unwrap()
             .path(ProtectionPath::read_only(&directory.0))
             .unwrap();

@@ -62,13 +62,7 @@ impl Desktop {
                 endpoint(),
             )
             .unwrap();
-        let plan = component_launch::ShellComponentLaunch::new(
-            config,
-            Some(24),
-            None,
-            Path::new("/unused/bwrap"),
-        )
-        .unwrap();
+        let plan = component_launch::ShellComponentLaunch::new(config, Some(24), None).unwrap();
         (slot, plan)
     }
 

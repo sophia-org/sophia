@@ -154,7 +154,7 @@ fn menu() -> ShellComponentConfig {
 }
 
 fn plan(selection: ShellComponentConfig) -> ShellComponentLaunch {
-    ShellComponentLaunch::new(selection, Some(40), None, Path::new("/unused/bwrap")).unwrap()
+    ShellComponentLaunch::new(selection, Some(40), None).unwrap()
 }
 
 #[test]
@@ -339,9 +339,7 @@ fn no_role_downgrade_or_unrequested_authority() {
         device_number: 3,
         physical_device: "/absent/device".into(),
     };
-    let direct =
-        ShellComponentLaunch::new(direct, Some(24), Some(device), Path::new("/unused/bwrap"))
-            .unwrap();
+    let direct = ShellComponentLaunch::new(direct, Some(24), Some(device)).unwrap();
     assert!(direct.linux_request(&pair.owner, bar, GRANTED).is_err());
     for policy in [
         ShellContentAdmissionPolicy::Unavailable,
@@ -404,7 +402,7 @@ fn panel_selection_refuses_a_directory_and_preserves_a_missing_file_error() {
     let prepare = |path| {
         let mut config = pair.panel();
         config.config = Some(path);
-        ShellComponentLaunch::new(config, Some(40), None, Path::new("/unused/bwrap"))
+        ShellComponentLaunch::new(config, Some(40), None)
             .err()
             .expect("invalid configuration must fail before reservation")
     };

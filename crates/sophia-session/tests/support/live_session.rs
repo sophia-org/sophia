@@ -193,10 +193,10 @@ mod process_end_tests;
 #[path = "live_session/route_lease_capacity_tests.rs"]
 mod route_lease_capacity_tests;
 
-#[path = "live_session/bubblewrap_config_tests.rs"]
-mod bubblewrap_config_tests;
 #[path = "live_session/lock_publication_tests.rs"]
 mod lock_publication_tests;
+#[path = "live_session/namespace_config_tests.rs"]
+mod namespace_config_tests;
 #[path = "live_session/output_fallback_tests.rs"]
 mod output_fallback_tests;
 #[path = "live_session/output_readback_tests.rs"]

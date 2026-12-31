@@ -14,7 +14,10 @@ fn wm_cannot_share_a_domain_with_metadata_roles() {
         ProtectionDomainRole::ApplicationFrontend,
     ] {
         assert_eq!(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::SpatialPolicy, conflicting,]),
+            ProtectionDomainSpec::linux_namespace([
+                ProtectionDomainRole::SpatialPolicy,
+                conflicting,
+            ]),
             Err(ProtectionDomainSpecError::ForbiddenRoleComposition {
                 spatial_policy: ProtectionDomainRole::SpatialPolicy,
                 conflicting,
@@ -25,7 +28,7 @@ fn wm_cannot_share_a_domain_with_metadata_roles() {
 
 #[test]
 fn device_grants_are_character_devices_beneath_private_dev() {
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
         .unwrap()
         .device(ProtectionDevice::required_at(
             "/dev/null",
@@ -39,7 +42,7 @@ fn device_grants_are_character_devices_beneath_private_dev() {
     );
 
     assert_eq!(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .unwrap()
             .device(ProtectionDevice::required_at("/dev/null", "/run/device")),
         Err(ProtectionDomainSpecError::InvalidDeviceDestination(
@@ -47,7 +50,7 @@ fn device_grants_are_character_devices_beneath_private_dev() {
         ))
     );
     assert!(matches!(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .unwrap()
             .device(ProtectionDevice::required_at(
                 "/etc/ld.so.cache",
@@ -66,7 +69,7 @@ fn device_grants_refuse_a_source_that_changed_after_policy_validation() {
         previously_validated.rdev(),
     );
     assert!(matches!(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .unwrap()
             .device(ProtectionDevice::required_at_exact(
                 "/dev/null",
@@ -79,10 +82,11 @@ fn device_grants_refuse_a_source_that_changed_after_policy_validation() {
 }
 
 #[test]
-fn bubblewrap_uses_device_bind_for_protection_devices() {
-    const BACKEND: &str = include_str!("../src/supervisor/protection.rs");
-    assert!(BACKEND.contains("for device in &domain.devices"));
-    assert!(BACKEND.contains("\"--dev-bind\".into()"));
+fn device_grants_require_the_admitted_identity_at_launch() {
+    let source = include_str!("../src/supervisor/protection/namespace.rs");
+    assert!(source.contains("for device in &domain.devices"));
+    assert!(source.contains("device.identity.as_ref().ok_or_else(invalid)?"));
+    assert!(source.contains("(id.filesystem_device, id.inode, id.device_number)"));
 }
 
 #[test]
@@ -94,7 +98,7 @@ fn owned_filesystem_is_bounded_frozen_and_retained_by_clones() {
         .file("devices/gpu/vendor", b"0x1002\n".to_vec())
         .unwrap();
     manifest.symlink("selected", "devices/gpu").unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
         .unwrap()
         .read_only_filesystem("/sys", manifest)
         .unwrap();
@@ -136,7 +140,7 @@ fn owned_filesystem_refuses_duplicate_escape_and_oversized_content() {
     let mut dangling = ProtectionFilesystemManifest::new();
     dangling.symlink("selected", "devices/gpu").unwrap();
     assert!(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
             .unwrap()
             .read_only_filesystem("/sys", dangling)
             .is_err()
@@ -150,7 +154,7 @@ fn owned_filesystem_refuses_duplicate_escape_and_oversized_content() {
 fn owned_filesystem_is_cleaned_when_later_domain_validation_fails() {
     let mut manifest = ProtectionFilesystemManifest::new();
     manifest.directory("devices").unwrap();
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell])
         .unwrap()
         .read_only_filesystem("/sys", manifest)
         .unwrap();
@@ -167,7 +171,7 @@ fn owned_filesystem_is_cleaned_when_later_domain_validation_fails() {
 #[test]
 fn path_grants_reject_root_aliases_and_overlapping_destinations() {
     assert_eq!(
-        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataBroker])
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataBroker])
             .unwrap()
             .path(ProtectionPath::read_only("/tmp/../")),
         Err(ProtectionDomainSpecError::NonNormalizedPath(
@@ -175,7 +179,7 @@ fn path_grants_reject_root_aliases_and_overlapping_destinations() {
         ))
     );
 
-    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataBroker])
+    let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataBroker])
         .unwrap()
         .path(ProtectionPath::read_only("/run/sophia/metadata.sock"))
         .unwrap();
@@ -190,7 +194,7 @@ fn path_grants_reject_root_aliases_and_overlapping_destinations() {
 
 #[test]
 fn wm_may_hold_the_output_role_in_its_own_domain() {
-    let spec = ProtectionDomainSpec::bubblewrap([
+    let spec = ProtectionDomainSpec::linux_namespace([
         ProtectionDomainRole::SpatialPolicy,
         ProtectionDomainRole::OutputAuthority,
     ])
@@ -205,58 +209,12 @@ fn wm_may_hold_the_output_role_in_its_own_domain() {
 
 /// The launcher reads the network policy rather than restating it.
 ///
-/// `--unshare-net` used to sit as a literal in the argument prelude while
-/// `ProtectionNetworkAccess` was stored, exposed by a getter, and never consulted.
-/// With one variant the two agreed, but nothing made them agree: a second variant
-/// would have been accepted by the builder and silently dropped at spawn.
-///
-/// That is the fail-open the Pnut audit found one step further along -- a network
-/// policy whose configuration did not reach enforcement, where an explicitly
-/// empty allowlist read as "unrestricted" instead of "deny all"
-/// (`docs/pnut-evaluation.md`). Sophia's version was the same class with the
-/// configuration reaching enforcement not at all.
-///
-/// Asserted against the source because the mapping is private to the bubblewrap
-/// backend and belongs there: the policy is backend-neutral, and `--unshare-net`
-/// is one backend's spelling of it. Making the builder public to observe it would
-/// widen this crate's API for a test, and with a single variant a behavioural
-/// assertion could only restate the mapping. What needs guarding is that the
-/// mapping is consulted at all.
 #[test]
 fn the_launcher_derives_network_isolation_from_the_policy() {
-    const BACKEND: &str = include_str!("../src/supervisor/protection.rs");
-
-    let builder = BACKEND
-        .find("fn bubblewrap_arguments(")
-        .expect("the bubblewrap backend builds its own argument list");
-    let prelude = &BACKEND[builder..];
-
-    assert!(
-        prelude.contains("args.extend(network_arguments(domain.network()));"),
-        "the argument list must take its network flags from the policy"
-    );
-    assert!(
-        !prelude.contains("\"--unshare-net\".into(),"),
-        "no network flag may be restated as a literal beside the policy that \
-         decides it"
-    );
-
-    // The mapping itself is exhaustive over the policy, so a new variant is a
-    // compile error here rather than a flag that quietly stops being emitted.
-    let mapping = BACKEND
-        .find("fn network_arguments(")
-        .expect("the backend maps a policy to its own flags");
-    let mapping = &BACKEND[mapping..];
-    assert!(
-        mapping.contains("match network {"),
-        "the mapping must be a match on the policy, not a conditional"
-    );
-    assert!(
-        mapping.contains("ProtectionNetworkAccess::Denied => vec![\"--unshare-net\".into()]"),
-        "the denied policy must still emit the flag it always emitted"
-    );
-
-    // And the value a caller can actually construct is still the denied one.
-    let spec = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataBroker]).unwrap();
+    let source = include_str!("../src/supervisor/protection/namespace.rs");
+    assert!(source.contains("match domain.network()"));
+    assert!(source.contains("ProtectionNetworkAccess::Denied =>"));
+    let spec =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataBroker]).unwrap();
     assert_eq!(spec.network(), ProtectionNetworkAccess::Denied);
 }

@@ -151,13 +151,9 @@ fn direct_cpu_renderer_replaces_its_worker_and_preserves_the_frame() {
 }
 
 #[test]
-#[ignore = "requires the same prebuilt Linux ISB peer and Bubblewrap"]
-fn bubblewrap_control_replaces_the_revoked_renderer_and_retains_its_sealed_frame() {
-    replacement(
-        Launcher::Bubblewrap(Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH)),
-        "control",
-        Picture::SdkPattern,
-    );
+#[ignore = "requires the same prebuilt Linux ISB peer and Linux namespaces"]
+fn namespace_control_replaces_the_revoked_renderer_and_retains_its_sealed_frame() {
+    replacement(Launcher::Namespace, "control", Picture::SdkPattern);
 }
 
 fn check_worker(provider: &LockProvider, epoch: u64) {
@@ -172,7 +168,7 @@ fn check_worker(provider: &LockProvider, epoch: u64) {
     println!("cpu renderer epoch={epoch} pid={pid} tasks={tasks} frame=128x96");
 }
 
-fn replacement(launcher: Launcher<'_>, label: &str, picture: Picture) {
+fn replacement(launcher: Launcher, label: &str, picture: Picture) {
     let direct = matches!(launcher, Launcher::Direct);
     let directory = Directory::new(label);
     let mut object = locked();

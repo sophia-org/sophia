@@ -573,7 +573,7 @@ fn a_stale_catalog_generation_native_candidate_is_rejected_once_and_the_connecti
     let (mut transport, directory) = transport_t252();
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
@@ -761,7 +761,7 @@ fn a_closed_opening_is_not_settled_while_late_file_input_or_candidate_parts_wait
     let (mut transport, directory) = transport_t252();
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

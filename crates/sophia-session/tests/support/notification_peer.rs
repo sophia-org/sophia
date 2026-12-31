@@ -73,10 +73,11 @@ fn paired(external: Option<&str>, case: &str) {
         ("sender", &publisher, &mut sender),
     ] {
         fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
-        let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
-            .unwrap()
-            .path(ProtectionPath::read_write(dir))
-            .unwrap();
+        let mut domain =
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
+                .unwrap()
+                .path(ProtectionPath::read_write(dir))
+                .unwrap();
         let mut request = f.request();
         let launch = if external == Some(mode) {
             let peer = PathBuf::from(std::env::var_os("SOPHIA_NOTIFICATION_PEER").unwrap());

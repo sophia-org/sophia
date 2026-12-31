@@ -179,7 +179,6 @@ impl Harness {
             ShellContentAdmissionPolicy::Granted {
                 discrete_input: true,
             },
-            std::path::Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
         )
         .unwrap();
         owner.set_presentation_available(true).unwrap();
@@ -881,7 +880,6 @@ fn connect_legacy(input: bool) -> (LiveMetadataShell, ShellConnection) {
         ShellGpuMode::Denied,
         None,
         None,
-        std::path::Path::new(sophia_runtime::DEFAULT_BUBBLEWRAP_PATH),
     )
     .unwrap();
     // Independent fixtures use disjoint grant identities in this shared backend.
@@ -892,7 +890,7 @@ fn connect_legacy(input: bool) -> (LiveMetadataShell, ShellConnection) {
         .transport
         .authorize_authenticated_peer(
             &ProtectionDomainEvidence {
-                backend: ProtectionBackendKind::Bubblewrap,
+                backend: ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: std::process::id(),
                 roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

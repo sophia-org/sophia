@@ -22,7 +22,8 @@ fn application_options_reach_host_and_protected_clients() {
             .stdin_null();
         if protected {
             spec = spec.protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
+                    .unwrap(),
             );
         }
         let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
@@ -149,7 +150,7 @@ fn host_path_cannot_bypass_a_role_or_required_containment() {
     let mut supervisor = ProcessSupervisor::new(
         SupervisedProcessKind::NamespaceClient,
         ProcessLaunchSpec::new("/usr/bin/true").protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
         ),
     );
     let (owner, channel) = LaunchChannel::reserve(1).unwrap();

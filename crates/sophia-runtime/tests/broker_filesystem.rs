@@ -13,7 +13,7 @@ impl BrokerFileEffects for Owner {
 }
 fn evidence() -> ProtectionDomainEvidence {
     ProtectionDomainEvidence {
-        backend: ProtectionBackendKind::Bubblewrap,
+        backend: ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: 1,
         peer_pid: 42,
         roles: [ProtectionDomainRole::MetadataBroker].into_iter().collect(),

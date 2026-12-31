@@ -48,7 +48,7 @@ fn run_issuers(pressure: bool) {
             .env("SOPHIA_TEST_PARTICIPANT", participant)
             .env("SOPHIA_TEST_PRESSURE", if pressure { "yes" } else { "no" })
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                     .unwrap()
                     .path(ProtectionPath::read_write(&reports))
                     .unwrap(),

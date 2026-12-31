@@ -33,7 +33,7 @@ impl Drop for Peer {
     }
 }
 impl Peer {
-    fn start(executable: &Path, bwrap: &Path) -> Self {
+    fn start(executable: &Path) -> Self {
         let directory = std::env::temp_dir().join(format!(
             "sophia-broker-cost-{}-{}",
             std::process::id(),
@@ -45,9 +45,8 @@ impl Peer {
         let uid = rustix::process::geteuid().as_raw();
         let listener = BrokerFileListener::bind(&directory, uid).unwrap();
         let socket = listener.socket_path();
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataBroker])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataBroker])
             .unwrap()
-            .bubblewrap_path(bwrap)
             .path(ProtectionPath::read_only(socket.parent().unwrap()))
             .unwrap();
         let spec = ProcessLaunchSpec::new(executable)
@@ -147,13 +146,12 @@ impl Peer {
 }
 
 #[test]
-#[ignore = "requires explicit executable, bubblewrap and new evidence path; opt-in cost diagnostic"]
+#[ignore = "requires explicit executable and new evidence path; opt-in cost diagnostic"]
 fn broker_descriptor_cost() {
     let executable = std::path::PathBuf::from(std::env::var_os("SOPHIA_TEST_EXECUTABLE").unwrap());
-    let bwrap = std::path::PathBuf::from(std::env::var_os("SOPHIA_TEST_BUBBLEWRAP").unwrap());
     let evidence =
         std::path::PathBuf::from(std::env::var_os("SOPHIA_BROKER_COST_EVIDENCE").unwrap());
-    assert!(executable.is_absolute() && bwrap.is_absolute() && evidence.is_absolute());
+    assert!(executable.is_absolute() && evidence.is_absolute());
     let mut output = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -171,7 +169,7 @@ fn broker_descriptor_cost() {
     for block in 0..2 {
         for label_bytes in [0usize, 16, 120] {
             for latency in [true, false] {
-                let mut peer = Peer::start(&executable, &bwrap);
+                let mut peer = Peer::start(&executable);
                 let surface = SurfaceId::new(1, 1);
                 peer.admit(surface);
                 let candidate = |generation| ReducedMetadataCandidate {

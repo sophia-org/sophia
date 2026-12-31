@@ -274,29 +274,25 @@ fn connection_capacity_is_bounded_and_reclaimed_after_disconnect() {
     assert!(replacement.finish(DeveloperLaunchStatus::Denied, None));
 }
 
+#[cfg(target_os = "linux")]
+#[path = "support/foreign_namespace.rs"]
+mod foreign_namespace;
+
+#[cfg(target_os = "linux")]
 #[test]
 fn host_domain_refuses_same_uid_in_another_namespace() {
     let f = Fixture::new();
-    let output = std::process::Command::new("/usr/bin/bwrap")
-        .args([
-            "--die-with-parent",
-            "--unshare-user",
-            "--unshare-pid",
-            "--ro-bind",
-            "/",
-            "/",
-            "--",
-        ])
-        .arg(std::env::current_exe().unwrap())
-        .args([
-            "--ignored",
-            "--exact",
-            "foreign_host_namespace_child",
-            "--nocapture",
-        ])
-        .env("SOPHIA_TEST_LAUNCH_SOCKET", f.service.socket_path())
-        .output()
-        .unwrap();
+    let output =
+        foreign_namespace::client(&std::env::current_exe().unwrap(), f.service.socket_path())
+            .args([
+                "--ignored",
+                "--exact",
+                "foreign_host_namespace_child",
+                "--nocapture",
+            ])
+            .env("SOPHIA_TEST_LAUNCH_SOCKET", f.service.socket_path())
+            .output()
+            .unwrap();
     assert!(
         output.status.success(),
         "{}",

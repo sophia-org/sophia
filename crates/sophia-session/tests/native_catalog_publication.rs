@@ -346,7 +346,7 @@ fn a_file_wire_dock_receives_the_catalog_object_with_identities_when_session_pub
     .unwrap();
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

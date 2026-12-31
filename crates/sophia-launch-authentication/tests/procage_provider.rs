@@ -41,7 +41,8 @@ fn unrepresented_grants_consume_the_handoff_without_starting_a_child() {
     let domain = ProtectionDomainSpec::procage_provider();
     let spec = program().protection_domain(domain.clone());
     let extra = domain.path(ProtectionPath::read_only("/tmp")).unwrap();
-    let other = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::ServiceProvider]).unwrap();
+    let other =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::ServiceProvider]).unwrap();
     for invalid in [
         spec.clone().arg("extra"),
         spec.env(SERVICE_FD_ENV, "42"),

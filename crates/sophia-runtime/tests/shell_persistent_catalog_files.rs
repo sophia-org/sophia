@@ -562,7 +562,7 @@ fn a_stale_catalog_generation_catalog_candidate_is_rejected_once_and_the_connect
     let (mut transport, directory) = dock_transport_t252("stale");
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),
@@ -805,7 +805,7 @@ fn a_maximal_r8_catalog_publishes_on_the_file_wire_and_reads_back_exactly() {
     let (mut transport, directory) = dock_transport_t252("maximal");
     transport
         .authorize_protected_peer(&ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataShell].into_iter().collect(),

@@ -24,28 +24,19 @@ impl Drop for Reports {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[path = "support/foreign_namespace.rs"]
+mod foreign_namespace;
+
+#[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires bubblewrap and SOPHIA_ADMIN_SDK_PEER naming an independently built peer"]
+#[ignore = "requires SOPHIA_ADMIN_SDK_PEER naming an independently built peer"]
 fn external_sdk_foreign_namespace_denied_despite_reachable_socket() {
     let executable = PathBuf::from(std::env::var_os("SOPHIA_ADMIN_SDK_PEER").unwrap());
     assert!(executable.is_absolute() && executable.is_file());
     let f = Fixture::new();
     let mut child = Peer(
-        Command::new("bwrap")
-            .args([
-                "--die-with-parent",
-                "--unshare-user",
-                "--unshare-pid",
-                "--unshare-net",
-                "--ro-bind",
-                "/",
-                "/",
-                "--proc",
-                "/proc",
-                "--dev",
-                "/dev",
-            ])
-            .arg(executable)
+        foreign_namespace::client(&executable, f.service.socket_path())
             .arg(f.service.socket_path())
             .args(["-", "denied"])
             .spawn()

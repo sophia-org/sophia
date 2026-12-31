@@ -42,7 +42,7 @@ impl Harness {
         .unwrap();
         transport
             .authorize_protected_peer(&sophia_runtime::ProtectionDomainEvidence {
-                backend: sophia_runtime::ProtectionBackendKind::Bubblewrap,
+                backend: sophia_runtime::ProtectionBackendKind::LinuxNamespace,
                 supervisor_pid: std::process::id(),
                 peer_pid: std::process::id(),
                 roles: [sophia_runtime::ProtectionDomainRole::MetadataShell]

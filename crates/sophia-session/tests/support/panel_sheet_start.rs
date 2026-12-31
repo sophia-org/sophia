@@ -89,8 +89,10 @@ fn selected_sheet_retains_pending_authentication_until_stop_is_serviced() {
             |_, _| {
                 Ok(
                     ProcessLaunchSpec::new("/nonexistent-sheet").protection_domain(
-                        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
-                            .unwrap(),
+                        ProtectionDomainSpec::linux_namespace([
+                            ProtectionDomainRole::MetadataShell,
+                        ])
+                        .unwrap(),
                     ),
                 )
             },

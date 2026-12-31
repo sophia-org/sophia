@@ -47,7 +47,7 @@ fn external_sdk_broker_lifecycle() {
             gid: rustix::process::getegid().as_raw(),
         };
         let evidence = ProtectionDomainEvidence {
-            backend: ProtectionBackendKind::Bubblewrap,
+            backend: ProtectionBackendKind::LinuxNamespace,
             supervisor_pid: std::process::id(),
             peer_pid: std::process::id(),
             roles: [ProtectionDomainRole::MetadataBroker].into_iter().collect(),
@@ -120,7 +120,7 @@ fn external_sdk_broker_lifecycle() {
 }
 
 #[test]
-#[ignore = "requires SOPHIA_BROKER_SDK_PEER and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
+#[ignore = "requires SOPHIA_BROKER_SDK_PEER as an absolute path"]
 fn external_sdk_protected_broker_lifecycle() {
     use sophia_runtime::{
         ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainSpec, ProtectionPath,
@@ -129,10 +129,7 @@ fn external_sdk_protected_broker_lifecycle() {
     use std::time::{SystemTime, UNIX_EPOCH};
     let executable =
         std::path::PathBuf::from(std::env::var_os("SOPHIA_BROKER_SDK_PEER").expect("SDK peer"));
-    let bubblewrap =
-        std::path::PathBuf::from(std::env::var_os("SOPHIA_TEST_BUBBLEWRAP").expect("bubblewrap"));
     assert!(executable.is_absolute() && executable.is_file());
-    assert!(bubblewrap.is_absolute() && bubblewrap.is_file());
     for expected in [1, 2] {
         let directory = std::env::temp_dir().join(format!(
             "sophia-broker-sdk-protected-{}-{}",
@@ -144,9 +141,8 @@ fn external_sdk_protected_broker_lifecycle() {
         ));
         let listener =
             BrokerFileListener::bind(directory, rustix::process::geteuid().as_raw()).unwrap();
-        let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataBroker])
+        let domain = ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataBroker])
             .unwrap()
-            .bubblewrap_path(&bubblewrap)
             .path(ProtectionPath::read_only(
                 listener.socket_path().parent().unwrap(),
             ))

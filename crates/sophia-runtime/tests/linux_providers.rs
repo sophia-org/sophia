@@ -71,7 +71,7 @@ fn a_missing_mismatched_or_widened_profile_cannot_launch() {
         (base.clone().current_dir("/"), System),
         (
             base.protection_domain(
-                ProtectionDomainSpec::bubblewrap([
+                ProtectionDomainSpec::linux_namespace([
                     sophia_runtime::ProtectionDomainRole::ServiceProvider,
                 ])
                 .unwrap(),

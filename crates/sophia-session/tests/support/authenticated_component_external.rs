@@ -46,11 +46,12 @@ fn supplied_component_client_authenticates_across_launches() {
             .start(
                 slot,
                 |_, socket| {
-                    let mut domain =
-                        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])
-                            .map_err(|error| error.to_string())?
-                            .path(ProtectionPath::read_only(socket.parent().unwrap()))
-                            .map_err(|error| error.to_string())?;
+                    let mut domain = ProtectionDomainSpec::linux_namespace([
+                        ProtectionDomainRole::MetadataShell,
+                    ])
+                    .map_err(|error| error.to_string())?
+                    .path(ProtectionPath::read_only(socket.parent().unwrap()))
+                    .map_err(|error| error.to_string())?;
                     let mut spec = ProcessLaunchSpec::new(&executable)
                         .arg("--serve")
                         .env("SOPHIA_SHELL_BAR_THICKNESS", "48");

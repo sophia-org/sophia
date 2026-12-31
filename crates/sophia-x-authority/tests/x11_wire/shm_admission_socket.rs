@@ -151,17 +151,16 @@ fn shm_attach_refusal_preserves_core_and_descriptor_fallbacks() {
         let mut frontend = XServerFrontend::bind(config).unwrap();
         let server = std::thread::spawn(move || frontend.serve_next().unwrap());
         if private_ipc {
-            let output = std::process::Command::new("/usr/bin/bwrap")
-                .args([
-                    "--unshare-ipc",
-                    "--ro-bind",
-                    "/",
-                    "/",
-                    "--dev",
-                    "/dev",
-                    "--",
-                ])
-                .arg(std::env::current_exe().unwrap())
+            let executable = std::env::current_exe().unwrap();
+            let mut command = std::process::Command::new(&executable);
+            let mut namespace = sophia_linux_peer::namespace::Namespace::new("sophia-shm", std::path::Path::new("/")).unwrap();
+            namespace.desktop().unwrap();
+            let usr = std::path::Path::new("/usr");
+            for grant in [usr, &executable, path.as_path()] {
+                namespace.bind(grant, grant, false).unwrap();
+            }
+            namespace.install(&mut command).unwrap();
+            let output = command
                 .args([
                     "--exact",
                     "shm_private_ipc_child",

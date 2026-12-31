@@ -91,7 +91,7 @@ fn exercise_publication(
             .arg("unused")
             .arg(argument)
             .protection_domain(
-                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+                ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient])
                     .unwrap()
                     .inherited_fds([0, 1])
                     .unwrap()

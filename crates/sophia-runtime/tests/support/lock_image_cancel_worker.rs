@@ -889,7 +889,7 @@ fn cancel_while_validating_settles_on_the_real_completion() {
 /// domain. A test that launches a real domain uses `from_supervisor`.
 fn unprotected_fixture(peer_pid: u32) -> crate::ProtectionDomainEvidence {
     crate::ProtectionDomainEvidence {
-        backend: crate::ProtectionBackendKind::Bubblewrap,
+        backend: crate::ProtectionBackendKind::LinuxNamespace,
         supervisor_pid: std::process::id(),
         peer_pid,
         roles: [crate::ProtectionDomainRole::LockProvider].into(),
