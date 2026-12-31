@@ -217,6 +217,27 @@ dedicated launch checks too. No test may quietly skip a missing external
 launcher. Preserve prior evidence. Do not count a source check or a
 synthetic desktop as installed acceptance.
 
+### Check the Linux namespace launcher
+
+Set `umask 022` before cloning into a private directory. A group-writable
+checkout or ancestor can cause program or configuration admission to fail.
+Use an unprivileged account on Linux with user namespaces enabled. Start
+the lock comparison outside any test user namespace so the loader and
+library checks can see their actual owners.
+
+```sh
+cargo-slot sophia tools/probes/t256/check-lock.sh
+cargo-slot sophia cargo test --locked --offline -p sophia-linux-peer --test namespace -- --include-ignored
+SOPHIA_RUN_PROTECTION_DOMAIN_SMOKE=1 cargo-slot sophia cargo test --locked --offline -p sophia-runtime --test supervisor -- --test-threads=1
+cargo-slot sophia cargo test --locked --offline -p sophia-runtime --test broker_protection protected_broker_is_admitted_from_real_supervisor_evidence -- --ignored --exact
+cargo-slot sophia cargo test --locked --offline -p sophia-runtime --test confined_x_application
+cargo-slot sophia cargo test --locked --offline -p sophia-launch-authentication --test service_connection
+```
+
+Check the [guest evidence](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#linux-namespace-launch-without-an-external-launcher)
+against the program inventory. A wrapper installed on the build host
+must never be needed in the guest.
+
 ## Linux WM control
 
 Use a disposable checkout and a trusted private test executable. Supply a

@@ -2267,3 +2267,34 @@ links reconstructed from the recorded destinations, including one
 between GCC outputs. The archive check matched all thirteen payload
 digests. The original link spelling and intermediate hops are unknown.
 These runs leave the installed login, PAM, GPU and physical lock untested.
+
+## Linux namespace launch without an external launcher
+
+On 2026-12-31 the Linux x86-64 build at `00748b8f8` ran in QEMU TCG
+under kernel `6.18.71_1`. The initial filesystem held four Rust test
+programs, their libraries and a static init. It held no Bubblewrap,
+Nix store or shell. The workload ran as UID 1000. The guest had no
+network adapter or graphics device.
+
+Eight top-level checks passed. Runtime admitted the broker from the
+supervisor's PID evidence. A confined X application could use its own
+socket and cookie. It could not reach the host's abstract socket or
+change the grants. Three authenticated 9P exchanges carried system
+and battery readings and a single volume action between providers
+and readers. The three Linux peer tests covered the driver, the role
+and their child fixture. The role opened a private pseudoterminal,
+wrote only to its selected output and private temporary directory,
+and could not start after replacement of its selected input.
+
+The initial filesystem SHA-256 was
+`415725c9ca145c8b35c5b186d392fa220c1e775efbba0e3f3ff4f0e5e6ecae92`.
+The serial log SHA-256 was
+`2ad46747346339398db5c52b683ca15e054e1293f9b4a3c34af93f4b93d2f2ea`.
+The [host commands](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#check-the-linux-namespace-launcher)
+also exercise sibling cleanup and the lock comparison.
+
+In a separate operator run, xterm exited 32 at `fe880f020` because it
+could not allocate a terminal. A private devpts instance and a link
+from `/dev/ptmx` to `pts/ptmx` restored terminal allocation. The enrolled
+xterm check passed twice at `7d20bb24b`, including resume. Neither run
+qualified an installed desktop, PAM, GPU or physical seat.
