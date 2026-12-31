@@ -3,6 +3,7 @@
  * The protected process obtains the nonce from its own role afid, never argv. */
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -145,7 +146,9 @@ static void mark(const char *path, const char *value);
  * stays untouched. One service turn, then one adapter dispatch fed with
  * real poll(2) revents from the producer socket - never interest bits. */
 static int image_pump(struct sophia_lc_client *client, struct sophia_lc_image *img) {
+    errno = 0;
     int status = sophia_lc_service(client, 4096);
+    int service_errno = errno;
     const struct sophia_lf_record *event = NULL;
     while (sophia_lc_event(client, &event) == 0 && event) {
         assert(sophia_lc_event_consume(client) == 0);
@@ -160,6 +163,7 @@ static int image_pump(struct sophia_lc_client *client, struct sophia_lc_image *i
     assert(sophia_lc_image_dispatch(img, revents, now_msec()) >= 0);
     struct timespec delay = {0, 1000000};
     nanosleep(&delay, NULL);
+    if (status == SOPHIA_9P_IO) errno = service_errno;
     return status;
 }
 
@@ -206,6 +210,15 @@ static void present(struct sophia_lc_client *client, struct sophia_lc_image *img
         struct timespec delay = {0, 1000000};
         nanosleep(&delay, NULL);
     }
+}
+
+/* After SourceReleased, revocation can race the next journal write.
+ * Require a hangup on the role stream itself before accepting a broken pipe.
+ * A live stream, a failed image channel or a protocol error still fails. */
+static int journal_hung_up(int status, int error) {
+    if (status != SOPHIA_9P_IO || (error != EPIPE && error != ECONNRESET)) return 0;
+    struct pollfd role = {.fd = channel};
+    return poll(&role, 1, 0) == 1 && (role.revents & POLLHUP);
 }
 
 static void run_image(struct sophia_lc_client *client, int endpoint_dir,
@@ -303,8 +316,10 @@ static void run_image(struct sophia_lc_client *client, int endpoint_dir,
     for (;;) {
         int status = image_pump(client, &img);
         if (status) {
+            int error = errno;
             assert(status == SOPHIA_9P_CLOSED ||
-                   sophia_lc_state(client) == SOPHIA_LC_STALE);
+                   sophia_lc_state(client) == SOPHIA_LC_STALE ||
+                   journal_hung_up(status, error));
             break;
         }
     }
