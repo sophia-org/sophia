@@ -96,6 +96,7 @@ impl BarDesk {
             },
             authority_current: true,
             targets: vec![sophia_engine::PresentedContentTarget {
+                pointer: sophia_engine::ContentPointerPolicy::default(),
                 continuity: sophia_engine::ContentTargetContinuity::mint(),
                 scale_generation: 1,
                 grant,

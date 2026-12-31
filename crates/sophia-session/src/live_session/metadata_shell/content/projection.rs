@@ -186,6 +186,8 @@ fn project_candidate(
             .find(|candidate| candidate.allocation == surface.allocation)
             .ok_or("content target names a lost allocation")?;
         targets.push(sophia_engine::PresentedContentTarget {
+            // Through revision 19 a target grants primary activation only.
+            pointer: sophia_engine::ContentPointerPolicy::default(),
             continuity: None,
             scale_generation: allocation.scale_generation,
             grant: bundle.grant,

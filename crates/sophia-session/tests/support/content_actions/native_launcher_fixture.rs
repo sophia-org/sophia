@@ -98,6 +98,7 @@ impl Harness {
         );
         let wire_target = chunk().targets.remove(1); // slot 1, not selected slot 2
         let target = PresentedContentTarget {
+            pointer: sophia_engine::ContentPointerPolicy::default(),
             continuity: None,
             scale_generation: 4,
             grant: GRANT,

@@ -378,6 +378,7 @@ fn native_launcher_pointer_commands(
         },
         authority_current,
         targets: vec![sophia_engine::PresentedContentTarget {
+            pointer: sophia_engine::ContentPointerPolicy::default(),
             continuity: sophia_engine::ContentTargetContinuity::mint(),
             scale_generation: 1,
             grant,
