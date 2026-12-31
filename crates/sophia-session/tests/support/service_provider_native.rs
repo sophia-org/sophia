@@ -139,7 +139,19 @@ fn battery_distinguishes_an_empty_directory_from_no_access() {
     });
 }
 
-/// Negotiate an in-process reader on a fresh host. Its first export has epoch 1.
+#[test]
+fn each_reader_negotiates_with_its_own_attachment_epoch() {
+    let host = HostServices::new(false);
+    let first = reader(&host, vec![ServiceId::System]);
+    let second = reader(&host, vec![ServiceId::System]);
+    assert_eq!(host.state().system.readers(), 2);
+    drop(first);
+    assert_eq!(host.state().system.readers(), 1);
+    drop(second);
+    assert_eq!(host.state().system.readers(), 0);
+}
+
+/// Other endpoints can already have allocated identities on the shared host.
 pub(super) fn reader(
     host: &HostServices,
     services: Vec<ServiceId>,
@@ -160,7 +172,7 @@ pub(super) fn reader(
     };
     let mut reader =
         ServiceFileExport::new(&access, ServiceFileLimits::default(), host.clone()).unwrap();
-    reader
+    let attachment = reader
         .prepare_authenticated_root(&AttachContext {
             connection: ConnectionId(1),
             peer: None,
@@ -170,8 +182,9 @@ pub(super) fn reader(
         })
         .unwrap()
         .publish();
+    let epoch = attachment.epoch.0;
     let bytes = encode_service_file_candidate(
-        1,
+        epoch,
         1,
         ServiceFileCandidate::Negotiate {
             minimum_revision: 4,
@@ -184,7 +197,7 @@ pub(super) fn reader(
         .write(&Node::Transaction, &mut transaction, 0, &bytes)
         .unwrap();
     let submit = ServiceFileSubmit {
-        connection_epoch: 1,
+        connection_epoch: epoch,
         submission_id: 1,
         candidate_bytes: bytes.len() as u32,
     }
