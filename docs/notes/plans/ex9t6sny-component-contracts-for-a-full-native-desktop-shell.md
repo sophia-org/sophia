@@ -340,18 +340,29 @@ output through a layout change. The [one-output finding](../investigations/ldrcw
 applies to revision 19, including the paired Nix build. The second surface
 in that build is a popout.
 
-First decide whether one connection serves several outputs or Session
-launches a component per output. Specify which grants and budgets each
-gets, how an output is identified across changes, how coordinates and
-scales map, and what a one-output client can negotiate. Keep the decision
-separate from the surface counts in [t537](#t537). The per-output cases
+On 2026-12-31 niltempus accepted [one bar connection for every logical output](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#acceptance).
+The design still needs a contract and implementation. It calls for a bar
+on every eligible output by default. A mirror group counts once. The
+connection may have one popout open at a time. If the
+first bar cannot be funded, the launch fails. If a further bar cannot be
+funded, Session reports which output it skipped and leaves the others
+alone. A legacy client gets the output named in the profile or the
+committed primary if the preferred output is absent or unspecified.
+
+The next step is the contract draft. Specify how the trusted profile
+selects the sources before launch, what each costs, and how Session
+settles a binding before reusing a source. Start with a bar on one
+output, add a second, then unplug it during a copy. Show why the first
+stream remains valid and a late frame cannot reach a replacement bar.
+Keep the surface counts in [t537](#t537) separate. The per-output cases
 in t101 and t081 and the retirement check in t492 need this evidence.
 
-**Exit.** State the compatibility rule and deliver any contract change with
-its layout, fixtures and both SDKs. Exercise independent clients against a
-live Session. Start with two unequal outputs, then add and remove one while
-a popout is open. Cover vertical and horizontal arrangements, offset edges,
-a negative desktop origin and different scales. Check that each output
+**Exit.** Deliver the contract, layout, fixtures and both SDKs. Run the
+[test matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
+with independent C and Rust clients against a live Session. Start with
+two unequal outputs, then add and remove one while a popout is open.
+Cover vertical and horizontal arrangements, offset edges, a negative
+desktop origin and different scales. Check that each output
 reserves only its own bar, a click reaches only its intended target, and no
 stale target survives removal. Repeat with the supported single-output
 profile. Keep guest evidence separate from the physical release checks.
