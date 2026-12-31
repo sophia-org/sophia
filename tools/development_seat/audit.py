@@ -29,7 +29,7 @@ def verify_files(config):
         required = path.is_relative_to(bundle)
         if (required or path.is_file()) and digest(path) != pin["sha256"]:
             raise ValueError("bundle changed at the boundary")
-    for key in ("sophia", "drop", "python", "nested_bubblewrap"):
+    for key in ("sophia", "drop", "python"):
         pin = config["tools"][key]
         if digest(Path(pin["path"])) != pin["sha256"]:
             raise ValueError(f"mandatory executable changed: {key}")

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from development_seat_namespace import namespace
 from unittest.mock import patch
 
 
@@ -105,8 +106,6 @@ class Custody(unittest.TestCase):
     def test_namespace_guard_keeps_status_and_kills_descendants_with_its_monitor(self):
         # This root is only UID 0 in a new unprivileged user namespace. Devices
         # are replaced before the fixture executes. No PAM/logind/host-root use.
-        import shutil
-        bwrap = shutil.which("bwrap")
         script = r'''
 import json, os, pathlib, select, signal, subprocess, sys, time
 guard=sys.argv[1]
@@ -142,9 +141,8 @@ while time.monotonic()<deadline:
 assert not active, ('namespace descendants survived', active)
 print('namespace guard descendants gone')
 '''
-        result = subprocess.run([bwrap, "--unshare-all", "--uid", "0", "--gid", "0",
-                                 "--cap-add", "CAP_SYS_ADMIN", "--die-with-parent",
-                                 "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+        result = subprocess.run([*namespace(mounts=True),
+                                 "--ro", str(self.directory), str(self.directory),
                                  "--", sys.executable, "-I", "-B", "-c", script,
                                  str(self.directory / "guard")],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
@@ -152,7 +150,6 @@ print('namespace guard descendants gone')
         self.assertIn("descendants gone", result.stdout)
 
     def test_parent_death_before_namespace_init_arms_refuses_before_exec(self):
-        import shutil
         # The test-only preload pauses the *real guard* just before its first
         # PR_SET_PDEATHSIG. Kill the monitor, then release that call: only its
         # pre-clone pidfd check can close this missed-parent-death window.
@@ -184,10 +181,9 @@ assert not pathlib.Path(marker).exists(), 'missed parent death reached exec'
 print('pre-arm parent death refused')
 '''
         marker = self.directory / "race-must-not-execute"
-        result = subprocess.run([shutil.which("bwrap"), "--unshare-all", "--uid", "0", "--gid", "0",
-                                 "--cap-add", "CAP_SYS_ADMIN", "--die-with-parent", "--ro-bind", "/", "/",
-                                 "--bind", str(self.directory), str(self.directory),
-                                 "--dev", "/dev", "--proc", "/proc", "--", sys.executable,
+        result = subprocess.run([*namespace(mounts=True),
+                                 "--rw", str(self.directory), str(self.directory),
+                                 "--", sys.executable,
                                  "-I", "-B", "-c", script, str(self.directory / "guard"),
                                  str(self.directory / "pause.so"), str(marker)],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)

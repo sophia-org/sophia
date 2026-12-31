@@ -17,7 +17,7 @@ def build(output):
     records = []
     for name, sources in (("custody-exec", ["custody_exec.c"]),
                           ("namespace-guard", ["namespace_guard.c"]),
-                          ("sandbox-exec", ["sandbox_exec.c", "drop.c", "restrict.c"])):
+                          ("sandbox-exec", ["sandbox_exec.c", "seat_root.c", "drop.c", "restrict.c"])):
         destination = output / name
         argv = [str(compiler), *flags, *(str(source / name) for name in sources), "-o", str(destination)]
         subprocess.run(argv, check=True)

@@ -51,7 +51,7 @@ class FileTrust(unittest.TestCase):
             profile.write_bytes(b"frozen profile")
             pin = lambda path: {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             config = {"bundle": str(root), "tools": {key: pin(executable) for key in
-                      ("sophia", "drop", "python", "nested_bubblewrap")}, "files": [pin(profile)]}
+                      ("sophia", "drop", "python")}, "files": [pin(profile)]}
             audit.verify_files(config)
             profile.write_bytes(b"changed profile")
             with self.assertRaisesRegex(ValueError, "bundle file hash"):

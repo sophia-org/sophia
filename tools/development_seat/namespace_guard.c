@@ -14,7 +14,7 @@
  * monitor to the PAM worker. The namespace init uses a pidfd opened BEFORE
  * clone to close the child-start/parent-exit race, even when getppid() is 0 in
  * the new namespace. If it dies, Linux kills every descendant in that namespace,
- * including bubblewrap processes still in pre-exec setup. No PAM runs inside.
+ * including processes still in pre-exec setup. No PAM runs inside.
  * This executable has one thread, so raw clone has fork semantics here. */
 int main(int argc, char **argv)
 {

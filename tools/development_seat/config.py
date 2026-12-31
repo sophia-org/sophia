@@ -8,7 +8,7 @@ import stat
 
 
 CONFIG = Path("/etc/sophia-development/launch.json")
-TOOLS = {"python", "timeout", "bubblewrap", "nested_bubblewrap", "custody", "guard", "drop", "sophia",
+TOOLS = {"python", "timeout", "custody", "guard", "drop", "sophia",
          "libpam", "pam_permit", "pam_elogind", "libelogind", "libudev", "loginctl"}
 FIELDS = {"schema", "user", "uid", "gid", "daily_uids", "seat", "pci", "runtime_ms",
           "outer_seconds", "bundle", "tools", "files", "profile", "pam_service",

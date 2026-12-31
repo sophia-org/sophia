@@ -12,27 +12,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from development_seat_namespace import namespace
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tools/development_seat"
-ENTRY = r"""
-#define _GNU_SOURCE
-#include "restrict.h"
-#include <stdio.h>
-#include <sys/prctl.h>
-#include <unistd.h>
-int main(int argc, char **argv) {
-    if (argc < 2 || getuid() == 0) return 2;
-    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) ||
-        development_scope() || development_socket_filter()) {
-        perror("boundary entry refused"); return 2;
-    }
-    execv(argv[1], argv + 1);
-    perror("boundary entry exec"); return 2;
-}
-"""
-
 PROBE = r"""
 import ctypes, errno, os, socket, sys, threading
 libc = ctypes.CDLL(None, use_errno=True)
@@ -85,14 +69,13 @@ class DevelopmentBoundary(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(prefix="development-seat-boundary-")
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.directory = Path(cls.temporary.name)
-        entry = cls.directory / "entry.c"
-        entry.write_text(ENTRY)
+        entry = ROOT / "tools/tests/development_seat_entry.c"
         cls.entry = cls.directory / "scope-exec"
         cls.drop = cls.directory / "sandbox-exec"
         for output, main in [(cls.entry, entry), (cls.drop, SOURCE / "sandbox_exec.c")]:
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-I", str(SOURCE), str(main), str(SOURCE / "restrict.c"),
-                            str(SOURCE / "drop.c"), "-o", str(output)], check=True,
+                            str(SOURCE / "drop.c"), str(SOURCE / "seat_root.c"), "-o", str(output)], check=True,
                            capture_output=True, timeout=30)
 
     def run_boundary(self, code, *args):
@@ -138,57 +121,18 @@ assert ctypes.get_errno() == errno.ENOSYS
                                         capture_output=True, timeout=5)
                 self.assertEqual(result.returncode, 2)
 
-    def test_real_nested_bubblewrap_preserves_the_scope(self):
-        # The shape matches ordinary ProtectionDomainSpec namespace creation:
-        # no supplied userns/pidns fd, so no setns is required. Runtime's own
-        # protected-client test is also required separately before acceptance.
-        bwrap = os.environ.get("DEVELOPMENT_SEAT_BWRAP")
-        if not bwrap:
-            self.skipTest("private bubblewrap build required for bundle qualification")
-        self.assertTrue(Path(bwrap).is_absolute())
-        marker = self.directory / "nested-marker"
-        argv = [bwrap, "--unshare-all", "--unshare-user", "--die-with-parent",
-                "--disable-userns", "--assert-userns-disabled", "--as-pid-1",
-                "--new-session", "--cap-drop", "ALL", "--ro-bind", "/", "/",
-                "--bind", str(self.directory), str(self.directory),
-                "--dev", "/dev", "--proc", "/proc", "--", sys.executable,
-                "-I", "-B", "-c", r'''
-import errno, fcntl, os, pathlib, socket, struct, sys
-assert os.readlink('/proc/self/ns/net') != sys.argv[2], 'child net namespace must be private'
-interfaces = [line.split(':')[0].strip() for line in pathlib.Path('/proc/net/dev').read_text().splitlines()[2:]]
-assert interfaces == ['lo'], interfaces
-with socket.socket(socket.AF_UNIX) as query:
-    flags = struct.unpack_from('H', fcntl.ioctl(query, 0x8913, struct.pack('16sH', b'lo', 0)), 16)[0]
-assert flags & 1 == 0, 'private loopback must stay down'
-for family in (socket.AF_INET, socket.AF_NETLINK):
-    try: socket.socket(family, socket.SOCK_DGRAM, 0)
-    except OSError as error: assert error.errno == errno.EPERM, error
-    else: raise AssertionError('nested child bypassed parent filter')
-assert not pathlib.Path('/dev/dri').exists()
-pathlib.Path(sys.argv[1]).write_text('nested')
-''', str(marker), os.readlink('/proc/self/ns/net')]
-        result = subprocess.run([str(self.entry), *argv], stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(marker.read_text(), "nested")
-
-    def test_bubblewrap_exec_environment_matches_the_auditor_contract(self):
-        # Real bwrap/Python startup, without root credentials, PAM or devices.
+    def test_exec_environment_matches_the_auditor_contract(self):
         sys.path.insert(0, str(SOURCE))
         from sandbox import environment
         expected = environment({"uid": os.getuid(), "user": "sophia-dev", "seat": "seat-dev"},
                                {"session": "fixture"})
-        argv = ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/",
-                "--dev", "/dev", "--tmpfs", "/home", "--dir", "/home/development",
-                "--chdir", "/home/development", "--clearenv"]
-        for name, value in expected.items():
-            argv += ["--setenv", name, value]
+        argv = [*namespace(cwd=expected["HOME"]), "--dir", expected["HOME"]]
         argv += ["--", sys.executable, "-I", "-B", "-c",
                  "import json,os; print(json.dumps(dict(os.environ)))"]
-        result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True,
+        result = subprocess.run(argv, env=expected, stdin=subprocess.DEVNULL, capture_output=True,
                                 text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), expected, "bwrap environment must match the auditor")
+        self.assertEqual(json.loads(result.stdout), expected, "Session environment must match the auditor")
 
 
 if __name__ == "__main__":
