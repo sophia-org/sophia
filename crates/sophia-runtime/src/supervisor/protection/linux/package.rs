@@ -1,8 +1,8 @@
-//! Root-installed shell packages name exact runtime files. Never derive a
+//! Root-installed programs name exact runtime files. Never derive a
 //! grant by running a loader or by following a request from the child.
 use super::{Error, failed, image, regular};
 use sha2::{Digest, Sha256};
-use sophia_linux_peer::ShellPackage;
+use sophia_linux_peer::{ProcessPackage, SingleProcess};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
@@ -16,7 +16,7 @@ const IMAGE_LIMIT: u64 = 128 * 1024 * 1024;
 const TOTAL_LIMIT: u64 = 256 * 1024 * 1024;
 
 fn denied() -> Error {
-    failed("invalid Linux shell runtime list")
+    failed("invalid Linux runtime list")
 }
 
 // A writable ancestor could replace either the list or one of its inputs.
@@ -85,9 +85,32 @@ fn store_path(name: &str) -> Result<&Path, Error> {
     Ok(Path::new(name))
 }
 
-pub(super) fn load(program: &File) -> Result<Option<ShellPackage>, Error> {
+pub(super) fn for_profile(
+    program: &File,
+    profile: &SingleProcess,
+) -> Result<Option<ProcessPackage>, Error> {
+    let scope = match profile {
+        SingleProcess::Shell { .. } => Scope::Shell,
+        SingleProcess::WindowManager
+        | SingleProcess::MetadataBroker(_)
+        | SingleProcess::OutputAuthority(_)
+        | SingleProcess::LockProvider { .. } => Scope::Code(profile),
+        _ => return Ok(None),
+    };
+    load(program, scope)
+}
+
+enum Scope<'a> {
+    Shell,
+    Code(&'a SingleProcess),
+}
+
+fn load(program: &File, scope: Scope<'_>) -> Result<Option<ProcessPackage>, Error> {
     let name = fs::read_link(format!("/proc/self/fd/{}", program.as_raw_fd())).map_err(failed)?;
-    let list = name.with_added_extension("sophia-runtime");
+    let list = name.with_added_extension(match scope {
+        Scope::Shell => "sophia-runtime",
+        Scope::Code(_) => "sophia-elf",
+    });
     match fs::symlink_metadata(&list) {
         Err(e) if e.kind() == ErrorKind::NotFound && !name.starts_with(STORE) => return Ok(None),
         Err(e) => return Err(failed(e)),
@@ -100,6 +123,15 @@ pub(super) fn load(program: &File) -> Result<Option<ShellPackage>, Error> {
         .read_to_string(&mut text)
         .map_err(failed)?;
     let manifest = Manifest::parse(&text)?;
+    if let Scope::Code(profile) = scope
+        && (!manifest.fonts.is_empty()
+            || !ProcessPackage::accepts_code(
+                profile,
+                manifest.libraries.iter().map(|entry| entry.path),
+            ))
+    {
+        return Err(denied());
+    }
     let mut remaining = TOTAL_LIMIT;
     verify(program, manifest.program, &mut remaining)?;
     let mut pin = |entry: Entry, font: bool| {
@@ -114,7 +146,7 @@ pub(super) fn load(program: &File) -> Result<Option<ShellPackage>, Error> {
         verify(&file, entry.hash, &mut remaining)?;
         Ok((entry.path.to_owned(), file))
     };
-    Ok(Some(ShellPackage {
+    Ok(Some(ProcessPackage {
         interpreter: pin(manifest.interpreter, false)?,
         libraries: manifest
             .libraries

@@ -9,7 +9,7 @@ mod filter;
 #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
 mod root;
 #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
-pub use root::{ApplicationRoot, ShellPackage};
+pub use root::{ApplicationRoot, ProcessPackage};
 
 /// The host view is selected by the supervisor. There is no generic
 /// mount list, extra environment or caller-supplied syscall policy.

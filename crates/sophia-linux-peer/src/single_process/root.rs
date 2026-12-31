@@ -14,7 +14,7 @@ use std::ptr::null;
 mod application;
 mod package;
 pub use application::ApplicationRoot;
-pub use package::ShellPackage;
+pub use package::ProcessPackage;
 
 struct Mount {
     path: CString,

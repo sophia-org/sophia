@@ -1,4 +1,4 @@
-//! Exact targets for a preverified, packaged pull producer. The supervisor
+//! Exact targets for a preverified, packaged direct process. The supervisor
 //! checks the release and pins files before handing them to the kernel layer.
 use super::{Mount, Root, SingleProcess};
 use crate::single_process::{filter, install};
@@ -10,14 +10,41 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub struct ShellPackage {
+pub struct ProcessPackage {
     pub interpreter: (PathBuf, File),
     pub libraries: Vec<(PathBuf, File)>,
     pub fonts: Vec<(PathBuf, File)>,
 }
 
-impl ShellPackage {
-    /// Only the interpreter and the producer may execute. A font directory
+impl ProcessPackage {
+    /// A code list may narrow a fixed role's libraries or move them into
+    /// the store. It cannot add a name or supply two versions of one name.
+    pub fn accepts_code<'a>(
+        profile: &SingleProcess,
+        libraries: impl Iterator<Item = &'a Path>,
+    ) -> bool {
+        if !matches!(
+            profile,
+            SingleProcess::WindowManager
+                | SingleProcess::MetadataBroker(_)
+                | SingleProcess::OutputAuthority(_)
+                | SingleProcess::LockProvider { .. }
+        ) {
+            return false;
+        }
+        let mut allowed: BTreeSet<_> = profile.libraries().iter().copied().collect();
+        for path in libraries {
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                return false;
+            };
+            if !allowed.remove(name) {
+                return false;
+            }
+        }
+        allowed.len() < profile.libraries().len()
+    }
+
+    /// Only the interpreter and the selected program may execute. A font directory
     /// is synthetic. Listing it reveals only the individually selected files.
     pub fn restrict_on_exec(
         self,
@@ -25,11 +52,18 @@ impl ShellPackage {
         program: &File,
         profile: SingleProcess,
     ) -> io::Result<()> {
-        if !matches!(profile, SingleProcess::Shell { .. })
-            || self.libraries.is_empty()
-            || self.libraries.len() > 96
-            || self.fonts.len() > 16
+        // A desktop role receives code only. Fonts and the ephemeral
+        // cache are private to a separately selected pull producer.
+        if !matches!(&profile, SingleProcess::Shell { .. })
+            && (!self.fonts.is_empty()
+                || !Self::accepts_code(
+                    &profile,
+                    self.libraries.iter().map(|(path, _)| path.as_path()),
+                ))
         {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if self.libraries.is_empty() || self.libraries.len() > 96 || self.fonts.len() > 16 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut root = Root {

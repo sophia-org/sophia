@@ -68,17 +68,17 @@ fn limit_each_class_before_pinning_anything() {
 #[ignore = "requires the disposable guest's root-installed package and three damaged copies"]
 fn a_changed_program_hash_font_hash_or_writable_list_refuses_the_package() {
     let open = |name: &str| image(&Path::new("/usr/bin").join(name), 0).unwrap();
-    let valid = load(&open("shell-test")).unwrap().unwrap();
+    let valid = load(&open("shell-test"), Scope::Shell).unwrap().unwrap();
     assert!(!valid.fonts.is_empty());
     for name in ["bad-font", "bad-program"] {
-        let result = load(&open(name));
+        let result = load(&open(name), Scope::Shell);
         assert!(
-            matches!(result, Err(Error::Spawn(ref message)) if message.contains("invalid Linux shell runtime list")),
+            matches!(result, Err(Error::Spawn(ref message)) if message.contains("invalid Linux runtime list")),
             "{name}"
         );
     }
     assert!(matches!(
-        load(&open("bad-mode")),
+        load(&open("bad-mode"), Scope::Shell),
         Err(Error::InvalidExecutable(path)) if path == Path::new("/usr/bin/bad-mode.sophia-runtime")
     ));
 }
