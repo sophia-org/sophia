@@ -186,6 +186,15 @@ The WM contract does not change.
 
 Activating a target that does not take keys leaves the lease in place.
 
+**A dismissal ends the lease at once.** On Escape or an outside press the
+lease ends when Session decides the dismissal, not when the owner withdraws
+the popout, which may take until the acknowledgement deadline. Repeats stop
+and nothing more is delivered to the closing popout. The next fresh key is
+routed as usual, to the application, even while the popout is still drawn.
+A further Escape in that time is an ordinary key and does not extend the
+withdrawal. This differs from the case below, where the component fell
+behind and typing is held back.
+
 **No key falls through.** When a lease ends, Engine finishes each key that
 was pressed during it, tracked by seat, device and physical key: the
 application receives neither its repeats nor its release. Releases owed to
@@ -262,8 +271,9 @@ the focused window changes, whatever caused it. Under a WM whose focus
 follows the pointer, moving the pointer from the popout onto another window
 then ends typing, and the next keys go to that window. This applies also to a
 popout that a key opened. The other course keeps the lease when pointer
-motion caused the change. It is kinder to that case, but the WM contract may
-not state the cause of a focus change reliably. The reviewers differ on this
+motion caused the change. It is kinder to that case. The WM contract names a pointer cause
+for a focus request, and that does not prove the cause of each focus change
+that is committed, so Session would need an exact link between the two. The reviewers differ on this
 one, and it is for niltempus to choose before acceptance.
 
 **F. The launcher.** This record leaves the launcher as it is. Its swallowed
@@ -292,7 +302,11 @@ Tests required before this is complete:
   chord credit free;
 - a lease ended by the switcher's chord with its modifier held through the
   opening;
-- a second Escape after an aborted sequence, which closes the popout;
+- a second Escape after an aborted sequence, which closes the popout, and an
+  Escape held from before the lease, which does not;
+- a key typed between a dismissal and the owner's withdrawal goes to the
+  application, and a second Escape then does not extend the withdrawal;
+- the same moment after a timeout or an overflow, where typing is held back;
 - a forced withdrawal while the renderer is busy;
 - overlapping key presses at the end of a lease lose no shortcut;
 - focus that follows the pointer, moved across a window during a lease, and
