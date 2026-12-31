@@ -23,6 +23,11 @@
     initialized.set_indicator_publication(
         wm_session.as_ref().and_then(LiveWmSession::indicator_publication),
     );
+    if initial_native_activation_failure.is_none()
+        && let Some(native) = native_scanout.as_ref()
+    {
+        backgrounds.service(config, &output_topology_owner, native, &mut initialized, owner_wake);
+    }
     *runtime = Some(initialized);
     if initial_native_activation_failure.is_none()
         && let Some(native) = native_scanout.as_mut()

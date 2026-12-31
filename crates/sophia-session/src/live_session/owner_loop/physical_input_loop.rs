@@ -736,6 +736,18 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let _ = native_retirement.poll()?;
         *failure_phase = crate::diagnostics::SessionFailurePhase::WindowManagement;
         include!("wm_phase.rs");
+        // A provisional output set can still be rolled back. Only the
+        // committed owner may choose new background pixels.
+        if config.normal_session && !native_shutdown_started && !logout_requested
+            && render_owners.seat_active
+            && output_topology_owner.phase == LiveOutputTopologyPhase::Stable
+            && pending_hardware_output_publication.is_none()
+            && active_output_topology_preparation.is_none()
+            && wm_session.as_ref().is_none_or(|wm| !wm.output_candidate_active())
+            && let (Some(native), Some(visual)) = (native_scanout.as_ref(), runtime.as_mut())
+        {
+            backgrounds.service(config, &output_topology_owner, native, visual, owner_wake);
+        }
         #[cfg(feature = "operator-trial")]
         if let (Some(host), Some(seat)) = (&mut scripting.operator_host, &mut scripting.operator) {
             host.launch_turn(seat, config, &mut ApplicationLaunchTurn {

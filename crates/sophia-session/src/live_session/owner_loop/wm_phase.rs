@@ -63,6 +63,9 @@
         if profile_reload_requested && launch_input_idle && !config_reload_pending {
             let outcome = wm.reload_desktop_profile(config)?;
             profile_reload_requested = matches!(outcome, DesktopProfileReloadOutcome::Deferred);
+            if matches!(outcome, DesktopProfileReloadOutcome::Unchanged) {
+                backgrounds.refresh();
+            }
             scripting.settle_reload(outcome, wm);
             if !profile_reload_requested {
                 scripting.note_agent_reload(config);
