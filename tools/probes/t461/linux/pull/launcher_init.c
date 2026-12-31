@@ -85,7 +85,7 @@ static void empty(const char *path)
 int main(int argc, char **argv)
 {
     if (getpid() != 1) return 2;
-#ifdef SOPHIA_DIRECT_SHELL_TEST
+#if defined(SOPHIA_DIRECT_SHELL_TEST) || defined(SOPHIA_DIRECT_SHELL_PAIR_TEST) || defined(SOPHIA_DIRECT_MENU_TEST)
     (void)argc;
     (void)argv;
 #else
@@ -134,7 +134,17 @@ int main(int argc, char **argv)
         CHECK(freopen("/dev/null", "r", stdin) != NULL);
         dprintf(1, "launcher guest=%s uid=%d lock=%lu\n", host.release, getuid(),
                 (unsigned long)lock.rlim_cur);
-#ifdef SOPHIA_DIRECT_SHELL_TEST
+#if defined(SOPHIA_DIRECT_MENU_TEST)
+        execl("/owner", "/owner", "--exact",
+              "live_session::metadata_shell::content::native_service::native_launcher_guest::"
+              "direct_pull_menu_opens_draws_and_exits",
+              "--ignored", "--nocapture", "--test-threads=1", NULL);
+#elif defined(SOPHIA_DIRECT_SHELL_PAIR_TEST)
+        execl("/owner", "/owner", "--exact",
+              "shell_component_processes::authentication::tests::linux_shell_request::guest::"
+              "packaged_pull_pair_shares_session_but_has_separate_leaves",
+              "--ignored", "--nocapture", "--test-threads=1", NULL);
+#elif defined(SOPHIA_DIRECT_SHELL_TEST)
         execl("/owner", "/owner", "--exact",
               "shell_component_processes::authentication::tests::linux_shell_request::guest::"
               "direct_launcher_logs_out_then_a_fault_kills_its_replacement",

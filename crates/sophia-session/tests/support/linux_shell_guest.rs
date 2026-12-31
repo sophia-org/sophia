@@ -124,3 +124,166 @@ fn direct_launcher_logs_out_then_a_fault_kills_its_replacement() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires two supplied, packaged pull producers in the disposable shell guest"]
+fn packaged_pull_pair_shares_session_but_has_separate_leaves() {
+    let root = Scratch::new();
+    let mut auth = factotum::Fixture::new();
+    let mut owner = ShellComponentProcesses::new().unwrap();
+    let bar = ShellComponentConfig {
+        id: "panel".into(),
+        role: ShellComponentRole::Bar,
+        executable: "/usr/bin/bar-test".into(),
+        config: Some("/etc/panel.kdl".into()),
+        reservation: Some(ShellComponentReservation {
+            edge: ShellComponentEdge::Top,
+            max_thickness: 24,
+        }),
+        ..menu()
+    };
+    let launcher = ShellComponentConfig {
+        executable: "/usr/bin/shell-test".into(),
+        ..menu()
+    };
+    let mut plans = Vec::new();
+    for (selection, principal, role) in [(bar, 4, "bar"), (launcher, 6, "launcher")] {
+        let slot = owner
+            .add(
+                &selection.id,
+                selection.role,
+                &root.0.join(role),
+                rustix::process::geteuid().as_raw(),
+            )
+            .unwrap();
+        owner
+            .authenticate(
+                slot,
+                LaunchPolicy {
+                    principal,
+                    namespace: 2,
+                    audience: principal,
+                    role: ProtectionDomainRole::MetadataShell,
+                },
+                role,
+                auth.coordinator.endpoint(),
+            )
+            .unwrap();
+        plans.push((slot, plan(selection)));
+    }
+    let groups = Path::new("/cg/lab");
+    owner
+        .select_native_pixels(NativeLimits::open(groups.to_owned()).unwrap())
+        .unwrap();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let mut keys = Vec::new();
+    let mut peers = Vec::new();
+    for ((slot, plan), leaf) in plans.iter().zip(["p1", "p2"]) {
+        let key = owner.start_linux_shell(*slot, plan, GRANTED).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut greeted = false;
+        while owner.phase(key).unwrap() != ComponentConnectionPhase::Connected {
+            assert!(Instant::now() < deadline, "not connected in {leaf}");
+            auth.tick();
+            let visit = owner.visit_authenticated(
+                65536,
+                &mut auth.coordinator,
+                wake.notifier(),
+                Instant::now(),
+            );
+            let failures = owner.turn_connected();
+            assert!(failures.iter().all(Option::is_none), "{failures:?}");
+            for (who, welcome) in visit.negotiations.into_iter().flatten() {
+                assert_eq!(who, key);
+                assert_eq!(welcome.unwrap().selected_revision, 19);
+                greeted = true;
+            }
+            assert!(
+                visit.processes.iter().all(Option::is_none),
+                "{:?}",
+                visit.processes
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(greeted);
+        let process = owner.slots[*slot].process.as_ref().unwrap();
+        let pid = process.peer_id().unwrap();
+        assert_eq!(process.child_id(), Some(pid));
+        assert_eq!(
+            process.protection_evidence().unwrap().backend,
+            ProtectionBackendKind::LinuxShell
+        );
+        assert!(!peers.contains(&pid));
+        peers.push(pid);
+        keys.push(key);
+    }
+    let deadline = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < deadline {
+        auth.tick();
+        let visit = owner.visit_authenticated(
+            65536,
+            &mut auth.coordinator,
+            wake.notifier(),
+            Instant::now(),
+        );
+        assert!(
+            visit.processes.iter().all(Option::is_none),
+            "{:?}",
+            visit.processes
+        );
+        let failures = owner.turn_connected();
+        assert!(failures.iter().all(Option::is_none), "{failures:?}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for ((key, pid), leaf) in keys.iter().zip(&peers).zip(["p1", "p2"]) {
+        assert_eq!(
+            owner.phase(*key).unwrap(),
+            ComponentConnectionPhase::Connected
+        );
+        assert_eq!(
+            fs::read_to_string(groups.join(leaf).join("cgroup.procs"))
+                .unwrap()
+                .trim(),
+            pid.to_string()
+        );
+        eprintln!("connected revision=19 leaf={leaf} direct={pid}");
+    }
+    for key in &keys {
+        owner.request_logout(*key).unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(15);
+    for (slot, _) in &plans {
+        let process = owner.slots[*slot].process.as_mut().unwrap();
+        while !process.poll_termination().unwrap() {
+            assert!(Instant::now() < deadline, "unreaped producer");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let status = process.exit_status().unwrap();
+        assert!(status.success(), "logout slot {slot}: {status}");
+    }
+    while keys.iter().any(|key| owner.process_retained(*key)) {
+        assert!(Instant::now() < deadline, "undrained producer");
+        auth.tick();
+        let visit = owner.visit_authenticated(
+            65536,
+            &mut auth.coordinator,
+            wake.notifier(),
+            Instant::now(),
+        );
+        for event in visit.processes.into_iter().flatten() {
+            assert!(
+                matches!(event, ComponentProcessEvent::ProcessRetired(_, Ok(()))),
+                "{event:?}"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for leaf in ["p1", "p2"] {
+        assert_eq!(
+            fs::read_to_string(groups.join(leaf).join("pids.current"))
+                .unwrap()
+                .trim(),
+            "0"
+        );
+    }
+}
