@@ -100,6 +100,25 @@ fn debit_precedes_storage_and_only_exact_opaque_images_can_finish() {
 }
 
 #[test]
+fn unfinished_or_rejected_images_do_not_signal_release() {
+    let budget = ImageBudget::new(BYTES);
+    let wake = sophia_wake::Wake::new().unwrap();
+    let reserve = || {
+        LiveBackgroundImage::reserve(&budget, outputs()[0].size)
+            .unwrap()
+            .with_release_wake(wake.notifier())
+    };
+    drop(reserve());
+    assert!(
+        reserve()
+            .finish(validated(Box::new([0, 0, 0, 255])))
+            .is_err()
+    );
+    assert_eq!(budget.used(), 0);
+    assert!(!wake.wait(Some(Instant::now())).unwrap());
+}
+
+#[test]
 fn a_replacement_stays_charged_until_the_last_lowered_mirror_releases_it() {
     let outputs = outputs();
     let output = outputs[0];
@@ -108,9 +127,13 @@ fn a_replacement_stays_charged_until_the_last_lowered_mirror_releases_it() {
     let target = MirroredTarget::new(&outputs);
     let budget = ImageBudget::new(BYTES + 4);
     let a = runtime.background_target(output.id).unwrap();
-    runtime
-        .replace_background(&a, 1, Some(image(&budget)))
+    let wake = sophia_wake::Wake::new().unwrap();
+    let first = LiveBackgroundImage::reserve(&budget, output.size)
+        .unwrap()
+        .with_release_wake(wake.notifier())
+        .finish(validated(vec![255; BYTES as usize].into_boxed_slice()))
         .unwrap();
+    runtime.replace_background(&a, 1, Some(first)).unwrap();
     let all = runtime
         .retained_output_head_composition_frames(&scene, &target)
         .unwrap();
@@ -157,8 +180,20 @@ fn a_replacement_stays_charged_until_the_last_lowered_mirror_releases_it() {
     assert!(LiveBackgroundImage::reserve(&budget, output.size).is_err());
     drop(owners.pop());
     assert_eq!(budget.used(), BYTES + 4);
+    assert!(!wake.wait(Some(Instant::now())).unwrap());
     drop(owners);
+    assert!(wake.wait(Some(Instant::now())).unwrap());
     assert_eq!(budget.used(), 4);
+    drop(LiveBackgroundImage::reserve(&budget, output.size).unwrap());
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        // A boolean readiness check alone would also pass for duplicate wakes.
+        let mut count = [0; 8];
+        assert_eq!(rustix::io::read(&wake, &mut count).unwrap(), 8);
+        assert_eq!(u64::from_ne_bytes(count), 1);
+    }
+    wake.clear().unwrap();
+    assert!(!wake.wait(Some(Instant::now())).unwrap());
     assert!(history.is_some(), "damage history must not own pixels");
     runtime.replace_background(&a, 3, None).unwrap();
     assert_eq!(budget.used(), 0);

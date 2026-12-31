@@ -15,6 +15,15 @@ pub struct LiveBackgroundReservation {
     size: Size,
     len: usize,
     charge: ImageCharge,
+    release_wake: Option<sophia_wake::Notifier>,
+}
+
+struct ReleaseWake(sophia_wake::Notifier);
+
+impl Drop for ReleaseWake {
+    fn drop(&mut self) {
+        self.0.notify();
+    }
 }
 
 /// Only the complete, charged image can travel to a frame. Never hand out
@@ -25,6 +34,9 @@ pub struct LiveBackgroundImage {
     version: NonZeroU64,
     size: Size,
     solid: bool,
+    // Fields drop in declaration order. The owner may reserve again as
+    // soon as it wakes, so both pixels and charge must drop before this.
+    _release: Option<ReleaseWake>,
 }
 
 impl BackgroundPixels for LiveBackgroundImage {
@@ -58,7 +70,12 @@ impl LiveBackgroundImage {
         let charge = budget
             .reserve(len as u64)
             .map_err(|_| "background budget exhausted")?;
-        Ok(LiveBackgroundReservation { size, len, charge })
+        Ok(LiveBackgroundReservation {
+            size,
+            len,
+            charge,
+            release_wake: None,
+        })
     }
 
     /// The fallback costs four bytes on every output size.
@@ -81,6 +98,13 @@ impl LiveBackgroundReservation {
     /// The exact dimensions the loader must match before allocating pixels.
     pub fn size(&self) -> Size {
         self.size
+    }
+
+    /// Wake the owner when the finished image loses its last reference.
+    /// An abandoned reservation or failed validation never arms the wake.
+    pub fn with_release_wake(mut self, wake: sophia_wake::Notifier) -> Self {
+        self.release_wake = Some(wake);
+        self
     }
 
     /// Validation is done in bounded steps by the producer before installation.
@@ -108,6 +132,7 @@ impl LiveBackgroundReservation {
             _charge: self.charge,
             size: self.size,
             solid,
+            _release: self.release_wake.map(ReleaseWake),
         }))
     }
 }
