@@ -19,6 +19,9 @@ macro_rules! drain_physical_input {
         }
         let emergency_exit = false;
         service_application_route_leases(route_lease_update_receiver, &mut application_route_leases, seat, started, frontend_service_sender)?;
+        if let Some(runtime) = runtime.as_mut() {
+            runtime.end_presses_under_opened_popouts(&mut content_captures);
+        }
         if let Some(poller) = physical_input.as_mut() {
             let empty_committed = [];
             let committed_surfaces = runtime

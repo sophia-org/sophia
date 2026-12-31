@@ -29,6 +29,26 @@ pub struct PresentedContentTarget {
     pub bounds_px: ContentPixelRect,
 }
 
+/// Whose popouts were first shown since Session last asked. A press belongs to
+/// one component, so popouts of several owners end every press.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OpenedPopouts {
+    #[default]
+    None,
+    Of(ContentGrant),
+    OfSeveral,
+}
+
+impl OpenedPopouts {
+    pub fn add(&mut self, owner: ContentGrant) {
+        *self = match *self {
+            Self::None => Self::Of(owner),
+            Self::Of(first) if first == owner => Self::Of(owner),
+            _ => Self::OfSeveral,
+        };
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PresentedContentTransform {
     /// Committed root-space logical viewport; never a client-provided origin.
@@ -159,6 +179,18 @@ impl ContentCaptureState {
     pub fn revoke_targets(&mut self) {
         for capture in self.captures.values_mut() {
             capture.valid = false;
+        }
+    }
+
+    /// Ends every press held in a component other than the popout's owner,
+    /// even if the popout is gone again before the next event.
+    pub fn popouts_opened(&mut self, opened: OpenedPopouts) {
+        for capture in self.captures.values_mut() {
+            capture.valid &= match opened {
+                OpenedPopouts::None => true,
+                OpenedPopouts::Of(owner) => capture.target.grant == owner,
+                OpenedPopouts::OfSeveral => false,
+            };
         }
     }
 
@@ -433,7 +465,9 @@ fn resolve(
                     .iter()
                     .find(|target| super::content_target_continues(target, &capture.target))
             });
-        capture.valid &= current.is_some();
+        // Another component's open popout ends a press that is held here.
+        let popout_of_another = left.is_some_and(|(owner, _)| owner.grant != capture.target.grant);
+        capture.valid &= current.is_some() && !popout_of_another;
         let InputEventKind::PointerButton { button, pressed } = kind else {
             state.captures.insert(seat, capture);
             return ContentPointerDisposition::Consumed;
