@@ -84,20 +84,23 @@ rebind "SP1O" field="topology" carries="binding_generation"
 //   settling. A binding generation rises within the connection and is
 //   never used twice. A source number appears in at most one row.
 object "OutputBindings" max-bytes=1024 proposed=#true
-body-prefix "OutputBindings" size=40 {
+// bindings_revision is 1 at first and rises by one. facts_generation is
+// that of the Outputs this was built from, which is published first.
+body-prefix "OutputBindings" size=48 {
     field "transaction" type="u64" offset=0 nonzero=#true
     field "grant_connection_epoch" type="u64" offset=8 nonzero=#true
     field "grant_content_epoch" type="u64" offset=16 nonzero=#true
     field "facts_generation" type="u64" offset=24 nonzero=#true
     field "row_count" type="u32" offset=32 max=19
     field "reserved" type="u32" offset=36 value=0
+    field "bindings_revision" type="u64" offset=40 nonzero=#true
 }
 row "OutputBinding" size=40 {
     field "output_id" type="u64" offset=0 nonzero=#true
     field "output_generation" type="u64" offset=8 nonzero=#true
     field "binding_generation" type="u64" offset=16
     field "state" type="u16" offset=24 min=1 max=3
-    field "reason" type="u16" offset=26 max=4
+    field "reason" type="u16" offset=26 max=5
     field "source" type="u32" offset=28 max=3
     field "reserved" type="u64" offset=32 value=0
 }

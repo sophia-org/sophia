@@ -190,8 +190,14 @@ component does not ask for one. By default Session binds every eligible
 logical output, in an order of its own choosing, until no source is free. The profile may leave an output out
 (*proposed* syntax: `skip-output "NAME"` in the entry).
 
-Each binding has a **binding generation**: a nonzero number that rises
-within the connection and is never used twice. It replaces
+Each binding has a **binding generation**. On a connection the first is 1
+and each later one is the last plus one, with no gap, so that one
+high-water mark tells a generation Session never issued from one it has
+retired. A generation is issued when its row is first published as Bound
+and at no other time: a grant that is rolled back before publication uses
+none. The number never wraps. When the next would pass the largest u64,
+Session issues no more on that connection, and an output that would have
+been bound is None with reason 5 (*proposed*). It replaces
 `facts_generation` wherever a record compares the state of one output:
 
 | Record | Field | Carries at revision 22 |
@@ -230,6 +236,25 @@ Session publishes `OutputBindings` (*proposed* object) after every
 each row of `Outputs`, and one for each binding that is still Retiring
 after its output left `Outputs`, in any order: at most 19 rows.
 
+The bindings can change while `Outputs` does not, so the object has a
+count of its own. `bindings_revision` (*proposed*) is 1 in the first
+`OutputBindings` of a connection and one more in each later one.
+`facts_generation` is that of the `Outputs` it was built from, and its
+`ObjectPublished` announcement carries the same value. Session publishes
+`Outputs` first and the `OutputBindings` built from it second, as the
+[shell contract](sophia-shell-files.md#native-launcher-lifecycle-and-clocks-normative) orders the image formats
+and `Outputs`, and never announces an `OutputBindings` for facts it has
+not announced.
+
+A client uses the `OutputBindings` with the highest revision and the
+`Outputs` of the same `facts_generation`. An `OutputBindings` that names
+newer facts than the client has read means the `Outputs` announcement is
+already earlier in the journal. An `Outputs` newer than the bindings means
+the matching `OutputBindings` follows. Until the two agree the client
+sends no new request for a bar; work on bindings it already holds goes on.
+As with `Outputs` alone, this lessens stale work and does not end the race:
+a record built on an older pair is judged by the order below.
+
 An output that returns while its earlier binding is still Retiring keeps
 that one row. The row stays Retiring, with the output generation, binding
 generation and source of the binding that is being retired, until the
@@ -251,6 +276,7 @@ For state 3 the row gives the reason (*proposed* codes):
 | 2 | Every source is bound |
 | 3 | The profile leaves this output out |
 | 4 | A source will be free once the binding of a lost output has settled |
+| 5 | The connection has no binding generation left |
 
 An output in state 3 has no bar and reserves no space. Its row is the
 readable reason; the component need not make a request to learn it. An
@@ -273,7 +299,7 @@ contract judges a record against a binding.
 
 | Order | The request names | Result |
 | --- | --- | --- |
-| 1 | generation 0, or one that Session has not issued on this connection | malformed |
+| 1 | generation 0, or one above the last that Session issued on this connection | malformed |
 | 2 | a generation that is not Bound now: Retiring or retired | status 2, reason 1 (Stale) |
 | 3 | a Bound generation, with an output that is not in `Outputs` | status 2, reason 7 (OutputLost) |
 | 4 | a Bound generation, with an output whose row is None | status 2, reason 2 (Budget) |
@@ -490,11 +516,12 @@ its records.
 
 **An Opening is bound when it is sent.** With several bars presented,
 Session chooses one presented bar and sends the `Action` of kind 5 with
-that bar's output, allocation and presentation. The order is *proposed*:
-the presented bar on the output that holds the focused window; if there is
+that bar's output, allocation and presentation. The order is: the
+presented bar on the output that holds the focused window; if there is
 no focused window or no bar is presented there, the presented bar on the
-committed primary output; otherwise the Opening is not sent, as revision 21
-says for a bar that is not presented. The Opening belongs to that binding
+committed primary output; otherwise the opening is unavailable and no
+request is sent, as revision 21 says for a bar that is not presented.
+The Opening belongs to that binding
 from then on. It is never moved to another output and never sent twice.
 
 **Focus.** A change of the focused window, also to another output, clears
@@ -514,7 +541,7 @@ bar is on the binding the Opening was bound to. A request with that
 judged by the ordinary rules, gets no lease, and uses up the claim.
 
 **One popout.** One popout may be open on the connection, whatever the
-number of outputs. This rule is *proposed* and is the present refusal at a
+number of outputs. This is the present refusal at a
 wider scope: today the limit is counted for each output. While a popout is
 live, a request to acquire another, on any output, is refused with status
 2 and reason 2 (Budget). Nothing waits and nothing queues. The component
@@ -548,21 +575,20 @@ replaces each one.
 
 | Kind | Proposal |
 | --- | --- |
-| Object | `OutputBindings`, a new object kind, 40-byte prefix and 40-byte rows, at most 1024 bytes |
+| Object | `OutputBindings`, a new object kind, 48-byte prefix with `bindings_revision` (u64, offset 40) and 40-byte rows, at most 1024 bytes |
 | Limits fields | `max_bar_sources` (u16, offset 312), `bar_source_bytes` (u32, offset 316); Limits is 328 bytes |
 | Request field | `AllocationRequest.binding_generation` (u64, offset 136); 144 bytes |
 | Result field | `AllocationResult.binding_generation` (u64, offset 168); 176 bytes |
 | Pull record | `SP2D`, 40 bytes and 64 for each row, roles 1, 2 and 4, at most 5 rows (360 bytes) |
 | Row states | 1 Bound, 2 Retiring, 3 None |
-| Row reasons | 1 scale, 2 no source, 3 left out by the profile, 4 source settling |
+| Row reasons | 1 scale, 2 no source, 3 left out by the profile, 4 source settling, 5 no generation left |
+| Generations | binding generations start at 1, rise by one with no gap, and never wrap |
 | Numbers | 3 sources at most, 4194304 bytes each, one shared pair of popout destinations; 60,882,944 bytes of the account with the launcher and the overlay |
 | Order | the six-line order that judges a record against a binding |
 | Exception | a pacing permit of a Retiring or retired binding is refused without revoking the component |
 | Projection | one `Outputs` row for a client on the one-output shape, and no zero-row `Outputs` at its end |
-| Popout rule | a second popout on the connection is refused with Budget until the first is released and settled |
 | Launch | `SOPHIA_PIXEL_SOURCE_FDS`, the list of inherited sources in order |
 | Profile | `outputs "each"`, `sources N`, `skip-output "NAME"`, `output "NAME"` in the bar's entry |
-| Rule | an Opening goes to the presented bar on the output of the focused window, else to the one on the committed primary output, else it is not sent |
 
 Existing reason codes are used with their present meanings: 1 Stale, 2
 Budget, 7 OutputLost, 8 AllocationLost, 11 for a cancelled loan and 12
