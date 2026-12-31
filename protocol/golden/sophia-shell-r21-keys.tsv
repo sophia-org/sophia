@@ -97,3 +97,7 @@ control	window-not-renewed	claim made late in the window	the grant arrives, the 
 case	escape-no-chord-credit	lease held, Escape bound, no ordinary chord credit free	a fresh bare Escape	the popout closes; the binding does not fire
 control	opening-no-room-for-begin	claim accepted, no two queue credits free at first presentation	the first picture with a key target	no lease; the association is discarded; a later picture starts none
 case	request-size-all-selections	each of the sixteen selections	AllocationRequest of 136 bytes with opening_event_id 0	accepted in each
+control	opening-focus-change-before-ack	key-caused Opening sent, not yet acknowledged	the focused window changes, then ActionAck(1) and a matching request	the popout opens; no lease
+control	opening-release-before-ack	calendar popout open, key-caused Opening sent, not yet acknowledged	the bar releases calendar, then ActionAck(1) and a matching request	the popout opens; no lease
+control	opening-capture-before-ack	key-caused Opening sent, not yet acknowledged	the switcher opens and closes, then ActionAck(1) and a matching request	no lease
+control	opening-capture-active-at-presentation	claim accepted	the first picture arrives while a WM capture that began earlier still has the keys	no lease, also after the capture ends

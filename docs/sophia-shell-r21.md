@@ -103,8 +103,8 @@ with disposition 2.
 
 **How often.** Session takes a new list at most once in
 `opening_list_interval_ms`. A record that arrives sooner waits, and a newer
-one replaces the one waiting. Two lists are equal when their counts and their
-entries are, whatever the transaction. A record equal to the list in force
+one replaces the one waiting. Two lists are equal when they hold the same set of pairs of name and
+number, whatever the order and the transaction. A record equal to the list in force
 changes nothing, gives the list no new version and discards a record that is
 waiting. Each list that takes effect and differs has a new version, which is what the
 [admin files](sophia-admin-files-v2.md) check a caller's request against.
@@ -189,8 +189,13 @@ Session sends the `Action` of kind 1 as usual and then `KeyLeaseBegin` with
 that target's id and generation. The lease does not wait for the `ActionAck`.
 
 **A key-requested opening.** This needs `NAMED_OPENINGS` as well. When a key
-caused an Opening and the component acknowledges it as consumed, Session
-keeps one private association for it. Disposition 2 creates none. A
+causes an Opening, Session notes at the send that it may lead to a lease.
+That note is cleared, and never restored, by anything that would drop an
+association below, also before the acknowledgement: a release or any other
+popout request by the component, a focus change, a key capture, a newer
+Opening. The Opening itself stays valid. A consumed acknowledgement inside
+its deadline turns a note that still stands into the one private
+association. Disposition 2 creates none. A
 component that answers an Opening sets `opening_event_id` in the
 [request](#the-allocation-request) that acquires its popout to the
 `event_id` of that `Action`.
@@ -204,8 +209,9 @@ comes after the Opening was cancelled creates no association.
 Session accepts the claim once, when the id is that of the association it
 holds and the request comes from the same component and connection. The
 first presented picture of that allocation decides. If it comes inside the
-window and has a key-taking target, the lease starts and Session sends
-`KeyLeaseBegin` with target 0 0. If it has none, the claim is gone and a
+window, has a key-taking target and no key capture is active at that
+moment, the lease starts and Session sends
+`KeyLeaseBegin` with target 0 0. If it has none, or a capture is active, the claim is gone and a
 later picture starts nothing. Keys typed before the lease go to the
 application, and no key is captured later on the strength of a claim.
 

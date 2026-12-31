@@ -51,7 +51,7 @@ body "AllocationRequest" revision=21 size=136 prefix="sophia-shell-files-v1 Allo
 // Session sends no reply beyond the ordinary receipt. It takes a list at
 // most once in Limits.opening_list_interval_ms, the first on a connection
 // at once; a newer waiting record replaces an older one. Lists are equal
-// when count and entries are. One equal to the list in force changes
+// when they hold the same set of (name, number) pairs, in any order. One equal to the list in force changes
 // nothing and discards a waiting record.
 // Numbers: an entry whose name and number were both in the previously
 // accepted record, in force or not, survives. Every other entry's number

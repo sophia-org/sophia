@@ -54,3 +54,4 @@ case	coalesced-chain-valid	A(calendar=1) in force, B(calendar=1, clock=2) waitin
 case	late-action-after-list-change	Action(kind 5, action_id 1) sent, the component has since dropped calendar	the component reads the Action	ActionAck(disposition 2); number 1 can name nothing else
 case	crossing-retained	Action(kind 5, action_id 1) sent, it crosses NamedOpenings(calendar=1, clock=3)	the component reads the Action; Session reads the list	ActionAck(disposition 1) for calendar; the list takes effect without waiting for the ack
 case	coalescing-trace	A(calendar=1) in force at t0, interval 1000	B(calendar=1, clock=2) at 200, C(calendar=1, clock=2, volume=3) at 400, D(calendar=1) at 600	B waits, C replaces B, D equals the list in force and discards C; no new version; a later clock needs a number above 3
+case	list-equal-other-order	calendar=1, volume=2 in force	NamedOpenings(volume=2, calendar=1)	equal; no new version
