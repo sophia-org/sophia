@@ -10,6 +10,8 @@ pub(crate) struct CandidateView<'a> {
     pub surfaces: &'a [sophia_protocol::ContentSurface],
     pub placements: &'a [sophia_protocol::ContentPlacement],
     pub targets: &'a [sophia_protocol::ContentTarget],
+    target_flags: Option<&'a [u32]>,
+    drag_axis_steps: u16,
 }
 
 /// Converts one validated content bundle into the immutable renderer record.
@@ -21,6 +23,9 @@ pub(super) fn project_render_bundle(
     output_identity: ContentOutputId,
     allocations: &[ContentAllocationSnapshot],
 ) -> Result<LiveShellContentFrame, &'static str> {
+    if bundle.targets.len() != bundle.target_flags.len() {
+        return Err("content target and pointer flag counts differ");
+    }
     let view = CandidateView {
         grant: bundle.grant,
         output: bundle.output,
@@ -29,6 +34,8 @@ pub(super) fn project_render_bundle(
         surfaces: &bundle.surfaces,
         placements: &bundle.placements,
         targets: &bundle.targets,
+        target_flags: Some(&bundle.target_flags),
+        drag_axis_steps: bundle.drag_axis_steps,
     };
     project_candidate(view, output, output_identity, allocations, |id| {
         let lease = bundle.resource(id)?.clone();
@@ -58,6 +65,9 @@ pub(crate) fn project_frame_commit(
         surfaces: &candidate.surfaces,
         placements: &candidate.placements,
         targets: &candidate.targets,
+        // Combined image commits predate the retained pointer extension.
+        target_flags: None,
+        drag_axis_steps: 0,
     };
     project_candidate(view, output, candidate.output, allocations, |id| {
         (id == description.resource).then(|| {
@@ -176,7 +186,8 @@ fn project_candidate(
         return Err("content candidate has no visible placements");
     }
     let mut targets = Vec::with_capacity(bundle.targets.len());
-    for target in bundle.targets {
+    for (index, target) in bundle.targets.iter().enumerate() {
+        let flags = bundle.target_flags.map_or(0, |words| words[index]);
         let surface = bundle
             .surfaces
             .get(usize::from(target.surface_index))
@@ -186,8 +197,7 @@ fn project_candidate(
             .find(|candidate| candidate.allocation == surface.allocation)
             .ok_or("content target names a lost allocation")?;
         targets.push(sophia_engine::PresentedContentTarget {
-            // Through revision 19 a target grants primary activation only.
-            pointer: sophia_engine::ContentPointerPolicy::default(),
+            pointer: pointer_policy(flags, bundle.drag_axis_steps)?,
             continuity: None,
             scale_generation: allocation.scale_generation,
             grant: bundle.grant,
@@ -234,5 +244,32 @@ fn project_candidate(
         targets,
         popouts,
         allocations: allocation_rows,
+    })
+}
+
+/// Runtime admits flags against the connection's grants. Keep the drag
+/// range on the tracks that use it, so a plain target stays a plain click.
+fn pointer_policy(
+    flags: u32,
+    steps: u16,
+) -> Result<sophia_engine::ContentPointerPolicy, &'static str> {
+    use sophia_runtime::content_target_flags::{
+        DRAG_X, DRAG_Y, HOVER, PRESS, STEPS_HORIZONTAL, STEPS_VERTICAL,
+    };
+
+    let drag = flags & (DRAG_X | DRAG_Y) != 0;
+    if flags & !(HOVER | PRESS | STEPS_VERTICAL | STEPS_HORIZONTAL | DRAG_X | DRAG_Y) != 0
+        || (drag && (flags & PRESS == 0 || !(16..=4096).contains(&steps)))
+    {
+        return Err("invalid content pointer policy");
+    }
+    Ok(sophia_engine::ContentPointerPolicy {
+        hover: flags & HOVER != 0,
+        press: flags & PRESS != 0,
+        steps_vertical: flags & STEPS_VERTICAL != 0,
+        steps_horizontal: flags & STEPS_HORIZONTAL != 0,
+        drag_x: flags & DRAG_X != 0,
+        drag_y: flags & DRAG_Y != 0,
+        drag_axis_steps: if drag { steps } else { 0 },
     })
 }
