@@ -35,7 +35,10 @@ session {
     application "focus-demo" { exec "@bin@/sophia-focus-demo" "--native"; }
     application "colour-c" { exec "@bin@/sophia-colour-c" "--native"; }
     application "colour-rs" { exec "@bin@/sophia-colour-rs" "--native"; }
-    startup
+    // No namespace recipe, so Session has to start it in the app group. It opens
+    // no window, which leaves the layout, focus and first surface to the others.
+    application "ordinary" { exec "/usr/bin/busybox" "sleep" "600"; }
+    startup "ordinary"
 }
 input { inherit-sophia #true; }
 output {

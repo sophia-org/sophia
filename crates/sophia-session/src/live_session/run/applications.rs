@@ -117,6 +117,10 @@
                     &config, xauthority.path(), &format!("registered:{}", app.id), &effective,
                     crate::diagnostics::application::LaunchContext { source: crate::diagnostics::application::LaunchSource::Startup, transaction: None });
             }
+            #[cfg(target_os = "linux")]
+            if normal_primary.is_some() {
+                sophia_linux_peer::place_host_application(&mut command)?;
+            }
             crate::diagnostics::application::spawn(
                 &mut command,
                 crate::diagnostics::application::LaunchContext {

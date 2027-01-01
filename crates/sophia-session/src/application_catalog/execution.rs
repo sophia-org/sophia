@@ -111,6 +111,16 @@ pub(crate) fn spawn_application_process(
     if let Some(directory) = &command.working_directory {
         process.current_dir(directory);
     }
+    #[cfg(all(target_os = "linux", feature = "native-session"))]
+    {
+        use crate::diagnostics::application::LaunchSource;
+        if matches!(
+            context.source,
+            LaunchSource::Startup | LaunchSource::Shortcut | LaunchSource::Catalog
+        ) {
+            sophia_linux_peer::place_host_application(&mut process)?;
+        }
+    }
     crate::diagnostics::application::spawn(&mut process, context)
 }
 

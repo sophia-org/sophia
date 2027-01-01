@@ -18,6 +18,12 @@ read -r mode < /target
 target=${mode#boot-}
 if [ "$mode" = focus ]; then target=session; fi
 case "$target" in session|intake) ;; *) exit 1;; esac
+(
+    cd /sys/fs/cgroup/sophia-pull/u1000
+    for group in . owner owner/session owner/intake native native/p64 shell shell/p32 app; do
+        echo "desktop limits group=$group memory=$(cat $group/memory.max) swap=$(cat $group/memory.swap.max) tasks=$(cat $group/pids.max)"
+    done
+)
 if [ "$mode" != "${mode#boot-}" ]; then
     echo "desktop pressure boot applied $target"
     high=1048576
@@ -62,7 +68,7 @@ echo 'desktop devices ready'
     }
     census() {
         echo "desktop sample=$1"
-        for scope in owner/session owner/intake native/p[1234] shell/p[12]; do
+        for scope in owner/session owner/intake app native/p[1234] shell/p[12]; do
             while read -r pid; do
                 exe=$(readlink "/proc/$pid/exe" || true)
                 echo "desktop member=$scope pid=$pid exe=$exe"
