@@ -7,7 +7,9 @@ use crate::{
     LibdrmNativePlaneFormatSnapshot as Snapshot, LibdrmNativePlaneFormatSnapshotUnknown as Unknown,
     LiveRenderedPrimaryPlaneScanoutPrepareResult as Prepared,
 };
-use sophia_renderer_live::LiveScanoutRefusalReason as Reason;
+use sophia_renderer_live::{
+    LiveRendererScanoutBufferDescriptor, LiveScanoutRefusalReason as Reason,
+};
 
 struct NoDevice;
 
@@ -208,4 +210,196 @@ fn a_frame_for_its_own_card_still_has_no_files() {
     let owner = NativeGbmRenderedScanoutOwner::Worker(lease);
     assert!(owner.shares_kms_drm_file());
     assert!(owner.export_scanout_dma_buf_fds().unwrap().is_none());
+}
+
+/// The frame as the display card would get it: admitted by the donor's plan
+/// as linear XRGB8888 in one plane, without the renderer's GEM handle.
+fn admitted(
+    export: LiveRenderedScanoutBufferExport<NativeGbmRenderedScanoutOwner>,
+) -> Result<
+    (
+        LiveRendererScanoutBufferDescriptor,
+        NativeGbmRenderedScanoutOwner,
+    ),
+    (LiveRendererScanoutBufferExportDetail, Option<Reason>),
+> {
+    let (Some(frame), Some(owner)) = (export.descriptor, export.owner) else {
+        return Err((export.detail, export.donor_refusal));
+    };
+    assert_eq!(
+        export.status,
+        LiveRendererScanoutBufferExportStatus::Exported
+    );
+    assert_eq!(
+        (frame.format, frame.modifier, frame.plane_count),
+        (sophia_protocol::DRM_FORMAT_XRGB8888, Some(LINEAR), 1)
+    );
+    let imported = LiveRendererScanoutBufferDescriptor::for_imported_dma_buf_planes(
+        frame.size,
+        frame.format,
+        1,
+        frame.plane_pitches,
+        frame.plane_offsets,
+        Some(LINEAR),
+    );
+    assert_eq!(frame, imported, "no GEM handle crosses");
+    assert!(matches!(owner, NativeGbmRenderedScanoutOwner::Donor(_)));
+    assert!(!owner.shares_kms_drm_file());
+    Ok((frame, owner))
+}
+
+/// One plane is not enough: every layout the renderer may fall back to can
+/// have one as well.
+#[test]
+fn a_fallback_layout_is_refused_before_its_files_are_counted() {
+    let export = |frame| {
+        let (files, peers) = watched_files(1);
+        let (lease, released) = lease_with_files(frame, Some(Ok(files)));
+        let target = LiveGbmEglFrameTargetRecord::new(SIZE);
+        let export = WorkerDonor(Some(lease)).export_rendered_scanout_buffer(target);
+        (admitted(export), released, peers)
+    };
+    let linear = descriptor(LINEAR);
+    let (frame, _released, _peers) = export(linear);
+    assert!(frame.is_ok());
+
+    let (mut unstated, mut tiled, mut alpha) = (linear, linear, linear);
+    unstated.modifier = None;
+    tiled.modifier = Some(0x0200_0000_28a6_bf04);
+    alpha.format = sophia_protocol::DRM_FORMAT_ARGB8888;
+    for (frame, reason) in [
+        (unstated, Reason::DonorNotLinear),
+        (tiled, Reason::DonorNotLinear),
+        (alpha, Reason::DonorFormatMismatch),
+    ] {
+        let (refused, mut released, peers) = export(frame);
+        let (detail, refusal) = refused.unwrap_err();
+        assert_eq!(
+            (detail, refusal),
+            (
+                LiveRendererScanoutBufferExportDetail::InvalidBufferDescriptor,
+                Some(reason)
+            )
+        );
+        assert_eq!(released(), 1);
+        assert!(peers.iter().all(closed));
+    }
+}
+
+/// Only a render node: the type is checked before the open, because opening
+/// a card's primary node could make this process its master.
+fn render_node(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, OpenOptionsExt as _};
+    let check = |node: std::fs::Metadata| {
+        let (major, minor) = (
+            rustix::fs::major(node.rdev()),
+            rustix::fs::minor(node.rdev()),
+        );
+        (node.file_type().is_char_device() && major == 226 && (128..192).contains(&minor))
+            .then_some(node.rdev())
+            .ok_or_else(|| std::io::Error::other("not a DRM render node"))
+    };
+    let expected = check(std::fs::symlink_metadata(path)?)?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
+        .open(path)?;
+    if check(file.metadata()?)? != expected {
+        return Err(std::io::Error::other("the render node changed"));
+    }
+    Ok(file)
+}
+
+#[test]
+fn the_native_test_opens_nothing_but_a_render_node() {
+    for path in ["/dev/null", "/dev", "/nonexistent"] {
+        assert!(render_node(path.as_ref()).is_err(), "{path}");
+    }
+}
+
+/// Two real frames through the production exporter and one worker: one for
+/// another card, one for the card that drew it. No display, KMS or import.
+#[test]
+#[ignore = "requires SOPHIA_TEST_RENDER_NODE; a real linear frame for another card"]
+fn native_donor_exporter_hands_over_an_admitted_linear_frame() {
+    use std::io::Seek as _;
+    use std::time::{Duration, Instant};
+    let path = std::env::var_os("SOPHIA_TEST_RENDER_NODE").expect("explicit render-node grant");
+    let core = NativeGbmRendererWorkerCore::spawn(render_node(path.as_ref())).unwrap();
+    let render = |key, donor: bool| {
+        let mut exporter = NativeGbmRenderedScanoutBufferDiscoveryExporter::new(NoDevice);
+        exporter.set_output(crate::LiveRendererWorkerOutputKey::from_raw(key));
+        if donor {
+            exporter = exporter.with_donor_frame_plan(plan());
+        }
+        exporter.attach_shared_worker(&core);
+        exporter.set_pending_mixed_frame(sophia_renderer_live::LiveOwnedMixedCompositionFrame {
+            layers: vec![
+                sophia_renderer_live::LiveOwnedMixedCompositionLayer::Solid {
+                    geometry: sophia_protocol::Rect {
+                        x: 0,
+                        y: 0,
+                        width: SIZE.width,
+                        height: SIZE.height,
+                    },
+                    color: sophia_engine::CompositorRgb8 {
+                        red: 17,
+                        green: 23,
+                        blue: 45,
+                    },
+                },
+            ],
+            ..Default::default()
+        });
+        let start = Instant::now();
+        let export = loop {
+            let export = exporter
+                .export_rendered_scanout_buffer_measured(LiveGbmEglFrameTargetRecord::new(SIZE));
+            if export.status != LiveRendererScanoutBufferExportStatus::Pending {
+                break export;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "no frame");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        (exporter, export)
+    };
+
+    let (donor, export) = render(902, true);
+    let (frame, owner) = admitted(export).expect("a frame the donor's plan admits");
+    eprintln!("donor frame: {frame:?}");
+    let files = owner.export_scanout_dma_buf_fds().unwrap().unwrap();
+    assert_eq!(files.plane_count(), frame.plane_count);
+    let [Some(file), None, None, None] = files.into_plane_fds() else {
+        panic!("one file for one plane");
+    };
+    let needed = u64::from(frame.plane_offsets[0])
+        + u64::from(frame.plane_pitches[0]) * u64::try_from(SIZE.height).unwrap();
+    drop(owner);
+    // The file outlives the lease, and holds the whole picture.
+    let held = std::fs::File::from(file)
+        .seek(std::io::SeekFrom::End(0))
+        .unwrap();
+    eprintln!("file bytes: {held}, needed: {needed}");
+    assert!(held >= needed);
+
+    let (own, export) = render(903, false);
+    let owner = export.owner.expect("a frame for the card that drew it");
+    assert!(owner.shares_kms_drm_file());
+    assert!(owner.export_scanout_dma_buf_fds().unwrap().is_none());
+    drop(owner);
+
+    for exporter in [donor, own] {
+        let metrics = exporter.worker_metrics().unwrap();
+        assert_eq!(metrics.release_enqueue_failures, 0);
+    }
+    core.request_shutdown();
+    let start = Instant::now();
+    while !core.poll_shutdown().unwrap() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "worker still runs"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
