@@ -351,7 +351,11 @@ The name follows the rules for a component name. Each service has one provider.
 | `theme` | Built in, needs [`theme`](#theme) | Components that list it |
 | `settings` | Built in, needs the component's `config` | That component, if it lists it |
 
-[Service files](sophia-service-files.md#configuration) has more about providers.
+The first argument to `service-provider` names the provider. Only the
+second names the service. In the current desktop profile, `service-actions`
+accepts `volume` and `session` if the component also lists them in `services`.
+The `power` grant in the [revision 5 contract](sophia-service-files.md#configuration)
+is unavailable in desktop profiles.
 
 ### theme
 
