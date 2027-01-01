@@ -188,7 +188,10 @@ fn a_bar_is_clicked_only_where_its_output_is_now() {
             }
             let silent = |h: &mut Harness, peer: &mut ShellConnection| {
                 h.owner
-                    .with_service(key, |_, t| t.poll_io().unwrap())
+                    .with_service(key, |_, t| {
+                        t.service_owner_turn().unwrap();
+                        t.poll_io().unwrap();
+                    })
                     .unwrap();
                 peer.poll_content().unwrap().is_none()
             };
