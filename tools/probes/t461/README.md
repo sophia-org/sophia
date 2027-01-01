@@ -136,15 +136,17 @@ shared connection and physical hotplug still need separate coverage.
 `--bar-matrix` is the harness for [revision 22](../../../docs/sophia-shell-r22.md).
 The launcher asks the build it made whether the host serves the request. If
 it does not, the command stops with status 3 before it makes a guest or opens
-KVM. No guest has run `base` or `pointer` yet.
+KVM.
 
 ```sh
 cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
     "$bar_c" "$bar_rs" 640x360 800x600 vertical
 ```
 
-`fixed` is the only scenario. The sizes and layouts are those of `--bar`. The
-two clients come from the C and Rust SDKs and run in turn, one launch each.
+`fixed` keeps both outputs side by side or stacked. `layout` sets them apart
+and out of line, one from a negative position, with output 2 at scale 2.
+`change` is described below. Those two take `base` or `pointer` only. The sizes and layouts are those of `--bar`. The two clients come from the
+C and Rust SDKs and run in turn, one launch each.
 
 | Profile | Revision and mask that the client negotiates | What the build contains |
 | --- | --- | --- |
@@ -188,6 +190,21 @@ and a press on output 2 must close it and do nothing else. Session's own
 content pass does all of this. `bar_sources` and `bar_source_bytes` are read
 from the reserved sources, not from the `limits` file, whose decoding the
 clients check.
+
+In `change` output 1 keeps its bar and output 2 does not. Output 2 comes, goes
+with its popout open, returns, goes while its copy is held, returns, and is
+rescaled from 1 to 2 with the same pixels, so its size must be even. The
+fixture puts each new set of outputs to the runtime in the order of Session's
+own rebuild: pause, settle, rebind, resume. No display is added or removed, and
+nothing here shows that a real one would be noticed. Bar 1 must keep its
+binding, source and allocation in all ten steps and change its picture only
+for a click. A client's lines must match one exact list, in order.
+
+The rows it can claim are limited. `m12` is a removal with an open popout.
+Whether a commit was in flight then is not checked. `m13` is its confirmed
+half only. `m14` sends no record with an old binding. `m17` is a rescale, not a
+new mode. Its checker and controls are `bar_matrix_change.py` and
+`bar_matrix_change_controls.py`.
 
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies
