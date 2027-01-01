@@ -78,7 +78,8 @@ fn request() -> Request {
     let request = std::env::var("SOPHIA_BAR_MATRIX").expect("run by launcher.sh --bar-matrix");
     let words: Vec<_> = request.split(' ').collect();
     let [
-        scenario @ ("fixed" | "change" | "layout" | "lock" | "move" | "pressure" | "capacity"),
+        scenario @ ("fixed" | "change" | "layout" | "lock" | "mirror" | "move" | "pressure"
+        | "capacity"),
         profile,
         left,
         right,

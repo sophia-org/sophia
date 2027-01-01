@@ -16,6 +16,8 @@ mod layout;
 
 #[path = "bar_matrix_lock.rs"]
 mod lock;
+#[path = "bar_matrix_mirror.rs"]
+mod mirror;
 #[path = "bar_matrix_pressure.rs"]
 mod pressure;
 #[path = "bar_matrix_move.rs"]
@@ -209,6 +211,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         "layout" => layout::measure(asked, leaf, name, client),
         "move" => relocate::measure(asked, leaf, name, client),
         "lock" => lock::measure(asked, leaf, name, client),
+        "mirror" => mirror::measure(asked, leaf, name, client),
         "pressure" => pressure::measure(asked, leaf, name, client),
         "capacity" => capacity::measure(asked, leaf, name, client),
         other => panic!("{other}"),

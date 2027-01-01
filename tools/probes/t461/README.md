@@ -146,8 +146,9 @@ cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
 `fixed` keeps both outputs side by side or stacked. `layout` sets them apart
 and out of line, one from a negative position, with output 2 at scale 2.
 `move` shifts output 2 and reverses Session's list of outputs. `change`, `lock`,
-`pressure` and `capacity` are described below. All but `fixed` take `base` or `pointer` only. The sizes and layouts are those of `--bar`. The two clients come from the
-C and Rust SDKs and run in turn, one launch each.
+`mirror`, `pressure` and `capacity` are described below. All but `fixed` take
+`base` or `pointer` only. The sizes and layouts are those of `--bar`. The
+two clients come from the C and Rust SDKs and run in turn, one launch each.
 
 | Profile | Revision and mask that the client negotiates | What the build contains |
 | --- | --- | --- |
@@ -225,6 +226,16 @@ take one click each. Real input never comes this far, because a locked Session
 keeps it. That gate is not part of this guest. Nor is a popout, a repaint or a
 pointer press that the lock interrupts. The files are `bar_matrix_lock.py` and
 `bar_matrix_lock_controls.py`.
+
+`mirror` gives output 1 two heads and output 2 one (`m09`). The first size is
+that of both heads. The client must get one bar for the group and one for the
+other output, with two bindings, sources, allocations and work areas in all.
+Both heads must show the same picture. After one click on the group's bar, the
+first head flips alone and must show the new picture while the second still
+shows the old one. Then the second follows. Output 2 must not change until its
+own click. The fixture supplies the group, at scale 1 and without fitting, so
+nothing here shows that Session forms one from a profile. The files are
+`bar_matrix_mirror.py` and `bar_matrix_mirror_controls.py`.
 
 `pressure` cancels one picture of bar 2, as Session does when it is short of
 memory, and requires the client to offer it again by itself (`m20`). The

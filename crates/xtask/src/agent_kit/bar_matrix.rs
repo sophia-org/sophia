@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 mod capacity;
 mod lock;
+mod mirror;
 mod movement;
 mod pressure;
 
@@ -56,7 +57,7 @@ pub(super) fn validate_request(
     let [first, second] = outputs;
     match scenario {
         "fixed" => return Ok(()),
-        "lock" | "pressure" | "capacity" if profile.bars() == 2 => return Ok(()),
+        "lock" | "mirror" | "pressure" | "capacity" if profile.bars() == 2 => return Ok(()),
         "move" if profile.bars() == 2 => {
             if (first.width, first.height) == (second.width, second.height) {
                 return Err("move needs outputs of different sizes".into());
@@ -110,6 +111,9 @@ enum Run {
     },
     Lock {
         clients: Box<[Client<lock::Lock>; 2]>,
+    },
+    Mirror {
+        clients: Box<[Client<mirror::Mirror>; 2]>,
     },
     Move {
         clients: Box<[Client<movement::Move>; 2]>,
@@ -239,6 +243,10 @@ impl Matrix {
             ) if golden_differs.m16 == "rows are always published by output id" => {
                 both(clients, profile, |client| client.moved(outputs, layout))?;
                 vec!["m15"]
+            }
+            (Run::Mirror { clients }, "mirror") => {
+                both(clients, profile, |client| client.grouped(outputs, layout))?;
+                vec!["m09"]
             }
             (Run::Pressure { clients }, "pressure") => {
                 both(clients, profile, |client| client.retried(outputs, layout))?;

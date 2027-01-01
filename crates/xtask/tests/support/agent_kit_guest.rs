@@ -418,6 +418,63 @@ fn both_bars_must_be_covered_and_return_without_input() {
 }
 
 #[test]
+fn a_mirror_has_one_bar_that_both_of_its_heads_show() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python
+        .current_dir(Path::new(PROBE).parent().unwrap())
+        .args([
+            "-B",
+            "bar_matrix_mirror_controls.py",
+            "base",
+            "640x360",
+            "800x600",
+            "vertical",
+        ]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let asked = |scenario| Check::BarMatrix {
+        scenario,
+        profile: bar_matrix::Profile::Base,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "vertical",
+    };
+    let check = asked("mirror");
+    check.receipt(result.as_bytes()).unwrap();
+    assert!(asked("lock").receipt(result.as_bytes()).is_err());
+    let good: serde_json::Value =
+        serde_json::from_str(result.trim().strip_prefix("SOPHIA_AGENT_RESULT ").unwrap()).unwrap();
+    let head = |step: usize, output: usize, head: usize| {
+        let at = format!("/clients/0/mirror/heads/{step}/{output}/{head}");
+        good.pointer(&at).unwrap().clone()
+    };
+    for (place, wrong) in [
+        ("/cases", serde_json::json!(["m19"])),
+        ("/held_request", serde_json::json!(true)),
+        ("/clients/1/mirror/sources", serde_json::json!([4194304])),
+        ("/clients/0/steps/1/actions", serde_json::json!([2, 0])),
+        ("/clients/1/allocations/after/1/1", serde_json::json!(2)),
+        ("/clients/0/mirror/heads/0/0/1/head", serde_json::json!(3)),
+        // The second head stays behind, and it changes with the first.
+        ("/clients/0/mirror/heads/1/0/1", head(0, 0, 1)),
+        ("/clients/0/mirror/flips/0/1", head(1, 0, 1)),
+        // The other output changes with the group.
+        ("/clients/0/mirror/heads/1/1/0", head(2, 1, 0)),
+        // The independent bar changes but the image of the head does not.
+        (
+            "/clients/0/mirror/heads/2/1/0/whole",
+            head(1, 1, 0)["whole"].clone(),
+        ),
+        ("/clients/0/mirror/heads/2/1/0/whole", serde_json::json!("")),
+    ] {
+        let mut bad = good.clone();
+        *bad.pointer_mut(place).unwrap() = wrong;
+        assert_ne!(bad, good, "{place}");
+        let bad = format!("SOPHIA_AGENT_RESULT {bad}");
+        assert!(check.receipt(bad.as_bytes()).is_err(), "{place}");
+    }
+}
+
+#[test]
 fn a_cancelled_bar_is_retried_once_while_the_other_bar_goes_on() {
     let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
     let mut python = Command::new("python3");
