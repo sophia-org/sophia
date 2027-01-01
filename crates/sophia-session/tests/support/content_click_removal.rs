@@ -44,6 +44,11 @@ struct BarDesk {
     dismissals: usize,
     activations: usize,
     window_buttons: usize,
+    launcher: Option<(
+        sophia_engine::LauncherCapture,
+        sophia_engine::LauncherKeyboard,
+    )>,
+    launcher_events: usize,
 }
 
 impl BarDesk {
@@ -125,6 +130,8 @@ impl BarDesk {
             dismissals: 0,
             activations: 0,
             window_buttons: 0,
+            launcher: None,
+            launcher_events: 0,
         }
     }
 
@@ -195,7 +202,9 @@ impl BarDesk {
             Some(std::slice::from_ref(&self.scene)),
             Some(&outputs),
             None,
-            None,
+            self.launcher
+                .as_mut()
+                .map(|(capture, keyboard)| (capture, keyboard)),
             None,
             &mut sophia_engine::RoutedInputCoalescer::new(),
             true,
@@ -206,6 +215,7 @@ impl BarDesk {
         .unwrap();
         self.dismissals += report.content_dismissals.len();
         self.activations += report.content_activations.len();
+        self.launcher_events += report.launcher_events.len();
         self.window_buttons += receiver
             .try_iter()
             .filter(|input| matches!(input.request.kind, InputEventKind::PointerButton { .. }))
@@ -439,4 +449,124 @@ fn a_covered_release_ends_a_bar_press_without_activating_it() {
         desk.route(&click(1, BAR));
         assert_eq!((desk.activations, desk.window_buttons), (1, 0));
     }
+}
+
+impl BarDesk {
+    /// Shows a launcher beside the bar, so that covering it is never the reason.
+    fn present_launcher(&mut self) {
+        let mut shown = self.scene.content[0].clone();
+        shown.grant.connection_epoch += 1;
+        shown.targets.clear();
+        let (allocation, logical, pixel) = &mut shown.allocations[0];
+        allocation.id += 1;
+        (logical.x, logical.width, pixel.width) = (0, 200, 200);
+        self.scene.content.push(shown);
+    }
+
+    fn focus_launcher(&mut self) {
+        let shown = self.scene.content.last().unwrap();
+        let mut capture = sophia_engine::LauncherCapture::default();
+        capture.present_native(Some(sophia_protocol::NativeLauncherBinding {
+            grant: shown.grant,
+            opening: 3,
+            output: shown.output,
+            allocation: shown.allocations[0].0,
+            catalog_generation: 7,
+            candidate_generation: shown.candidate_generation,
+            presentation_epoch: shown.presentation_epoch,
+            interaction_generation: shown.interaction_generation,
+            state_revision: 8,
+            focus_lease: 6,
+        }));
+        let keyboard = sophia_engine::LauncherKeyboard::new(
+            "evdev",
+            "pc105",
+            "us",
+            "",
+            "",
+            std::ffi::OsStr::new("C.UTF-8"),
+        )
+        .unwrap();
+        self.launcher = Some((capture, keyboard));
+    }
+
+    fn close_launcher(&mut self) {
+        self.scene.content.pop();
+        self.launcher = None;
+    }
+
+    fn seen(&self) -> (usize, usize, usize) {
+        (self.activations, self.window_buttons, self.launcher_events)
+    }
+}
+
+/// The button is down on the bar before the launcher opens (t538).
+#[test]
+fn a_press_held_on_the_bar_ends_when_a_launcher_takes_focus() {
+    // The launcher is still open at the release, or it closed after a motion.
+    for closed_first in [false, true] {
+        let mut desk = BarDesk::new();
+        desk.route(&[button(1, true, BAR)]);
+        desk.present_launcher();
+        desk.focus_launcher();
+        if closed_first {
+            desk.route(&[(1, InputEventKind::PointerMotion, Some(BAR))]);
+            desk.close_launcher();
+        }
+        desk.route(&[button(1, false, BAR)]);
+        assert_eq!(desk.seen(), (0, 0, 0), "closed first: {closed_first}");
+        if !closed_first {
+            desk.close_launcher();
+        }
+        // The old press owes nothing more, and the bar works again.
+        desk.route(&click(1, BAR));
+        assert_eq!(desk.seen(), (1, 0, 0), "closed first: {closed_first}");
+    }
+}
+
+/// At draft revision 20 the picture alone ends the press, before any focus and
+/// without another pointer event.
+#[cfg(feature = "experimental-target-pointer")]
+#[test]
+fn a_press_held_on_the_bar_ends_when_a_launcher_is_presented() {
+    use crate::live_session::component_service::pointer::{PointerTurn, launcher_presented};
+    let mut desk = BarDesk::new();
+    let press = &mut desk.scene.content[0].targets[0].pointer;
+    press.press = true;
+    desk.route(&[button(1, true, BAR)]);
+    let seat = SeatId::from_raw(1);
+    assert!(desk.captures.captured_content_target(seat).is_some());
+    desk.present_launcher();
+    let grant = desk.scene.content.last().unwrap().grant;
+    let unfocused = sophia_engine::LauncherCapture::default();
+    let (end, reason) = PointerTurn {
+        launcher: &unfocused,
+        application: false,
+        modal: launcher_presented(Some(grant), std::slice::from_ref(&desk.scene)),
+    }
+    .resolve(
+        &mut desk.captures,
+        seat,
+        Some(Point { x: BAR, y: 50.0 }),
+        Some(&desk.scene),
+        None,
+    )
+    .expect("the bar is told at once");
+    assert_eq!(reason, 3);
+    assert!(
+        matches!(
+            end.event,
+            Some(sophia_engine::ContentPointerEvent::End {
+                outcome: sophia_engine::ContentPressOutcome::Cancelled(_),
+                ..
+            })
+        ),
+        "{:?}",
+        end.event
+    );
+    desk.close_launcher();
+    desk.route(&[button(1, false, BAR)]);
+    assert_eq!(desk.seen(), (0, 0, 0));
+    desk.route(&click(1, BAR));
+    assert_eq!(desk.seen(), (1, 0, 0));
 }
