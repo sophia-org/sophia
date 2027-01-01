@@ -73,6 +73,34 @@ fn recovered_events(text: &str, baseline: [u64; 3]) -> io::Result<()> {
     require(seen.into_iter().all(|v| v), "missing event counter")
 }
 
+enum EventCheck {
+    Strict,
+    RecoveredParent([u64; 3]),
+    ReapedShell,
+}
+
+fn shell_memory_events(text: &str, required: &[&str]) -> io::Result<u64> {
+    if no_events(text, required).is_ok() {
+        return Ok(0);
+    }
+    // A max hit can be satisfied by reclaim. Count it only on the spent
+    // leaf, with an explicit zero for every other memory event.
+    let hits = text
+        .lines()
+        .find_map(|line| line.strip_prefix("max "))
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|n| *n != 0)
+        .ok_or_else(|| io::Error::other("cgroup limit event"))?;
+    recovered_events(text, [hits, 0, 0])?;
+    for zero in ["high 0", "oom_group_kill 0"] {
+        require(
+            text.lines().any(|line| line == zero),
+            "expected zero shell memory event",
+        )?;
+    }
+    Ok(hits)
+}
+
 impl Group {
     fn open(path: &Path, limits: Limits) -> io::Result<Self> {
         let dir = File::open(path)?;
@@ -106,16 +134,14 @@ impl Group {
             .map_err(|_| io::Error::other(name))
     }
 
-    fn check_events(
-        &self,
-        file: &str,
-        required: &[&str],
-        recovered: Option<[u64; 3]>,
-    ) -> io::Result<()> {
+    fn check_events(&self, file: &str, required: &[&str], policy: EventCheck) -> io::Result<u64> {
         let sample = self.read(file)?;
-        let result = match recovered {
-            Some(baseline) => recovered_events(&sample, baseline),
-            None => no_events(&sample, required),
+        let result = match policy {
+            EventCheck::Strict => no_events(&sample, required).map(|()| 0),
+            EventCheck::RecoveredParent(baseline) => {
+                recovered_events(&sample, baseline).map(|()| 0)
+            }
+            EventCheck::ReapedShell => shell_memory_events(&sample, required),
         };
         // The login removes these groups after reap. Keep the actual failing
         // sample, including the OOM counters alongside a memory.max hit.
@@ -133,7 +159,7 @@ impl Group {
         })
     }
 
-    fn check(&self, recovered: Option<[u64; 3]>) -> io::Result<()> {
+    fn check(&self, memory_events: EventCheck) -> io::Result<u64> {
         let Limits { memory, tasks } = self.limits;
         require(
             self.read("cgroup.type")?.trim() == "domain",
@@ -161,13 +187,14 @@ impl Group {
             "memory limit",
         )?;
         // Hierarchical events include siblings. Check each limit at its owner.
-        self.check_events(
+        let hits = self.check_events(
             "memory.events.local",
             &["max", "oom", "oom_kill"],
-            recovered,
+            memory_events,
         )?;
-        self.check_events("memory.swap.events", &["max", "fail"], None)?;
-        self.check_events("pids.events.local", &["max"], None)
+        self.check_events("memory.swap.events", &["max", "fail"], EventCheck::Strict)?;
+        self.check_events("pids.events.local", &["max"], EventCheck::Strict)?;
+        Ok(hits)
     }
 }
 
@@ -176,6 +203,7 @@ enum Phase {
     Reserved,
     Attempted,
     Placed,
+    DrainingShell,
     Retired,
 }
 
@@ -275,8 +303,15 @@ impl LaunchLimit {
     }
 
     fn check(&self) -> io::Result<()> {
-        self.parent.check(self.parent_events)?;
-        self.leaf.check(None)?;
+        self.check_groups(EventCheck::Strict).map(drop)
+    }
+
+    fn check_groups(&self, leaf: EventCheck) -> io::Result<u64> {
+        self.parent.check(
+            self.parent_events
+                .map_or(EventCheck::Strict, EventCheck::RecoveredParent),
+        )?;
+        let hits = self.leaf.check(leaf)?;
         let stat = self.leaf.read("cgroup.stat")?;
         for field in ["nr_descendants 0", "nr_dying_descendants 0"] {
             require(
@@ -284,7 +319,7 @@ impl LaunchLimit {
                 "expected childless leaf",
             )?;
         }
-        Ok(())
+        Ok(hits)
     }
 
     fn empty(&self) -> io::Result<()> {
@@ -366,10 +401,26 @@ impl LaunchLimit {
     pub fn retire(&mut self) -> io::Result<()> {
         require(self.phase != Phase::Retired, "already retired")?;
         self.phase = Phase::Attempted;
+        self.finish_retirement(EventCheck::Strict).map(drop)
+    }
+
+    /// After a shell component exited successfully and its endpoint closed.
+    /// Report local memory.max hits on its empty, single-use leaf. Other
+    /// limits and all checks on the parent remain in force.
+    pub fn retire_successful_shell(&mut self) -> io::Result<u64> {
+        require(
+            matches!(self.phase, Phase::Placed | Phase::DrainingShell),
+            "expected a placed shell",
+        )?;
+        self.phase = Phase::DrainingShell;
+        self.finish_retirement(EventCheck::ReapedShell)
+    }
+
+    fn finish_retirement(&mut self, policy: EventCheck) -> io::Result<u64> {
         self.empty()?;
-        self.check()?;
+        let hits = self.check_groups(policy)?;
         self.phase = Phase::Retired;
-        Ok(())
+        Ok(hits)
     }
 }
 

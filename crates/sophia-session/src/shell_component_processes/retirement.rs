@@ -47,6 +47,7 @@ pub(super) struct Drain {
     key: ComponentConnectionKey,
     closed: Result<(), ComponentConnectionError>,
     limit: LaunchLimit,
+    successful_exit: bool,
     deadline: Instant,
 }
 
@@ -55,11 +56,13 @@ impl Drain {
         key: ComponentConnectionKey,
         closed: Result<(), ComponentConnectionError>,
         limit: LaunchLimit,
+        status: Option<std::process::ExitStatus>,
     ) -> Self {
         Self {
             key,
             closed,
             limit,
+            successful_exit: status.is_some_and(|s| s.success()),
             deadline: Instant::now() + Duration::from_secs(2),
         }
     }
@@ -82,7 +85,21 @@ fn check(
 impl ProcessSlot {
     pub(super) fn poll_drain(&mut self) -> Option<ComponentProcessEvent> {
         let pending = self.drain.as_mut()?;
-        let result = check(pending.deadline, Instant::now(), || pending.limit.retire())?;
+        let result = check(pending.deadline, Instant::now(), || {
+            if pending.successful_exit && pending.closed.is_ok() {
+                let hits = pending.limit.retire_successful_shell()?;
+                if hits > 0 {
+                    crate::session_println!(
+                        "sophia_shell_component schema=1 status=memory_limit_hits slot={} connection_epoch={} memory_max_events={hits}",
+                        pending.key.slot,
+                        pending.key.grant.connection_epoch
+                    );
+                }
+                Ok(())
+            } else {
+                pending.limit.retire()
+            }
+        })?;
         let done = self.drain.take().expect("polled component drain");
         Some(match result {
             Ok(()) => ComponentProcessEvent::ProcessRetired(done.key, done.closed),

@@ -1029,6 +1029,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_component schema=1 status=service_failed slot=1",
         "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=1 content_grant_epoch=1 source=wire stage=idle cause=disconnected",
         "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=3 content_grant_epoch=3 source=gpu_binding stage=unavailable cause=evidence",
+        "sophia_shell_component schema=1 status=memory_limit_hits slot=0 connection_epoch=1 memory_max_events=194",
         "sophia_shell_component schema=1 status=process_exited slot=0 connection_epoch=1 exit=signal",
         "sophia_shell_component schema=1 status=launch_requested slot=0 connection_epoch=3",
         "sophia_shell_component schema=1 status=negotiating slot=0 connection_epoch=3",

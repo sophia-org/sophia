@@ -600,7 +600,8 @@ impl ShellComponentProcesses {
             };
             match result {
                 Ok(Some(SupervisorEvent::ProcessExited)) => {
-                    let exit = match process.exit_status() {
+                    let status = process.exit_status();
+                    let exit = match status {
                         Some(status) if status.success() => "success",
                         Some(status) if status.code().is_some() => "failure",
                         Some(_) => "signal",
@@ -635,7 +636,7 @@ impl ShellComponentProcesses {
                     ))]
                     if let Some(limit) = slot.limit.take() {
                         // Revoke now even if the kernel still reports a task.
-                        slot.drain = Some(retirement::Drain::new(key, closed, limit));
+                        slot.drain = Some(retirement::Drain::new(key, closed, limit, status));
                         *event = slot.poll_drain();
                         continue;
                     }

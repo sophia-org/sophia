@@ -224,6 +224,7 @@ fn a_full_notable_file_says_so_once_and_costs_no_ordinary_record() {
 fn only_sparse_failures_and_launches_are_notable() {
     for line in [
         "sophia_shell_component schema=1 status=catalog_failed slot=1",
+        "sophia_shell_component schema=1 status=memory_limit_hits slot=0 connection_epoch=1 memory_max_events=194",
         "sophia_shell_component schema=1 status=process_exited slot=1",
         "sophia_shell_component schema=1 status=negotiated slot=1",
         "sophia_native_launcher schema=1 status=open_requested output=1",
