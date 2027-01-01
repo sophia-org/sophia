@@ -2584,3 +2584,44 @@ Both finished sessions recorded emergency exit 130. The private receipt
 Opening overview from an empty workspace with another workspace
 occupied and a normal logout still need physical confirmation under
 [t081](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081).
+
+### A clean Void login and a matched rollback on 2027-01-01
+
+The locked offline Linux `cargo xtask check` passed at `3a16e19cb` on
+Bean. Its log has SHA-256
+`368f365d89088330eae91973f58ef54fc1fc54f886daf4a6cab56a7fe9f7a623`.
+The final Sophia source `3e5a9e649` added the output ordering fix
+`cfb18551d` and the login contract. On Crunch all 11
+`input_shape_epoch` tests, including the reversed output proposal,
+passed on that revision. Strict backend Clippy passed with all features.
+Neither run establishes hardware scanout.
+
+Niltempus candidate `888707401` built `niltempus-8f8563a5b13458386d53`
+from published dependencies including Sophia `3e5a9e649`, Konche
+`b1465600a` and Hagia `e02b88e6b`. All 96 checksums and the separately
+hashed release manifest matched on the guest runner.
+
+A new Void guest installed fonts and the package. UID 1234 had the
+login group and no input group. The desktop, terminal, Firefox and
+launcher worked. A wrong password left the cover in place and the
+correct password unlocked the desktop. An extra argument caused an
+error in the harness's greeter restart command. The greeter restarted
+and installation returned zero.
+
+A second guest installed `niltempus-1e115aa4e0b5202087bd`, upgraded
+to the new candidate and rolled back to the earlier package. The
+running paths confirmed each selection. All four logouts across both
+guests returned zero without emergency recovery and left no user
+process, runtime directory or login group. The clean installation
+recorded 98 bar memory limit events without a kill.
+
+The private evidence manifests on the Mini under
+`x13-guest-20270101` verified with these SHA-256 digests.
+
+- `run7/SHA256SUMS`
+  `3350a1ac6d3bbd612b24fc06a32b726202c7b737fea6b98139107e7fec1c3782`
+- `run8/SHA256SUMS`
+  `eb8ea83ac85bf0716b76bf4181d2e40daaf3538a88e26d6aa70083648bd4b48f`
+
+These were isolated virtual machines. Normal logout, upgrade and
+rollback under the physical login still need their own evidence.
