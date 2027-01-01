@@ -321,6 +321,15 @@ impl NativeGbmRendererWorkerCore {
         self: &Arc<Self>,
         output: LiveRendererWorkerOutputKey,
     ) -> NativeGbmRendererWorker {
+        self.attach_output(output, false)
+    }
+
+    /// `exports_files` is for an output that another card displays.
+    pub(super) fn attach_output(
+        self: &Arc<Self>,
+        output: LiveRendererWorkerOutputKey,
+        exports_files: bool,
+    ) -> NativeGbmRendererWorker {
         let (reply, result_receiver) = sync_channel(WORKER_RESULT_CAPACITY);
         let reply = sophia_wake::SignalSender::new(reply, self.control.result_wake.clone());
         let frame_slot_metrics = LiveRendererFrameSlotMetricsHandle::default();
@@ -333,6 +342,7 @@ impl NativeGbmRendererWorkerCore {
                 reply,
                 frame_slot_metrics: frame_slot_metrics.clone(),
                 claim: Arc::clone(&claim),
+                exports_files,
             })
             .is_ok();
         NativeGbmRendererWorker {
@@ -722,6 +732,7 @@ enum WorkerCommand {
         reply: sophia_wake::SignalSender<WorkerResult>,
         frame_slot_metrics: LiveRendererFrameSlotMetricsHandle,
         claim: Arc<OutputClaim>,
+        exports_files: bool,
     },
     #[cfg(feature = "experimental-combined-frame-job")]
     RegisterCombined(combined::Registration),
@@ -833,6 +844,7 @@ enum WorkerOutcome {
         descriptor: LiveRendererScanoutBufferDescriptor,
         lease_id: LiveRendererWorkerLeaseId,
         slot_token: LiveRendererFrameSlotToken,
+        files: Option<WorkerFrameFiles>,
     },
     Deferred(PendingRenderedFrame),
     Failed(LiveRendererScanoutBufferExportDetail),
@@ -849,6 +861,8 @@ include!("worker/damage.rs");
 include!("worker/release.rs");
 // Same textual include, for file size: the worker's scanout lease.
 include!("worker/lease.rs");
+mod frame_files;
+use frame_files::WorkerFrameFiles;
 mod service;
 #[path = "../../../../tests/support/renderer_worker.rs"]
 pub(crate) mod tests;

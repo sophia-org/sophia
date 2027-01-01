@@ -88,5 +88,6 @@ pub(super) fn exported_outcome() -> WorkerOutcome {
         ),
         lease_id: super::LiveRendererWorkerLeaseId(1),
         slot_token,
+        files: None,
     }
 }

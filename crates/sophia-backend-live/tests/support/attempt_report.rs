@@ -53,6 +53,7 @@ fn exported() -> WorkerOutcome {
             ),
         lease_id: LiveRendererWorkerLeaseId(1),
         slot_token,
+        files: None,
     }
 }
 

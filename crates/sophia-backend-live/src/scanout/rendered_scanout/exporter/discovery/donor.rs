@@ -40,6 +40,10 @@ impl<R: RenderDeviceDiscoveryBackend> NativeGbmRenderedScanoutBufferDiscoveryExp
     /// This output's renderer belongs to another card. It allocates only what
     /// the plan asks for, and no client buffer goes to the plane uncomposed.
     pub(crate) fn with_donor_frame_plan(mut self, plan: crate::DonorFramePlan) -> Self {
+        debug_assert!(
+            self.worker.is_none(),
+            "a worker learns this when it attaches"
+        );
         self = self.with_preferred_modifiers(plan.modifiers());
         self.donor_frame = Some(plan);
         self

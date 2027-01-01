@@ -291,7 +291,7 @@ where
             self.discovery.open_render_device(),
             import_devices,
         )?;
-        self.worker = Some(core.attach(self.output));
+        self.worker = Some(core.attach_output(self.output, self.borrows_renderer()));
         self.retain_context_gl_identity();
         self.context = None;
         self.context_status = None;
@@ -306,7 +306,7 @@ where
         }
         self.invalidate_layout_probe();
         self.context_open_attempts = self.context_open_attempts.saturating_add(1);
-        self.worker = Some(core.attach(self.output));
+        self.worker = Some(core.attach_output(self.output, self.borrows_renderer()));
         self.retain_context_gl_identity();
         self.context = None;
         self.context_status = None;

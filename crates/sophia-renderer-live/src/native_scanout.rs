@@ -50,9 +50,8 @@ impl NativeGbmOwnedScanoutBuffer {
 
     pub fn export_scanout_dma_buf_fds(&self) -> std::io::Result<NativeGbmScanoutBufferPlaneFds> {
         self._buffer
-            .export_plane_fds()
+            .duplicate_plane_fds()
             .map(NativeGbmScanoutBufferPlaneFds::new)
-            .map_err(|_error| std::io::Error::other("GBM scanout DMA-BUF export failed"))
     }
 }
 

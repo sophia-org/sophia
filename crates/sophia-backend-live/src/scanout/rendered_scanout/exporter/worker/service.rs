@@ -54,6 +54,7 @@ pub(super) struct WorkerOutputState {
     leases: BTreeMap<LiveRendererWorkerLeaseId, WorkerLeaseBuffer>,
     free_cpu_buffers: Vec<ReusableCpuBuffer>,
     attempt_reports: super::attempt_report::AttemptReports,
+    exports_files: bool,
     #[cfg(feature = "experimental-combined-frame-job")]
     combined: Option<super::combined::OutputRoute>,
 }
@@ -79,6 +80,7 @@ impl WorkerOutputState {
         reply: sophia_wake::SignalSender<WorkerResult>,
         frame_slot_metrics: LiveRendererFrameSlotMetricsHandle,
         claim: Arc<OutputClaim>,
+        exports_files: bool,
     ) -> Self {
         Self {
             reply,
@@ -88,6 +90,7 @@ impl WorkerOutputState {
             leases: BTreeMap::new(),
             free_cpu_buffers: Vec::new(),
             attempt_reports: Default::default(),
+            exports_files,
             #[cfg(feature = "experimental-combined-frame-job")]
             combined: None,
         }
@@ -319,6 +322,7 @@ pub(super) fn run_worker<D>(
                 reply,
                 frame_slot_metrics,
                 claim,
+                exports_files,
             } => {
                 if claim.is_detached() {
                     continue;
@@ -337,7 +341,7 @@ pub(super) fn run_worker<D>(
                 }
                 outputs.insert(
                     output,
-                    WorkerOutputState::new(reply, frame_slot_metrics, claim),
+                    WorkerOutputState::new(reply, frame_slot_metrics, claim, exports_files),
                 );
             }
             #[cfg(feature = "experimental-combined-frame-job")]
@@ -897,6 +901,11 @@ where
         return WorkerOutcome::Failed(LiveRendererScanoutBufferExportDetail::ExportedOwnerMissing);
     };
     let descriptor = buffer.descriptor();
+    let files = state.frame_files(|| {
+        buffer
+            .export_scanout_dma_buf_fds()
+            .map(|files| (files.plane_count(), files.into_plane_fds()))
+    });
     let lease = WorkerLeaseBuffer {
         backing: LeaseBacking::Gbm(buffer),
         cpu,
@@ -913,5 +922,6 @@ where
         descriptor,
         lease_id,
         slot_token,
+        files,
     }
 }

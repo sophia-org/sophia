@@ -156,24 +156,29 @@ impl NativeGbmOwnedScanoutBuffer {
     pub fn export_plane_fds(
         &self,
     ) -> Result<NativeGbmOwnedScanoutBufferPlaneFds, NativeGbmScanoutBufferExportDetail> {
+        self.duplicate_plane_fds()
+            .map_err(|_error| NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor)
+    }
+
+    /// The same files with the system's own error. GBM gives none when it made
+    /// no file in the first place.
+    pub fn duplicate_plane_fds(&self) -> std::io::Result<NativeGbmOwnedScanoutBufferPlaneFds> {
+        let invalid = || std::io::Error::from(std::io::ErrorKind::InvalidData);
         if self.plane_count == 0 || self.plane_count as usize > self.plane_handles.len() {
-            return Err(NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor);
+            return Err(invalid());
         }
 
         let Some(retained_plane_fds) = &self.plane_fds else {
-            return Err(NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor);
+            return Err(invalid());
         };
 
         let mut plane_fds = std::array::from_fn(|_| None);
         let mut index = 0;
         while index < self.plane_count as usize {
             let Some(fd) = &retained_plane_fds[index] else {
-                return Err(NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor);
+                return Err(invalid());
             };
-            plane_fds[index] =
-                Some(fd.try_clone().map_err(|_error| {
-                    NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor
-                })?);
+            plane_fds[index] = Some(fd.try_clone()?);
             index += 1;
         }
 
