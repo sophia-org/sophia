@@ -82,6 +82,88 @@ impl ContentResourceStore {
         self.output.targets.get(&resource.id).copied()
     }
 
+    /// Ownership survives retirement until release confirmation. A reader
+    /// must still acquire a lease, which rejects retiring pictures.
+    pub fn output_resource_matches(
+        &self,
+        binding: OutputBindingKey,
+        allocation: ContentAllocationId,
+        resource: ContentResourceId,
+    ) -> bool {
+        self.accepted.contains_key(&resource)
+            && self
+                .output
+                .targets
+                .get(&resource.id)
+                .is_some_and(|target| target.binding == binding && target.allocation == allocation)
+    }
+
+    /// After settling offers and copies, retire both roles on this binding.
+    pub fn retire_output(&mut self, binding: OutputBindingKey) -> Result<(), ContentStoreError> {
+        self.retire_output_pictures(binding, None)
+    }
+
+    /// Retire just one allocation, for example a dismissed popout.
+    pub fn retire_output_allocation(
+        &mut self,
+        binding: OutputBindingKey,
+        allocation: ContentAllocationId,
+    ) -> Result<(), ContentStoreError> {
+        self.retire_output_pictures(binding, Some(allocation))
+    }
+
+    fn retire_output_pictures(
+        &mut self,
+        binding: OutputBindingKey,
+        allocation: Option<ContentAllocationId>,
+    ) -> Result<(), ContentStoreError> {
+        if self.revoked {
+            return Err(ContentStoreError::Revoked);
+        }
+        if binding.grant != self.grant() {
+            return Err(ContentStoreError::Stale);
+        }
+        let targets = &self.output.targets;
+        let selected = |resource: &ContentResourceId| {
+            targets.get(&resource.id).is_some_and(|target| {
+                target.binding == binding && allocation.is_none_or(|id| id == target.allocation)
+            })
+        };
+        // Preflight the whole set, including any headroom held by frame intents.
+        // Each accepted picture already owns a release credit and transaction.
+        let mut bytes = 0;
+        for (&resource, value) in &self.accepted {
+            if !value.retiring && selected(&resource) {
+                bytes += self.retire_bytes(
+                    value.transaction,
+                    &ContentResourceRetire {
+                        grant: binding.grant,
+                        resource,
+                    },
+                )?;
+            }
+        }
+        if bytes == 0 {
+            return Ok(());
+        }
+        #[cfg(feature = "experimental-native-frame-transaction")]
+        let reserved = self.reserved_retiring();
+        #[cfg(not(feature = "experimental-native-frame-transaction"))]
+        let reserved = 0;
+        if self.usage.retiring + reserved + bytes > self.limits.max_retiring_bytes {
+            return Err(ContentStoreError::Budget);
+        }
+        for (resource, value) in &mut self.accepted {
+            if selected(resource) {
+                value.retiring = true;
+            }
+        }
+        self.usage.resident -= bytes;
+        self.usage.retiring += bytes;
+        self.collect();
+        Ok(())
+    }
+
     pub(crate) fn funds_popout(&self) -> bool {
         self.output.popout_names.is_some() && !self.revoked
     }
