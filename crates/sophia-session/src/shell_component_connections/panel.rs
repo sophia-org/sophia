@@ -2,6 +2,21 @@
 //! No command from a shell selects this path. The ordinary replacement gets
 //! a new grant and returns through the unmodified image negotiation.
 use super::*;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "native-pixel-pull"
+))]
+use crate::launch_authentication::startup::preparation::{NativePull, PullProfile};
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_arch = "x86_64",
+    not(feature = "native-pixel-pull"),
+    feature = "experimental-resident-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+use sophia_runtime::private_transfer::PullPanel as NativePull;
 use sophia_runtime::{PanelFault, private_transfer::Step};
 #[cfg(target_os = "linux")]
 use sophia_runtime::{image_budget::ImageBudget, private_transfer::PanelBudget};
@@ -78,7 +93,7 @@ pub(super) struct Trial {
         feature = "experimental-resident-transfer",
         feature = "experimental-native-frame-transaction"
     ))]
-    pub(super) pull: Option<sophia_runtime::private_transfer::PullPanel>,
+    pub(super) pull: Option<NativePull>,
     #[cfg(all(
         any(test, feature = "native-pixel-pull"),
         feature = "experimental-native-frame-transaction"
@@ -133,6 +148,51 @@ impl Trial {
 }
 
 impl ShellComponentConnections {
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn select_each_output(
+        &mut self,
+        slot: usize,
+    ) -> Result<(), ComponentConnectionError> {
+        self.require_unstarted_bar()?;
+        let bar = self
+            .connections
+            .get_mut(slot)
+            .filter(|c| c.role == ShellComponentRole::Bar && !c.each_output)
+            .ok_or(ComponentConnectionError::InvalidSelection)?;
+        bar.each_output = true;
+        Ok(())
+    }
+
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "native-pixel-pull"
+    ))]
+    pub(crate) fn pull_profile(
+        &self,
+        slot: usize,
+    ) -> Result<PullProfile, ComponentConnectionError> {
+        let connection = self
+            .connections
+            .get(slot)
+            .ok_or(ComponentConnectionError::UnknownComponent)?;
+        match connection.role {
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellComponentRole::Bar if connection.each_output => Ok(PullProfile::EachOutput),
+            ShellComponentRole::Bar if cfg!(feature = "native-pixel-popout") => {
+                Ok(PullProfile::BarWithPopout)
+            }
+            ShellComponentRole::Bar | ShellComponentRole::ApplicationLauncher => {
+                Ok(PullProfile::Single)
+            }
+            _ => Err(ComponentConnectionError::InvalidSelection),
+        }
+    }
+
     /// A reserved endpoint belongs to one component, including across retries.
     #[cfg(all(
         any(test, feature = "experimental-linux-shell"),
@@ -151,6 +211,10 @@ impl ShellComponentConnections {
             || connection.role != selected.role
             || connection.wire != selected.transport
         {
+            return Err(ComponentConnectionError::InvalidSelection);
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if connection.each_output != selected.each_output {
             return Err(ComponentConnectionError::InvalidSelection);
         }
         connection
@@ -207,7 +271,7 @@ impl ShellComponentConnections {
         (
             sophia_runtime::private_transfer::Grant,
             sophia_runtime::private_transfer::PanelBudget,
-            bool,
+            PullProfile,
         ),
         String,
     > {
@@ -215,8 +279,8 @@ impl ShellComponentConnections {
         self.require_phase(key, ComponentConnectionPhase::Reserved)
             .map_err(|e| e.to_string())?;
         let connection = &self.connections[key.slot];
-        // Allocate one slot before exec. An allocation later admitted on
-        // this exact connection must fit the slot in both axes and bytes.
+        // Every source on this connection is reserved before exec. Its later
+        // allocations must fit the same bound in both axes and bytes.
         let capacity = 4 << 20;
         let grant = Grant {
             scope: Scope {
@@ -231,9 +295,8 @@ impl ShellComponentConnections {
             queue_bytes: Receiver::<Pull>::source_charge(capacity)
                 .map_err(|e| format!("source size: {e:?}"))?,
         };
-        let paired =
-            cfg!(feature = "native-pixel-popout") && connection.role == ShellComponentRole::Bar;
-        Ok((grant, connection.panel_budget.clone(), paired))
+        let profile = self.pull_profile(key.slot).map_err(|e| e.to_string())?;
+        Ok((grant, connection.panel_budget.clone(), profile))
     }
 
     #[cfg(all(
@@ -244,7 +307,7 @@ impl ShellComponentConnections {
     pub(crate) fn bind_native_pull(
         &mut self,
         key: ComponentConnectionKey,
-        pull: sophia_runtime::private_transfer::PullPanel,
+        pull: NativePull,
     ) -> Result<(), String> {
         self.require_phase(key, ComponentConnectionPhase::Reserved)
             .map_err(|e| e.to_string())?;
@@ -256,6 +319,10 @@ impl ShellComponentConnections {
         };
         if c.images.is_some() || c.trial.is_some() {
             return Err("shell already has an image path".into());
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if c.each_output != pull.each_output() {
+            return Err("shell source set does not match its selection".into());
         }
         c.trial = Some(Trial {
             pull: Some(pull),
@@ -437,6 +504,17 @@ impl Connection {
                 feature = "experimental-native-frame-transaction"
             ))]
             if let Some(pull) = trial.pull.take() {
+                #[cfg(feature = "native-pixel-pull")]
+                match pull {
+                    NativePull::Single(panel) => {
+                        self.transport.arm_panel_pull(budget, tx, *panel)?
+                    }
+                    #[cfg(feature = "experimental-output-bindings")]
+                    NativePull::Outputs(panels) => {
+                        self.transport.arm_output_pull(budget, tx, *panels)?
+                    }
+                }
+                #[cfg(not(feature = "native-pixel-pull"))]
                 self.transport.arm_panel_pull(budget, tx, pull)?;
                 trial.reports = Some(rx);
                 return Ok(());

@@ -10,7 +10,7 @@ use sophia_protocol::SurfaceId;
 use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainSpec, SupervisorCommand,
     image_budget::ImageBudget,
-    private_transfer::{Grant, PanelBudget, Pull, Receiver, Scope, Target},
+    private_transfer::{Grant, PanelBudget, Pull, PullPanel, Receiver, Scope, Target},
 };
 use std::time::{Duration, Instant};
 
@@ -48,7 +48,7 @@ fn startup(launches: &LaunchCoordinator, role: ProtectionDomainRole) -> Startup 
     .unwrap()
 }
 
-fn panel() -> PullPanel {
+fn panel() -> NativePull {
     const BYTES: usize = 64 * 32 * 4;
     let budget = PanelBudget {
         bytes: ImageBudget::new(16 << 20),
@@ -66,7 +66,67 @@ fn panel() -> PullPanel {
         capacity: BYTES,
         queue_bytes: Receiver::<Pull>::source_charge(BYTES).unwrap(),
     };
-    PullPanel::prepare(grant, &budget).unwrap().0
+    NativePull::Single(Box::new(PullPanel::prepare(grant, &budget).unwrap().0))
+}
+
+#[cfg(feature = "experimental-output-bindings")]
+#[test]
+#[ignore = "requires sophia-intake, 32 MiB pin allowance and a fresh SOPHIA_SHELL_CGROUP_ROOT in a guest"]
+fn guest_each_output_hands_both_helpers_to_the_same_gated_shell() {
+    use crate::launch_authentication::startup::preparation::{PullProfile, Queue};
+    let limits = NativeLimits::from_environment("SOPHIA_SHELL_CGROUP_ROOT").unwrap();
+    let queue = Queue::start(limits).unwrap();
+    let mut auth = factotum::Fixture::new();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let mut role = startup(&auth.coordinator, ProtectionDomainRole::MetadataShell);
+    let capacity = 4 << 20;
+    let charge = Receiver::<Pull>::source_charge(capacity).unwrap();
+    let budget = PanelBudget {
+        bytes: ImageBudget::new(10 * charge),
+        sources: ImageBudget::new(2),
+    };
+    let grant = Grant {
+        scope: Scope {
+            connection: 1,
+            grant: 1,
+            channel: 1,
+            target: Target::Component(SurfaceId::new(0, 1)),
+        },
+        max_width: 3840,
+        max_height: 2160,
+        capacity,
+        queue_bytes: charge,
+    };
+    role.prepare_pull(&queue, (grant, budget.clone(), PullProfile::EachOutput));
+    let end = Instant::now() + LIMIT;
+    let mut started = loop {
+        assert!(Instant::now() < end, "the output bar starts");
+        auth.tick();
+        if let Some(started) = role
+            .poll(&mut auth.coordinator, wake.notifier(), Instant::now())
+            .unwrap()
+        {
+            break started;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    let (NativePull::Outputs(panels), mut limit) = started.pull.take().unwrap() else {
+        panic!("per-output launch lost its second source")
+    };
+    let pid = started.supervisor.peer_id().unwrap();
+    limit.check_member(pid).unwrap();
+    let panels = panels.into_panels(pid, &budget).unwrap();
+    assert!(panels.iter().all(PullPanel::supports_popout));
+    assert_eq!(
+        (budget.sources.used(), budget.bytes.used()),
+        (2, 10 * charge)
+    );
+    started.supervisor.terminate().unwrap();
+    while let Err(error) = limit.retire() {
+        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock, "{error}");
+        assert!(Instant::now() < end, "the leaf empties");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 struct Guest {

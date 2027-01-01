@@ -52,7 +52,7 @@ pub(crate) struct Started {
         feature = "native-pixel-pull"
     ))]
     pub pull: Option<(
-        sophia_runtime::private_transfer::PullPanel,
+        preparation::NativePull,
         sophia_linux_peer::launch_limit::LaunchLimit,
     )>,
     pub lease: SpawnLease,
@@ -67,17 +67,6 @@ pub(crate) struct StartedProcess {
     pub diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
 }
 
-#[cfg_attr(
-    all(
-        target_os = "linux",
-        target_arch = "x86_64",
-        feature = "native-pixel-pull"
-    ),
-    expect(
-        clippy::large_enum_variant,
-        reason = "one launch result, moved once and never stored"
-    )
-)]
 pub(crate) enum ApplicationStartup {
     Authenticated(Started),
     ProtocolUnavailable(StartedProcess),

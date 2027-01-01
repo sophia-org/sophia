@@ -319,6 +319,14 @@ impl ShellComponentSession {
                 rustix::process::geteuid().as_raw(),
                 selected.transport,
             )?;
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            if selected.each_output {
+                processes.select_each_output(slot)?;
+            }
             // Only a role granted the render node may be offered DMA-BUF.
             #[cfg(feature = "experimental-shell-capture")]
             processes

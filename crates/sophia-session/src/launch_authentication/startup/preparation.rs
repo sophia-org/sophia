@@ -7,6 +7,8 @@ use crate::namespace_launch::{
     pressure::{self, Role},
 };
 use sophia_linux_peer::launch_limit::LaunchLimit;
+#[cfg(feature = "experimental-output-bindings")]
+use sophia_runtime::private_transfer::OutputPullPanels;
 use sophia_runtime::private_transfer::{Grant, PanelBudget, PullPanel};
 use std::{
     sync::{
@@ -18,14 +20,57 @@ use std::{
     time::Instant,
 };
 
-type Prepared = Result<(PullPanel, LaunchLimit), String>;
+/// The selected profile fixes all helper and destination reservations before exec.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PullProfile {
+    Single,
+    BarWithPopout,
+    #[cfg(feature = "experimental-output-bindings")]
+    EachOutput,
+}
+
+impl PullProfile {
+    pub(crate) fn projection(self) -> u64 {
+        match self {
+            Self::Single => pressure::NEW_LANE,
+            Self::BarWithPopout => pressure::NEW_BAR,
+            #[cfg(feature = "experimental-output-bindings")]
+            Self::EachOutput => 2 * pressure::NEW_BAR,
+        }
+    }
+}
+
+/// Move the entire prepared set through the queue, supervisor and protected
+/// hello as one owner. A launch never falls back to the first helper alone.
+pub(crate) enum NativePull {
+    Single(Box<PullPanel>),
+    #[cfg(feature = "experimental-output-bindings")]
+    Outputs(Box<OutputPullPanels>),
+}
+
+impl NativePull {
+    pub(crate) fn supports_popout(&self) -> bool {
+        match self {
+            Self::Single(panel) => panel.supports_popout(),
+            #[cfg(feature = "experimental-output-bindings")]
+            Self::Outputs(_) => true,
+        }
+    }
+
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(crate) fn each_output(&self) -> bool {
+        matches!(self, Self::Outputs(_))
+    }
+}
+
+type Prepared = Result<(NativePull, LaunchLimit), String>;
 
 pub(crate) struct Queue(SyncSender<Job>);
 
 struct Job {
     grant: Grant,
     budget: PanelBudget,
-    paired: bool,
+    profile: PullProfile,
     reply: SyncSender<Prepared>,
     cancelled: Arc<AtomicBool>,
     deadline: Instant,
@@ -33,19 +78,11 @@ struct Job {
 }
 
 impl Job {
-    fn projection(&self) -> u64 {
-        if self.paired {
-            pressure::NEW_BAR
-        } else {
-            pressure::NEW_LANE
-        }
-    }
-
     fn live(&self) -> Result<(), String> {
         if self.cancelled.load(Ordering::Acquire) || Instant::now() >= self.deadline {
             return Err("panel preparation expired".into());
         }
-        pressure::check(Role::Shell, self.projection()).map_err(|e| e.to_string())
+        pressure::check(Role::Shell, self.profile.projection()).map_err(|e| e.to_string())
     }
 
     fn prepare(&self, limits: &NativeLimits) -> Prepared {
@@ -53,11 +90,15 @@ impl Job {
         let limit = limits.reserve().map_err(|e| format!("shell limit: {e}"))?;
         self.live()?;
         let _projection =
-            pressure::project(Role::Shell, self.projection()).map_err(|e| e.to_string())?;
-        let (panel, _) = if self.paired {
-            PullPanel::prepare_with_popout(self.grant, &self.budget)
-        } else {
-            PullPanel::prepare(self.grant, &self.budget)
+            pressure::project(Role::Shell, self.profile.projection()).map_err(|e| e.to_string())?;
+        let panel = match self.profile {
+            PullProfile::Single => PullPanel::prepare(self.grant, &self.budget)
+                .map(|(panel, _)| NativePull::Single(Box::new(panel))),
+            PullProfile::BarWithPopout => PullPanel::prepare_with_popout(self.grant, &self.budget)
+                .map(|(panel, _)| NativePull::Single(Box::new(panel))),
+            #[cfg(feature = "experimental-output-bindings")]
+            PullProfile::EachOutput => OutputPullPanels::prepare(self.grant, &self.budget)
+                .map(|(panels, _)| NativePull::Outputs(Box::new(panels))),
         }
         .map_err(|e| format!("shell intake unavailable: {e:?}"))?;
         Ok((panel, limit))
@@ -85,7 +126,7 @@ impl Queue {
 }
 
 pub(super) struct Preparation {
-    plan: Option<(SyncSender<Job>, Grant, PanelBudget, bool)>,
+    plan: Option<(SyncSender<Job>, Grant, PanelBudget, PullProfile)>,
     answer: Option<Receiver<Prepared>>,
     cancelled: Arc<AtomicBool>,
 }
@@ -100,10 +141,10 @@ impl Startup {
     pub(crate) fn prepare_pull(
         &mut self,
         queue: &Queue,
-        (grant, budget, paired): (Grant, PanelBudget, bool),
+        (grant, budget, profile): (Grant, PanelBudget, PullProfile),
     ) {
         self.preparing = Some(Preparation {
-            plan: Some((queue.0.clone(), grant, budget, paired)),
+            plan: Some((queue.0.clone(), grant, budget, profile)),
             answer: None,
             cancelled: Arc::new(AtomicBool::new(false)),
         });
@@ -116,12 +157,12 @@ impl Startup {
         let Some(task) = &mut self.preparing else {
             return Ok(true);
         };
-        if let Some((send, grant, budget, paired)) = task.plan.take() {
+        if let Some((send, grant, budget, profile)) = task.plan.take() {
             let (reply, answer) = mpsc::sync_channel(1);
             send.try_send(Job {
                 grant,
                 budget,
-                paired,
+                profile,
                 reply,
                 deadline: self.deadline,
                 cancelled: task.cancelled.clone(),

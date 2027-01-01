@@ -198,12 +198,61 @@ fn paired_requests_select_only_their_reserved_byte_stream_and_leave_the_grant_un
     assert!(panel.linux_request(&pair.owner, launcher, GRANTED).is_err());
     assert!(menu.linux_request(&pair.owner, bar, GRANTED).is_err());
     for key in [bar, launcher] {
-        let (grant, _, paired) = pair.owner.connections.native_pull_plan(key).unwrap();
+        use crate::launch_authentication::startup::preparation::PullProfile;
+        let (grant, _, profile) = pair.owner.connections.native_pull_plan(key).unwrap();
         assert_eq!(grant.scope.connection, key.grant.connection_epoch);
         assert_eq!(grant.scope.channel, key.grant.content_grant_epoch);
-        assert_eq!(paired, key == bar && cfg!(feature = "native-pixel-popout"));
+        let expected = if key == bar && cfg!(feature = "native-pixel-popout") {
+            PullProfile::BarWithPopout
+        } else {
+            PullProfile::Single
+        };
+        assert_eq!(profile, expected);
         assert!(!pair.owner.process_retained(key));
     }
+}
+
+#[cfg(feature = "experimental-output-bindings")]
+#[test]
+fn each_output_fixes_two_helpers_only_for_the_selected_bar() {
+    use crate::launch_authentication::startup::preparation::PullProfile;
+    let mut pair = Pair::new();
+    assert!(pair.owner.select_each_output(1).is_err());
+    pair.owner.select_each_output(0).unwrap();
+    assert!(pair.owner.select_each_output(0).is_err());
+    assert_eq!(
+        pair.owner.connections.pull_profile(0),
+        Ok(PullProfile::EachOutput)
+    );
+    assert_eq!(
+        PullProfile::EachOutput.projection(),
+        2 * PullProfile::BarWithPopout.projection()
+    );
+    assert_eq!(
+        pair.owner.connections.pull_profile(1),
+        Ok(PullProfile::Single)
+    );
+    // No placement queue was selected. Do not reserve or start a legacy bar.
+    let result = pair
+        .owner
+        .start(0, |_, _| panic!("unexpected launch"), GRANTED);
+    assert!(result.unwrap_err().contains("protected pixel placement"));
+    assert!(pair.owner.attempt(0).is_none());
+
+    let bar = pair.owner.connections.reserve_attempt(0).unwrap();
+    let (grant, _, profile) = pair.owner.connections.native_pull_plan(bar).unwrap();
+    assert_eq!(grant.capacity, 4 << 20);
+    assert_eq!(profile, PullProfile::EachOutput);
+    assert_eq!(
+        pair.owner.select_each_output(0),
+        Err(ComponentConnectionError::Busy)
+    );
+    pair.owner.connections.close(bar).unwrap();
+    let next = pair.owner.connections.reserve_attempt(0).unwrap();
+    let (replacement, _, profile) = pair.owner.connections.native_pull_plan(next).unwrap();
+    assert_eq!(profile, PullProfile::EachOutput);
+    assert_ne!(replacement.scope.connection, grant.scope.connection);
+    assert_ne!(replacement.scope.grant, grant.scope.grant);
 }
 
 #[test]

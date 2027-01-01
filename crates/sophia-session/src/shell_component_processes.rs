@@ -16,6 +16,12 @@ mod authentication;
 mod retirement;
 
 #[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+use crate::launch_authentication::startup::preparation::PullProfile;
+#[cfg(all(
     target_os = "linux",
     target_arch = "x86_64",
     feature = "native-pixel-pull"
@@ -190,7 +196,19 @@ impl ShellComponentProcesses {
     pub fn attempt(&self, slot: usize) -> Option<ComponentConnectionKey> {
         self.slots.get(slot).and_then(|s| s.key)
     }
-    /// Select the single protected source path before any component is started.
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn select_each_output(
+        &mut self,
+        slot: usize,
+    ) -> Result<(), ComponentConnectionError> {
+        self.connections.select_each_output(slot)
+    }
+
+    /// Select the protected source path before any component is started.
     #[cfg(all(
         target_os = "linux",
         target_arch = "x86_64",
@@ -214,6 +232,17 @@ impl ShellComponentProcesses {
     ))]
     pub(crate) fn pressure_suspended(&self) -> bool {
         self.native.is_some() && pressure::check(Role::Shell, pressure::SHELL_LAUNCH).is_err()
+    }
+
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(crate) fn output_launch_suspended(&self, slot: usize) -> bool {
+        self.native.is_some()
+            && self.connections.pull_profile(slot) == Ok(PullProfile::EachOutput)
+            && pressure::check(Role::Shell, PullProfile::EachOutput.projection()).is_err()
     }
 
     /// Reserve before preparing device policy. A failed preparation burns its
@@ -268,12 +297,30 @@ impl ShellComponentProcesses {
             return Err("component process busy or unknown".into());
         }
         #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if self.native.is_none()
+            && self.connections.pull_profile(slot) == Ok(PullProfile::EachOutput)
+        {
+            return Err("per-output bar requires protected pixel placement".into());
+        }
+        #[cfg(all(
             target_os = "linux",
             target_arch = "x86_64",
             feature = "native-pixel-pull"
         ))]
         if self.native.is_some() {
-            pressure::check(Role::Shell, pressure::SHELL_LAUNCH).map_err(|e| e.to_string())?;
+            let projected = pressure::SHELL_LAUNCH;
+            #[cfg(feature = "experimental-output-bindings")]
+            let projected = projected.max(
+                self.connections
+                    .pull_profile(slot)
+                    .map_err(|e| e.to_string())?
+                    .projection(),
+            );
+            pressure::check(Role::Shell, projected).map_err(|e| e.to_string())?;
             if self.slots[slot].authentication.is_none()
                 || policy
                     != (ShellContentAdmissionPolicy::Granted {
