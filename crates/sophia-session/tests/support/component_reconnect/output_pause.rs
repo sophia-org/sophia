@@ -8,7 +8,14 @@ fn select(h: &mut Harness, key: ComponentConnectionKey) {
             let ShellComponentService::Bar(bar) = service else {
                 panic!("expected bar");
             };
-            bar.content.each_output = true;
+            #[cfg(feature = "experimental-output-bindings")]
+            {
+                bar.content.each_output = true;
+            }
+            #[cfg(not(feature = "experimental-output-bindings"))]
+            {
+                bar.placement = super::super::super::panel_service::Placement::On(output().id);
+            }
         })
         .unwrap();
 }

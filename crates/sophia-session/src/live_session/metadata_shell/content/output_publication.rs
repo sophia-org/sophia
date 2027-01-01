@@ -140,7 +140,6 @@ impl LiveContentSession {
 
     /// A one-row bar has no binding to publish. Its picture is registered, so
     /// that a rebuild for another output leaves its input as it was.
-    #[cfg(feature = "experimental-output-bindings")]
     pub(in crate::live_session::metadata_shell) fn register_selected_bar(
         &self,
         grant: sophia_protocol::ContentGrant,

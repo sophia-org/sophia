@@ -20,7 +20,6 @@ use sophia_runtime::{
 use std::path::Path;
 
 mod options;
-#[cfg(feature = "experimental-output-bindings")]
 mod output_pause;
 mod policy;
 mod polling;
@@ -108,7 +107,6 @@ pub struct ShellComponentSession {
     panel_limit: u16,
     policy: ShellContentAdmissionPolicy,
     available: bool,
-    #[cfg(feature = "experimental-output-bindings")]
     output_pause: Option<ComponentConnectionKey>,
     stopping: bool,
     #[cfg(feature = "experimental-panel-transfer")]
@@ -385,7 +383,6 @@ impl ShellComponentSession {
             sheet_attempted: false,
             portal_edge: None,
             available: false,
-            #[cfg(feature = "experimental-output-bindings")]
             output_pause: None,
             stopping: false,
             #[cfg(feature = "experimental-panel-transfer")]
@@ -707,7 +704,6 @@ impl ShellComponentSession {
     /// reap retained processes; failure never changes stopping into available.
     pub fn set_presentation_available(&mut self, available: bool) -> Result<()> {
         self.available = available && !self.stopping;
-        #[cfg(feature = "experimental-output-bindings")]
         if self.available {
             self.output_pause = None;
         }
@@ -719,10 +715,7 @@ impl ShellComponentSession {
     pub fn request_shutdown(&mut self) -> Result<()> {
         self.stopping = true;
         self.available = false;
-        #[cfg(feature = "experimental-output-bindings")]
-        {
-            self.output_pause = None;
-        }
+        self.output_pause = None;
         self.stop_all()
     }
     fn stop_all(&mut self) -> Result<()> {
@@ -739,7 +732,6 @@ impl ShellComponentSession {
             let Some(key) = self.processes.attempt(slot) else {
                 continue;
             };
-            #[cfg(feature = "experimental-output-bindings")]
             if self.output_pause == Some(key) && !self.stopping {
                 continue;
             }
@@ -759,7 +751,6 @@ impl ShellComponentSession {
     fn revoke_attempt(&mut self, key: ComponentConnectionKey) -> Result<()> {
         // Do not let a stale caller fill the cleanup inventory for a successor.
         self.processes.phase(key)?;
-        #[cfg(feature = "experimental-output-bindings")]
         self.output_pause.take_if(|paused| *paused == key);
         #[cfg(all(
             feature = "experimental-panel-loan",

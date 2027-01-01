@@ -864,24 +864,20 @@ fn run_session_loop_inner(
                 .saturating_add(descriptor_captures.cancel_all().len());
             // An interrupted press must already be awaiting its release when
             // the lock or question takes the next input batch.
-            #[cfg(feature = "experimental-output-bindings")]
             let wait_for_rows = matches!($reason, "output_topology" | "output_policy")
                 && shell_components.as_ref().is_some_and(|owner| owner.owns_output_pointer(&content_captures, seat));
-            #[cfg(not(feature = "experimental-output-bindings"))]
-            let wait_for_rows = false;
             if !wait_for_rows {
                 content_captures.revoke_targets();
                 let _cancel = content_captures.cancel_content_pointer(seat);
+                let reason = if matches!($reason, "session_lock" | "session_question") { 8 } else { 6 };
                 #[cfg(feature = "experimental-target-pointer")]
                 {
-                    let reason = if matches!($reason, "session_lock" | "session_question") { 8 } else { 6 };
                     if let Some(mut bar) = component_service::pointer::BarInput::new(shell_components.as_mut(), runtime.as_ref())? {
                         bar.deliver(&mut content_captures, seat, &_cancel, reason)?;
                     }
-                    #[cfg(feature = "experimental-output-bindings")]
-                    if let Some(components) = shell_components.as_mut() {
-                        components.interrupt_paused_bar(reason)?;
-                    }
+                }
+                if let Some(components) = shell_components.as_mut() {
+                    components.interrupt_paused_bar(reason)?;
                 }
             }
             if revoked != 0 {
@@ -928,7 +924,6 @@ fn run_session_loop_inner(
                 if $reason == "topology_rebuild" {
                     components.panel_outputs_changed();
                 }
-                #[cfg(feature = "experimental-output-bindings")]
                 components.pause_presentation(
                     seat_state == sophia_backend_live::LiveSeatState::Active
                         && ($reason == "topology_rebuild"
@@ -936,8 +931,6 @@ fn run_session_loop_inner(
                                 && (active_output_topology_preparation.is_some()
                                     || output_topology_owner.phase != LiveOutputTopologyPhase::Stable))),
                 )?;
-                #[cfg(not(feature = "experimental-output-bindings"))]
-                components.set_presentation_available(false)?;
                 components.settle_revocations(runtime.as_mut())?;
             }
             if let Some(shell) = metadata_shell.as_mut() {

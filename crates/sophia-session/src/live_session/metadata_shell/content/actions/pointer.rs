@@ -69,7 +69,6 @@ fn reason(cause: Cause, external: u16) -> u16 {
 }
 
 impl PointerState {
-    #[cfg(feature = "experimental-output-bindings")]
     fn retire_output(
         &mut self,
         out: &mut impl Output,
@@ -521,7 +520,6 @@ impl Output for Connection<'_, '_> {
 }
 
 impl super::super::LiveContentSession {
-    #[cfg(feature = "experimental-output-bindings")]
     pub(in crate::live_session::metadata_shell) fn interrupt_output_pointer(
         &mut self,
         state: &mut PointerState,
