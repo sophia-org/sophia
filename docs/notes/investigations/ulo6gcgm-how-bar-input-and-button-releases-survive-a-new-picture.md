@@ -2,7 +2,7 @@
 id: ulo6gcgm
 date: 2026-12-31
 kind: investigation
-status: investigating
+status: awaiting-physical-acceptance
 tags: [investigation, shell, input, sdk]
 ---
 # How bar input and button releases survive a new picture
@@ -133,11 +133,11 @@ C also exceeded it away from the bar.
 
 ### Waiting only until the retry deadline
 
-Private measurement clients on the same Sophia revision limited their
-sleep to the remaining retry interval. They also made one early attempt
-on a new bar hover. That second change was specific to the measurement
-clients. The ordinary SDK examples do not combine the popout and hover
-targets in this way.
+Private measurement clients on the same Sophia revision limited
+sleep to the remaining retry interval. Their test patches also let
+hover, press and wheel input end a pause early. That happened nine
+times in C and ten times in Rust. The moved and resting figures in
+this table therefore do not measure the ordinary SDK retry policy.
 
 | Idle client and binary prefix | Bar hover | Popout hover | Drag | Moved onto bar | Resting on bar | Away from bar |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -153,8 +153,78 @@ to the sleep interval. Neither modified client was run under load.
 Crunch retains these runs under `~/dev/tmp-p6-m2p-held/kit/out/`.
 
 The [Konche retry comparison](c6z62h49-native-launcher-sdk-audit-exposes-timing-and-generation-assumptions.md#retrying-a-cancelled-bar-frame)
-checks the selected desktop separately. The [t535 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
-still needs measurements on the release clients and physical hardware.
+checks the selected desktop separately.
+
+### Candidate SDKs with the ordinary retry policy
+
+On 2026-12-31, the revision 20 guest on Crunch ran Sophia `2103dd887`
+with one 1280×800 virtual output at 75 Hz. It used the same idle
+conditions and the same two deliberate delays in the C control.
+The C example at `39aac0e0b` and the Rust example at `1dd6c8cd0` kept
+their retry, sleep and output handling. The measurement patches added
+targets, repainting and logging. They also changed how the example
+answers clicks. They did not let hover, press, wheel or secondary click
+shorten a pause. The two programs have SHA-256 prefixes `5d756aa63116`
+and `2e2ef3b54423`. The C build used Zig in place of GCC.
+
+The first three timing columns give motion-to-picture p95 in milliseconds.
+The last four give the slowest picture in five trials per pointer
+position. For the moved case, the original reader starts at the motion.
+The next column includes the wait from observing unlock to that motion.
+Use the latter for the 1080 ms recovery check. The resting and away
+measurements already start at unlock. Each unlock withdrew a popout.
+
+| Client | Bar hover | Popout hover | Drag | From motion | From unlock, moved | Resting on bar | Away from bar |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delayed C | 62.85 | 63.24 | 62.92 | 1068.52 | 1179.46 | 1064.13 | 1481.74 |
+| C | 2.84 | 3.30 | 2.95 | 585.12 | 732.95 | 865.49 | 972.35 |
+| Rust | 2.71 | 3.15 | 2.86 | 790.54 | 924.64 | 804.82 | 712.65 |
+
+Both clients met the 40 ms motion and 1080 ms recovery marks. Each
+linked 600 motions and 15 unlocks to kernel-timed presentations. All
+three pixel probes passed for each client. Neither sent a commit in
+either quiet interval. Both guests shut down cleanly. The delayed
+control slept 60 ms after each change and retried after 2500 ms.
+It missed all three motion marks and the away case as required.
+
+The first kit allowed Session and a client to interleave writes
+within a line. The first control lost part of a timestamp. The first
+Rust run lost a hover record. In the Rust repeat, the last popout
+closure lacked a timestamp. The reader assigned it time zero and
+attributed it to earlier unlocks. Its apparent 86-second delay
+crossed four lock cycles. Those traces cannot measure recovery.
+
+For the second kit the clients formatted each line before writing it.
+The reader refused all three damaged consoles before timing them and
+reproduced both intact first-kit reports byte for byte. It checked
+the record forms and required the expected event numbers. A separate
+check matched each unlock with the first displayed frame showing
+its change in that same lock cycle. The two kits' measurements stay
+separate.
+
+The counted runs on Crunch are `v2-1231-2213-{late,c,rs}` under
+`~/dev/tmp-p7-m2p-v2/out/`. The Mini copy and independent checks are
+in `~/.local/state/sophia/t535-session.yDl66RYf/portable/motion-pair/v2`.
+The SHA-256 of `evidence.sha256` is
+`c1c51fa4257dd584fb0e5376798ac4dc4c4555ecbaf8a608cf81acb179cd77ca`.
+The local verifier initially read the fault count before computing
+it. Moving that check after the calculation let the verifier finish
+on the unchanged logs.
+
+Bean tested both unmodified SDK revisions on Linux. C passed its
+default checks and the target-pointer checks. Rust passed its locked
+offline workspace tests with default and all features, plus format
+and strict Clippy for both builds. One Rust test was ignored in each.
+The manifest for these runs at
+`~/.local/state/sophia/t535-pair-p5.j7oclSGe/receipt.sha256`
+on the Mini has SHA-256
+`88afbf1897f38ed217cf7f387c6eae07ee09f05d33c79d2045a9f03e5c69a707`.
+
+The two SDK revisions remain private. This comparison covers one
+virtual output without load. The [release visit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#held-for-release-acceptance)
+still needs hover after a lock withdraws a popout on real hardware.
+The [t535 development exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535)
+calls for a disposable desktop for the two SDK measurements.
 
 ## Retry timing in the ordinary panel examples
 
@@ -271,6 +341,29 @@ tests all passed. This was a focused run. The SHA-256 of `focused.log`
 under `~/.local/state/sophia/t535-p5.8yCdWWik/t049/pointer.cViaiFmz`
 on the Mini is
 `da1c9f4b40035770a9402c7b79f2252e8e6cf32858791c5310a6422f432377fd`.
+
+### Device removal and a moving slider
+
+At `142dd279d`, the interruption fixture also follows a departing
+device and a slider whose bounds change during capture. Both cases
+exercise Engine, Session admission and the Rust SDK's record handling.
+A held drag delivers its last value and one cancelled end. The next
+press works. The fixture supplies the owner-loop calls, including
+reason 7 for the departing device. A physical mouse can deliver events
+in a different order.
+
+The first interruption determines the reason. A topology notice
+ends the press with 6 before the rescan identifies a missing output.
+A withdrawn picture ends it with 2. The contract's reason 7 covers
+a known loss while a target is still active. The later rescan has no
+second end to send.
+
+All four interruption tests passed in an emulated Linux guest.
+The wider selection failed one test that needed a C compiler absent
+from that guest. On Bean, the all-feature Session pointer selection
+passed 83 tests, including the C helper and all four interruption
+tests, with two ignored. Its log has SHA-256
+`24a2d0354b1e36eb168c03548c4aaeeefc28899fd78f0f4f1fa75fefaf65572c`.
 
 ## Connections
 
