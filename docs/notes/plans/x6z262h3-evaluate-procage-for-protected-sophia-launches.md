@@ -229,6 +229,8 @@ and runtime closure for an external launcher. The
 cover different parts of this test. The
 [rollback and teardown record](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#rollback-and-guest-teardown-on-crunch)
 separates the installed results from the corrected guest check.
+The [Void guest with a separate guard](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#void-login-with-a-separate-input-guard)
+records first login under a new account and the separate logout result.
 
 Exit requires the packaged login on hardware. Confirm the window manager,
 bar, launcher and granted providers start. Check an application and its

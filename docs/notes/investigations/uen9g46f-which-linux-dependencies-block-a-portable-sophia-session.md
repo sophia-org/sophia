@@ -2436,3 +2436,41 @@ bytes remained nonzero in the three diagnostic runs.
 Without a native program, the wallpaper-only repeat showed zero bytes
 at logout. These readings do not establish what held the charge or for
 how long. Keep the resource part of the installed login check open.
+
+## Void login with a separate input guard
+
+On 2027-01-01 a fresh Void x86-64 guest reached the desktop with UID
+1234 and a home under `/home/people`. The account belonged only to its
+own group and `sophia-login`. The package was
+`niltempus-f955732089fcc65b65d9`, Niltempus `7af06ced6`, Sophia
+`a591799dd` and Konche `b1465600a`. It included the desktop's PAM
+service. The guest had no XTerm. Earlier disks had exposed the need for
+the guard to read keyboards independently and for the installer to
+supply the lock service.
+
+The login started the guard with the user's UID, primary group `input`
+and no supplementary groups. The wrapper received readiness and arming
+over a status socket. The guard stayed outside the desktop groups.
+The bar and launcher negotiated revision 19. The launcher opened.
+Firefox and the audio services ran in `app`. Session and Hagia stayed
+in `owner/session`. These observations establish placement. They do
+not establish bar recovery under application memory pressure.
+
+Kitty failed to find a font and Firefox displayed boxes. The first
+logout returned to the greeter and removed the login tree. Both shell
+components exited successfully, but Session refused a clean receipt
+because a cgroup event counter was nonzero. The failing sample was
+unavailable. The private `run4/SHA256SUMS` digest is
+`b5c23c3e0b76afc2cc57e9ddab4f29a643d2ac561753969949243175cf9ffa67`.
+
+Two focused Linux checks followed the full workspace check at
+`1f3880c2f`. Neither substitutes for the installed hardware check.
+
+| Sophia revision | Check | SHA256 of the log |
+| --- | --- | --- |
+| `df109cf65` | 12 CLI launcher tests and 5 guard status tests passed | `6aa72ecf363d013f62eadcde00eb56db7de61ec5b226befc07e3ab205be4e097` |
+| `d4e18bab5` | 10 launch limit tests and strict package Clippy passed | `53cfc2c87c369d3ca5bd8c3e3ca99ba9fe599d23880d41763346af9ffdd7281e` |
+
+The latter change preserves the group, file and event sample in an
+error before the login removes the groups. It keeps the same conditions
+for a refusal.
