@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Instant;
 
-mod placement;
+use crate::placement::linux as placement;
 
 pub(super) struct Destination {
     handle: Option<File>,

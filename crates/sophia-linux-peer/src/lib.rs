@@ -49,6 +49,10 @@ pub mod launch_limit;
 ))]
 pub mod panel_sheet;
 mod pixel_source;
+#[cfg(any(target_os = "linux", test))]
+mod placement;
+#[cfg(target_os = "linux")]
+pub use placement::linux::place_host_application;
 #[cfg(all(feature = "queue-test", target_os = "linux", target_arch = "x86_64"))]
 #[path = "../tests/support/queue.rs"]
 pub mod queue_test;

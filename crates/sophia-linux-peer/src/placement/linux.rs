@@ -1,58 +1,42 @@
-//! Only Session chooses a helper boundary. No caller path becomes a write target.
-use std::ffi::OsStr;
+use super::{Layout, select_application};
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
+use std::process::Command;
 
-struct Layout {
-    directory: String,
-    helper: Vec<u8>,
-}
-
-fn select(
-    packaged: bool,
-    uid: libc::uid_t,
-    root: Option<&OsStr>,
-    membership: &[u8],
-) -> io::Result<Option<Layout>> {
-    // Derive the only permissible login path from Session's own identity.
-    // Both the supplied root and kernel membership must match it exactly.
-    let login =
-        membership.starts_with(b"0::/sophia-pull/u") && membership.ends_with(b"/owner/session\n");
-    let (mount, owner) = if packaged || login {
-        if uid == 0 {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        ("/sys/fs/cgroup", format!("/sophia-pull/u{uid}/owner"))
-    } else if membership == b"0::/lab/owner/session\n" {
-        ("/cg", "/lab/owner".to_owned())
-    } else if root.is_none() {
-        return Ok(None);
-    } else {
-        return Err(io::ErrorKind::PermissionDenied.into());
+/// Join the login's app group before executing an ordinary host application.
+/// The parent stays in owner/session. Failure aborts this spawn.
+pub fn place_host_application(command: &mut Command) -> io::Result<()> {
+    const ROOT: &str = "SOPHIA_APPLICATION_CGROUP_ROOT";
+    let Some(layout) = select_application(
+        // SAFETY: geteuid has no preconditions.
+        unsafe { libc::geteuid() },
+        std::env::var_os(ROOT).as_deref(),
+        &fs::read("/proc/self/cgroup")?,
+    )?
+    else {
+        return Ok(());
     };
-    let directory = format!("{mount}{owner}/intake");
-    if membership != format!("0::{owner}/session\n").as_bytes()
-        || root != Some(OsStr::new(&directory))
-    {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    Ok(Some(Layout {
-        directory,
-        helper: format!("0::{owner}/intake\n").into_bytes(),
-    }))
+    let placement = Placement::open(layout)?;
+    command.env_remove(ROOT);
+    // SAFETY: the closure owns its preopened descriptor and expected bytes.
+    // enter uses only async-signal-safe syscalls and stack storage.
+    unsafe { command.pre_exec(move || placement.enter()) };
+    Ok(())
 }
 
-pub(super) struct Placement {
+pub(crate) struct Placement {
     procs: File,
     expected: Vec<u8>,
 }
 
 impl Placement {
-    pub(super) fn prepare() -> io::Result<Option<Self>> {
-        let Some(layout) = select(
+    #[cfg(all(feature = "experimental-resident-transfer", target_arch = "x86_64"))]
+    pub(crate) fn prepare() -> io::Result<Option<Self>> {
+        let Some(layout) = super::select(
             option_env!("SOPHIA_INTAKE_PROGRAM").is_some(),
             // SAFETY: geteuid reads the effective UID and has no preconditions.
             unsafe { libc::geteuid() },
@@ -62,6 +46,10 @@ impl Placement {
         else {
             return Ok(None);
         };
+        Self::open(layout).map(Some)
+    }
+
+    fn open(layout: Layout) -> io::Result<Self> {
         let dir = Path::new(&layout.directory);
         if dir.canonicalize()? != dir {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -85,14 +73,14 @@ impl Placement {
         if unsafe { info.assume_init() }.f_type != libc::CGROUP2_SUPER_MAGIC {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        Ok(Some(Self {
+        Ok(Self {
             procs,
-            expected: layout.helper,
-        }))
+            expected: layout.expected,
+        })
     }
 
     /// After fork use only async-signal-safe syscalls and stack storage.
-    pub(super) fn enter(&self) -> io::Result<()> {
+    pub(crate) fn enter(&self) -> io::Result<()> {
         // SAFETY: the preopened descriptor and the byte are both live.
         if unsafe { libc::write(self.procs.as_raw_fd(), b"0".as_ptr().cast(), 1) } != 1 {
             return Err(io::Error::from_raw_os_error(libc::EACCES));
@@ -118,6 +106,3 @@ impl Placement {
         Ok(())
     }
 }
-
-#[path = "../../../../tests/support/intake_placement.rs"]
-mod tests;
