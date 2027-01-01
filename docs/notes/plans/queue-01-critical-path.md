@@ -14,20 +14,50 @@ Historical candidate identities in the details require revalidation before use.
 
 ## Sophia 0.1
 
-Scope agreed on 2026-12-31. The release target is a Linux x86-64 desktop
-someone can use for daily development. The test is a complete session
-on an identified, signed package. Record the Sophia revision, both SDK
-revisions, the desktop and component pins, the selected profile, the
-displays and the recovery path. Repeat affected checks when a pin changes.
+On 2027-01-01 Mason froze **the 17 remaining tasks across six phases**, including
+application notifications. The target is a usable Linux x86-64 development
+session. Sophia owns the platform and its public contracts. Niltempus owns
+the installable desktop, its default configuration and its installer.
+One signed package can supply evidence for both releases. Each project
+decides separately whether its own requirements passed.
 
-Run `zk tasks ls +v0-1` for the release subset of [the queue](../../../todo.md).
-The `order:` keys set priority. Work that has its prerequisites can proceed
-while a physical check waits for the operator. Record a pass only against
-the build that was tested.
+Run `zk tasks ls +v0-1` for the open part of the [queue](../../../todo.md).
+Completed IDs keep the tag in the [monthly history](../../../done.md).
+The three tasks already closed in December keep their earlier results.
+A closed task leaves no vacancy. Fix a defect that prevents an agreed exit
+under that ID. Keep other requests outside this release unless Mason
+explicitly reopens scope.
 
-Keep the release focused on the Linux acceptance checks below. Take on a
-new experiment only when it answers a specific open release question.
-Other work can wait without holding up the release.
+### Six phases
+
+| Phase | Work and stopping point |
+| --- | --- |
+| 1. Foundation | t547 proves packaged login without Bubblewrap and rollback. t543 proves one connection can serve independent bars through changes of output. t049 proves wallpaper, fallback and fullscreen scanout eligibility. |
+| 2. Shell | t540 proves authorized named openings and refusals. t536 proves text input, revocation and held keys. t537 proves the overlay, limits and admission. t538 proves dismissal across owners and outputs, including Escape and a stalled owner. |
+| 3. Platform | t492 removes the old ring once all supported clients have replacements. t497 proves protected input and local interruption during agent access to ordinary applications. t101 verifies independent grants, replacement and rollback on the signed package. |
+| 4. Installed session | t081 measures the shell and recovery on two outputs. t045 exercises terminal and browser grants. t387 covers interruption, recovery and suspend. t297 covers physical lock, output loss, VT changes and provider failure. |
+| 5. Sign-off | t020 reviews the evidence for the other 15 delivery tasks, including latency, warmed resources and teardown. Only then can t021 record the milestone and supported configurations. |
+| 6. Application notifications | t541 proves delivery from an ordinary application to a granted native presenter in the default profile, with actions tied to the displayed notice. |
+
+Phase numbers identify the agreed groups. Include Phase 6 in the signed
+candidate for Phase 4 and verify it before the Phase 5 review.
+Start named openings and the key lease while the two-output work proceeds.
+Join the second stage of t537 and the two-owner cases of t538 in one
+change so neither waits for the other to close first.
+
+### How to finish a task
+
+1. Read the linked exit. Assign one owner the first missing result and
+   name the observation that would settle it. Reuse evidence that still
+   applies to the exact revision, profile and hardware.
+2. Fix a demonstrated failure and run the affected check. Preserve a
+   failure with its inputs. Repeat it after a specific fix or a corrected
+   fixture. Stop once the exit has evidence. Keep guest, scripted and
+   physical results separate.
+3. Link the result, build identity and limits from the task's note. Close
+   the ID through the [task workflow](../../work-tracking.md#finish-and-retain-evidence)
+   when every required observation is present. If something is missing,
+   name that observation for the next owner.
 
 ### First two-output candidate
 
@@ -49,12 +79,15 @@ establish this result.
 ### Candidate rehearsal
 
 Freeze one signed package after the software checks below. Record its
-component hashes and profile, run the offline workspace check on the exact
-Sophia revision, and repeat the guest matrix on that package. Include
-saving a valid and a broken desktop profile, an isolated application after
+Sophia revision, both SDK revisions, component hashes, profile, displays
+and recovery path. Run the offline workspace check on that Sophia revision
+and the guest matrix on the package. Repeat affected checks if a pin changes.
+Include saving a valid and a broken desktop profile, an isolated application after
 a policy refusal, replacement of each shell role while the other stays
-usable, lock and unlock, and logout. Account for both processes and
-remaining memory charges. Keep a failed-login recovery path available.
+usable, lock and unlock, and logout. Deliver an application notification
+through the default interface and invoke its displayed action. Account
+for remaining processes and memory charges. Keep a failed-login recovery
+path available.
 
 At the operator's chosen [release visit](queue-16-portals-and-confined-applications.md#one-release-visit),
 verify both the candidate and the actual rollback target before changing
@@ -120,6 +153,16 @@ Report exactly which combinations passed on hardware.
 
 ### Desktop releases
 
+Track compatibility by the exact pinned revisions and release manifest.
+Sophia and Niltempus can both ship as 0.1.0 and take independent patch
+releases. A matching version string alone cannot identify a tested pair.
+
+The named clients below are the reference installation for the integration
+checks. Niltempus owns clean installation under a different account and
+generic defaults for unfamiliar hardware. Record any failure of a Sophia
+contract under its existing exit. Personal settings and desktop customization
+stay with their respective projects.
+
 [Konche is the 0.1 default](../milestones/fscc1gbq-select-konche-for-the-niltempus-bar-and-launcher.md) for the
 Niltempus bar and application launcher. Ship the [public launcher SDK](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t550)
 and verify the two roles together. Keep Lom and Bemenu available separately
@@ -132,8 +175,8 @@ change to grants, input routing or a public contract separately.
 
 [Service access](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t110)
 and [live component reload](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t544)
-can proceed in parallel. [Application notices](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t541)
-remain part of the full shell plan beyond the Linux 0.1 review.
+stay outside the freeze. [Application notices](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t541)
+are required for the Linux 0.1 review.
 
 ### Handoff to FreeBSD development
 
