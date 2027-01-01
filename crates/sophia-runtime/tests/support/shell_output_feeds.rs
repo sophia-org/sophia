@@ -242,3 +242,6 @@ fn qid_exhaustion_never_leaves_a_half_pair() {
     assert_eq!(f.journal.records(), 0);
     assert!(f.bindings.as_ref().unwrap().snapshot().is_none());
 }
+
+#[path = "shell_output_socket.rs"]
+mod socket;
