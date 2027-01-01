@@ -111,6 +111,9 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     bars.until("popout on screen and a copy", |bars| {
         bars.popouts(RIGHT) == 1 && bars.probe().unwrap().issued[slot].is_some()
     });
+    // The client reads that its popout is shown. One that lends early has the
+    // copy out at the flip, and would hear of the removal first.
+    bars.quiet();
 
     // All of this is read after the last pass before the removal.
     let waiting = bars.probe().unwrap();
