@@ -6,6 +6,9 @@ use sophia_protocol::{
     ContentAllocationId, ContentGrant, ContentLogicalRect, ContentOutputId, ContentPixelRect,
 };
 
+#[path = "pointer_interruption.rs"]
+mod pointer_interruption;
+
 #[derive(Default)]
 struct Peer {
     free: usize,
