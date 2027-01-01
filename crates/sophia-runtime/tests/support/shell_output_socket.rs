@@ -60,9 +60,9 @@ fn bar(id: u64, width: u32, height: u32) -> ContentAllocationSnapshot {
     }
 }
 
-fn request(id: u64, snapshot: &ContentAllocationSnapshot) -> BoundRecord {
+fn request(id: u64, snapshot: &ContentAllocationSnapshot, binding_generation: u64) -> BoundRecord {
     BoundRecord {
-        binding_generation: snapshot.output.id,
+        binding_generation,
         value: ShellFileTransactionRecord {
             transaction: TransactionId::from_raw(100 + id),
             record: ShellContentRecord::AllocationRequest(ContentAllocationRequest {
@@ -123,8 +123,87 @@ impl Wire {
         wire.publish(7, 2);
         wire.peer
             .drive(&mut wire.host.state, |raw| raw.open(8, b"pixel-pull-v1", 2));
-        wire.discovery(0);
+        wire.discovery(&[]);
         wire
+    }
+
+    /// A late commit from a retired stream. Routing can reject the stale
+    /// binding without looking up the picture or starting a transfer.
+    fn refuse_retired_commit(
+        &mut self,
+        bar: &ContentAllocationSnapshot,
+        old: ShellFrameStreamKey,
+        binding_generation: u64,
+    ) {
+        use sophia_protocol::{
+            ContentCandidate, ContentPlacement, ContentResourceId, ContentSurface,
+        };
+        let transaction = TransactionId::from_raw(401);
+        let late = wire::frame::BoundCommit {
+            binding_generation,
+            commit: ShellFrameCommit {
+                transaction,
+                candidate: ContentCandidate {
+                    grant: old.grant,
+                    candidate_generation: 1,
+                    output: old.output,
+                    facts_generation: 0,
+                    pacing_permit: old.stream_id,
+                    interaction_generation: 1,
+                    surfaces: vec![ContentSurface {
+                        allocation: old.allocation,
+                        scale_generation: bar.scale_generation,
+                        role: bar.role,
+                        edge: bar.edge,
+                        margins: bar.margins,
+                        reservation_extent: bar.allowed_reservation_extent,
+                        parent_surface_index: u16::MAX,
+                        anchor_parent_rect: bar.anchor_parent_rect,
+                    }],
+                    placements: vec![ContentPlacement {
+                        resource: ContentResourceId {
+                            id: 1,
+                            generation: 1,
+                        },
+                        surface_index: 0,
+                        destination_x_px: 0,
+                        destination_y_px: 0,
+                    }],
+                    targets: vec![],
+                },
+                image: None,
+                retire: None,
+            },
+            targets: vec![],
+        };
+        let limits = crate::panel_r20::r20_limits(
+            self.host.connection().content_limits().unwrap(),
+            Default::default(),
+        );
+        self.peer
+            .submit(&mut self.host.state, ShellFileKind::FrameCommit, |h| {
+                wire::frame::encode_commit(h, &limits, &late).unwrap()
+            });
+        assert_eq!(self.host.service_content_candidates(&[], 1).unwrap(), 1);
+        let result = decode_panel_frame_record(
+            &self.event(),
+            ShellFileClass::Event,
+            SHELL_FRAME_REVISION,
+            SHELL_FILE_MAX_CANDIDATE_BYTES,
+        )
+        .unwrap();
+        assert_eq!(
+            result,
+            ShellFrameRecord::Refused {
+                transaction,
+                grant: GRANT,
+                output: old.output,
+                stream_id: old.stream_id,
+                candidate_generation: 1,
+                request_kind: ShellFileKind::FrameCommit,
+                reason: ContentReason::Stale as u16,
+            }
+        );
     }
 
     fn event(&mut self) -> Vec<u8> {
@@ -150,7 +229,8 @@ impl Wire {
         }
     }
 
-    fn discovery(&mut self, count: usize) {
+    fn discovery(&mut self, bindings: &[u64]) {
+        let count = bindings.len();
         let data = self.peer.drive(&mut self.host.state, |raw| raw.read(8, 0));
         assert_eq!(data.len(), 40 + count * 64);
         let found = wire::discovery::decode(&data, false).unwrap();
@@ -158,12 +238,18 @@ impl Wire {
         assert_eq!(found.targets.len(), count);
         for (i, target) in found.targets.iter().enumerate() {
             assert_eq!(target.output, output(i as u64 + 1));
-            assert_eq!(target.binding_generation, target.output.id);
+            assert_eq!(target.binding_generation, bindings[i]);
         }
     }
 
-    fn acquire(&mut self, id: u64, snapshot: ContentAllocationSnapshot, expect_budget: bool) {
-        let req = request(id, &snapshot);
+    fn acquire(
+        &mut self,
+        id: u64,
+        snapshot: &ContentAllocationSnapshot,
+        binding: u64,
+        expect_budget: bool,
+    ) {
+        let req = request(id, snapshot, binding);
         self.peer.submit(
             &mut self.host.state,
             ShellFileKind::AllocationRequest,
@@ -197,21 +283,21 @@ impl Wire {
         }
     }
 
-    fn open(&mut self, id: u64) {
+    fn open(&mut self, snapshot: &ContentAllocationSnapshot, binding: u64) -> ShellFrameStreamKey {
         let key = ShellFrameStreamKey {
             grant: GRANT,
-            output: output(id),
-            allocation: ContentAllocationId { id, generation: 1 },
+            output: snapshot.output,
+            allocation: snapshot.allocation,
             facts_generation: 0,
-            stream_id: id,
+            stream_id: binding,
         };
-        let tx = TransactionId::from_raw(200 + id);
+        let tx = TransactionId::from_raw(200 + binding);
         let open = BoundFrame {
             record: ShellFrameRecord::Open {
                 transaction: tx,
                 key,
             },
-            binding_generation: id,
+            binding_generation: binding,
         };
         self.peer
             .submit(&mut self.host.state, ShellFileKind::FrameStreamOpen, |h| {
@@ -219,10 +305,11 @@ impl Wire {
             });
         assert_eq!(self.host.service_content_candidates(&[], 2).unwrap(), 1);
         let opened = wire::frame::decode(&self.event(), ShellFileClass::Event).unwrap();
-        assert_eq!(opened.binding_generation, id);
+        assert_eq!(opened.binding_generation, binding);
         assert!(
             matches!(opened.record,ShellFrameRecord::Opened{transaction,key:got,..} if transaction==tx && got==key)
         );
+        key
     }
 }
 
@@ -230,13 +317,15 @@ impl Wire {
 fn two_grants_and_streams_cross_the_socket_then_only_the_departing_bar_ends() {
     let mut w = Wire::start(0);
     // A full 2 MiB picture is admissible. The same width with one more row is not.
-    w.acquire(1, bar(1, 8192, 65), true);
-    w.discovery(0);
-    w.acquire(2, bar(1, 8192, 64), false);
-    w.acquire(3, bar(2, 5120, 24), false);
-    w.discovery(2);
-    w.open(1);
-    w.open(2);
+    w.acquire(1, &bar(1, 8192, 65), 1, true);
+    w.discovery(&[]);
+    let first = bar(1, 8192, 64);
+    let second = bar(2, 5120, 24);
+    w.acquire(2, &first, 1, false);
+    w.acquire(3, &second, 2, false);
+    w.discovery(&[1, 2]);
+    w.open(&first, 1);
+    let old = w.open(&second, 2);
     w.publish(8, 1);
     let key = w
         .host
@@ -281,6 +370,35 @@ fn two_grants_and_streams_cross_the_socket_then_only_the_departing_bar_ends() {
         (fresh.object, fresh.generation),
         (ShellFileKind::OutputBindings, 8)
     );
-    w.discovery(1);
+    w.discovery(&[1]);
+    w.peer.quiet(&mut w.host.state);
+
+    // m14. The same output returns to the same connection. Its new bar has
+    // a fresh allocation and stream, even though its geometry is unchanged.
+    w.publish(9, 2);
+    let mut replacement = second.clone();
+    replacement.allocation.id = 3;
+    w.acquire(4, &replacement, 3, false);
+    let live = w.open(&replacement, 3);
+    w.discovery(&[1, 3]);
+    w.refuse_retired_commit(&second, old, key.binding_generation);
+    w.discovery(&[1, 3]);
+
+    // A request on the new stream must still work after the refusal.
+    let close = BoundFrame {
+        binding_generation: 3,
+        record: ShellFrameRecord::Close {
+            transaction: TransactionId::from_raw(402),
+            key: live,
+        },
+    };
+    w.peer
+        .submit(&mut w.host.state, ShellFileKind::FrameStreamClose, |h| {
+            wire::frame::encode(h, &close).unwrap()
+        });
+    assert_eq!(w.host.service_content_candidates(&[], 1).unwrap(), 1);
+    let closed = wire::frame::decode(&w.event(), ShellFileClass::Event).unwrap();
+    assert_eq!(closed.binding_generation, 3);
+    assert!(matches!(closed.record, ShellFrameRecord::Closed{key, ..} if key == live));
     w.peer.quiet(&mut w.host.state);
 }
