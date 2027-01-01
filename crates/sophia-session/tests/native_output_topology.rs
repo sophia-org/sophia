@@ -108,6 +108,7 @@ fn equal_connector_names_and_numbers_on_different_gpus_keep_distinct_opaque_head
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: Vec::new(),
     };
     let realized = reconcile_desktop_output_candidate(&profile, &topology).unwrap();
@@ -171,6 +172,7 @@ fn migrated_output_candidate_reconciles_against_native_projection() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![
             DesktopNamedOutputCandidate {
                 policy_key: None,
@@ -230,6 +232,7 @@ fn native_activation_plan_retains_stable_targets_and_rollback_state() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             policy_key: None,
             mirror_fit: None,
@@ -290,6 +293,7 @@ fn startup_authority_candidate_preserves_profile_geometry_modes_and_focus() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![
             DesktopNamedOutputCandidate {
                 policy_key: None,
@@ -370,6 +374,7 @@ fn native_activation_plan_rejects_capability_drift_and_aliases() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: Vec::new(),
     };
     let reconciliation = reconcile_desktop_output_candidate(&candidate, &topology).unwrap();
@@ -531,6 +536,7 @@ fn a_profile_mode_the_hardware_lacks_is_refused_and_names_the_connector() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             policy_key: None,
             connector: "DP-1".to_owned(),
@@ -574,6 +580,7 @@ fn a_profile_mode_the_hardware_offers_is_taken_exactly() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             policy_key: None,
             connector: "DP-1".to_owned(),
@@ -666,6 +673,7 @@ fn a_measured_timing_does_not_change_what_a_profile_matches() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             policy_key: None,
             connector: "DP-1".to_owned(),

@@ -550,10 +550,11 @@ cursor {
 | `inherit-sophia BOOLEAN` | `#true` | Keep the current setup for whatever you leave out |
 | `availability "TEXT"` | `"strict"` | `"strict"` requires every named monitor. `"adaptive"` adjusts to the ones present |
 | `fallback-policy-key NUMBER` | none | The `policy-key` of a fallback monitor. Needs `"adaptive"` |
+| `enable-unnamed BOOLEAN` | `#false` | Turn on every usable monitor you do not name. Needs `"adaptive"` and no `fallback-policy-key` |
 | [`named`](#named) | none | One monitor, up to 16 of them |
 
 With `inherit-sophia #false`, monitors you do not name are off and at least one
-`named` entry is required.
+`named` entry is required. `enable-unnamed #true` lifts both rules.
 [Available outputs](configuration.md#available-outputs-at-startup) explains how
 adaptive setups choose a monitor.
 

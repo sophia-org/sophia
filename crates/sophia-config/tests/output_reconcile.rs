@@ -100,6 +100,7 @@ fn candidate() -> DesktopOutputCandidate {
         inherit_sophia: true,
         availability: DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![
             first,
             named("DP-2", DesktopOutputMode::Preferred, (2560, 0)),
@@ -276,6 +277,7 @@ fn mirrored(primary: &str, members: &[&str]) -> DesktopOutputCandidate {
         inherit_sophia: true,
         availability: DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             policy_key: None,
             mirror_fit: None,

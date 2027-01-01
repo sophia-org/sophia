@@ -133,6 +133,67 @@ fn safe_mode(connector: &DesktopOutputTopologyConnector) -> Option<DesktopOutput
     })
 }
 
+/// Lights each usable connector the candidate neither names nor mirrors, to the
+/// right of the configured outputs so that their placement is kept. Name order
+/// decides the row. An inherited mode, place or mirror is not a preference here.
+fn enable_unnamed(
+    outputs: &mut [DesktopOutputState],
+    topology: &DesktopOutputTopologySnapshot,
+    claimed: &BTreeSet<&String>,
+) -> Result<(), DesktopOutputReconcileError> {
+    let overflow =
+        || DesktopOutputReconcileError::InvalidTopology("logical placement overflow".into());
+    let mut unnamed = topology
+        .connectors
+        .iter()
+        .enumerate()
+        .filter(|(_, head)| !claimed.contains(&head.connector))
+        .collect::<Vec<_>>();
+    unnamed.sort_by_key(|(_, head)| &head.connector);
+    for (index, _) in &unnamed {
+        outputs[*index].enabled = false;
+        outputs[*index].mirror_of = None;
+    }
+    // A named output may have inherited a mirror of one that now stands alone.
+    for output in outputs.iter_mut() {
+        if output
+            .mirror_of
+            .as_ref()
+            .is_some_and(|primary| !claimed.contains(primary))
+        {
+            output.mirror_of = None;
+        }
+    }
+    let right_edge = |output: &DesktopOutputState| {
+        i32::try_from(output_rect(output).width)
+            .ok()
+            .and_then(|width| output.position.0.checked_add(width))
+            .ok_or_else(overflow)
+    };
+    let mut x = None;
+    for output in outputs.iter().filter(|output| output.enabled) {
+        x = x.max(Some(right_edge(output)?));
+    }
+    let mut x = x.unwrap_or(0);
+    for (index, head) in unnamed {
+        let Some(mode) = safe_mode(head).filter(|_| head.connected) else {
+            continue;
+        };
+        outputs[index] = DesktopOutputState {
+            connector: head.connector.clone(),
+            enabled: true,
+            mode,
+            scale_milli: head.scales.automatic_milli,
+            position: (x, 0),
+            transform: DesktopOutputTransform::Normal,
+            vrr: DesktopOutputVrrMode::Disabled,
+            mirror_of: None,
+        };
+        x = right_edge(&outputs[index])?;
+    }
+    Ok(())
+}
+
 fn adaptive(
     candidate: &DesktopOutputCandidate,
     topology: &DesktopOutputTopologySnapshot,
@@ -280,13 +341,16 @@ fn adaptive(
             focused_connector = Some(named.connector.clone());
         }
     }
+    let claimed = candidate
+        .named
+        .iter()
+        .flat_map(|named| std::iter::once(&named.connector).chain(&named.mirror))
+        .collect::<BTreeSet<_>>();
+    if candidate.enable_unnamed {
+        enable_unnamed(&mut outputs, topology, &claimed)?;
+    }
     let mut fallback_connector = None;
     if !outputs.iter().any(|output| output.enabled) {
-        let claimed = candidate
-            .named
-            .iter()
-            .flat_map(|named| std::iter::once(&named.connector).chain(&named.mirror))
-            .collect::<BTreeSet<_>>();
         let previous_fallback = previous.and_then(|previous| previous.fallback_connector.as_ref());
         let fallback = topology
             .connectors

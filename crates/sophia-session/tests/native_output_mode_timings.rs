@@ -77,6 +77,7 @@ fn modelines_sharing_a_nominal_timing_project_and_reconcile_once() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![],
     };
     let reconciled = reconcile_desktop_output_candidate(&profile, &topology).unwrap();

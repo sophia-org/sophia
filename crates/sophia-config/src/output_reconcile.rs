@@ -547,6 +547,15 @@ fn validate_candidate(
             "a fallback policy key must be nonzero and belongs to an adaptive candidate".to_owned(),
         ));
     }
+    if candidate.enable_unnamed
+        && (candidate.availability != DesktopOutputAvailability::Adaptive
+            || candidate.fallback_policy_key.is_some())
+    {
+        return Err(DesktopOutputReconcileError::InvalidCandidate(
+            "enabling unnamed outputs belongs to an adaptive candidate without a fallback policy key"
+                .to_owned(),
+        ));
+    }
     Ok(())
 }
 

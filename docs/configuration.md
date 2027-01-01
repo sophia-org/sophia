@@ -938,6 +938,26 @@ fallback does not invent a key. Changing availability, inheritance, configured
 policy keys, the fallback key, explicit exclusions or mirror membership requires
 a new session.
 
+To use whatever monitors are present, ask for the ones you do not name:
+
+```kdl
+output {
+  availability "adaptive"
+  inherit-sophia #false
+  enable-unnamed #true
+}
+```
+
+Each connected monitor with an advertised mode gets its safe mode, automatic
+scale, normal transform and disabled VRR. An inherited state does not change
+this. Unnamed monitors form a row in connector-name order to the right of the
+enabled named outputs, so configured positions are kept. Named outputs, including
+those with `enabled #false`, and mirror members are never lit this way.
+`enable-unnamed` defaults to false, requires adaptive availability and refuses a
+`fallback-policy-key`, because no connector remains for a fallback. Changing it
+requires a new session. Admission of a GPU or connector stays with the host
+inventory; this setting does not add devices to it.
+
 With no eligible output, adaptive startup waits before launching the WM and
 applications. Host-admin control can still request logout. Probe retries after
 a notice are bounded; a new topology or seat event starts another attempt.

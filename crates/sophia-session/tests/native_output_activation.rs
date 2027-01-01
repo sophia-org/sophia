@@ -48,6 +48,7 @@ fn plan(generation: u64, digest: u8) -> NativeOutputActivationPlan {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: Vec::new(),
     };
     let reconciliation = reconcile_desktop_output_candidate(&candidate, &topology).unwrap();

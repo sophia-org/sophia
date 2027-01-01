@@ -105,6 +105,7 @@ fn daily(availability: DesktopOutputAvailability) -> DesktopOutputCandidate {
         inherit_sophia: false,
         availability,
         fallback_policy_key: adaptive.then_some(1),
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             connector: "DP-1".to_owned(),
             policy_key: Some(1),
@@ -536,4 +537,184 @@ fn a_fabricated_fallback_or_strict_key_is_refused() {
             Err(DesktopOutputReconcileError::InvalidCandidate(_))
         ));
     }
+}
+
+/// The generic profile: no monitor is named and every usable one is wanted.
+fn every_monitor() -> DesktopOutputCandidate {
+    DesktopOutputCandidate {
+        fallback_policy_key: None,
+        enable_unnamed: true,
+        named: Vec::new(),
+        ..daily(DesktopOutputAvailability::Adaptive)
+    }
+}
+
+fn dark(name: &str, mode: DesktopOutputTiming) -> DesktopOutputTopologyConnector {
+    let mut connector = head(name, mode, 0);
+    connector.current.enabled = false;
+    connector
+}
+
+fn placed(reconciliation: &sophia_config::DesktopOutputReconciliation) -> Vec<(&str, (i32, i32))> {
+    reconciliation
+        .outputs
+        .iter()
+        .filter(|output| output.enabled)
+        .map(|output| (output.connector.as_str(), output.position))
+        .collect()
+}
+
+#[test]
+fn enable_unnamed_parses_only_where_it_can_apply() {
+    assert!(!parse("inherit-sophia #true").unwrap().enable_unnamed);
+    let generic =
+        parse("availability \"adaptive\"\ninherit-sophia #false\nenable-unnamed #true").unwrap();
+    assert!(generic.enable_unnamed);
+    assert!(generic.named.is_empty());
+    for (body, why) in [
+        ("enable-unnamed #true", "strict by default"),
+        (
+            "availability \"strict\"\nenable-unnamed #true",
+            "strict by name",
+        ),
+        (
+            "availability \"adaptive\"\nfallback-policy-key 1\nenable-unnamed #true",
+            "no connector is left for a fallback",
+        ),
+        (
+            "availability \"adaptive\"\nenable-unnamed #true\nenable-unnamed #true",
+            "duplicate",
+        ),
+        (
+            "availability \"adaptive\"\nenable-unnamed 1",
+            "not a boolean",
+        ),
+        (
+            "availability \"adaptive\"\ninherit-sophia #false\nenable-unnamed #false",
+            "nothing would be lit",
+        ),
+    ] {
+        assert!(parse(body).is_err(), "{why}");
+    }
+}
+
+#[test]
+fn unnamed_monitors_light_from_dark_in_name_order() {
+    for inherit_sophia in [false, true] {
+        let mut profile = every_monitor();
+        profile.inherit_sophia = inherit_sophia;
+        for reversed in [false, true] {
+            let mut connectors = vec![
+                dark("DP-2", OFFICE),
+                unplugged("HDMI-A-1"),
+                dark("eDP-1", OFFICE),
+                dark("DP-1", DAILY),
+            ];
+            if reversed {
+                connectors.reverse();
+            }
+            let topology = topology(connectors);
+            let reconciled = reconcile_desktop_output_candidate(&profile, &topology).unwrap();
+            let mut lit = placed(&reconciled);
+            lit.sort();
+            // Automatic scale 1.25 makes the widths 2048 and 1536.
+            assert_eq!(
+                lit,
+                [("DP-1", (0, 0)), ("DP-2", (2048, 0)), ("eDP-1", (3584, 0))]
+            );
+            assert!(reconciled.fallback_connector.is_none());
+            assert!(reconciled.policy_keys.is_empty());
+            assert!(reconciled.adjustments.is_empty());
+        }
+    }
+}
+
+#[test]
+fn unnamed_monitors_keep_configured_placement_and_exclusions() {
+    let mut profile = every_monitor();
+    profile.named = daily(DesktopOutputAvailability::Adaptive).named;
+    profile.named[0].position = Some((100, 50));
+    profile.named.push(excluded("DP-3"));
+    let topology = topology(vec![
+        head("DP-1", DAILY, 0),
+        dark("DP-0", OFFICE),
+        head("DP-3", OFFICE, 2560),
+    ]);
+    let reconciled = reconcile_desktop_output_candidate(&profile, &topology).unwrap();
+    assert_eq!(
+        placed(&reconciled),
+        [("DP-1", (100, 50)), ("DP-0", (2148, 0))]
+    );
+    assert_eq!(reconciled.focused_connector.as_deref(), Some("DP-1"));
+
+    // The same profile without the option leaves the unnamed monitor dark.
+    profile.enable_unnamed = false;
+    let before = reconcile_desktop_output_candidate(&profile, &topology).unwrap();
+    assert_eq!(enabled(&before), ["DP-1"]);
+}
+
+#[test]
+fn enable_unnamed_leaves_an_incomplete_mirror_group_dark() {
+    let mut profile = every_monitor();
+    profile.named = daily(DesktopOutputAvailability::Adaptive).named;
+    profile.named[0].mirror = vec!["DP-2".to_owned()];
+    let topology = topology(vec![
+        unplugged("DP-1"),
+        head("DP-2", OFFICE, 0),
+        dark("DP-4", OFFICE),
+    ]);
+    let reconciled = reconcile_desktop_output_candidate(&profile, &topology).unwrap();
+    assert_eq!(enabled(&reconciled), ["DP-4"]);
+}
+
+#[test]
+fn enable_unnamed_with_nothing_usable_waits_and_needs_a_new_session() {
+    let profile = every_monitor();
+    let resolution = sophia_config::resolve_desktop_output_candidate(
+        &profile,
+        &topology(vec![unplugged("DP-1")]),
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        resolution,
+        sophia_config::DesktopOutputResolution::Waiting { .. }
+    ));
+
+    let mut without = profile.clone();
+    without.enable_unnamed = false;
+    assert!(!profile.same_session_identity(&without));
+
+    let mut strict = profile.clone();
+    strict.availability = DesktopOutputAvailability::Strict;
+    let mut keyed = profile;
+    keyed.fallback_policy_key = Some(1);
+    for candidate in [strict, keyed] {
+        assert!(matches!(
+            reconcile_desktop_output_candidate(&candidate, &topology(vec![head("DP-1", DAILY, 0)])),
+            Err(DesktopOutputReconcileError::InvalidCandidate(_))
+        ));
+    }
+}
+
+#[test]
+fn enable_unnamed_separates_an_inherited_mirror_of_an_unnamed_monitor() {
+    let mut profile = every_monitor();
+    profile.inherit_sophia = true;
+    profile.named = vec![DesktopNamedOutputCandidate {
+        enabled: Some(true),
+        ..excluded("DP-2")
+    }];
+    let mut mirror = head("DP-2", OFFICE, 0);
+    mirror.current.mirror_of = Some("DP-1".to_owned());
+    let topology = topology(vec![head("DP-1", OFFICE, 0), mirror]);
+    let reconciled = reconcile_desktop_output_candidate(&profile, &topology).unwrap();
+    // DP-2 inherits scale 1, so the unnamed monitor starts at 1920.
+    assert_eq!(placed(&reconciled), [("DP-1", (1920, 0)), ("DP-2", (0, 0))]);
+    assert!(
+        reconciled
+            .outputs
+            .iter()
+            .all(|output| output.mirror_of.is_none())
+    );
 }

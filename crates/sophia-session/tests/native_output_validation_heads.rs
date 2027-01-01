@@ -233,6 +233,7 @@ fn plan(
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: Vec::new(),
     };
     let reconciliation =

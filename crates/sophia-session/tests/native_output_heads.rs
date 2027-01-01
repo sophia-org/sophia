@@ -247,6 +247,7 @@ fn plan_with_disabled(
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: disabled
             .iter()
             .map(|output| DesktopNamedOutputCandidate {
@@ -440,6 +441,7 @@ fn a_candidate_that_enables_nothing_never_becomes_a_plan() {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             policy_key: None,
             mirror_fit: None,
