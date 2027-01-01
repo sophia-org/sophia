@@ -143,11 +143,15 @@ impl Presentation {
         demand: LockFrameDemand,
         lock: &LockObject,
     ) -> Result<bool, Errno> {
-        let current = lock.lock_epoch == demand.lock_epoch
-            && allocation(lock, demand.allocation_id)
-                .is_some_and(|target| target.allocation_generation == demand.allocation_generation);
-        if !current {
+        if lock.lock_epoch != demand.lock_epoch {
             return Err(Errno::ESTALE);
+        }
+        // An output can disappear while its demand is in transit. Refuse
+        // this submission without telling the provider its connection ended.
+        if allocation(lock, demand.allocation_id)
+            .is_none_or(|target| target.allocation_generation != demand.allocation_generation)
+        {
+            return Err(Errno::EINVAL);
         }
         Ok(!self.demands.contains_key(&demand.allocation_id))
     }

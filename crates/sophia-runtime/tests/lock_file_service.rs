@@ -56,13 +56,24 @@ fn service(label: &str) -> (LockFileService, std::path::PathBuf) {
 }
 
 fn service_from(label: &str, first_epoch: u64) -> (LockFileService, std::path::PathBuf) {
+    service_with_lock(label, first_epoch, locked(4))
+}
+
+fn service_with_lock(
+    label: &str,
+    first_epoch: u64,
+    lock: LockObject,
+) -> (LockFileService, std::path::PathBuf) {
     let directory =
         std::env::temp_dir().join(format!("lock-file-service-{label}-{}", std::process::id()));
     let mut transport = LockFileTransport::bind_for_supervised_uid(
         &directory,
         rustix::process::geteuid().as_raw(),
         first_epoch,
-        limits(),
+        LockFileLimits {
+            max_outputs: lock.allocations.len().try_into().unwrap(),
+            ..limits()
+        },
     )
     .unwrap();
     transport
@@ -70,12 +81,22 @@ fn service_from(label: &str, first_epoch: u64) -> (LockFileService, std::path::P
         .unwrap();
     let path = transport.socket_path().to_owned();
     (
-        LockFileService::spawn(transport, locked(4), Vec::new()).unwrap(),
+        LockFileService::spawn(transport, lock, Vec::new()).unwrap(),
         path,
     )
 }
 
 fn submit(peer: &mut raw_peer::Peer, epoch: u64, id: u64, kind: LockFileKind, body: &[u8]) {
+    assert_eq!(submit_reply(peer, epoch, id, kind, body).0, 119);
+}
+
+fn submit_reply(
+    peer: &mut raw_peer::Peer,
+    epoch: u64,
+    id: u64,
+    kind: LockFileKind,
+    body: &[u8],
+) -> (u8, Vec<u8>) {
     let candidate = encode_lock_file_record_at_revision(
         LockFileHeader {
             kind,
@@ -95,8 +116,9 @@ fn submit(peer: &mut raw_peer::Peer, epoch: u64, id: u64, kind: LockFileKind, bo
         candidate_bytes: candidate.len() as u32,
     })
     .unwrap();
-    assert_eq!(peer.write(3, &control).0, 119);
+    let reply = peer.write(3, &control);
     peer.clunk(5);
+    reply
 }
 
 /// Reads events from `offset` until one of `kind` arrives.
@@ -393,6 +415,83 @@ fn a_revoked_candidates_late_outcome_does_not_stop_the_service() {
         .unwrap();
     let seen = LockEntry::decode(&wait_for(&mut peer, &mut offset, LockFileKind::Entry)).unwrap();
     assert_eq!(seen, marker);
+}
+
+#[test]
+fn a_late_demand_after_unplug_leaves_the_other_output_usable_on_the_same_attach() {
+    let mut both = locked(4);
+    both.allocations.push(LockAllocation {
+        output_id: 2,
+        allocation_id: 3,
+        ..both.allocations[0]
+    });
+    let (service, path) = service_with_lock("unplug", 11, both);
+    let mut peer = raw_peer::Peer::connect(&path);
+    peer.setup();
+    let negotiate = LockNegotiate {
+        minimum_revision: 1,
+        maximum_revision: 1,
+        requested_capabilities: LOCK_FILE_CAPABILITY_PRESENT,
+        chords: vec![],
+    };
+    submit(
+        &mut peer,
+        11,
+        1,
+        LockFileKind::Negotiate,
+        &negotiate.encode().unwrap(),
+    );
+    assert!(matches!(
+        event(&service),
+        LockFileServiceEvent::Connected {
+            connection_epoch: 11,
+            ..
+        }
+    ));
+    let mut offset = 0;
+    wait_for(&mut peer, &mut offset, LockFileKind::ObjectPublished);
+    let mut remaining = locked(4);
+    remaining.topology_generation = 2;
+    service
+        .command(LockFileServiceCommand::PublishLock(remaining))
+        .unwrap();
+    wait_for(&mut peer, &mut offset, LockFileKind::ObjectPublished);
+
+    let late = LockFrameDemand {
+        transaction: 1,
+        lock_epoch: 4,
+        allocation_id: 3,
+        allocation_generation: 1,
+        demand_id: 1,
+    };
+    let kind = LockFileKind::FrameDemand;
+    let reply = submit_reply(&mut peer, 11, 2, kind, &late.encode().unwrap());
+    assert_eq!(
+        reply,
+        (7, sophia_9p::Errno::EINVAL.0.to_le_bytes().to_vec())
+    );
+
+    let live = LockFrameDemand {
+        transaction: 2,
+        allocation_id: 2,
+        demand_id: 2,
+        ..late
+    };
+    // The refusal took no custody. The same submission ID is still available.
+    submit(&mut peer, 11, 2, kind, &live.encode().unwrap());
+    assert!(matches!(event(&service), LockFileServiceEvent::Inbound {
+        connection_epoch: 11, inbound: LockInbound::Demand(d)
+    } if d == live));
+    service
+        .command(LockFileServiceCommand::Permit {
+            allocation_id: 2,
+            demand_id: 2,
+            expires_after: Duration::from_millis(100),
+        })
+        .unwrap();
+    let permit = wait_for(&mut peer, &mut offset, LockFileKind::FramePermit);
+    let permit = LockFramePermit::decode(&permit).unwrap();
+    assert_eq!((permit.allocation_id, permit.demand_id), (2, 2));
 }
 
 #[test]
