@@ -71,20 +71,31 @@ impl std::fmt::Display for LiveFirstPictureTimeout {
 impl std::error::Error for LiveFirstPictureTimeout {}
 
 /// Adds a failed cleanup to an initialization error. A first picture that came
-/// too late keeps its type, because the failure code is read from it.
+/// too late, or that a borrowed renderer refused, keeps its type: Session reads
+/// from it which monitor to leave out.
 pub fn live_production_initialization_error(
     error: Box<dyn std::error::Error>,
     stage: &str,
     cleanup: &str,
 ) -> Box<dyn std::error::Error> {
-    match error.downcast::<LiveFirstPictureTimeout>() {
+    let add = |noted: &mut Option<String>| {
+        let cleanup = format!("{stage} failed: {cleanup}");
+        *noted = Some(match noted.take() {
+            Some(earlier) => format!("{earlier}; {cleanup}"),
+            None => cleanup,
+        });
+    };
+    let error = match error.downcast::<LiveFirstPictureTimeout>() {
         Ok(mut timeout) => {
-            let cleanup = format!("{stage} failed: {cleanup}");
-            timeout.cleanup = Some(match timeout.cleanup.take() {
-                Some(earlier) => format!("{earlier}; {cleanup}"),
-                None => cleanup,
-            });
-            timeout
+            add(&mut timeout.cleanup);
+            return timeout;
+        }
+        Err(error) => error,
+    };
+    match error.downcast::<crate::LiveBorrowedPictureRefusal>() {
+        Ok(mut refused) => {
+            add(&mut refused.cleanup);
+            refused
         }
         Err(error) => {
             format!("native output initialization failed: {error}; {stage} failed: {cleanup}")

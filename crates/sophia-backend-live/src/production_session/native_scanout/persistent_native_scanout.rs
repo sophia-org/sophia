@@ -16,7 +16,7 @@ pub struct LiveNativeOutputRequest {
 }
 
 mod borrowed_screen;
-pub use borrowed_screen::LiveBorrowedScreenRefusal;
+pub use borrowed_screen::{LiveBorrowedPictureRefusal, LiveBorrowedScreenRefusal};
 mod first_flip;
 use borrowed_screen::blame_borrowed;
 use first_flip::first_flip_was_refused;

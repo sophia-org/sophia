@@ -39,7 +39,8 @@ pub use persistent_native_scanout::{
 };
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
 pub use persistent_native_scanout::{
-    LiveBorrowedFlipRefusal, LiveBorrowedScreenRefusal, LiveHeadFirstFlip,
+    LiveBorrowedFlipRefusal, LiveBorrowedPictureRefusal, LiveBorrowedScreenRefusal,
+    LiveHeadFirstFlip,
 };
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]

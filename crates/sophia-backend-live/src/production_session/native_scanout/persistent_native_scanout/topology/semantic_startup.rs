@@ -68,10 +68,14 @@ impl LiveProductionNativeScanout {
             },
         );
         for index in indices {
-            self.enable_head_renderer_worker(index)?;
-            if !self.exporters[index].worker_enabled() {
-                return Err("semantic startup renderer worker was not established".into());
-            }
+            let started = self.enable_head_renderer_worker(index).and_then(|()| {
+                if self.exporters[index].worker_enabled() {
+                    Ok(())
+                } else {
+                    Err("semantic startup renderer worker was not established".into())
+                }
+            });
+            self.blame_borrowed_picture(index, started)?;
             // `workers` counts renderer threads this head can reach, which is
             // one whether it owns the thread or shares its group's. How many
             // threads the session actually runs is a session-wide fact and is
@@ -110,8 +114,8 @@ impl LiveProductionNativeScanout {
                 let head = self.heads[*index].head;
                 let selection = self.heads[*index].selection;
                 let vrr_enabled = topology_vrr_enabled(self.heads[*index].vrr);
-                let Some(owner) = self.prepare_output_topology_head(head, selection, vrr_enabled)?
-                else {
+                let prepared = self.prepare_output_topology_head(head, selection, vrr_enabled);
+                let Some(owner) = self.blame_borrowed_picture(*index, prepared)? else {
                     return Ok::<_, Box<dyn std::error::Error>>(false);
                 };
                 pictures

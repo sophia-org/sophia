@@ -450,7 +450,10 @@
                     ResumeAttempt::Abandoned { error, mode } => {
                         output_realization.abandon();
                         let silent = startup_topology_recovery_pending
-                            && silent_monitors.observe(error.as_ref(), native_scanout.as_ref());
+                            && silent_monitors.observe(error.as_ref(), native_scanout.as_ref())
+                            || silent_monitors.observe_refused_picture(
+                                error.as_ref(), config.output_profile.current(), native_scanout.as_ref(),
+                            );
                         close_native_owner!("replacement_refused", mode);
                         if let Err(held) = native_owner_retirement::finish_before_replacement(runtime.as_ref(), native_retirement) {
                             return Err(silent.then(|| silent_monitors.ends_login(&held.to_string())).flatten().unwrap_or(held));
