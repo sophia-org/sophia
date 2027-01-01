@@ -81,7 +81,7 @@ fn request() -> Request {
     let words: Vec<_> = request.split(' ').collect();
     let [
         scenario @ ("fixed" | "change" | "layout" | "lock" | "mirror" | "move" | "pressure"
-        | "capacity" | "loss"),
+        | "capacity" | "loss" | "unplug"),
         profile,
         left,
         right,

@@ -142,7 +142,8 @@ def check(log, profile, sizes, layout, scenario="change", judge=judge, says=SAYS
         "op": "bar-matrix", "desktop": "disposable", "stopped": True, "groups_empty": True,
         "scenario": scenario, "profile": profile, "layout": layout,
         "outputs": [{"id": n, "width": w, "height": h} for n, (w, h) in enumerate(sizes, 1)],
-        "clients": clients, "cases": cases, "held_request": scenario in ("change", "pressure"),
+        "clients": clients, "cases": cases,
+        "held_request": scenario in ("change", "pressure", "unplug"),
         "not_run": [case for case in MATRIX if case not in cases]}
 
 

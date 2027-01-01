@@ -303,7 +303,7 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
     assert!(parses(&moved));
     moved[6] = moved[5];
     assert!(!parses(&moved));
-    for scenario in ["pressure", "capacity"] {
+    for scenario in ["pressure", "capacity", "unplug"] {
         let mut request = good;
         request[1] = scenario;
         assert!(parses(&request));
@@ -771,5 +771,82 @@ print("SOPHIA_AGENT_RESULT", json.dumps(test.check(test.transcript(rows), "base"
         let changed = result.replacen(was, wrong, 1);
         assert_ne!(result, changed, "{was}");
         assert!(check.receipt(changed.as_bytes()).is_err(), "{was}");
+    }
+}
+
+#[test]
+fn a_returned_bar_never_shows_or_takes_what_was_left_of_the_old_one() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python
+        .current_dir(Path::new(PROBE).parent().unwrap())
+        .args([
+            "-B",
+            "bar_matrix_unplug_controls.py",
+            "pointer",
+            "640x360",
+            "800x600",
+            "vertical",
+        ]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let asked = |scenario, profile| Check::BarMatrix {
+        scenario,
+        profile,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "vertical",
+    };
+    let check = asked("unplug", bar_matrix::Profile::Pointer);
+    check.receipt(result.as_bytes()).unwrap();
+    for other in [
+        asked("change", bar_matrix::Profile::Pointer),
+        asked("unplug", bar_matrix::Profile::Base),
+    ] {
+        assert!(other.receipt(result.as_bytes()).is_err());
+    }
+    let good: serde_json::Value =
+        serde_json::from_str(result.trim().strip_prefix("SOPHIA_AGENT_RESULT ").unwrap()).unwrap();
+    let late = &good["clients"][0]["steps"][5]["bars"][1]["picture"];
+    let second = &good["clients"][0]["steps"][4]["bars"][1];
+    for (place, wrong) in [
+        ("/held_request", serde_json::json!(false)),
+        ("/cases", serde_json::json!(["m12", "m13"])),
+        ("/clients/0/unplug/popout/shown", serde_json::json!(0)),
+        (
+            "/clients/1/unplug/popout/copy_held",
+            serde_json::json!(false),
+        ),
+        ("/clients/0/unplug/retiring/1", serde_json::json!(false)),
+        // Settled before the removal, and twice.
+        ("/clients/0/unplug/counts/0", serde_json::json!([1, 1])),
+        ("/clients/1/unplug/counts/3", serde_json::json!([1, 2])),
+        (
+            "/clients/0/unplug/returned_pictures",
+            serde_json::json!([late]),
+        ),
+        (
+            "/clients/0/unplug/returned_pictures",
+            serde_json::json!([late, second["picture"]]),
+        ),
+        ("/clients/0/unplug/injected/old/0", serde_json::json!(1)),
+        ("/clients/0/unplug/injected/old/1", serde_json::json!(1)),
+        ("/clients/1/unplug/injected/old/2", serde_json::json!(1)),
+        ("/clients/0/unplug/injected/current", serde_json::json!(0)),
+        ("/clients/0/steps/2/actions", serde_json::json!([0, 0])),
+        (
+            "/clients/0/steps/3/bars",
+            serde_json::json!([good["clients"][0]["steps"][3]["bars"][0], second]),
+        ),
+        ("/clients/0/steps/3/work_areas/1/3", serde_json::json!(276)),
+        ("/clients/0/steps/0/outputs/1/x", serde_json::json!(0)),
+        ("/clients/0/steps/0/outputs/1/scale", serde_json::json!(1)),
+        ("/clients/0/steps/4/bars/1/binding", serde_json::json!(2)),
+        ("/clients/0/steps/4/bars/1/picture", late.clone()),
+        ("/clients/1/allocations/1", serde_json::json!([3, 1])),
+    ] {
+        let mut bad = good.clone();
+        *bad.pointer_mut(place).unwrap() = wrong;
+        assert_ne!(bad, good, "{place}");
+        let bad = format!("SOPHIA_AGENT_RESULT {bad}");
+        assert!(check.receipt(bad.as_bytes()).is_err(), "{place}");
     }
 }

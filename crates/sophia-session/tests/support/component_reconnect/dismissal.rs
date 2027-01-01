@@ -140,7 +140,7 @@ fn open_popout_with_facts(
 }
 
 /// Session accepts one frame of the bar and its popout. It is not drawn yet.
-fn submit_popout_frame(
+pub(super) fn submit_popout_frame(
     h: &mut Harness,
     key: ComponentConnectionKey,
     peer: &mut ShellConnection,

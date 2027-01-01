@@ -22,6 +22,8 @@ mod mirror;
 mod pressure;
 #[path = "bar_matrix_move.rs"]
 mod relocate;
+#[path = "bar_matrix_unplug.rs"]
+mod unplug;
 
 /// The popout that the trial client opens.
 const POPOUT: (i32, i32) = (200, 120);
@@ -66,11 +68,16 @@ impl Bars {
 
     /// One owner visit, Session's content pass, and a flip of what it queued.
     fn pass(&mut self) {
+        self.pass_without(None);
+    }
+
+    /// The same, but this output's queued frame stays queued.
+    fn pass_without(&mut self, unflipped: Option<OutputId>) {
         let desktop = &mut self.desktop;
         desktop.poll();
         content_pass(&mut desktop.h, desktop.key, &desktop.heads, &desktop.bounds);
         for output in [LEFT, RIGHT] {
-            if !self.desktop.h.backend.queued(output) {
+            if unflipped == Some(output) || !self.desktop.h.backend.queued(output) {
                 continue;
             }
             self.desktop.h.backend.simulate_submit(output);
@@ -104,10 +111,24 @@ impl Bars {
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&mut Self) -> bool) {
+        self.until_without(what, None, done);
+    }
+
+    /// Meanwhile `output` gets no flip.
+    fn until_held_back(&mut self, what: &str, output: OutputId, done: impl Fn(&mut Self) -> bool) {
+        self.until_without(what, Some(output), done);
+    }
+
+    fn until_without(
+        &mut self,
+        what: &str,
+        unflipped: Option<OutputId>,
+        done: impl Fn(&mut Self) -> bool,
+    ) {
         self.desktop.end = Instant::now() + LIMIT;
         while !done(self) {
             assert!(Instant::now() < self.desktop.end, "no {what}");
-            self.pass();
+            self.pass_without(unflipped);
         }
     }
 
@@ -214,6 +235,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         "mirror" => mirror::measure(asked, leaf, name, client),
         "pressure" => pressure::measure(asked, leaf, name, client),
         "capacity" => capacity::measure(asked, leaf, name, client),
+        "unplug" => unplug::measure(asked, leaf, name, client),
         other => panic!("{other}"),
     }
 }

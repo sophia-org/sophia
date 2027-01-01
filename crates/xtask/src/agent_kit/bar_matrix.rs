@@ -9,6 +9,7 @@ mod loss;
 mod mirror;
 mod movement;
 mod pressure;
+mod unplug;
 
 const THICKNESS: u32 = 24;
 
@@ -65,7 +66,7 @@ pub(super) fn validate_request(
             }
             return Ok(());
         }
-        "layout" | "change" if profile.bars() == 2 => {}
+        "layout" | "change" | "unplug" if profile.bars() == 2 => {}
         "loss" if profile.bars() == 1 => {
             if !second.width.is_multiple_of(2) || !second.height.is_multiple_of(2) {
                 return Err("output 2 needs even dimensions to be halved".into());
@@ -77,7 +78,7 @@ pub(super) fn validate_request(
     if !second.width.is_multiple_of(2) || !second.height.is_multiple_of(2) {
         return Err("output 2 needs even dimensions at scale 2".into());
     }
-    if scenario == "layout" && (second.width < 400 || second.height < 288) {
+    if matches!(scenario, "layout" | "unplug") && (second.width < 400 || second.height < 288) {
         return Err("output 2 needs 400x288 for the bar and popout at scale 2".into());
     }
     Ok(())
@@ -135,6 +136,9 @@ enum Run {
     Capacity {
         clients: Box<[Client<capacity::Capacity>; 2]>,
         golden_differs: capacity::Difference,
+    },
+    Unplug {
+        clients: Box<[Client<unplug::Unplug>; 2]>,
     },
 }
 
@@ -278,13 +282,18 @@ impl Matrix {
                 both(clients, profile, |client| client.served(outputs, layout))?;
                 vec!["m08", "m10"]
             }
+            (Run::Unplug { clients }, "unplug") => {
+                both(clients, profile, |client| client.returned(outputs, layout))?;
+                vec!["m12", "m13", "m14"]
+            }
             _ => return Err("guest did not run the requested bar scenario".into()),
         };
         let left: Vec<_> = (1..=33)
             .map(|n| format!("m{n:02}"))
             .filter(|case| !expected.contains(&case.as_str()))
             .collect();
-        let held = profile.bars() == 2 && matches!(scenario, "fixed" | "change" | "pressure");
+        let held =
+            profile.bars() == 2 && matches!(scenario, "fixed" | "change" | "pressure" | "unplug");
         if self.cases != expected || self.not_run != left || self.held_request != held {
             return Err("guest result claims other matrix rows than this run covers".into());
         }
@@ -506,7 +515,7 @@ struct Step {
     actions: [u32; 2],
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 struct LogicalOutput {
     id: u32,
     x: u32,

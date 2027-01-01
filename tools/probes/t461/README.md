@@ -146,7 +146,7 @@ cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
 `fixed` keeps both outputs side by side or stacked. `layout` sets them apart
 and out of line, one from a negative position, with output 2 at scale 2.
 `move` shifts output 2 and reverses Session's list of outputs. `change`, `lock`,
-`mirror`, `pressure` and `capacity` are described below. All but `fixed` take
+`mirror`, `pressure`, `capacity` and `unplug` are described below. All but `fixed` take
 `base` or `pointer` only. The sizes and layouts are those of `--bar`. The
 two clients come from the C and Rust SDKs and run in turn, one launch each.
 
@@ -269,6 +269,41 @@ once. The other two outputs must have no allocation, picture or reservation,
 and no click there may reach the client. The reasons are those that Session
 published. The trial bars do not print them. The files are
 `bar_matrix_capacity.py` and `bar_matrix_capacity_controls.py`.
+
+`unplug` joins three things that `change` takes one at a time (`m12`, `m13`,
+`m14`). Output 2 goes while its popout is on screen and another copy on its
+source is held. Output 1 takes a click and repaints while the old binding is
+retiring. Output 2 then returns with the same id, and the old copy is let go
+only after that. `horizontal` leaves both outputs at scale 1. `vertical` also
+moves output 2 to the right by 40 and puts it at scale 2. In both, output 2
+must be at least 400x288, in even numbers.
+
+To get there the fixture holds back the flip of the popout's frame and clicks
+target 1 of bar 2. The screen still shows the bar alone, so Session's router
+takes it for an ordinary click on the bar. After the flip the client owes a
+repaint, and that is the copy held. Each click is taken before the next. The
+receipt requires the popout on screen and the copy held in the last reading
+before the removal.
+
+The late copy must settle once. No record names the reason, so the checker
+looks at what follows: the returned bar has a new binding on the same source,
+and every picture it shows until its first action is a fresh bar's. The late
+one would show a repaint. `supplied_cancellations` counts only those that a
+fixture asks for, and must be zero.
+
+Clicks go through Session's router and are counted in each step's `actions`.
+`injected` is apart from them: the fixture hands Session two old targets of
+output 2, from before the popout and with it, while the output is away, once
+it has returned with the old copy held, and when its new bar is shown. None may
+activate. A current target given in the same way must, and that one also counts
+in `activated`. No pointer event was late here. A routed click on the new bar
+comes last.
+
+It covers only part of its rows. The late copy ends, so a copy that never does
+(`m13`) is not here. Old clicks are tried, but not old commits, credits or
+acknowledgements (`m14`). The outputs have no connector names, so nothing here
+shows that a name finds its output again. The files are `bar_matrix_unplug.py`
+and `bar_matrix_unplug_controls.py`.
 
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies

@@ -8,7 +8,7 @@
 # --bar-matrix SCENARIO PROFILE C_CLIENT RUST_CLIENT WxH WxH LAYOUT runs each client
 # once on two outputs. A host that cannot serve them stops before boot. SCENARIO is
 # fixed, loss with legacy only, or without legacy capacity, change, layout, lock, mirror,
-# move or pressure. PROFILE is
+# move, pressure or unplug. PROFILE is
 # base or pointer (revision 22), or legacy or legacy-off (revision 20, with the
 # output bindings compiled in or left out).
 set -euo pipefail
@@ -36,13 +36,13 @@ elif [[ ${1-} == --agent-bar ]]; then
     features+=,native-session,experimental-target-pointer
     shift
 elif [[ ${1-} == --bar-matrix ]]; then
-    [[ $# == 8 && "$2 $3" =~ ^((fixed|loss) (legacy|legacy-off)|(fixed|change|layout|lock|mirror|move|pressure|capacity) (base|pointer))$ ]] || exit 2
+    [[ $# == 8 && "$2 $3" =~ ^((fixed|loss) (legacy|legacy-off)|(fixed|change|layout|lock|mirror|move|pressure|capacity|unplug) (base|pointer))$ ]] || exit 2
     # These use output 2 at scale 2, or at half its size.
-    if [[ $2 == change || $2 == layout || $2 == loss ]]; then [[ $7 =~ ^[0-9]+[02468]x[0-9]+[02468]$ ]] || exit 2; fi
+    if [[ $2 == change || $2 == layout || $2 == loss || $2 == unplug ]]; then [[ $7 =~ ^[0-9]+[02468]x[0-9]+[02468]$ ]] || exit 2; fi
     for f in "$4" "$5"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
     if cmp -s "$4" "$5"; then exit 2; fi
     sizes "$6" "$7" "$8"
-    if [[ $2 == layout ]]; then
+    if [[ $2 == layout || $2 == unplug ]]; then
         (( ${7%x*} >= 400 && ${7#*x} >= 288 )) || exit 2
     fi
     client=sophia-bar-c check=bar_matrix_check.py

@@ -35,11 +35,11 @@ PALETTES = [[0x102040, 0x2060a0, 0x40a0e0, 0xa0e0ff],
 
 
 @cache
-def drawn(source, width, repaints):
+def drawn(source, width, repaints, height=THICKNESS):
     """The digest of a bar. The guest leaves out the fourth byte of each pixel."""
     colours = [rgb.to_bytes(3, "little") for rgb in PALETTES[source - 1]]
     return sha256(b"".join(colours[(x // 32 + y // 8 + repaints) % 4]
-                           for y in range(THICKNESS) for x in range(width))).hexdigest()
+                           for y in range(height) for x in range(width))).hexdigest()
 
 
 def judge(text, client, profile, sizes, layout):
