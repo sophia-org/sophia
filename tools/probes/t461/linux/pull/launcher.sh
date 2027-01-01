@@ -3,12 +3,25 @@
 # --named-bar CLIENT instead runs a pull bar on two outputs. CLIENT is the Rust
 # SDK's sophia-panel-rs built with experimental-target-pointer. The guest calls
 # it sophia-slider-rs. Tested with SDK 141d86edf.
+# --agent-bar CLIENT WxH WxH horizontal|vertical runs the same bar on two outputs
+# of these sizes. The last line is SOPHIA_AGENT_RESULT and one JSON object.
 set -euo pipefail
 umask 077
-client=bemenu-sophia check=launcher_check.py features=native-pixel-pull define=()
+client=bemenu-sophia check=launcher_check.py features=native-pixel-pull define=() verify=()
 if [[ ${1-} == --named-bar ]]; then
     [[ $# == 2 && $2 == /* && -f $2 && -x $2 ]] || exit 2
     client=sophia-slider-rs check=named_bar_check.py define=(-DSOPHIA_NAMED_BAR_TEST)
+    features+=,native-session,experimental-target-pointer
+    shift
+elif [[ ${1-} == --agent-bar ]]; then
+    [[ $# == 5 && $2 == /* && -f $2 && -x $2 && $5 =~ ^(horizontal|vertical)$ ]] || exit 2
+    for size in "$3" "$4"; do
+        [[ $size =~ ^([1-9][0-9]{2,3})x([1-9][0-9]{2,3})$ ]] || exit 2
+        ((BASH_REMATCH[1] >= 320 && BASH_REMATCH[1] <= 3840)) || exit 2
+        ((BASH_REMATCH[2] >= 240 && BASH_REMATCH[2] <= 2160)) || exit 2
+    done
+    client=sophia-slider-rs check=named_bar_check.py
+    define=("-DSOPHIA_AGENT_BAR=\"$3 $4 $5\"") verify=(--agent-bar "$3" "$4" "$5")
     features+=,native-session,experimental-target-pointer
     shift
 else
@@ -36,7 +49,10 @@ else
     install -m 644 tools/fixtures/mixed_output_probe.kdl "$image$PWD/tools/fixtures/"
 fi
 cc -static -O2 -Wall -Wextra -Werror "${define[@]}" "$here/launcher_init.c" -o "$image/init"
-cargo-slot sophia cargo rustc --offline --locked --profile test --lib -p sophia-session \
+cargo=(cargo-slot sophia cargo)
+# agent-kit holds the slot already, and a second claim would wait for ever.
+if [[ ${SOPHIA_AGENT_KIT_SLOT-} == 1 && -n ${CARGO_TARGET_DIR-} ]]; then cargo=(cargo); fi
+"${cargo[@]}" rustc --offline --locked --profile test --lib -p sophia-session \
     --features "$features" --message-format=json-render-diagnostics \
     -- -D warnings >"$root/build"
 exe=$(python3 -c '
@@ -77,4 +93,4 @@ EOF
 )
 sha256sum "$root/initrd"
 bash "$here/../boot.sh" "$root"
-python3 "$here/$check" "$root/console"
+python3 "$here/$check" "$root/console" "${verify[@]}"

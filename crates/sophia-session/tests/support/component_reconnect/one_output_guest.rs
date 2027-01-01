@@ -1,5 +1,6 @@
 //! A real pull bar beside two outputs, for a disposable guest without a screen.
-//! Run by `tools/probes/t461/linux/pull/launcher.sh --named-bar CLIENT`.
+//! Run by `tools/probes/t461/linux/pull/launcher.sh --named-bar CLIENT`, and by
+//! its `--agent-bar` with two sizes and a layout.
 //!
 //! Real: the process owner, launch authentication, cgroup leaf, intake helper,
 //! revision 20 handshake, Session's component service with its connector lookup
@@ -30,6 +31,11 @@ fn supplied_displays() -> [HeadlessOutput; 2] {
 
 struct Desktop {
     h: Harness,
+    /// The displays and where each is. A test removes one by taking its row off.
+    heads: Vec<HeadlessOutput>,
+    bounds: Vec<(OutputId, Rect)>,
+    /// Pictures that the supplied flip showed.
+    flips: u32,
     auth: factotum::Fixture,
     wake: sophia_wake::Wake,
     key: ComponentConnectionKey,
@@ -45,6 +51,17 @@ impl Desktop {
     /// Starts the bar with LEFT as the primary and RIGHT on `right`.
     fn start(leaf: usize, connector_name: &str, right: &str) -> Self {
         let heads = supplied_displays();
+        let bounds = crate::live_session::wm_output_bounds(&heads);
+        Self::start_on(leaf, connector_name, right, &heads, bounds)
+    }
+
+    fn start_on(
+        leaf: usize,
+        connector_name: &str,
+        right: &str,
+        heads: &[HeadlessOutput],
+        bounds: Vec<(OutputId, Rect)>,
+    ) -> Self {
         let mut h = Harness::inventory(1, None);
         let (_root, mut wm) = wm_on_both(LEFT);
         wm.public.as_mut().unwrap().output_capabilities = vec![
@@ -52,7 +69,7 @@ impl Desktop {
             connector(RIGHT, "pci-b", right),
         ];
         h.wm = Some(wm);
-        h.backend = SessionContentFixture::new(&heads).unwrap();
+        h.backend = SessionContentFixture::new(heads).unwrap();
         let selection = ShellComponentConfig {
             id: "bar".into(),
             role: ShellComponentRole::Bar,
@@ -103,6 +120,9 @@ impl Desktop {
         let key = h.owner.start(0).unwrap();
         Self {
             h,
+            heads: heads.to_vec(),
+            bounds,
+            flips: 0,
             auth,
             wake: sophia_wake::Wake::new().unwrap(),
             key,
@@ -157,7 +177,8 @@ impl Desktop {
         assert!(Instant::now() < self.end, "the bar stalled");
         self.auth.tick();
         std::mem::swap(&mut self.h.coordinator, &mut self.auth.coordinator);
-        self.h.service_on(&supplied_displays());
+        self.h
+            .service_at(&self.heads, &self.bounds, ComponentPresentation::Active);
         std::mem::swap(&mut self.h.coordinator, &mut self.auth.coordinator);
     }
 
@@ -180,6 +201,7 @@ impl Desktop {
     /// credit, admission and projection.
     fn take_picture(&mut self, output: OutputId) -> Option<ContentResourceLease> {
         use super::super::super::super::content::reconnect_fixture::prepare_on;
+        let heads = &self.heads;
         let h = &mut self.h;
         let lease = h
             .owner
@@ -216,18 +238,13 @@ impl Desktop {
                     panic!("one placement expected")
                 };
                 let lease = bundle.resource(placement.resource).unwrap().clone();
-                prepare_on(
-                    &mut bar.content,
-                    wire,
-                    &mut h.backend,
-                    &supplied_displays(),
-                    bundle,
-                );
+                prepare_on(&mut bar.content, wire, &mut h.backend, heads, bundle);
                 Some(lease)
             })
             .unwrap()?;
         h.backend.simulate_submit(output);
         h.backend.simulate_completion(output);
+        self.flips += 1;
         Some(lease)
     }
 
@@ -362,4 +379,134 @@ fn ambiguous_connector_is_refused() {
     assert!(desktop.h.owner.retry_at[desktop.key.slot].is_some());
     desktop.finish();
     println!("pull-bar displays=supplied name=DP-2 refused=ambiguous");
+}
+
+/// What the caller of `--agent-bar` asked for: `WxH WxH horizontal|vertical`.
+fn requested_desktop() -> ([HeadlessOutput; 2], Vec<(OutputId, Rect)>) {
+    let request = std::env::var("SOPHIA_AGENT_BAR").unwrap();
+    let words: Vec<_> = request.split(' ').collect();
+    let [left, right, layout] = words[..] else {
+        panic!("{request}")
+    };
+    let heads = [(LEFT, left), (RIGHT, right)].map(|(id, size)| {
+        let (width, height) = size.split_once('x').unwrap();
+        let (width, height) = (width.parse().unwrap(), height.parse().unwrap());
+        assert!((320..=3840).contains(&width) && (240..=2160).contains(&height));
+        HeadlessOutput {
+            id,
+            size: Size { width, height },
+            scale: 1,
+        }
+    });
+    let mut bounds = crate::live_session::wm_output_bounds(&heads);
+    match layout {
+        "horizontal" => {}
+        "vertical" => {
+            bounds[1].1.x = 0;
+            bounds[1].1.y = bounds[0].1.height;
+        }
+        _ => panic!("{layout}"),
+    }
+    (heads, bounds)
+}
+
+/// The space left for windows on `output`, as Session computes it.
+fn work_area(desktop: &Desktop, output: OutputId) -> Rect {
+    let root = crate::live_session::wm_root_bounds(&desktop.bounds).unwrap();
+    sophia_engine::reduce_output_work_areas(
+        root,
+        desktop.bounds.iter().copied(),
+        &[],
+        &desktop.h.owner.work_area_bands(),
+    )
+    .into_iter()
+    .find(|area| area.output == output)
+    .unwrap()
+    .work
+    .unwrap()
+}
+
+/// A bar that asked for `name`, with its first picture shown on `expected`.
+/// The second output is on HDMI-A-2. The primary is the first.
+fn shown_bar(leaf: usize, name: &str, expected: OutputId) -> Desktop {
+    let (heads, bounds) = requested_desktop();
+    let mut desktop = Desktop::start_on(leaf, name, "HDMI-A-2", &heads, bounds);
+    desktop.connect();
+    let picture = desktop.first_picture(expected);
+    let pixels = picture.cpu_bytes().unwrap();
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p != &pixels[..4]));
+    drop(picture);
+    while desktop.reserved().is_empty() {
+        desktop.service();
+    }
+    desktop
+}
+
+/// Session passes for long enough to act on a change.
+fn settle(desktop: &mut Desktop) {
+    let until = Instant::now() + Duration::from_millis(100);
+    while Instant::now() < until {
+        desktop.service();
+    }
+}
+
+/// The connector asked for and the primary are supplied. The other values are
+/// measured, and the checker works out what they must be.
+#[test]
+#[ignore = "requires sophia-slider-rs, sophia-intake and a fresh /cg/lab in a disposable guest"]
+fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
+    let show = |line: &str| println!("\n{line}");
+    crate::install_session_output(crate::SessionOutput::new(show, show)).unwrap();
+    for (leaf, name, expected, other) in
+        [(1, "HDMI-A-2", RIGHT, LEFT), (2, "unplugged", LEFT, RIGHT)]
+    {
+        let mut desktop = shown_bar(leaf, name, expected);
+        let rows = desktop.allocated();
+        let [(output, width, height)] = rows[..] else {
+            panic!("{rows:?}")
+        };
+        let areas = [expected, other].map(|output| {
+            let area = work_area(&desktop, output);
+            format!("{},{},{},{}", area.x, area.y, area.width, area.height)
+        });
+        assert_eq!(desktop.reserved(), [expected]);
+        println!(
+            "agent-bar requested={name} output={} primary={} revision={} bar={width}x{height} \
+             work_area={} other_work_area={} flips={}",
+            output.id,
+            LEFT.raw(),
+            desktop.revision.unwrap(),
+            areas[0],
+            areas[1],
+            desktop.flips,
+        );
+        if expected == LEFT {
+            // The bar that stays is told nothing of the output that goes.
+            desktop.heads.pop();
+            desktop.bounds.pop();
+            settle(&mut desktop);
+            assert_eq!(desktop.placement(), Placement::On(LEFT));
+            assert_eq!(desktop.allocated(), rows);
+            assert_eq!(desktop.reserved(), [LEFT]);
+            assert_eq!(
+                desktop.h.owner.phase(desktop.key).unwrap(),
+                ComponentConnectionPhase::Connected
+            );
+            println!("agent-bar lost={} bar_on={} kept", RIGHT.raw(), output.id);
+        }
+        desktop.finish();
+    }
+
+    // At revision 20 the loss of its own output ends the bar.
+    let mut desktop = shown_bar(3, "HDMI-A-2", RIGHT);
+    desktop.heads.pop();
+    desktop.bounds.pop();
+    desktop.service();
+    assert_eq!(
+        desktop.h.owner.phase(desktop.key).unwrap(),
+        ComponentConnectionPhase::Revoked
+    );
+    assert!(desktop.reserved().is_empty());
+    desktop.finish();
+    println!("agent-bar lost={0} bar_on={0} disconnected", RIGHT.raw());
 }

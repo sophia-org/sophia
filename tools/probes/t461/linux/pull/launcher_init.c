@@ -98,6 +98,10 @@ static void empty(const char *path)
 #define GUEST_TEST "live_session::metadata_shell::component_session::reconnect_tests::" \
     "one_output::guest::guest_a_real_pull_bar_stays_on_its_connectors_output"
 #define WRAPPED_GUEST
+#elif defined(SOPHIA_AGENT_BAR)
+#define GUEST_TEST "live_session::metadata_shell::component_session::reconnect_tests::" \
+    "one_output::guest::guest_an_agent_asks_for_a_bar_on_two_outputs"
+#define WRAPPED_GUEST
 #else
 #define GUEST_TEST MENU_TEST "guest_bemenu_opens_draws_and_exits"
 #define WRAPPED_GUEST
@@ -131,8 +135,8 @@ int main(int argc, char **argv)
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/p1", "16", "134217728");
     group("/cg/lab/p2", "16", "134217728");
-#ifdef SOPHIA_NAMED_BAR_TEST
-    /* A leaf serves one launch, and this test makes four. */
+#if defined(SOPHIA_NAMED_BAR_TEST) || defined(SOPHIA_AGENT_BAR)
+    /* A leaf serves one launch. The named bar makes four, the agent's three. */
     group("/cg/lab/p3", "16", "134217728");
     group("/cg/lab/p4", "16", "134217728");
 #endif
@@ -151,6 +155,9 @@ int main(int argc, char **argv)
     if (!pid) {
         put("/cg/lab/owner/session/cgroup.procs", "0");
         CHECK(setenv("SOPHIA_INTAKE_CGROUP_ROOT", "/cg/lab/owner/intake", 1) == 0);
+#ifdef SOPHIA_AGENT_BAR
+        CHECK(setenv("SOPHIA_AGENT_BAR", SOPHIA_AGENT_BAR, 1) == 0);
+#endif
         struct rlimit files = {256, 256};
         CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
         struct rlimit lock = {64 * 1024 * 1024, 64 * 1024 * 1024};
@@ -171,7 +178,7 @@ int main(int argc, char **argv)
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     empty("/cg/lab/p1");
     empty("/cg/lab/p2");
-#ifdef SOPHIA_NAMED_BAR_TEST
+#if defined(SOPHIA_NAMED_BAR_TEST) || defined(SOPHIA_AGENT_BAR)
     empty("/cg/lab/p3");
     empty("/cg/lab/p4");
 #endif
