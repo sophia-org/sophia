@@ -89,11 +89,14 @@ impl Host {
             .unwrap();
     }
     fn terminal(&mut self, screen: u64, renew: bool) {
+        self.stream_terminal(stream(screen), renew);
+    }
+    fn stream_terminal(&mut self, key: FrameStreamKey, renew: bool) {
         let (r, c) = self.epochs.active_pair_mut(G).unwrap();
         assert_eq!(
             c.transfer_frame_event_at(r, 0, |e| {
                 let credit = e.frame_credit.unwrap();
-                assert_eq!(credit.key, stream(screen));
+                assert_eq!(credit.key, key);
                 assert_eq!(credit.expires_msec.is_some(), renew);
                 Ok(())
             }),
@@ -222,8 +225,7 @@ fn mixed_binding_scene_refuses_without_spending_the_neighbours_credit() {
     h.present(2, 5);
 }
 
-#[test]
-fn presenting_a_popout_keeps_the_other_bars_predecessor_and_drain_blocks_reacquisition() {
+fn shown_pair() -> Host {
     let mut h = Host::new();
     h.start_streams();
     h.commit_picture(1, 1);
@@ -265,6 +267,12 @@ fn presenting_a_popout_keeps_the_other_bars_predecessor_and_drain_blocks_reacqui
     assert_eq!(h.routes().commit(&mut Some(open), 0, 2), Ok(Accepted));
     h.routes().finish(output(1), 3, 1, 0).unwrap();
     h.present(1, 3);
+    h
+}
+
+#[test]
+fn presenting_a_popout_keeps_the_other_bars_predecessor_and_drain_blocks_reacquisition() {
+    let mut h = shown_pair();
     h.commit_picture(2, 4);
     h.present(2, 4);
     let mut close = frame(1, 5, 1);
@@ -293,4 +301,74 @@ fn presenting_a_popout_keeps_the_other_bars_predecessor_and_drain_blocks_reacqui
         .confirm_isb_release(k(3, 1))
         .unwrap();
     assert_eq!(h.submit(child(6, 2)), Pending);
+}
+
+#[test]
+fn a_dismissed_popout_retires_on_the_next_bar_presentation_even_after_stream_reopen() {
+    for reopen in [false, true] {
+        let mut h = shown_pair();
+        let mut key = stream(1);
+        if reopen {
+            assert_eq!(h.routes().close(tx(90), key, 0, 1, || {}), Ok(Accepted));
+            assert!(matches!(h.notice(), Notice::Closed(n) if n.key == key));
+            h.routes().reconcile(0).unwrap();
+            key.stream_id = 3;
+            assert_eq!(h.routes().open(tx(91), key, 0, 2, || {}), Ok(Accepted));
+            assert!(matches!(h.notice(), Notice::Opened{key:k,credits:1,..} if k == key));
+        }
+        h.store()
+            .invalidate(tx(92), allocation(3), ContentReason::AllocationLost)
+            .unwrap();
+        h.result(1, 0, 4, ContentReason::AllocationLost);
+        h.routes().reconcile(0).unwrap();
+        let picture = k(3, 1);
+        let reader = h.epochs.resources(G).unwrap().lease(G, picture).unwrap();
+        let mut close = frame(1, 4, 1);
+        close.scene.pacing_permit = key.stream_id;
+        // Reopening must not make the old popout disappear from the pair.
+        assert_eq!(
+            h.routes().commit(&mut Some(close), 0, 2),
+            Ok(Denied(FrameError::Stale))
+        );
+        assert!(matches!(
+            h.notice(),
+            Notice::Refused {
+                reason: ContentReason::Stale,
+                ..
+            }
+        ));
+        let mut close = frame(1, 5, 1);
+        close.scene.pacing_permit = key.stream_id;
+        close.retire = Some(ContentRetireOnPresent {
+            retire_transaction: tx(401),
+            resource: picture,
+        });
+        assert_eq!(h.routes().commit(&mut Some(close), 0, 2), Ok(Accepted));
+        h.routes().finish(output(1), 5, 1, 0).unwrap();
+        let c = h.candidates();
+        c.begin_submission(output(1), 5, 0).unwrap();
+        c.prepared(output(1), 5, 1, 1, 0).unwrap();
+        assert_eq!(h.epochs.resources(G).unwrap().usage().retiring, 0);
+        h.candidates()
+            .presented_at(output(1), 5, 1, 1, 1, 0)
+            .unwrap();
+        h.stream_terminal(key, false);
+        h.stream_terminal(key, true);
+        h.commit_picture(2, 6);
+        h.present(2, 6);
+        let store = h.epochs.resources_mut(G).unwrap();
+        assert_eq!(store.usage().retiring, 8);
+        assert!(store.take_event().is_none());
+        drop(reader);
+        store.collect();
+        let release = store.take_event().unwrap();
+        assert_eq!(release.transaction, tx(401));
+        assert!(
+            matches!(release.record, ShellContentRecord::ResourceReleased(r) if r.resource == picture)
+        );
+        assert!(!store.popout_drained(&h.table));
+        store.confirm_isb_release(picture).unwrap();
+        assert!(store.popout_drained(&h.table));
+        assert!(store.take_event().is_none());
+    }
 }
