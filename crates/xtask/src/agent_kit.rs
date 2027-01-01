@@ -11,10 +11,16 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+mod guest;
+
 const USAGE: &str =
     "agent-kit [--compare INSTALLED] [-- PROGRAM [ARG ...]] | agent-kit --build NEW_DIR
-Without a program, set SOPHIA_OPERATOR_WM to a trusted absolute executable path
-and SOPHIA_OPERATOR_LAYOUT to its layout name. Only inspect is granted.";
+For the default inspection set SOPHIA_OPERATOR_WM to a trusted absolute executable
+path and SOPHIA_OPERATOR_LAYOUT to its layout name. Only inspect is granted.
+
+Disposable Linux KVM checks with trusted absolute client paths:
+  agent-kit --bar CLIENT WIDTHxHEIGHT WIDTHxHEIGHT horizontal|vertical
+  agent-kit --native-windows COLOUR_C COLOUR_RS";
 
 enum Probe<'a> {
     Inspect { wm: PathBuf, layout: String },
@@ -45,6 +51,11 @@ fn probe(args: &[String]) -> Result<Probe<'_>, String> {
 
 pub fn run(repo: &Path, args: &[String], mut report: impl FnMut(&str)) -> Result<(), String> {
     let (baseline, rest) = match args {
+        [flag, ..] if matches!(flag.as_str(), "--bar" | "--native-windows") => {
+            let receipt = guest::run(repo, args, report)?;
+            println!("{receipt}");
+            return Ok(());
+        }
         [help] if help == "--help" => {
             report(USAGE);
             return Ok(());
@@ -193,14 +204,10 @@ fn compare(
         let Some(kit) = kit else { continue };
         report(&format!("agent-kit {name} {}", kit.display()));
         let mut command = Command::new("timeout");
-        command
+        disposable(&mut command)
             .args(["-k", "3s", "180s"])
             .env("SOPHIA_OPERATOR_KIT", kit)
-            .env("SOPHIA_OPERATOR_BUILD", name)
-            .env_remove("SOPHIA_CONTROL_SOCKET")
-            .env_remove("SOPHIA_WM_INSPECT_SOCKET")
-            .env_remove("DISPLAY")
-            .env_remove("WAYLAND_DISPLAY");
+            .env("SOPHIA_OPERATOR_BUILD", name);
         match probe {
             Probe::Custom(args) => {
                 let status = command
@@ -234,6 +241,14 @@ fn compare(
         return Err("disposable probe failed".into());
     }
     Ok(())
+}
+
+fn disposable(command: &mut Command) -> &mut Command {
+    command
+        .env_remove("SOPHIA_CONTROL_SOCKET")
+        .env_remove("SOPHIA_WM_INSPECT_SOCKET")
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
 }
 
 fn inspect(command: &mut Command) -> Result<String, String> {

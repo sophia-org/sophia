@@ -300,6 +300,10 @@ usage: cargo xtask <command>
       Run one disposable probe against a private checkout build, optionally after an installed baseline.
   agent-kit --build NEW_DIR
       Keep a private kit for several disposable probes.
+  agent-kit --bar CLIENT WIDTHxHEIGHT WIDTHxHEIGHT horizontal|vertical
+      Check a real pull bar on two supplied outputs in a disposable KVM guest.
+  agent-kit --native-windows COLOUR_C COLOUR_RS
+      Check native window size refusals and resize recovery in a disposable KVM guest.
 
   output-status-probe SECONDS
       Observe bounded output availability for 1..=180 seconds through an admitted recipe.

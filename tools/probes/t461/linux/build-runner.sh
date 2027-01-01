@@ -4,7 +4,10 @@ set -euo pipefail
 [[ $# == 1 && -d $1 && $1 == /* && ! -e $1/xtask ]]
 cd "$(dirname "$0")/../../../.."
 build=(cargo)
-if command -v cargo-slot >/dev/null 2>&1; then
+if [[ ${SOPHIA_AGENT_KIT_SLOT-} == 1 ]]; then
+    # The calling xtask holds this slot for the entire guest build and run.
+    : "${CARGO_TARGET_DIR:?agent-kit requires a build directory}"
+elif command -v cargo-slot >/dev/null 2>&1; then
     build=(cargo-slot sophia cargo)
 fi
 runner=$("${build[@]}" build --locked --offline -p xtask --bin xtask \
