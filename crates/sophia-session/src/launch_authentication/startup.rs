@@ -61,15 +61,22 @@ pub(crate) struct Started {
 
 /// An X application can discard its optional protocol channel after exec.
 /// Retain process custody without manufacturing authenticated endpoint custody.
-pub(crate) struct StartedProcess {
+pub(crate) struct ApplicationStartup {
     pub supervisor: ProcessSupervisor,
     pub lease: SpawnLease,
     pub diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
+    pub factory: Option<Box<dyn FileAuthenticationFactory>>,
 }
 
-pub(crate) enum ApplicationStartup {
-    Authenticated(Started),
-    ProtocolUnavailable(StartedProcess),
+impl From<Started> for ApplicationStartup {
+    fn from(started: Started) -> Self {
+        Self {
+            supervisor: started.supervisor,
+            lease: started.lease,
+            diagnostic: started.diagnostic,
+            factory: Some(started.factory),
+        }
+    }
 }
 
 pub(crate) struct Startup {
@@ -423,17 +430,16 @@ impl Startup {
             supervisor.poll().map_err(|e| e.to_string())?;
             if supervisor.exit_status().is_none() && supervisor.child_id().is_some() {
                 self.finished = true;
-                return Ok(Some(ApplicationStartup::ProtocolUnavailable(
-                    StartedProcess {
-                        supervisor: self.supervisor.take().expect("spawned application"),
-                        lease: self.lease.take().expect("application spawn lease"),
-                        diagnostic: self.diagnostic.take(),
-                    },
-                )));
+                return Ok(Some(ApplicationStartup {
+                    supervisor: self.supervisor.take().expect("spawned application"),
+                    lease: self.lease.take().expect("application spawn lease"),
+                    diagnostic: self.diagnostic.take(),
+                    factory: None,
+                }));
             }
         }
         self.poll(launches, wake, now)
-            .map(|started| started.map(ApplicationStartup::Authenticated))
+            .map(|started| started.map(ApplicationStartup::from))
     }
 
     fn advance(
