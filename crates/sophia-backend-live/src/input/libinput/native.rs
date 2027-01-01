@@ -238,14 +238,16 @@ impl NativeLibinputEventReader {
                     if device.has_capability(DeviceCapability::Keyboard) {
                         policy.keyboards = policy.keyboards.saturating_add(1);
                     }
+                    let tap_fingers = device.config_tap_finger_count();
                     if device.has_capability(DeviceCapability::Pointer) {
                         policy.pointers = policy.pointers.saturating_add(1);
-                        let outcome = apply_native_pointer_policy(&mut device, self.pointer_policy);
+                        let pointer_policy = self.pointer_policy.for_tap_finger_count(tap_fingers);
+                        let outcome = apply_native_pointer_policy(&mut device, pointer_policy);
                         policy.pointer_settings_unsupported = policy
                             .pointer_settings_unsupported
                             .saturating_add(outcome.unsupported);
                         if outcome.accepted() {
-                            if self.pointer_policy.requires_device_configuration() {
+                            if pointer_policy.requires_device_configuration() {
                                 policy.pointer_configured =
                                     policy.pointer_configured.saturating_add(1);
                             }
@@ -260,7 +262,7 @@ impl NativeLibinputEventReader {
                     if device.has_capability(DeviceCapability::Touch) {
                         policy.touch_devices = policy.touch_devices.saturating_add(1);
                     }
-                    if device.config_tap_finger_count() > 0 {
+                    if tap_fingers > 0 {
                         policy.tap_capable = policy.tap_capable.saturating_add(1);
                         if device.config_tap_set_enabled(true).is_ok()
                             && device.config_tap_enabled()
@@ -675,8 +677,10 @@ pub fn open_native_libinput_path_poller_with_pointer_policy(
         if device.has_capability(DeviceCapability::Keyboard) {
             policy.keyboards = policy.keyboards.saturating_add(1);
         }
+        let tap_fingers = device.config_tap_finger_count();
         if device.has_capability(DeviceCapability::Pointer) {
             policy.pointers = policy.pointers.saturating_add(1);
+            let pointer_policy = pointer_policy.for_tap_finger_count(tap_fingers);
             let outcome = apply_native_pointer_policy(&mut device, pointer_policy);
             policy.pointer_settings_unsupported = policy
                 .pointer_settings_unsupported
@@ -691,7 +695,7 @@ pub fn open_native_libinput_path_poller_with_pointer_policy(
         if device.has_capability(DeviceCapability::Touch) {
             policy.touch_devices = policy.touch_devices.saturating_add(1);
         }
-        if device.config_tap_finger_count() > 0 {
+        if tap_fingers > 0 {
             policy.tap_capable = policy.tap_capable.saturating_add(1);
             match device.config_tap_set_enabled(true) {
                 Ok(()) if device.config_tap_enabled() => {
