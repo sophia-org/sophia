@@ -293,6 +293,45 @@ build environment for two tests. The counts above come from the
 corrected runs. The earlier pixel guests did not test the later control
 request changes.
 
+### Linux verification and package preview
+
+Bean ran strict workspace Clippy and the full offline `cargo xtask check`
+on signed Sophia `4cfc1cb9b8c513415e4321cd150c6c4836c0fdaa`, tree
+`3e7fdcc38786cd8e5835e1acc35e75359ca9d542`. Both exited zero. The
+1,039 Rust test groups recorded 12,504 passes, no failures and 422
+ignored. The 24 Python runs reported 306 tests including 21 skipped.
+All five watcher tests and the include-change test passed on Linux.
+The atomic replacement test needs Linux inotify and failed on macOS,
+where the other 248 configuration and image tests passed.
+
+The portal deprecation and SDK manifest warnings remain. Bean had no
+device for buffer age or GLX and EGL pixel proofs. The direct scanout
+archive was absent. The [later pointer tests](ulo6gcgm-how-bar-input-and-button-releases-survive-a-new-picture.md#interruption-and-backpressure)
+had their own focused run. The Mini holds copies of the Linux logs under
+`~/.local/state/sophia/t535-p5.8yCdWWik/t049/gate.aDTpXSJf`.
+
+| File | SHA-256 |
+| --- | --- |
+| `gate.log` | `a8765b675cb3388919b74a5575936ddd3b433abbcc37037353a46306498259b8` |
+| `clippy.log` | `ef8074e623b80e52bfac2a3d0b35f811fc7dea837e9b76806e42ad16b6063f4c` |
+
+Crunch built `niltempus-eb96d78f67c086fa79b7` from Niltempus
+`3dbd54cad` with an unsigned local pin to this Sophia revision.
+At 2560 × 1440 an older personal file with no wallpaper rule left
+the packaged picture unchanged, including after an explicit reload.
+Adding a rule applied it on save and removing it restored the packaged
+picture. Four changes under lock covered JPEG fill, an invalid mode,
+SVG stretch and deletion. Neither wallpaper was visible while locked.
+Unlock showed the expected picture each time.
+
+The first run passed the wallpaper checks then failed to show a native
+window. After three diagnostic runs, the wallpaper-only repeat exited
+cleanly. All five runs are retained. The [native window and logout
+findings](uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#large-native-windows-and-logout-charges)
+remain open. The `SHA256SUMS` digest for the 130 files in
+`t049-preview-4cfc1cb9b` on Crunch is
+`0e89c2f9d8a4b7a43bd0c5feaa425c6c5b25c82f2518b19aa4ad20c297b75740`.
+
 ## Finding and resolution
 
 The current and replacement images share one account separate from

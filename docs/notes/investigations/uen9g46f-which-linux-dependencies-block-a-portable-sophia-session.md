@@ -2408,3 +2408,31 @@ old failure and no elogind test in this guest.
 and [t297](../plans/8jcykhdc-secure-session-lock-authority-and-lock-provider-role.md#t297-attended-acceptance)
 still require the installed release on hardware. Repeat the affected
 checks with that release, including the final resource counts.
+
+## Large native windows and logout charges
+
+The [December 31 package preview](8tjtezjh-how-session-keeps-a-static-wallpaper-through-reload-and-output-replacement.md#linux-verification-and-package-preview)
+showed the native C colour client at 1280 × 800 before and after a lock.
+At 2560 × 1440 the window did not appear in either observation, about
+seven and nine seconds. Both ended before the client's 15-second timeout.
+
+The source explains a possible silent wait. At four bytes per pixel,
+1266 × 1396 requires 7,069,344 bytes. The Linux x86-64 pull build of
+[the image service](../../../crates/sophia-session/src/namespace_launch/image_service.rs)
+grants 4,194,304 bytes per slot. The configuration fails the size check
+and the service discards the result. The guest did not trace the refusal
+itself. Check both first placement and enlargement of an already working
+window when its neighbour closes.
+
+After logout the native group had zero tasks. Its `memory.current` in
+bytes remained nonzero in the three diagnostic runs.
+
+| Output and sequence | First observation | After five seconds |
+| --- | ---: | ---: |
+| 1280 × 800 | 372,736 | 368,640 |
+| 2560 × 1440 | 446,464 | 442,368 |
+| 1280 × 800 after unlock | 385,024 | 385,024 |
+
+Without a native program, the wallpaper-only repeat showed zero bytes
+at logout. These readings do not establish what held the charge or for
+how long. Keep the resource part of the installed login check open.

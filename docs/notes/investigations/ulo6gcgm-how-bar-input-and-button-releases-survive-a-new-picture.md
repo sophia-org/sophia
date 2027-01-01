@@ -235,6 +235,43 @@ beside the first run, SHA-256
 This test used private example revisions. It did not change the
 selected SDKs or measure the time to a displayed frame.
 
+## Interruption and backpressure
+
+The private test join `36efda03a4b892ddfaaa1621d820c762fe50a9e7`
+adds tests to `4cfc1cb9b`. It changes no runtime behavior.
+
+- The [interruption tests](../../../crates/sophia-session/tests/support/pointer_interruption.rs)
+  drive Engine state through Session admission and the SDK's client
+  state. Lock ends hover and a held button or drag with reason 8.
+  A topology notice ends them with 6 before the rescan identifies
+  the removed output. A picture withdrawn on its own ends them with 2.
+  The fixture supplies the picture, journal and owner-loop call order.
+  It cannot prove that the owner loop issued those calls.
+- The [Session flood](../../../crates/sophia-session/tests/support/pointer_flood_admission.rs)
+  uses a stand-in client. With acknowledgements withheld, 10,000
+  motions and wheel events leave bounded work. After acknowledgement,
+  Session sends the latest target and drag value and at most 16 wheel
+  steps. The final drag value precedes the release.
+- The [Runtime flood](../../../crates/sophia-runtime/tests/support/pointer_flood.rs)
+  drives two connections sharing one registry. Of 10,000 attempts at
+  the unread bar, 256 records fill its journal and 12 fill its queue.
+  Each of 101 actions reaches the other client in the same service
+  pass. Its charges return to baseline. When the bar starts reading,
+  it receives the admitted records once in order and can send again.
+
+These checks establish service progress and record bounds. They do
+not measure physical latency or the duration of an owner-loop pass.
+
+Five cases failed when the test binaries were built on the Mini and run
+on Crunch, including two C peer checks that need the build source path.
+The Linux checkout on Bean ran the all-feature Runtime library tests
+(473 passed, 37 ignored) and the Session library tests filtered to
+`pointer` (81 passed, two ignored). Those five cases and the four new
+tests all passed. This was a focused run. The SHA-256 of `focused.log`
+under `~/.local/state/sophia/t535-p5.8yCdWWik/t049/pointer.cViaiFmz`
+on the Mini is
+`da1c9f4b40035770a9402c7b79f2252e8e6cf32858791c5310a6422f432377fd`.
+
 ## Connections
 
 The [target input decision](../decisions/s41omo34-tell-a-component-about-the-pointer-by-target-not-by-position.md)
