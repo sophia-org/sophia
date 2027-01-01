@@ -15,12 +15,12 @@ used a bar on only one of the available outputs.
 
 ## Evidence
 
-Three disposable guests on Crunch ran the private desktop
+The first three disposable guests on Crunch ran the private desktop
 `niltempus-73b6d3e362ae91be2cf7` on 2027-01-01. The inputs were
 Sophia `d98cdc57e`, Niltempus `74afa1af2`, Konche `6cf670942`,
 Quickshell `7560c6ad6`, C SDK `8d2097f3f` and Hagia `e02b88e6b`.
 The build selected the two-source host and client. Only the panel
-requested `outputs "each"`. All three guests added a logout shortcut.
+requested `outputs "each"`. All guests added a logout shortcut.
 
 The evidence is under `~/.local/state/sophia/t543-clients/` on Crunch.
 The SHA-256 digests of the verified lists are
@@ -32,6 +32,8 @@ The SHA-256 digests of the verified lists are
 | `guest2/out/143006-two-bars/SHA256SUMS` | `72c02099315c9e4fe2af7281203f14fcb26e509cb58dba407d102071a54a3be8` |
 | `guest3/frozen.sums` | `4fe69c68affb6270f5a34b97e6e7c673882337c9a3180b714e01d32c01a2ebf4` |
 | `guest3/out/144227-one-card/SHA256SUMS` | `af9642e70106d56b5d1c8324dadee24a6dc717ac8f3a9d62bcfcb7220adef4bf` |
+| `guest4/frozen.sums` | `c3f36d02f82402b29c36a982aad4d156b75affa44d27bfaf13614fbc9a44ed22` |
+| `guest4/out/145757-one-card/SHA256SUMS` | `2a1311b0657e4f5f46ddeb6209a3b4543032eedb29cfc21e85e61a8e88d09cf9` |
 
 ## Finding and resolution
 
@@ -82,13 +84,45 @@ The guest then had no children left to reap, all 103 groups were empty
 and it powered down normally. The fixture accepted these six known
 children. The unchanged `desktop_check.py` rejected the same console
 because it requires zero orphan records. The census identifies the
-children in the third guest only.
+children in that guest. The second guest did not take a census.
+
+### Provider shutdown order
+
+Session used to signal a namespace monitor before it could reap the
+provider it launched. In `d9bd0427f`, Session sends `SIGKILL` through
+the provider's pidfd and leaves its monitor alive to collect it.
+The existing termination deadline and direct launch path remain.
+
+Two Linux regressions stopped the monitor and watched both process
+handles. On `b7faec8a8`, neither provider exited during the one-second
+wait. On `d9bd0427f`, both exited while their monitors were still
+stopped. The full supervisor target passed 49 tests. Strict Runtime
+Clippy and the Session provider logout and lock replacement tests
+also passed. Crunch holds the logs in `~/.local/state/sophia/term-fix/`.
+The SHA-256 digests are
+
+| List | Digest |
+| --- | --- |
+| `SHA256SUMS` | `30163586664ec8b96ba0826c815ae788d886ace7bc70d1baa9b9c2e0f7c99365` |
+| `SHA256SUMS.green` | `efcbef445da6f3f6fe539c0ce2c9237b861f30a72fccae80b732614f98607279` |
+
+The fourth guest used `niltempus-50fef0d1425f563d5dfa`. Sophia
+`72af4dbb6` applied the same two files to `d98cdc57e`. The clients,
+guest init and one-card layout stayed the same. Independent workspace
+clicks and lock coverage passed again. The new teardown checks also
+rejected the third guest's saved console.
+
+The census found Kleis and the three service providers before logout.
+After Session exited, none was alive or waiting for init to reap it.
+Init collected only WirePlumber and pipewire-pulse, both with exit 0.
+All 103 groups were empty and the guest powered down. The unchanged
+`desktop_check.py` still refused the two orphan records.
 
 ## Validation and remaining work
 
 This is interaction and lock evidence for [t543](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543).
 The guest supplied the login environment and synthetic input. It did not
 test the installed login, adaptive motion, hotplug, popouts or a
-physical dock. Keep strict shutdown verification open. Trace who
-stops and reaps the providers, Kleis and the two sound processes
-before changing the shutdown order.
+physical dock. Keep strict shutdown verification open. Check the
+installed login's handling of detached sound processes separately
+from the guest init's behavior.
