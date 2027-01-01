@@ -66,15 +66,42 @@ impl QueueCharge {
 
     /// Once a source has escaped, peer exit alone cannot rule out aliases.
     /// Without a final custody receipt this debit stays with all ancestors.
-    #[cfg(all(
-        feature = "experimental-resident-transfer",
-        target_os = "linux",
-        target_arch = "x86_64"
+    #[cfg(any(
+        all(test, feature = "experimental-output-bindings"),
+        all(
+            feature = "experimental-resident-transfer",
+            target_os = "linux",
+            target_arch = "x86_64"
+        )
     ))]
     pub(super) fn expose(&self) -> bool {
         self.pending
             .compare_exchange(LOCAL, 1, Ordering::Relaxed, Ordering::Relaxed)
             .is_ok()
+    }
+
+    /// The launch owner still has both files. It can withdraw the first
+    /// reservation if the second one fails, before either writer escapes.
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        any(
+            test,
+            all(
+                feature = "experimental-resident-transfer",
+                target_os = "linux",
+                target_arch = "x86_64"
+            )
+        )
+    ))]
+    pub(super) fn expose_pair([first, second]: [&Self; 2]) -> bool {
+        if !first.expose() {
+            return false;
+        }
+        if !second.expose() {
+            first.pending.store(LOCAL, Ordering::Relaxed);
+            return false;
+        }
+        true
     }
 
     pub(crate) fn covers_queue(&self, budget: &ImageBudget, bytes: u64) -> bool {

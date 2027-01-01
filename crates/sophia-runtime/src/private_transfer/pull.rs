@@ -9,6 +9,10 @@ use std::os::fd::BorrowedFd;
 
 mod paired;
 use paired::Access;
+#[cfg(feature = "experimental-output-bindings")]
+mod outputs;
+#[cfg(feature = "experimental-output-bindings")]
+pub use outputs::OutputPullPanels;
 
 #[derive(Default)]
 pub struct Pull {

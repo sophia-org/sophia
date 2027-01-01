@@ -20,7 +20,14 @@ impl Funding<()> {
         budget: &ImageBudget,
         prepaid: Option<&Arc<QueueCharge>>,
     ) -> Result<[Self; N], Failure> {
-        Self::reserve(grants, budget, prepaid, |_| Ok(0), || Ok(()))
+        Self::reserve(
+            grants,
+            budget,
+            prepaid,
+            |bytes| budget.reserve(bytes).ok(),
+            |_| Ok(0),
+            || Ok(()),
+        )
     }
 }
 
@@ -35,6 +42,7 @@ impl Funding<crate::window_image::disposal::Ticket> {
             grants,
             budget,
             prepaid,
+            |bytes| budget.reserve(bytes).ok(),
             |capacity| {
                 sophia_linux_peer::ResidentPixels::extent(capacity).map_err(|err| {
                     match err.kind() {
@@ -49,10 +57,11 @@ impl Funding<crate::window_image::disposal::Ticket> {
 }
 
 impl<T> Funding<T> {
-    fn reserve<const N: usize>(
+    pub(super) fn reserve<const N: usize>(
         grants: [Grant; N],
         budget: &ImageBudget,
         prepaid: Option<&Arc<QueueCharge>>,
+        reserve: impl FnOnce(u64) -> Option<ImageCharge>,
         extent: impl Fn(usize) -> Result<usize, Failure>,
         mut place: impl FnMut() -> Result<T, Failure>,
     ) -> Result<[Self; N], Failure> {
@@ -93,7 +102,7 @@ impl<T> Funding<T> {
 
         // No storage is touched until all accounts and all return places
         // agree. A failed split or place drops the whole unfinished set.
-        let mut debit = budget.reserve(required).map_err(|_| Failure::Budget)?;
+        let mut debit = reserve(required).ok_or(Failure::Budget)?;
         let queue = match prepaid {
             Some(queue) => queue.clone(),
             None => QueueCharge::local(debit.split(first.queue_bytes).ok_or(Failure::Invalid)?),

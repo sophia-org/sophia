@@ -26,11 +26,30 @@ mod pull;
 mod receive;
 pub mod wire;
 #[cfg(all(
+    feature = "experimental-output-bindings",
+    feature = "experimental-resident-transfer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub use pull::OutputPullPanels;
+#[cfg(all(
     feature = "experimental-resident-transfer",
     target_os = "linux",
     target_arch = "x86_64"
 ))]
 pub use pull::{Pull, PullExit, PullPanel};
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    any(
+        test,
+        all(
+            feature = "experimental-resident-transfer",
+            target_os = "linux",
+            target_arch = "x86_64"
+        )
+    )
+))]
+mod output_funding;
 #[cfg(feature = "experimental-resident-transfer")]
 mod reservation;
 #[cfg(all(feature = "experimental-resident-transfer", target_os = "linux"))]
