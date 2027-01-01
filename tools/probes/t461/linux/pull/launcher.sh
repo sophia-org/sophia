@@ -68,6 +68,7 @@ if [[ $client == sophia-bar-c ]]; then
     sdk+=(usr/bin/sophia-bar-rust)
     # Session's input router compiles a keymap.
     cp -rL /usr/share/xkeyboard-config-2 "$image/usr/share/"
+    chmod -R a+rX "$image/usr/share/xkeyboard-config-2"
 fi
 if [[ $client == bemenu-sophia ]]; then
     install -m 644 "$2" "$image/usr/share/fonts/"
@@ -131,6 +132,13 @@ EOF
 )
 sha256sum "$root/initrd"
 if [[ $client == sophia-bar-c ]]; then
+    # The guest is not the files' owner. This check is, so look at the modes first.
+    private=$(find "$image/usr" "$image/owner" ! -type l \( ! -perm -004 -o -type d ! -perm -001 \))
+    if [[ -n $private ]]; then
+        printf 'unreadable in the guest: %s\n' "${private//$'\n'/ }" | cut -c1-300 >&2
+        echo 'bar-matrix: refused before boot' >&2
+        exit 3
+    fi
     # The same routed click with a made-up client, on the image's own files alone.
     name=${name%::*}::a_picture_is_read_and_clicked_at_its_place_after_the_flip
     # shellcheck disable=SC2016
