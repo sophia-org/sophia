@@ -50,6 +50,8 @@ impl Steps {
             "allocation": [first.id, first.generation],
             "actions": [taken[0] - self.taken[0], taken[1] - self.taken[1]]}));
         self.taken = taken;
+        // Shows where a failed run stopped. The checker does not read it.
+        console(&format!("change-step {name} done"));
     }
 }
 
@@ -60,14 +62,19 @@ fn bound(row: &OutputBindingRow) -> Option<OutputBindingKey> {
     }
 }
 
+/// None before Session's first publication, which comes after the welcome.
+fn rows(h: &mut Harness, key: ComponentConnectionKey) -> Vec<OutputBindingRow> {
+    h.owner
+        .with_service(key, |_, wire| {
+            let published = wire.content_output_bindings();
+            published.map_or_else(Vec::new, |bindings| bindings.rows.clone())
+        })
+        .unwrap()
+}
+
 impl Bars {
     fn rows(&mut self) -> Vec<OutputBindingRow> {
-        let owner = &mut self.desktop.h.owner;
-        owner
-            .with_service(self.desktop.key, |_, wire| {
-                wire.content_output_bindings().unwrap().rows.clone()
-            })
-            .unwrap()
+        rows(&mut self.desktop.h, self.desktop.key)
     }
 
     /// Session's order for a rebuild: pause the bar, settle what is over, put
@@ -255,6 +262,7 @@ fn a_bar_is_shown_again_after_the_other_output_changes() {
     h.backend.keep_pictures();
     h.wm = Some(wm_on_both(LEFT).1);
     let (key, mut peer) = pull_bar(&mut h);
+    assert!(rows(&mut h, key).is_empty(), "nothing is published yet");
     h.service_at(&heads, &bounds, ComponentPresentation::Active);
     facts(&mut h, key, &mut peer);
     allocate(&mut h, key, &mut peer, &heads, &bounds, (1, LEFT));
