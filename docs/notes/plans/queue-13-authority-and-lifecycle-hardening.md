@@ -2470,14 +2470,27 @@ Seen once, in a session test run of 2026-12-26 beside another build.
 
 ## t482
 
-A drag belongs to the pointer device whose button began it. Motion from any
-other device ends it, in an X window as in a native one. So a button held on
-one device and motion on another, as on a laptop with a trackpoint, cannot drag
-or select. Session logs each such refusal as `reason=device`.
+On 2026-12-27, 19 of 20 drags in a guest with two mice ended early. On
+2027-01-01 Mason reported intermittent selection in Kitty on the x13.
+The session logged 38 refusals with `reason=device`. The log does not name
+the devices or say which events accompanied the failed selections.
 
-Decide whether devices of one seat may share a drag, and if so, what still ends
-it. An agent's device must never continue a drag that a person began. Found on
-2026-12-27 in a guest with two mice, where 19 of 20 drags ended early.
+A button press owns its drag until the matching release or cancellation.
+While the button is down, a second libinput pointer on the same seat can
+move the selection. Keep the motion device in the event. Keep the original
+device responsible for the button, including the release owed if it leaves.
+A different device's button or axis still cancels the drag. Explicit grabs,
+agent and XTEST input, output bounds, the presented target and application
+scope keep their existing checks.
+
+For [Sophia 0.1](queue-01-critical-path.md#sophia-01), demonstrate the split
+press and motion in the X and native routes, including deferred motion,
+a foreign button, a removed device and synthetic input. On the signed x13
+build, hold the top left button and move a finger on the pad across known
+text in Kitty. Release, copy and paste it, then repeat with the pad alone.
+Record the build, gesture and pasted text match. An interrupted selection
+or a stuck button keeps this task open. The [routing evidence](../investigations/u7chyvgb-text-selection-with-a-trackpoint-button-and-touchpad-motion.md)
+separates the regression tests from the laptop check.
 
 ## t483
 
