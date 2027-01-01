@@ -156,9 +156,11 @@ impl ShellComponentTransport {
                 .checked_mul(u64::from(snapshot.pixel.height))
                 .and_then(|p| p.checked_mul(4));
             if size.is_none_or(|n| {
-                self.content_limits
-                    .as_ref()
-                    .is_none_or(|l| n > l.max_resource_bytes)
+                self.content_limits.as_ref().is_none_or(|l| {
+                    n > l.max_resource_bytes
+                        || snapshot.pixel.width > l.max_width_px
+                        || snapshot.pixel.height > l.max_height_px
+                })
             }) {
                 return self.reject_content_allocation(
                     epochs,

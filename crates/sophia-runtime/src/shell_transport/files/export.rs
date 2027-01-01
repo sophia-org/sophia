@@ -440,25 +440,14 @@ impl ShellFiles {
         body: &[u8],
         credited: bool,
     ) -> Result<u64, Errno> {
-        if shell_file_descriptor_max_bytes(kind).is_some() {
-            if !self.supports_descriptor_kind(kind)
-                || shell_file_class(kind) != ShellFileClass::Event
-            {
-                return Err(Errno::EACCES);
-            }
-            let record = encode_shell_file_record(
-                ShellFileHeader {
-                    kind,
-                    connection_epoch: self.epoch,
-                    submission_id: 0,
-                    sequence: 1,
-                },
-                body,
-            )
-            .map_err(|_| Errno::EINVAL)?;
-            decode_shell_file_descriptor(&record, kind).map_err(|_| Errno::EINVAL)?;
+        let descriptor = shell_file_descriptor_max_bytes(kind).is_some();
+        if descriptor
+            && (!self.supports_descriptor_kind(kind)
+                || shell_file_class(kind) != ShellFileClass::Event)
+        {
+            return Err(Errno::EACCES);
         }
-        if kind == ShellFileKind::ResourceStatus {
+        if descriptor || kind == ShellFileKind::ResourceStatus {
             let record = encode_shell_file_record(
                 ShellFileHeader {
                     kind,
@@ -469,7 +458,11 @@ impl ShellFiles {
                 body,
             )
             .map_err(|_| Errno::EINVAL)?;
-            decode_shell_file_resource_status(&record).map_err(|_| Errno::EINVAL)?;
+            if descriptor {
+                decode_shell_file_descriptor(&record, kind).map_err(|_| Errno::EINVAL)?;
+            } else {
+                decode_shell_file_resource_status(&record).map_err(|_| Errno::EINVAL)?;
+            }
         }
         let sequence = self.journal.append(kind, body, credited)?;
         match kind {
