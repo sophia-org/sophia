@@ -73,6 +73,20 @@ Before writing a harness, driver or probe, read
   is preserved. Delete only your own fully merged scratch branches. Never
   force removal or clean up another agent's work.
 
+## Landing completed work
+
+- As soon as a change is complete and verified, merge it into `master`
+  and push it to GitHub `origin/master`. Do this for each independent fix,
+  even while the larger task or release is still in progress.
+- Check the diff against current `master` and run the relevant checks on
+  the integrated code. Keep unfinished work and unrelated edits out of the
+  merge. If another change lands first, integrate it and recheck. Never
+  force-push `master`.
+- Verify that GitHub `master` contains the landed commit before closing
+  the task. Report the commit and the checks that passed. If verification
+  or publication is blocked, keep the task open and record the branch,
+  commit, blocker and next step in the existing task notes.
+
 ## Checks
 
 ```sh
