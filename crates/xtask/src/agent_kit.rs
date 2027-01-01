@@ -23,7 +23,8 @@ Disposable Linux KVM checks with trusted absolute client paths:
   agent-kit --bar CLIENT WIDTHxHEIGHT WIDTHxHEIGHT horizontal|vertical
   agent-kit --bar-matrix fixed|layout|change|loss|move|lock|mirror|pressure|capacity|unplug PROFILE CLIENT_C CLIENT_RUST WIDTHxHEIGHT WIDTHxHEIGHT horizontal|vertical
   agent-kit --native-windows COLOUR_C COLOUR_RS
-PROFILE is base or pointer at revision 22. Only fixed also accepts legacy, legacy-off or legacy-host at revision 20.
+At revision 22, use base or pointer for any scenario except loss.
+At revision 20, use legacy, legacy-off or legacy-host for fixed or loss. Loss needs even dimensions for output 2.
 For layout, change and unplug, give even dimensions for output 2. Layout and unplug need at least 400x288 there.
 For move, give two different output sizes.";
 
