@@ -4,13 +4,16 @@ use super::*;
 impl ProcessSupervisor {
     /// Signal once without sleeping or transferring the child out of custody.
     pub fn request_termination(&mut self) -> Result<(), ProcessSupervisorError> {
-        // These programs run in their own sessions. Terminating the launcher
-        // first makes its child an orphan even if the pidfd then reports exit.
+        // Terminating a namespace monitor first makes its child an orphan
+        // even if the pidfd then reports exit.
         // Keep the monitor alive to collect its child. Without an inner pidfd
         // request_end uses the existing direct child or process group path.
         let inner_first = matches!(
             self.process,
-            SupervisedProcessKind::NamespaceClient | SupervisedProcessKind::MetadataBroker
+            SupervisedProcessKind::NamespaceClient
+                | SupervisedProcessKind::MetadataBroker
+                | SupervisedProcessKind::ServiceProvider
+                | SupervisedProcessKind::LockProvider
         );
         self.request_end(inner_first)
     }
