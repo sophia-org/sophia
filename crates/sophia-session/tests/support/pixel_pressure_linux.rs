@@ -16,12 +16,88 @@ fn missing_duplicate_and_corrupt_events_are_refused() {
 }
 
 #[test]
+fn a_session_max_event_cannot_keep_funded_reads_paused_after_relief() {
+    let root = std::env::temp_dir().join(format!("funded-pixel-pressure-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let session = root.join("owner/session");
+    fs::create_dir_all(&session).unwrap();
+    let usage = |mib: u64| {
+        fs::write(session.join("memory.current"), (mib << 20).to_string()).unwrap();
+    };
+    let events = |hits| {
+        fs::write(
+            session.join("memory.events.local"),
+            format!("high 0\nmax {hits}\noom 0\noom_kill 0\n"),
+        )
+        .unwrap();
+    };
+    fs::write(session.join("memory.max"), (3072_u64 << 20).to_string()).unwrap();
+    fs::write(session.join("memory.high"), "max").unwrap();
+    let monitor = Arc::new(Monitor::new(Instant::now(), &root));
+    let mut observer = Observer {
+        monitor: monitor.clone(),
+        groups: vec![Group::new("session", session.clone(), None)],
+        previous: [None; 2],
+        last_sample: Duration::ZERO,
+    };
+    let check = |admit, pause| {
+        for role in [Native, Shell] {
+            let i = role as usize;
+            let now = monitor.started.elapsed();
+            assert_eq!(monitor.views[i].accepts(now, NEW_LANE), admit);
+            assert_eq!(monitor.critical[i].accepts(now, 0), pause);
+        }
+    };
+
+    usage(2566);
+    events(0);
+    observer.refresh(true);
+    check(true, false);
+    usage(3072);
+    events(1);
+    observer.refresh(false);
+    check(false, true);
+    // The hard counter is cumulative. Usage on x13 stayed at 83–84%,
+    // below the warning threshold but above admission's recovery margin.
+    for mib in [2566, 2580] {
+        usage(mib);
+        observer.refresh(true);
+        check(false, false);
+    }
+    for _ in 0..13 {
+        observer.refresh(true);
+        check(false, false);
+    }
+    // Renewed hits still stop both roles, even below the warning threshold.
+    for hits in 2..=4 {
+        events(hits);
+        observer.refresh(false);
+        check(false, true);
+    }
+    usage(3000);
+    observer.refresh(true);
+    check(false, true);
+    usage(2700);
+    observer.refresh(true);
+    check(false, false);
+    usage(2200);
+    for _ in 1..HEALTHY {
+        observer.refresh(true);
+        check(false, false);
+    }
+    observer.refresh(true);
+    check(true, false);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
     let root = std::env::temp_dir().join(format!("pixel-pressure-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let monitor = Arc::new(Monitor::new(Instant::now() - FRESH - PERIOD, &root));
     let groups = [None, Some(Native), Some(Shell)].map(|role| {
-        let path = root.join(role.map_or("login", Role::name));
+        let name = role.map_or("login", Role::name);
+        let path = root.join(name);
         fs::create_dir(&path).unwrap();
         for (key, value) in [
             ("current", "24000000"),
@@ -31,7 +107,7 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
         ] {
             fs::write(path.join(format!("memory.{key}")), value).unwrap();
         }
-        Group::new(path, role)
+        Group::new(name, path, role)
     });
     let mut obs = Observer {
         monitor: monitor.clone(),

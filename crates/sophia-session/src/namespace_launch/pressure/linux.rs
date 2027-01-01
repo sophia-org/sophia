@@ -10,6 +10,7 @@ use std::{
 };
 
 struct Group {
+    name: &'static str,
     path: PathBuf,
     role: Option<Role>,
     gauge: Gauge,
@@ -88,8 +89,9 @@ impl Files {
 }
 
 impl Group {
-    fn new(path: PathBuf, role: Option<Role>) -> Self {
+    fn new(name: &'static str, path: PathBuf, role: Option<Role>) -> Self {
         Self {
+            name,
             path,
             role,
             gauge: Gauge::new(),
@@ -112,7 +114,7 @@ impl Group {
 struct Observer {
     monitor: Arc<Monitor>,
     groups: Vec<Group>,
-    previous: [Option<State>; 2],
+    previous: [Option<(State, bool)>; 2],
     last_sample: Duration,
 }
 
@@ -125,6 +127,7 @@ impl Observer {
         let completed = self.monitor.completed.load(Ordering::Acquire);
         let mut counters = [None; 2];
         let mut pause = [false; 2];
+        let mut group = ["none"; 2];
         for g in &mut self.groups {
             if stale {
                 g.gauge.observe(None, false);
@@ -136,8 +139,14 @@ impl Observer {
             let (level, space) = g.gauge.observe(sample, tick);
             for role in [Native, Shell] {
                 if g.role.is_none_or(|r| r == role) {
-                    pause[role as usize] |= g.gauge.measured_critical;
-                    let (state, headroom) = &mut roles[role as usize];
+                    let i = role as usize;
+                    let (state, headroom) = &mut roles[i];
+                    // Report an active copy restriction ahead of a group
+                    // still waiting for admission to recover.
+                    if level > *state || (g.gauge.measured_critical && !pause[i]) {
+                        group[i] = g.name;
+                    }
+                    pause[i] |= g.gauge.measured_critical;
                     *state = (*state).max(level);
                     *headroom = (*headroom).min(space);
                 }
@@ -160,11 +169,14 @@ impl Observer {
             let i = role as usize;
             let (state, space) = roles[i];
 
-            if self.previous[i].replace(state) != Some(state) {
+            let decision = (state, pause[i]);
+            if self.previous[i].replace(decision) != Some(decision) {
                 crate::session_println!(
-                    "sophia_pixel_pressure role={} state={} headroom_bytes={space}",
+                    "sophia_pixel_pressure role={} state={} headroom_bytes={space} group={} funded_reads={}",
                     role.name(),
-                    state.name()
+                    state.name(),
+                    group[i],
+                    if pause[i] { "paused" } else { "allowed" }
                 );
             }
         }
@@ -208,15 +220,15 @@ pub(super) fn start() -> io::Result<Arc<Monitor>> {
         return Err(invalid());
     }
     let mut groups = vec![
-        Group::new(login.into(), None),
-        Group::new(owner.into(), None),
-        Group::new(owner.join("session"), None),
-        Group::new(intake.clone(), None),
+        Group::new("login", login.into(), None),
+        Group::new("owner", owner.into(), None),
+        Group::new("session", owner.join("session"), None),
+        Group::new("intake", intake.clone(), None),
     ];
     // The single-role fixtures put their pN leaves directly under /cg/lab.
     if !(cfg!(test) && login == Path::new("/cg/lab")) {
         for role in [Native, Shell] {
-            groups.push(Group::new(login.join(role.name()), Some(role)));
+            groups.push(Group::new(role.name(), login.join(role.name()), Some(role)));
         }
     }
     let monitor = Arc::new(Monitor::new(Instant::now(), login));

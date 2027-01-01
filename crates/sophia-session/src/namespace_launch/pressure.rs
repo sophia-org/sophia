@@ -120,10 +120,9 @@ impl Gauge {
                 self.healthy = 0;
             }
         }
-        // Lost observations close admission, but only measured pressure
-        // may defer a new copy on an already funded channel.
-        self.measured_critical =
-            level == Critical || (self.measured_critical && self.state == Critical);
+        // Only the latest sample can pause a funded copy. Admission may
+        // stay closed long after a hard event if usage remains above 75%.
+        self.measured_critical = level == Critical;
         (self.state, warning.saturating_sub(s.current))
     }
 }
