@@ -94,15 +94,12 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
     if recovery == OutputRecovery::Exhausted {
         return RuntimeOutputReplacement::Waiting;
     }
-    let discovery =
-        match LiveNativeOutputDiscovery::probe(&controller.device_opener(), &silent.occupied) {
-            Ok(discovery) => discovery,
-            Err(error) => {
-                return RuntimeOutputReplacement::Refused(RuntimeOutputRefusal::new(
-                    "probe", &error,
-                ));
-            }
-        };
+    let discovery = match probe_outputs(controller, &silent.occupied, profile) {
+        Ok(discovery) => discovery,
+        Err(error) => {
+            return RuntimeOutputReplacement::Refused(RuntimeOutputRefusal::new("probe", &error));
+        }
+    };
     let resolution = resolve_runtime_probe_policy(discovery.connectors(), profile, previous)
         .and_then(|resolution| {
             silent.leave_out(resolution, discovery.connectors(), profile, previous)

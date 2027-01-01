@@ -173,6 +173,42 @@ fn open_candidate(
     })
 }
 
+#[cfg(all(
+    feature = "seat-control",
+    feature = "libdrm-events",
+    feature = "gbm-probe"
+))]
+impl SeatDrmCard {
+    /// Probe only. Never substitute another card's renderer or open a node.
+    pub(crate) fn has_render_sibling(&self) -> Result<bool, LiveRenderDeviceInventoryError> {
+        use LiveRenderDeviceInventoryError as E;
+        self.validate_current(&self.seat)
+            .map_err(|_| E::IdentityChanged)?;
+        let sibling = selection::render_sibling_with(
+            Path::new("/sys/class/drm"),
+            &self.physical_device,
+            true,
+        )?;
+        if let Some(candidate) = &sibling {
+            let snapshot = snapshot_candidate(candidate)?;
+            let node = rustix::fs::lstat(&snapshot.node).map_err(|_| E::IdentityChanged)?;
+            if rustix::fs::FileType::from_raw_mode(node.st_mode)
+                != rustix::fs::FileType::CharacterDevice
+                || (node.st_dev, node.st_ino, node.st_rdev)
+                    != (snapshot.device, snapshot.inode, snapshot.device_number)
+                || snapshot.physical_device != self.physical_device
+                || selection::node_device_number(&candidate.sysfs_node)
+                    != Some(snapshot.device_number)
+            {
+                return Err(E::IdentityChanged);
+            }
+        }
+        self.validate_current(&self.seat)
+            .map_err(|_| E::IdentityChanged)?;
+        Ok(sibling.is_some())
+    }
+}
+
 fn render_cards(
     seat: &str,
     admission: &crate::LiveGpuAdmission,
