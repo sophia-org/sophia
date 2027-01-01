@@ -106,6 +106,33 @@ impl Group {
             .map_err(|_| io::Error::other(name))
     }
 
+    fn check_events(
+        &self,
+        file: &str,
+        required: &[&str],
+        recovered: Option<[u64; 3]>,
+    ) -> io::Result<()> {
+        let sample = self.read(file)?;
+        let result = match recovered {
+            Some(baseline) => recovered_events(&sample, baseline),
+            None => no_events(&sample, required),
+        };
+        // The login removes these groups after reap. Keep the actual failing
+        // sample, including the OOM counters alongside a memory.max hit.
+        result.map_err(|err| {
+            let path = fs::read_link(format!("/proc/self/fd/{}", self.dir.as_raw_fd())).ok();
+            let group = path
+                .as_deref()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                .unwrap_or("unknown");
+            let counters = sample.trim().replace('\n', ", ");
+            io::Error::other(format!(
+                "{err} group={group} file={file} counters=[{counters}]"
+            ))
+        })
+    }
+
     fn check(&self, recovered: Option<[u64; 3]>) -> io::Result<()> {
         let Limits { memory, tasks } = self.limits;
         require(
@@ -134,13 +161,13 @@ impl Group {
             "memory limit",
         )?;
         // Hierarchical events include siblings. Check each limit at its owner.
-        let events = self.read("memory.events.local")?;
-        match recovered {
-            Some(baseline) => recovered_events(&events, baseline)?,
-            None => no_events(&events, &["max", "oom", "oom_kill"])?,
-        }
-        no_events(&self.read("memory.swap.events")?, &["max", "fail"])?;
-        no_events(&self.read("pids.events.local")?, &["max"])
+        self.check_events(
+            "memory.events.local",
+            &["max", "oom", "oom_kill"],
+            recovered,
+        )?;
+        self.check_events("memory.swap.events", &["max", "fail"], None)?;
+        self.check_events("pids.events.local", &["max"], None)
     }
 }
 

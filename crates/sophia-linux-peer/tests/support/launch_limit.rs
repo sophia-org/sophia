@@ -177,7 +177,10 @@ fn event_after_empty_prevents_clean_receipt() {
     let mut r = tree.open();
     r.fresh().unwrap();
     put(&r.leaf, "memory.events.local", "max 1\noom 0\noom_kill 0");
-    assert!(r.retire().is_err());
+    assert_eq!(
+        r.retire().unwrap_err().to_string(),
+        "cgroup limit event group=p1 file=memory.events.local counters=[max 1, oom 0, oom_kill 0]"
+    );
     assert_ne!(r.phase, Phase::Retired);
 }
 
@@ -264,9 +267,14 @@ fn recovered_rechecks_the_original_baseline_through_retirement() {
     r.fresh().unwrap();
     let changed = HISTORY.replace("max 7", "max 8");
     put(&r.parent, LOCAL, &changed);
+    let error = r.place(0).unwrap_err().to_string();
+    let parent = tree.0.file_name().unwrap().to_str().unwrap();
     assert_eq!(
-        r.place(0).unwrap_err().to_string(),
-        "parent memory events changed"
+        error,
+        format!(
+            "parent memory events changed group={parent} file={LOCAL} counters=[{}]",
+            changed.trim().replace('\n', ", ")
+        )
     );
     assert_eq!(r.phase, Phase::Attempted);
 
