@@ -64,7 +64,8 @@ def agent_bar(sizes, layout):
         EXITED + "success",
         COMPONENT + "service_failed slot=0 connection_epoch=1 content_grant_epoch=1 "
         "source=bar stage=idle cause=output_removed",
-        EXITED + "refused",
+        # Session closes the connection, then sends SIGTERM. Either can reach it first.
+        EXITED + "stopped",
         "agent-bar lost=2 bar_on=2 disconnected",
         "test result: ok.",
         "launcher guest complete owner=0 p1=empty p2=empty parent=empty",
@@ -89,8 +90,10 @@ def verify(log, test=TEST, expected=EXPECTED):
     rows = [re.sub(r"^(test result: ok\.) 1 passed; 0 failed; 0 ignored; .*", r"\1", row)
             for row in rows]
     if len(rows) == len(expected):
-        refused = expected.index(EXITED + "refused")
-        rows[refused] = re.sub(r"exit=(failure|signal)$", "exit=refused", rows[refused])
+        for end, allowed in (("refused", "failure|signal"), ("stopped", "success|failure|signal")):
+            if EXITED + end in expected:
+                at = expected.index(EXITED + end)
+                rows[at] = re.sub(rf"exit=({allowed})$", f"exit={end}", rows[at])
     if rows != expected:
         raise ValueError(f"unexpected receipts: {rows!r}")
 
