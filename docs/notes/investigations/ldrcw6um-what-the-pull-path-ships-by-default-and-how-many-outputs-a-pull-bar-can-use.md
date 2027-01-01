@@ -21,6 +21,8 @@ The [independent clients](#independent-bar-clients-on-2026-12-31) and
 virtual output. The [second output](#who-needs-the-second-output) remains
 outside those comparisons. A [later check](#one-bar-on-a-desktop-with-several-outputs)
 covers a single bar on a selected output while other outputs are present.
+The [January trial](#two-source-bar-trial-on-2027-01-01) adds a two-source
+host and separates the 9P and Session checks from the guest results.
 
 ## Evidence
 
@@ -393,3 +395,123 @@ for `SHA256SUMS`.
 This checks one bar beside another output. The [multi-output exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
 still requires independent bars, input, different scales and hotplug
 with both SDKs.
+
+## Two-source bar trial on 2027-01-01
+
+The private Linux x86-64 build enables `experimental-output-host` and
+selects a CPU bar with `outputs "each"`. The profile decides before
+launch. A named connector and this selection cannot coexist. The
+ordinary build retains the single-output path.
+
+The trial funds two 4 MiB sources, each with four destinations, before
+exec. The [physical account](../../sophia-shell-r22.md#sources-and-bytes)
+uses 41,984,000 bytes, or 54,579,200 bytes with the launcher. The
+connection grants at most 2 MiB per picture. Two copies need 4 MiB of
+staging. Six live places need 12 MiB resident and 12 MiB retiring. A
+picture must fit both axes and the byte limit. An 8192 by 64 bar fits
+exactly. Adding one row exceeds the grant.
+
+### What ran
+
+* The revision 20 control on Crunch used the two SDK sliders in turn at
+  `be95219bc` (tree `0e1747601`). All four guests passed with 640 by 360
+  and 800 by 600 outputs side by side and stacked, with output bindings
+  compiled in and out. One bar occupied the selected output. The check
+  compared the software composition after the flip, both work areas,
+  a press and its end. The sliders emitted no activation. This covers
+  the legacy case m29 only.
+* On Bean, `729b28273` passed 88 Runtime, 164 Session and 9 backend checks.
+  Ten were ignored. The focused lint and layout checks passed.
+* The 9P socket case at `f2284da07` supplied a negotiated revision 22
+  export, acquired two bars, opened both streams and removed one output.
+  It read discovery on the same fid throughout. Only the departing bar
+  lost its allocation and stream. The separate Session case held a loan
+  as an output left, settled the loan, then restored the output. The
+  surviving allocation stayed usable and the returning output received
+  a fresh binding. Both tests passed. The test-only clone flagged by
+  Clippy was removed at `1b66df646`.
+* On Bean, `d97d624d3` passed 263 focused checks including the socket
+  and held copy cases. Ten were ignored. Workspace Clippy stopped on
+  the size of the application startup enum. The full check did not run
+  on this tree.
+
+The first four guest series stopped on client selection, missing keyboard
+data, unreadable keyboard data and counting the launch wrapper as a
+second client, respectively. They remain failed. The fifth series checks
+that the wrapper is the parent of the one client. Its evidence manifest
+on Crunch at `~/.local/state/sophia/t543-in/legacy-series-5-passed/SHA256SUMS`
+has SHA-256
+`76f49511d462dfc24838d6b47d0fa9a875ba9024a3876f456089aaf3fad712af`.
+The Mini holds the three Bean logs under
+`~/.local/state/sophia/t547-p5.qSHhLr49/t543/`. The SHA-256 of
+`host3/log` is
+`908d4e33be19fd7ac417256c7cad7a4e17ff1021d312446ba29756dad2dff07a`
+and that of `socket/log` is
+`b306aa1df1d4675cee58ef2e91b3d19e96536702955f2ef0909a3bfc6048727e`.
+The SHA-256 of `gate-d97/log` is
+`57c7db0f2dbba1c275a05ff57c91e622be7dc7aa7ffe55e6384eb2f48f0665c4`.
+
+### First revision 22 guest
+
+On Crunch, Session at `c5ae6d049` negotiated the base mask with the C
+client at `8c2a29808`. The client reported both bars ready and consumed
+the first click on output 1. Session refused the repaint and the series
+stopped before launching the Rust client. The manifest under
+`~/.local/state/sophia/t543-in/fixed-base-1-failed` has SHA-256
+`8bdd9ff22bf71c646f2bfdd60284ba1acd5df8a7a9101c31d69a6bb03ac5d241`.
+
+The refusal had no reason in the console. Reading the code showed that
+negotiation enabled the single-output check as well as the per-binding
+check. Presenting output 2 overwrote the first check's predecessor.
+The replacement on output 1 correctly retired its own picture, which then
+failed that check. At `3403c0ffc` only the single-output profiles keep a
+connection-wide pair. The per-binding stream checks the top edge itself.
+
+### Independent repaints in five guests
+
+At `3403c0ffc` the same C client and the Rust client at `972abfc33`
+each ran once per guest. Both negotiated the base and pointer profiles
+on 640 by 360 and 800 by 600 outputs, side by side and stacked. The fifth
+guest used two 640 by 360 outputs side by side and the base profile.
+All five met the [test matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
+conditions for their arrangement, m01, m02 or m03, and for dismissal,
+m21. The equal pair used the two funded sources of this host. The m01
+golden example uses three.
+
+* Both SDKs read an empty discovery record before asking for a bar.
+  Each bar reserved its own top 24 pixels. Clicks reached the intended
+  output. A press on output 2 dismissed the popout of output 1 without
+  activating the second bar.
+* In all ten launches, output 2 showed two new pictures during the hold
+  on output 1. Output 1 showed none during the hold and one afterwards.
+  Its loan settled once. Both groups were empty at shutdown.
+* The guest supplied flips and clicks. It compared the software
+  composition after the flip with the accepted pictures. The pointer
+  runs negotiated the extension but did not measure hover or drag.
+
+The binaries had SHA-256
+`b908cb2ab2899fe1c844659451aef67343921717ece8ca0b0d1f3e7180396579`
+for C and
+`369ebbb52caf212e4327d3966046c73acbcbb724149cb47077ff380461e93460`
+for Rust. On Crunch, the manifest at
+`~/.local/state/sophia/t543-in/fixed-series-2-passed/SHA256SUMS`
+verified with SHA-256
+`8650fdbf88e119a27ea3567093cdf1b40000014af9e3e613af6c678f2081a81c`.
+
+### Selection
+
+On the Mini, Session tests at `40693bff0` exercised the refusal before
+launch for insufficient sources or bytes (m26). A test peer on 9P offered
+a legacy mask for a bar on each output (m27), the new mask for a legacy
+entry (m28) and the wrong legacy mask for the build (m30). All four
+passed on the trial host. The two applicable tests passed on the older
+build. The helpers ended, their unexposed reservations drained and a new
+grant could start. These cases did not execute SDK clients or check
+custody after exec. They do not count as guest runs.
+The manifest in `~/.local/state/sophia/t547-p5.qSHhLr49/t543/selection`
+has SHA-256
+`6ac510c4b5ae7cba1df34254a785e876f5ec74472add1a61766eb50030cb0a1e`.
+
+The [two-output exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
+still needs the other layouts and changes to the outputs. Physical
+monitor and scanout observations remain separate.
