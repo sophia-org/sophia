@@ -349,6 +349,21 @@ impl sealed::Sealed for composition_test_target::Target {}
     not(feature = "experimental-combined-frame-job")
 ))]
 shell_content_native!(composition_test_target::Target);
+#[cfg(all(
+    feature = "test-support",
+    not(feature = "experimental-combined-frame-job")
+))]
+impl sealed::Sealed for mirrored_composition_test_target::MirroredTarget {}
+#[cfg(all(
+    feature = "test-support",
+    not(feature = "experimental-combined-frame-job")
+))]
+shell_content_native!(mirrored_composition_test_target::MirroredTarget);
+#[cfg(all(
+    feature = "test-support",
+    not(feature = "experimental-combined-frame-job")
+))]
+impl sealed::Sealed for session_content_fixture::Display {}
 
 #[cfg(all(
     any(test, feature = "test-support"),

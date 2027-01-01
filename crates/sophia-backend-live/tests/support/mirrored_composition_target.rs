@@ -30,6 +30,9 @@ pub(super) struct Head {
     pub(super) frames: OutputFramePresentationState,
     pub(super) last_serial: u64,
     pub(super) history: crate::LiveRendererSlotDamageHistory,
+    /// Composed pictures, kept only for a test that asks to read them.
+    composed: Option<crate::LiveCpuComposedFrame>,
+    shown: Option<crate::LiveCpuComposedFrame>,
 }
 
 pub(super) struct MirroredTarget {
@@ -64,16 +67,24 @@ pub(super) struct MirroredTarget {
     /// The refresh the displays are at, for those that count them.
     pub(super) refresh: Option<u64>,
     pub(super) images: BTreeMap<LiveRendererImageId, LiveRendererImageCustody<Vec<u8>, ()>>,
+    pub(super) compose: bool,
 }
 
 impl MirroredTarget {
     pub(super) fn new(outputs: &[HeadlessOutput]) -> Self {
+        let pairs: Vec<_> = outputs.iter().map(|output| (*output, 2)).collect();
+        Self::with_heads(&pairs)
+    }
+
+    /// Each output with the number of its heads. One is an ordinary output: its
+    /// generation has no cohort, as in production.
+    pub(super) fn with_heads(outputs: &[(HeadlessOutput, usize)]) -> Self {
         let mut heads = Vec::new();
         let mut indices = BTreeMap::new();
         let mut groups = BTreeMap::new();
-        for output in outputs {
+        for (output, count) in outputs {
             let start = heads.len();
-            for index in start..start + 2 {
+            for index in start..start + count {
                 heads.push(Head {
                     target: HeadRenderTarget {
                         output: output.id,
@@ -96,14 +107,16 @@ impl MirroredTarget {
                     frames: OutputFramePresentationState::new(*output).unwrap(),
                     last_serial: 0,
                     history: crate::LiveRendererSlotDamageHistory::new(),
+                    composed: None,
+                    shown: None,
                 });
             }
-            indices.insert(output.id, vec![start, start + 1]);
+            indices.insert(output.id, (start..heads.len()).collect());
             groups.insert(
                 output.id,
                 LiveProductionMirrorGroupLifecycle::new(
                     output.id,
-                    [heads[start].target.head, heads[start + 1].target.head],
+                    heads[start..].iter().map(|head| head.target.head),
                 )
                 .unwrap(),
             );
@@ -142,6 +155,7 @@ impl MirroredTarget {
             completion_inputs: VecDeque::new(),
             refresh: None,
             images: BTreeMap::new(),
+            compose: false,
         }
     }
 
@@ -206,6 +220,7 @@ impl MirroredTarget {
     }
 
     pub(super) fn prepare(&mut self, output: OutputId) {
+        let mirrored = self.outputs[&output].len() > 1;
         for index in &self.outputs[&output] {
             let head = &mut self.heads[*index];
             let frame = head.content.unwrap().frame().raw();
@@ -215,6 +230,12 @@ impl MirroredTarget {
             // Worker completion is supplied. Image identity comes from the
             // actual queued layer; the allocation is a device-free stand-in.
             if let crate::PendingRenderedFrame::Mixed(frame, _) = &pending {
+                if self.compose {
+                    head.composed = Some(super::composition_test_target::compose(
+                        frame,
+                        head.target.native_size,
+                    ));
+                }
                 for layer in &frame.layers {
                     #[cfg(all(test, feature = "experimental-panel-loan"))]
                     if let LiveOwnedMixedCompositionLayer::Cpu { buffer, .. } = layer
@@ -240,6 +261,10 @@ impl MirroredTarget {
                 frame * 16 + *index as u64 + 1,
                 &self.owners,
             );
+            if !mirrored {
+                assert!(head.prepared.replace(submission).is_none());
+                continue;
+            }
             let native = submission.correlation().unwrap().native.unwrap();
             let candidate = sophia_engine::HeadFrameCandidate {
                 candidate: sophia_engine::HeadFrameCandidateId::from_raw(
@@ -264,16 +289,21 @@ impl MirroredTarget {
         for index in &self.outputs[&output] {
             let head = &mut self.heads[*index];
             let frame = head.content.unwrap().frame();
-            let cohort = self.cohorts.get_mut(&(output, frame.raw())).unwrap();
-            assert!(cohort.all_prepared());
+            let mut cohort = mirrored.then(|| {
+                let cohort = self.cohorts.get_mut(&(output, frame.raw())).unwrap();
+                assert!(cohort.all_prepared());
+                cohort
+            });
             head.custody
                 .accept_submission(head.prepared.take().unwrap())
                 .unwrap();
-            assert!(matches!(
-                cohort.mark_submitted(head.target.head),
-                sophia_engine::OutputPresentationTransition::Accepted
-                    | sophia_engine::OutputPresentationTransition::PhaseReady
-            ));
+            if let Some(cohort) = &mut cohort {
+                assert!(matches!(
+                    cohort.mark_submitted(head.target.head),
+                    sophia_engine::OutputPresentationTransition::Accepted
+                        | sophia_engine::OutputPresentationTransition::PhaseReady
+                ));
+            }
             assert!(matches!(
                 self.groups
                     .get_mut(&output)
@@ -292,6 +322,7 @@ impl MirroredTarget {
 
     pub(super) fn flip(&mut self, output: OutputId, sibling: usize) {
         let index = self.outputs[&output][sibling];
+        let mirrored = self.outputs[&output].len() > 1;
         let head = &mut self.heads[index];
         let frame = head.content.unwrap().frame();
         self.serial += 1;
@@ -337,14 +368,19 @@ impl MirroredTarget {
         if let Some(cleanup) = previous_cleanup {
             assert!(cleanup.released);
             let identity = cleanup.correlation.unwrap().native.unwrap();
-            self.cohorts
-                .get_mut(&(output, identity.frame()))
-                .unwrap()
-                .mark_cleanup_complete(identity.head());
+            if mirrored {
+                self.cohorts
+                    .get_mut(&(output, identity.frame()))
+                    .unwrap()
+                    .mark_cleanup_complete(identity.head());
+            }
         }
         assert!(result.logical.is_some());
         head.last_serial = self.serial;
         head.presented = head.content;
+        if let Some(picture) = head.composed.take() {
+            head.shown = Some(picture);
+        }
         let presented = head.frames.mark_presented().unwrap();
         head.history.record(
             crate::LiveRendererFrameSlotId::from_index((frame.raw() % 2) as usize).unwrap(),
@@ -372,6 +408,19 @@ impl MirroredTarget {
         }
         self.cohorts
             .retain(|_, cohort| !cohort.generation_releasable());
+    }
+
+    /// Each head of an output with its picture since its own last completed flip,
+    /// in the order that `flip` counts them.
+    pub(super) fn shown_heads(
+        &self,
+        output: OutputId,
+    ) -> Vec<(RenderHeadId, Option<&crate::LiveCpuComposedFrame>)> {
+        self.outputs[&output]
+            .iter()
+            .map(|index| &self.heads[*index])
+            .map(|head| (head.target.head, head.shown.as_ref()))
+            .collect()
     }
 
     pub(super) fn drain(&mut self) {
@@ -457,6 +506,15 @@ impl CompositionInstaller for MirroredTarget {
         } else {
             self.groups.get_mut(&installation.output)
         };
+        if !installation.mirrored {
+            // An ordinary output reserves no cohort, and its group of one only
+            // counts the flip.
+            let group = lifecycle.ok_or("test target refuses the reservation")?;
+            return (group.begin(installation.frame)
+                == crate::LiveProductionMirrorGroupBegin::Started)
+                .then_some(())
+                .ok_or("test target could not begin a single head");
+        }
         if let Some(cohort) =
             crate::reserve_composition_lifecycle(installation, current, lifecycle)?
         {
@@ -472,11 +530,17 @@ impl CompositionInstaller for MirroredTarget {
         installation: CompositionInstallation,
         queued: LiveProductionQueuedMirrorHeadFrame,
     ) {
-        assert!(installation.mirrored);
-        assert!(matches!(
-            queued.frame.direct_scanout,
-            sophia_engine::DirectScanoutVerdict::CompositionRequired("mirror_cohort")
-        ));
+        assert_eq!(
+            installation.mirrored,
+            self.outputs[&installation.output].len() > 1
+        );
+        assert!(
+            !installation.mirrored
+                || matches!(
+                    queued.frame.direct_scanout,
+                    sophia_engine::DirectScanoutVerdict::CompositionRequired("mirror_cohort")
+                )
+        );
         let head = &mut self.heads[queued.head_index];
         assert!(head.pending.is_none() && head.prepared.is_none());
         head.frames
