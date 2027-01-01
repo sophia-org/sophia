@@ -71,6 +71,7 @@ profile in t018 and the Konche profile in t081.
 | [t060](queue-11-parallel-production-readiness.md#t060) | Check menu placement against the pointer and complete one drag past a window edge. |
 | [t062](../investigations/744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md#grab-cycles-on-an-unidentified-surface-2026-12-23) | Identify Brave in that session, verify continued interaction after clicks and check for repeated grab rejections. Timing alone cannot identify the surface in the December 11 recording. |
 | t081 | Run the Konche desktop matrix and soak with the candidate and budgets specified for that task. |
+| [t552](cmoaia7z-complete-adaptive-output-policy-and-gpu-admission-t310.md#t552) | On the x13 verify distinct pictures and pointer movement on the laptop panel and the DisplayLink monitor. Check that both lock, the panel stays usable when unplugged and the dock displays again after reconnecting. |
 
 Discover the available grants before each workflow. A single-window
 grant ends when a second window appears. Record any unavailable step

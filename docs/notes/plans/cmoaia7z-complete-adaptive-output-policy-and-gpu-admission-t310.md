@@ -454,8 +454,8 @@ performance measurement and 9P qualification keep their own task exits.
 **DisplayLink and other display-only cards.** On 2027-01-01 Mason
 requested the dock display on the x13. The laptop has a rendering GPU
 and a connected evdi card without its own render node. The generic
-profile currently leaves the dock dark. This is parallel work outside
-[Sophia 0.1](queue-01-critical-path.md#sophia-01).
+profile currently leaves the dock dark. Mason added the dock to the
+installed-session checks for [Sophia 0.1](queue-01-critical-path.md#sophia-01).
 
 The Linux backend owns buffer allocation and scanout. First check whether
 an admitted rendering GPU can supply a linear buffer that the display
@@ -465,11 +465,13 @@ eligible renderer, compatible allocation or working test commit exists,
 report the reason and keep the laptop panel usable.
 
 **Exit.** Test selection, allocation and import failure, including a
-card excluded from the session. On the x13 show distinct content on
-the panel and the dock, move the pointer between them, confirm flips
-on each, cover both on lock, then unplug and reconnect the dock. Record
-the devices, modes, buffer path and cleanup. A missing or incompatible
-dock must leave a working login and a working internal display.
+card excluded from the session. Use the signed package and managed
+login on the x13. Show distinct content on the panel and the dock,
+move the pointer between them, confirm flips on each and cover both on
+lock. Unplug the dock and keep using the panel. Reconnect it and verify
+that the external picture and pointer return and both screens lock.
+Record the devices, modes, buffer path and cleanup. A missing or
+incompatible dock must leave a working login and a working panel.
 
 ## Connections
 

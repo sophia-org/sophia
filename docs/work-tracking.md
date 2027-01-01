@@ -43,8 +43,9 @@ Decided by niltempus on 2026-12-27. The list stays flexible, but it must not gro
 - One person or agent, the lead, adds rows. Others propose them.
 
 The [Sophia 0.1 freeze](notes/plans/queue-01-critical-path.md#sophia-01)
-covers the original 17 IDs, including t541, and the x13 selection fix t482
-that Mason added on 2027-01-01. Queue admission or a
+covers the original 17 IDs, including t541, and two additions Mason
+approved on 2027-01-01 for the x13. They are text selection (t482) and
+DisplayLink dock support (t552). Queue admission or a
 priority change does not add a task to `+v0-1`. Only an explicit decision by
 Mason can reopen that set.
 

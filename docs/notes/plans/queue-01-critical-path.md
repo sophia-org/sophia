@@ -15,8 +15,9 @@ Historical candidate identities in the details require revalidation before use.
 ## Sophia 0.1
 
 On 2027-01-01 Mason froze 17 tasks across six phases, including application
-notifications, then added [t482](queue-13-authority-and-lifecycle-hardening.md#t482)
-for x13 text selection. The revised scope contains **18 tasks in six phases**.
+notifications, then added two x13 requirements. [t482](queue-13-authority-and-lifecycle-hardening.md#t482)
+covers text selection and [t552](cmoaia7z-complete-adaptive-output-policy-and-gpu-admission-t310.md#t552)
+covers the DisplayLink dock. The scope now contains **19 tasks in six phases**.
 The target is a usable Linux x86-64 development
 session. Sophia owns the platform and its public contracts. Niltempus owns
 the installable desktop, its default configuration and its installer.
@@ -37,8 +38,8 @@ explicitly reopens scope.
 | 1. Foundation | t547 proves packaged login without Bubblewrap and rollback. t543 proves one connection can serve independent bars through changes of output. t049 proves wallpaper, fallback and fullscreen scanout eligibility. |
 | 2. Shell | t540 proves authorized named openings and refusals. t536 proves text input, revocation and held keys. t537 proves the overlay, limits and admission. t538 proves dismissal across owners and outputs, including Escape and a stalled owner. |
 | 3. Platform | t492 removes the old ring once all supported clients have replacements. t497 proves protected input and local interruption during agent access to ordinary applications. t482 verifies split-device text selection on the x13. t101 verifies independent grants, replacement and rollback on the signed package. |
-| 4. Installed session | t081 measures the shell and recovery on two outputs. t045 exercises terminal and browser grants. t387 covers interruption, recovery and suspend. t297 covers physical lock, output loss, VT changes and provider failure. |
-| 5. Sign-off | t020 reviews the evidence for the 16 delivery tasks, including latency, warmed resources and teardown. Only then can t021 record the milestone and supported configurations. |
+| 4. Installed session | t081 measures the shell and recovery on two outputs. t045 exercises terminal and browser grants. t387 covers interruption, recovery and suspend. t297 covers physical lock, output loss, VT changes and provider failure. t552 verifies the x13 panel and DisplayLink monitor together, including dock removal and return. |
+| 5. Sign-off | t020 reviews the evidence for the 17 delivery tasks, including latency, warmed resources and teardown. Only then can t021 record the milestone and supported configurations. |
 | 6. Application notifications | t541 proves delivery from an ordinary application to a granted native presenter in the default profile, with actions tied to the displayed notice. |
 
 Phase numbers identify the agreed groups. Include Phase 6 in the signed
@@ -121,6 +122,13 @@ The [packaged login](x6z262h3-evaluate-procage-for-protected-sophia-launches.md#
 is the starting point. Test the actual desktop with its grants and a
 working way back to the previous release. Software guests give early
 coverage of failure paths.
+
+Include the [x13 DisplayLink dock](cmoaia7z-complete-adaptive-output-policy-and-gpu-admission-t310.md#t552)
+in the installed two-screen checks. Use the managed login and record the
+card that renders each picture and the card that displays it. Verify both
+screens before and after a dock reconnect and confirm lock coverage on
+both. If the dock fails, check that the laptop panel remains usable.
+That recovery alone cannot establish that the dock works.
 
 A usable shell needs [pointer feedback and continuous controls](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t535),
 [safe input while the launcher opens](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t548)
