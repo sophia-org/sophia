@@ -103,6 +103,17 @@ pub enum ImagePath {
     TestProducer,
 }
 
+/// Why a proposed window size was not queued.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConfigureRefusal {
+    NoWindow,
+    Invalid,
+    /// No usable size has ever been queued.
+    InitialBudget,
+    /// The application can still draw at a previously offered size.
+    ResizeBudget,
+}
+
 /// Why input for a window was not taken.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputRefusal {
@@ -320,21 +331,40 @@ impl WindowExport {
         &mut self,
         connection: ConnectionId,
         name: WindowName,
-        (width, height): (u32, u32),
+        size: (u32, u32),
         scale: u32,
     ) -> bool {
+        self.try_configure(connection, name, size, scale).is_ok()
+    }
+
+    /// Like `configure`, but tells the layout owner whether a refused size
+    /// leaves the application waiting for its first Configure.
+    pub fn try_configure(
+        &mut self,
+        connection: ConnectionId,
+        name: WindowName,
+        (width, height): (u32, u32),
+        scale: u32,
+    ) -> Result<(), ConfigureRefusal> {
         if width == 0 || height == 0 || scale == 0 {
-            return false;
+            return Err(ConfigureRefusal::Invalid);
         }
-        let Some(client) = self.clients.get_mut(&connection) else {
-            return false;
-        };
-        let granted = client.channel.as_ref().map(|channel| channel.grant);
-        let Some(window) = client.windows.get_mut(&name) else {
-            return false;
-        };
-        if granted.is_some_and(|grant| !grant.fits((width, height), scale)) {
-            return false;
+        let client = self
+            .clients
+            .get_mut(&connection)
+            .ok_or(ConfigureRefusal::NoWindow)?;
+        let window = client
+            .windows
+            .get_mut(&name)
+            .ok_or(ConfigureRefusal::NoWindow)?;
+        if let Some(channel) = &client.channel
+            && !channel.grant.fits((width, height), scale)
+        {
+            return Err(if window.queue.sized {
+                ConfigureRefusal::ResizeBudget
+            } else {
+                ConfigureRefusal::InitialBudget
+            });
         }
         window.queue.configure(WindowEvent::Configure {
             serial: 0,
@@ -343,7 +373,7 @@ impl WindowExport {
             height,
             scale,
         });
-        true
+        Ok(())
     }
 
     /// Asks the application to close. A request that was not sent yet is enough.

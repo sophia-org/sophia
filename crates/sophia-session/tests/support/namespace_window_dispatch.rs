@@ -903,6 +903,10 @@ fn recipe_transfer_child() {
 
 include!("window_transfer_cases.rs");
 
+#[cfg(target_os = "linux")]
+#[path = "native_window_sizes.rs"]
+mod native_window_sizes;
+
 #[cfg(all(t461_pull, feature = "native-pixel-pull"))]
 include!("native_colour_clients.rs");
 
