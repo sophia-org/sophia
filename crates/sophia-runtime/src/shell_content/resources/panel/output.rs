@@ -25,25 +25,37 @@ pub(in crate::shell_content::resources) struct Admissions {
     pub(in crate::shell_content::resources) waiting: [Option<OutputPanelReservation>; SOURCES],
     // Names still owed to each source. None keeps the shared store policy.
     pub(in crate::shell_content::resources) bar_names: Option<[usize; SOURCES]>,
+    popout_names: Option<[usize; SOURCES]>,
+    popout: Option<(OutputPanelTarget, OutputBindingLoan)>,
     last_offer: u64,
 }
 
-const PLACES_PER_BAR: usize = 2;
+const PLACES_PER_TARGET: usize = 2;
 
 impl ContentResourceStore {
     /// An isolated pair of bars, with no child surfaces or other producers.
     /// Check the store before preparing sources. The owner must still fund
     /// the destinations and reserve transport journal space independently.
     pub fn new_two_bars(limits: ContentLimits) -> Result<Self, ContentStoreError> {
+        Self::two_sources(limits, false)
+    }
+
+    /// One global popout pair. Each source keeps its own permanent names
+    /// even after the pair is drained and rebound to the other source.
+    pub fn new_two_bars_with_popout(limits: ContentLimits) -> Result<Self, ContentStoreError> {
+        Self::two_sources(limits, true)
+    }
+
+    fn two_sources(limits: ContentLimits, popout: bool) -> Result<Self, ContentStoreError> {
         let mut store = Self::new(limits)?;
         let limits = &store.limits;
-        let places = (SOURCES * PLACES_PER_BAR) as u32;
+        let places = ((SOURCES + usize::from(popout)) * PLACES_PER_TARGET) as u32;
+        let names = (SOURCES * (1 + usize::from(popout)) * PLACES_PER_TARGET) as u32;
         let extent = limits.max_resource_bytes;
-        // Both bars may copy at once and all four pictures may be retiring
-        // together. Per source, allow one retained release and the two
-        // responses for a new transfer, with previous statuses drained.
+        // One release per live place and one extra status per concurrent
+        // copy. The owner drains statuses before accepting new work.
         if limits.max_live_resources < places
-            || limits.max_resource_ids < places
+            || limits.max_resource_ids < names
             || limits.max_open_transfers < SOURCES as u32
             || limits.max_staging_bytes < SOURCES as u64 * extent
             || limits.max_resident_bytes < u64::from(places) * extent
@@ -52,48 +64,89 @@ impl ContentResourceStore {
         {
             return Err(ContentStoreError::Budget);
         }
-        store.output.bar_names = Some([PLACES_PER_BAR; SOURCES]);
+        store.output.bar_names = Some([PLACES_PER_TARGET; SOURCES]);
+        store.output.popout_names = popout.then_some([PLACES_PER_TARGET; SOURCES]);
         Ok(store)
     }
 
-    // Stage the name allowance without spending it. The permanent identity
-    // table and this allowance commit together only after loan admission.
-    fn bar_admission(
-        &self,
-        index: usize,
-        role: OutputPanelRole,
-        resource: ContentResourceId,
-    ) -> Result<Option<[usize; SOURCES]>, Failure> {
-        let Some(mut owed) = self.output.bar_names else {
-            return Ok(None);
+    pub(in crate::shell_content) fn funds_popout(&self) -> bool {
+        self.output.popout_names.is_some() && !self.revoked
+    }
+
+    /// Includes the gap between cancelling a waiting copy and settling
+    /// its loan, even if the old binding has already started retiring.
+    pub fn popout_drained(&self, bindings: &OutputBindings) -> bool {
+        let Some((_, loan)) = self.output.popout else {
+            return true;
         };
-        if role != OutputPanelRole::Bar {
-            return Err(Failure::Invalid);
-        }
-        // The waiting slot for this source is already checked. It becomes
-        // a transfer, then an accepted entry retained through confirmation.
-        // Count the existing owners directly so retry and rollback cannot
-        // double charge a transition or release a retiring picture early.
-        let ours =
-            |key: &ContentResourceId| usize::from(self.output.targets[&key.id].0) == index + 1;
-        if self.transfers.keys().any(ours) {
+        !bindings.holds_loan(loan)
+            && !self
+                .output
+                .waiting
+                .iter()
+                .flatten()
+                .any(|w| w.0.target.role == OutputPanelRole::Popout)
+            && !self
+                .transfers
+                .keys()
+                .chain(self.accepted.keys())
+                .any(|key| self.output.targets[&key.id].1 == OutputPanelRole::Popout)
+    }
+
+    fn check_places(
+        &self,
+        bindings: &OutputBindings,
+        target: OutputPanelTarget,
+        resource: ContentResourceId,
+    ) -> Result<(), Failure> {
+        let Some(bars) = self.output.bar_names else {
+            return Ok(());
+        };
+        let source = target.binding.source;
+        let index = usize::from(source - 1);
+        let owed = match (target.role, self.output.popout_names) {
+            (OutputPanelRole::Bar, _) => bars[index],
+            (OutputPanelRole::Popout, Some(names)) => {
+                if self.output.popout.is_some_and(|(old, _)| old != target)
+                    && !self.popout_drained(bindings)
+                {
+                    return Err(Failure::Busy);
+                }
+                names[index]
+            }
+            _ => return Err(Failure::Invalid),
+        };
+        if self
+            .transfers
+            .keys()
+            .any(|key| self.output.targets[&key.id].0 == source)
+        {
             return Err(Failure::Busy);
         }
-        if self.accepted.keys().filter(|key| ours(key)).count() >= PLACES_PER_BAR {
+        // Accepted includes retiring and unconfirmed releases. Waiting and
+        // copying already exclude another admission on the same source.
+        let used = self
+            .accepted
+            .keys()
+            .filter(|key| self.output.targets[&key.id] == (source, target.role))
+            .count();
+        if used >= PLACES_PER_TARGET {
             return Err(Failure::Budget);
         }
         if resource.generation == 1 {
-            owed[index] = owed[index].saturating_sub(1);
-            let remaining = owed.iter().sum::<usize>();
-            // A sparse jump near u64::MAX can exhaust fresh names even
-            // with room in the table. Protect both forms of headroom.
-            if self.high_water.len() + 1 + remaining > self.limits.max_resource_ids as usize
+            let remaining = bars
+                .iter()
+                .chain(self.output.popout_names.iter().flatten())
+                .sum::<usize>()
+                - usize::from(owed != 0);
+            if (self.output.popout_names.is_some() && owed == 0)
+                || self.high_water.len() + 1 + remaining > self.limits.max_resource_ids as usize
                 || u64::MAX - resource.id < remaining as u64
             {
                 return Err(Failure::Budget);
             }
         }
-        Ok(Some(owed))
+        Ok(())
     }
 }
 
@@ -161,13 +214,25 @@ impl<I: Input> PanelReceiver<I> {
         if store.output.waiting[index].is_some() {
             return Err(Failure::Busy);
         }
-        let bar_names = store.bar_admission(index, target.role, key)?;
+        store.check_places(bindings, target, key)?;
         let loan = bindings.begin_loan(binding).map_err(|e| match e {
             OutputBindingError::LoanHeld => Failure::Busy,
             OutputBindingError::Exhausted => Failure::Budget,
             _ => Failure::Stale,
         })?;
-        store.output.bar_names = bar_names;
+        if target.role == OutputPanelRole::Popout && store.output.popout_names.is_some() {
+            store.output.popout = Some((target, loan));
+        }
+        if key.generation == 1 {
+            let names = match target.role {
+                OutputPanelRole::Bar => store.output.bar_names.as_mut(),
+                OutputPanelRole::Popout => store.output.popout_names.as_mut(),
+                OutputPanelRole::Overlay => None,
+            };
+            if let Some(owed) = names {
+                owed[index] = owed[index].saturating_sub(1);
+            }
+        }
         store.record_generation(key);
         store.output.targets.insert(key.id, owner);
         store.output.last_offer = upload.transfer;

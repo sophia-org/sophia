@@ -464,3 +464,48 @@ fn two_retiring_sources_coexist_with_sixteen_new_logical_outputs() {
     assert_eq!(state.snapshot().unwrap().rows.len(), 16);
     assert_eq!(state.last_issued(), 4);
 }
+
+#[test]
+fn paired_install_is_atomic_and_does_not_emit_legacy_facts() {
+    use sophia_protocol::ContentLimits;
+    use sophia_runtime::{ContentAllocationError, ContentAllocationStore};
+    let mut table = OutputBindings::new(GRANT).unwrap();
+    let mut store = ContentAllocationStore::new(ContentLimits::prototype(GRANT)).unwrap();
+    for (n, ids) in [(1, &[][..]), (2, &[1, 2][..])] {
+        let f = facts(n, ids);
+        for accept in [false, true] {
+            let outcome = table.publish(&f, eligible, |proposed| {
+                store.install_output_facts(&f, proposed, || accept).is_ok()
+            });
+            assert_eq!(outcome.is_ok(), accept);
+            assert_eq!(store.facts_generation(), n - u64::from(!accept));
+            assert!(store.take_event().is_none());
+        }
+    }
+    assert!(store.routes_current(&table));
+    let mut bad = table.snapshot().unwrap().clone();
+    bad.bindings_revision += 1;
+    let mut key = bound(&table, 1);
+    key.source = 3;
+    bad.rows[0] = Bound(key);
+    assert_eq!(
+        store.install_output_facts(&facts(2, &[1, 2]), &bad, || panic!()),
+        Err(ContentAllocationError::Malformed)
+    );
+    let mut wrong_scale = facts(3, &[1, 2]);
+    wrong_scale.outputs[1].scale_denominator = 0;
+    bad.rows[0] = Bound(bound(&table, 1));
+    bad.facts_generation = 3;
+    assert_eq!(
+        store.install_output_facts(&wrong_scale, &bad, || panic!()),
+        Err(ContentAllocationError::Malformed)
+    );
+    let mut wrong_grant = facts(3, &[1, 2]);
+    wrong_grant.grant.connection_epoch += 1;
+    assert_eq!(
+        store.install_output_facts(&wrong_grant, &bad, || panic!()),
+        Err(ContentAllocationError::Stale)
+    );
+    assert!(store.routes_current(&table));
+    assert_eq!(store.outputs(), facts(2, &[1, 2]).outputs);
+}

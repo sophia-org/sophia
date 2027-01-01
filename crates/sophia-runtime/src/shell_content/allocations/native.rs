@@ -49,7 +49,14 @@ impl ContentAllocationStore {
             desired_height: request.desired_height,
             margins: request.margins,
         };
-        self.request_inner(transaction, normalized, &[], Some(current.opening), now)
+        self.request_inner(
+            transaction,
+            normalized,
+            &[],
+            Some(current.opening),
+            now,
+            |_| Ok(()),
+        )
     }
 
     /// Read the exact owner of the pending proposal while Engine decides its
