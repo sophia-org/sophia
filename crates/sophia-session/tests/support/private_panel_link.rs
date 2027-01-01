@@ -3,6 +3,7 @@ use super::*;
 
 #[cfg(all(
     feature = "experimental-output-host",
+    not(feature = "experimental-combined-frame-job"),
     target_os = "linux",
     target_arch = "x86_64"
 ))]

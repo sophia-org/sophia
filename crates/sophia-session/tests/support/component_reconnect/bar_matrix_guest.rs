@@ -54,10 +54,12 @@ fn session_line(line: &str) {
     console(line);
 }
 
-/// `fixed PROFILE WxH WxH LAYOUT`, as the launcher checked it.
+/// `SCENARIO PROFILE WxH WxH LAYOUT`, as the launcher checked it.
 struct Request {
+    scenario: String,
     profile: String,
-    heads: [HeadlessOutput; 2],
+    /// The outputs at launch. A scenario may change them later.
+    heads: Vec<HeadlessOutput>,
     bounds: Vec<(OutputId, Rect)>,
 }
 
@@ -74,7 +76,14 @@ impl Request {
 fn request() -> Request {
     let request = std::env::var("SOPHIA_BAR_MATRIX").expect("run by launcher.sh --bar-matrix");
     let words: Vec<_> = request.split(' ').collect();
-    let ["fixed", profile, left, right, layout] = words[..] else {
+    let [
+        scenario @ ("fixed" | "change" | "layout"),
+        profile,
+        left,
+        right,
+        layout,
+    ] = words[..]
+    else {
         panic!("{request}")
     };
     let heads = [(LEFT, left), (RIGHT, right)].map(|(id, size)| {
@@ -95,8 +104,9 @@ fn request() -> Request {
         _ => panic!("{layout}"),
     }
     Request {
+        scenario: scenario.into(),
         profile: profile.into(),
-        heads,
+        heads: heads.into(),
         bounds,
     }
 }
@@ -141,6 +151,16 @@ fn prepare(h: &mut Harness, client: &str, each_output: bool, pointer: bool) {
 fn ready() -> Request {
     let request = request();
     let each_output = request.each_output();
+    assert!(
+        request.scenario == "fixed",
+        "this build does not run {}",
+        request.scenario
+    );
+    // That feature leaves out the two-output measurement.
+    assert!(
+        !each_output || cfg!(not(feature = "experimental-combined-frame-job")),
+        "this build cannot measure two outputs"
+    );
     for (_, client) in CLIENTS {
         let pointer = request.profile == "pointer";
         prepare(
@@ -159,9 +179,11 @@ fn the_host_is_ready() {
     ready();
 }
 
-struct Desktop<'a> {
+struct Desktop {
     h: Harness,
-    asked: &'a Request,
+    /// What Session has now, in physical pixels and then in desktop units.
+    heads: Vec<HeadlessOutput>,
+    bounds: Vec<(OutputId, Rect)>,
     auth: factotum::Fixture,
     wake: sophia_wake::Wake,
     key: ComponentConnectionKey,
@@ -175,8 +197,8 @@ struct Desktop<'a> {
     retired: u32,
 }
 
-impl<'a> Desktop<'a> {
-    fn start(asked: &'a Request, leaf: usize, client: &str) -> Self {
+impl Desktop {
+    fn start(asked: &Request, leaf: usize, client: &str) -> Self {
         let mut h = Harness::inventory(1, None);
         h.wm = Some(wm_on_both(LEFT).1);
         h.backend = SessionContentFixture::new(&asked.heads)
@@ -209,7 +231,8 @@ impl<'a> Desktop<'a> {
         let key = h.owner.start(0).unwrap();
         Self {
             h,
-            asked,
+            heads: asked.heads.clone(),
+            bounds: asked.bounds.clone(),
             auth,
             wake: sophia_wake::Wake::new().unwrap(),
             key,
@@ -255,11 +278,8 @@ impl<'a> Desktop<'a> {
         assert!(Instant::now() < self.end, "the bar stalled");
         self.auth.tick();
         std::mem::swap(&mut self.h.coordinator, &mut self.auth.coordinator);
-        self.h.service_at(
-            &self.asked.heads,
-            &self.asked.bounds,
-            ComponentPresentation::Active,
-        );
+        self.h
+            .service_at(&self.heads, &self.bounds, ComponentPresentation::Active);
         std::mem::swap(&mut self.h.coordinator, &mut self.auth.coordinator);
     }
 
@@ -276,7 +296,7 @@ impl<'a> Desktop<'a> {
     /// credit, admission and projection.
     fn take_picture(&mut self, output: OutputId) -> Option<ContentResourceLease> {
         use super::super::super::super::content::reconnect_fixture::prepare_on;
-        let heads = &self.asked.heads;
+        let heads = &self.heads;
         let h = &mut self.h;
         let lease = h
             .owner
@@ -323,7 +343,7 @@ impl<'a> Desktop<'a> {
     }
 
     fn work_areas(&self) -> Vec<[i32; 4]> {
-        let bounds = &self.asked.bounds;
+        let bounds = &self.bounds;
         let root = crate::live_session::wm_root_bounds(bounds).unwrap();
         let areas = sophia_engine::reduce_output_work_areas(
             root,
@@ -343,7 +363,7 @@ impl<'a> Desktop<'a> {
 
     /// One click, and then the client's answer.
     fn click(&mut self, at: (i32, i32)) {
-        route_click(&mut self.h, &self.asked.heads, &self.asked.bounds, at);
+        route_click(&mut self.h, &self.heads, &self.bounds, at);
         // No content pass: the client may now ask for its popout, whose frame
         // this fixture does not show.
         let until = Instant::now() + Duration::from_millis(300);
@@ -429,9 +449,11 @@ fn target(backend: &SessionContentFixture, output: OutputId, number: Option<u64>
         target.allocation_logical,
         target.bounds_px,
     );
+    // A target is in pixels, and the desktop is not.
+    let scale = (target.allocation_pixel.width / at.width) as i32;
     (
-        view.x + at.x + inner.x + inner.width as i32 / 2,
-        view.y + at.y + inner.y + inner.height as i32 / 2,
+        view.x + at.x + (inner.x + inner.width as i32 / 2) / scale,
+        view.y + at.y + (inner.y + inner.height as i32 / 2) / scale,
     )
 }
 
@@ -535,7 +557,8 @@ fn digest(pixels: &[u8]) -> String {
     format!("{:x}", hash.finalize())
 }
 
-/// What `output` shows at a desktop rectangle since its last completed flip.
+/// What `output` shows at a desktop rectangle since its last completed flip, in
+/// its own pixels.
 fn shown_at(
     backend: &SessionContentFixture,
     bounds: &[(OutputId, Rect)],
@@ -544,18 +567,19 @@ fn shown_at(
 ) -> Option<Vec<u8>> {
     let (_, place) = bounds.iter().find(|(id, _)| *id == output).unwrap();
     let frame = backend.shown(output)?;
+    let scale = frame.size.width / place.width;
     assert_eq!(
         (frame.size.width, frame.size.height),
-        (place.width, place.height),
-        "the fixture has no scaled outputs"
+        (place.width * scale, place.height * scale)
     );
     let (x, y) = (rect.x - place.x, rect.y - place.y);
     assert!(x >= 0 && y >= 0 && x + rect.width <= place.width && y + rect.height <= place.height);
+    let [x, y, width, height] = [x, y, rect.width, rect.height].map(|n| n * scale);
     let row = |line: i32| {
         let start = line as usize * frame.stride as usize + x as usize * 4;
-        &frame.bytes[start..start + rect.width as usize * 4]
+        &frame.bytes[start..start + width as usize * 4]
     };
-    Some((y..y + rect.height).flat_map(row).copied().collect())
+    Some((y..y + height).flat_map(row).copied().collect())
 }
 
 fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
@@ -701,12 +725,16 @@ fn a_mapped_picture_is_counted_once_at_its_size() {
 /// right place for an output that does not start at zero.
 #[test]
 fn a_picture_is_read_and_clicked_at_its_place_after_the_flip() {
-    let heads = [LEFT, RIGHT].map(head);
-    for places in [
-        [at(0, 0), at(64, 0)],
-        [at(0, 0), at(0, 32)],
-        [at(-64, -8), at(0, 0)],
+    for (places, scale) in [
+        ([at(0, 0), at(64, 0)], 1),
+        ([at(0, 0), at(0, 32)], 1),
+        ([at(-64, -8), at(0, 0)], 1),
+        ([at(0, 0), at(64, 8)], 2),
     ] {
+        let mut heads = [LEFT, RIGHT].map(head);
+        heads[1].scale = scale;
+        heads[1].size.width *= scale as i32;
+        heads[1].size.height *= scale as i32;
         for (output, other) in [(LEFT, RIGHT), (RIGHT, LEFT)] {
             let bounds = [(LEFT, places[0]), (RIGHT, places[1])];
             let mut h = Harness::new();
