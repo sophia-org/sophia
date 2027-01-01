@@ -131,6 +131,40 @@ areas only. It does not project pixels or route input at the vertical
 offset. Revision 22 bindings, removal during a copy on a
 shared connection and physical hotplug still need separate coverage.
 
+#### One bar connection on two outputs
+
+`--bar-matrix` is the harness for [revision 22](../../../docs/sophia-shell-r22.md).
+**It measures nothing yet.** The command, its checker and the checker's
+controls exist. The launcher asks the build it made whether the host is
+ready, and until the host and the fixture can hold two bars the command stops
+there with status 3. It makes no guest and does not open KVM.
+
+```sh
+cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
+    "$bar_c" "$bar_rs" 640x360 800x600 vertical
+```
+
+`fixed` is the only scenario. The sizes and layouts are those of `--bar`. The
+two clients come from the C and Rust SDKs and run in turn, one launch each.
+
+| Profile | Client | Build |
+| --- | --- | --- |
+| `base` | revision 22 without `TARGET_POINTER` | output bindings, no target pointer |
+| `pointer` | revision 22 with `TARGET_POINTER` | both |
+| `legacy` | revision 20, one output | both, and the profile does not ask for every output |
+| `legacy-off` | the same | target pointer, no output bindings |
+
+A result names the rows of the
+[test matrix](../../../docs/notes/decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
+it covers in `cases`, by their numbers in `protocol/golden`, and every other
+row in `not_run`. Run the checker's controls alone with
+
+```sh
+python3 -B tools/probes/t461/linux/pull/bar_matrix_controls.py
+```
+
+They alter made-up transcripts and are not evidence of a bar.
+
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies
 layout sizes directly. A first request for 1266×1396 would need 7,069,344

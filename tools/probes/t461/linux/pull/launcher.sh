@@ -5,25 +5,46 @@
 # it sophia-slider-rs. Tested with SDK 141d86edf.
 # --agent-bar CLIENT WxH WxH horizontal|vertical runs the same bar on two outputs
 # of these sizes. The last line is SOPHIA_AGENT_RESULT and one JSON object.
+# --bar-matrix fixed PROFILE C_CLIENT RUST_CLIENT WxH WxH LAYOUT runs each client
+# once on two outputs. A host that cannot serve them stops before boot. PROFILE is
+# base or pointer (revision 22), or legacy or legacy-off (revision 20, with the
+# output bindings compiled in or left out).
 set -euo pipefail
 umask 077
 client=bemenu-sophia check=launcher_check.py features=native-pixel-pull define=() verify=()
+sizes() {
+    local size
+    [[ $3 =~ ^(horizontal|vertical)$ ]] || exit 2
+    for size in "$1" "$2"; do
+        [[ $size =~ ^([1-9][0-9]{2,3})x([1-9][0-9]{2,3})$ ]] || exit 2
+        ((BASH_REMATCH[1] >= 320 && BASH_REMATCH[1] <= 3840)) || exit 2
+        ((BASH_REMATCH[2] >= 240 && BASH_REMATCH[2] <= 2160)) || exit 2
+    done
+}
 if [[ ${1-} == --named-bar ]]; then
     [[ $# == 2 && $2 == /* && -f $2 && -x $2 ]] || exit 2
     client=sophia-slider-rs check=named_bar_check.py define=(-DSOPHIA_NAMED_BAR_TEST)
     features+=,native-session,experimental-target-pointer
     shift
 elif [[ ${1-} == --agent-bar ]]; then
-    [[ $# == 5 && $2 == /* && -f $2 && -x $2 && $5 =~ ^(horizontal|vertical)$ ]] || exit 2
-    for size in "$3" "$4"; do
-        [[ $size =~ ^([1-9][0-9]{2,3})x([1-9][0-9]{2,3})$ ]] || exit 2
-        ((BASH_REMATCH[1] >= 320 && BASH_REMATCH[1] <= 3840)) || exit 2
-        ((BASH_REMATCH[2] >= 240 && BASH_REMATCH[2] <= 2160)) || exit 2
-    done
+    [[ $# == 5 && $2 == /* && -f $2 && -x $2 ]] || exit 2
+    sizes "$3" "$4" "$5"
     client=sophia-slider-rs check=named_bar_check.py
     define=("-DSOPHIA_AGENT_BAR=\"$3 $4 $5\"") verify=(--agent-bar "$3" "$4" "$5")
     features+=,native-session,experimental-target-pointer
     shift
+elif [[ ${1-} == --bar-matrix ]]; then
+    [[ $# == 8 && $2 == fixed && $3 =~ ^(legacy|legacy-off|base|pointer)$ ]] || exit 2
+    for f in "$4" "$5"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
+    if cmp -s "$4" "$5"; then exit 2; fi
+    sizes "$6" "$7" "$8"
+    client=sophia-bar-c check=bar_matrix_check.py
+    matrix="$2 $3 $6 $7 $8"
+    define=("-DSOPHIA_BAR_MATRIX=\"$matrix\"") verify=("$2" "$3" "$6" "$7" "$8")
+    features+=,native-session,native-pixel-popout
+    [[ $3 == base ]] || features+=,experimental-target-pointer
+    [[ $3 == legacy-off ]] || features+=,experimental-output-bindings
+    shift 3
 else
     [[ $# == 2 && $1 == /* && -f $1 && -x $1 && $2 == /*.ttf && -f $2 ]] || exit 2
 fi
@@ -41,6 +62,11 @@ build() {
 }
 build ../../../../qemu_reroot reroot
 install -m 755 "$1" "$image/usr/bin/$client"
+sdk=("usr/bin/$client")
+if [[ $client == sophia-bar-c ]]; then
+    install -m 755 "$2" "$image/usr/bin/sophia-bar-rust"
+    sdk+=(usr/bin/sophia-bar-rust)
+fi
 if [[ $client == bemenu-sophia ]]; then
     install -m 644 "$2" "$image/usr/share/fonts/"
 else
@@ -60,6 +86,17 @@ import json, sys
 [test] = [r["executable"] for r in map(json.loads,sys.stdin)
           if r.get("target",{}).get("name") == "sophia_session" and r["profile"]["test"]]
 print(test)' <"$root/build")
+if [[ $client == sophia-bar-c ]]; then
+    # Ask this build itself, before a guest is made or KVM is opened.
+    name=live_session::metadata_shell::component_session::reconnect_tests::one_output::matrix::the_host_is_ready
+    answer=$(SOPHIA_BAR_MATRIX=$matrix "$exe" --exact "$name" --ignored --nocapture --test-threads=1 2>&1 </dev/null) || {
+        printf '%s\n' "$answer" >&2
+        echo 'bar-matrix: refused before boot' >&2
+        exit 3
+    }
+    # A filter that matches nothing also exits with success.
+    grep -q '^test result: ok\. 1 passed;' <<<"$answer" || exit 3
+fi
 strip -o "$image/owner" "$exe"
 cp -L /boot/vmlinuz-6.18.71_1 "$root/kernel"
 sha256sum -c <<EOF
@@ -73,7 +110,6 @@ EOF
     ln -s lib usr/lib64
     touch etc/ld.so.cache
     chmod 755 usr/bin/sophia-intake owner init reroot
-    sdk=("usr/bin/$client")
     for exe in owner "${sdk[@]}"; do
         LC_ALL=C ldd "./$exe" >"$root/deps"
         if grep -q 'not found' "$root/deps"; then
@@ -93,4 +129,4 @@ EOF
 )
 sha256sum "$root/initrd"
 bash "$here/../boot.sh" "$root" serialized
-python3 "$here/$check" "$root/console" "${verify[@]}"
+python3 -B "$here/$check" "$root/console" "${verify[@]}"
