@@ -65,8 +65,12 @@ change so neither waits for the other to close first.
 ### First two-output candidate
 
 The [C and Rust guests](../investigations/0bs396sd-what-the-two-output-bar-tests-prove-across-unplug-and-return.md)
-passed the combined unplug sequence. The next software checkpoint is
-**one Konche panel process serving both bars through a connector change**.
+passed the combined unplug sequence. On private pins,
+[one Konche panel process served both bars through a connector change](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md#packaged-return-and-second-launcher-opening).
+The strict checker refused the planned launcher replacement. The next
+software checkpoint is to verify the public pins, including Konche's
+Quickshell and SDK inputs, and repeat the unplug pair and the
+single-output checks on the final sources.
 
 Use one connection and two independent bar sources. Start on A, add B,
 then remove B during a copy with its popout open. A must still take a click

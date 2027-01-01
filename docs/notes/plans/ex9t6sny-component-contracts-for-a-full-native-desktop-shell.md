@@ -508,8 +508,11 @@ confirmed independent clicks and lock coverage on one and two virtual
 cards with fixed outputs. After the shutdown fix the guest init reaped
 only the two sound helpers. The strict check still refused those records.
 The [combined unplug guests](../investigations/0bs396sd-what-the-two-output-bar-tests-prove-across-unplug-and-return.md)
-passed with both independent clients. The [next checkpoint](queue-01-critical-path.md#first-two-output-candidate)
-is a connector change on the packaged Konche desktop.
+passed with both independent clients. The [packaged connector change](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md#packaged-return-and-second-launcher-opening)
+passed on private pins. The strict checker refused the planned
+launcher replacement. Compare the final public pins, repeat the
+combined unplug pair and check the single-output profile including
+m31. Keep the separate shutdown finding visible.
 
 ### t544
 

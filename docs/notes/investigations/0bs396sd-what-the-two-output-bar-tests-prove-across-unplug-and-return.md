@@ -81,8 +81,23 @@ record as stale. The new stream still closed normally. In
 `retirement_returns_only_the_neighbours_credit_and_stale_close_cannot_retarget`,
 the closing stream received no renewed credit and its neighbour
 kept presenting. Both tests also passed on `ba3808632`.
-These observations cover a retired stream. They do
-not isolate an old permit combined with an otherwise current commit.
+
+On private test commit `3564e70b6`,
+`a_retired_permit_alone_cannot_spend_the_returned_bars_credit`
+opens a stream, removes its output and brings it back with the same
+output number. The new stream has one credit. Runtime refused a commit
+using the new binding, allocation and picture with the retired permit.
+Changing just the permit to the current one admitted the commit. In a
+scratch copy, substituting the current permit before validation made
+the test fail with `Accepted` at the stale check. All 36 tests in
+`output_admission` passed before and after the control. This exercises
+Runtime directly. The socket test above covers the wire.
+
+Under `~/.local/state/sophia/t543-p4-preference/t543-scale-1/` on Crunch,
+the SHA-256 of `permit-control.log` is
+`a1d4596e87f341769aa824f2636c6523229e8f02664a880da857a1c93b130ff6`.
+The SHA-256 of `permit-final.log` is
+`ddddc85525e61fc575c0cddb6ec7dcd4782b06c53af1bbd6d3ba6cca64c1fb53`.
 
 The first version of `a_late_reply_after_replug_cannot_acknowledge_the_new_bar`
 on `af0c88e7b` assumed the output generation would stay 1. It became
@@ -110,7 +125,7 @@ groups. The manifest lists the precise receipts and client hashes.
 | m09 | Mirror guests | Two logical outputs and three supplied heads. Both mirrored heads eventually show the same picture. |
 | m11–m14 | Change and unplug guests, supplemented above | Addition, removal, copy and same-number return |
 | m15 | Move guests | Reservations and clicks follow the placement |
-| m16 | Both scripted clients on `cfb43fd11` and the move guests | The peer reversed the binding rows. Live Session sorts them. |
+| m16 | C `src/tests/r22_change_test.c` and Rust `rows_that_change_places_change_nothing_else`, scripted peer on `cfb43fd11` | The peer reversed the binding rows. The move guests support binding identity across placement changes. Live Session sorts the rows. |
 | m17 | Change guests | Scale change on one output |
 | m18 | `a_change_taken_back_` in Session and `a_returned_output_ends_its_old_bar_once_before_its_new_binding` in Runtime | Rollback before and after publication on `f75622d49` |
 | m19 | Lock guests | Both idle bars return |
@@ -120,7 +135,8 @@ groups. The manifest lists the precise receipts and client hashes.
 | m25 | Change guests | Second bar without a second launch |
 | m26 | `m26_no_source_for_first_bar` | Launch refused before the first source |
 | m27, m28, m30 | `m27_legacy_client_multi_selection`, `m28_capable_client_existing_entry`, `m30_legacy_on_other_build` | Incompatible offers refused over 9P, helpers reaped and charges drained |
-| m29, m31 | Fixed legacy guests | A single primary when the preference is absent |
+| m29 | Fixed legacy guests in `legacy-series-5-passed` and `legacy-1` | Both clients use a single output. |
+| m31 | Both vertical runs in `legacy-1` | With DP-3 absent, both clients chose the committed primary on output 2. |
 | m32, m33 | Loss guests | Losing the selected output causes a new launch. A neighbour change preserves the bar. |
 
 ### Selection and legacy fallback

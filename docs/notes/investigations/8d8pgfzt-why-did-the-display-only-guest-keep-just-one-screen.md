@@ -215,11 +215,66 @@ the restored selection and permissions. The receipt contains the
 display records, the operator observation and the rollback log.
 It excludes the rest of the session log.
 
+## Testing preparation diagnostics
+
+The first diagnostic package, `niltempus-f437737217795ea3804b`,
+used Sophia `616c56040` and the other inputs from run 14. In run 18
+the second renderer failed at event 37. Startup refused the layout at
+44 and committed one output with no adjustments at 80. The panel kept
+1280×800 at 75 Hz. Both logins drained and the guest shut down.
+
+The logging check failed. The decoded daily log had no
+`sophia_live_scanout_prepare` record. The CLI selects names in
+`scanout_diagnostics.rs` before the Session filter runs. The new name
+was missing from that first selection. Testing the Session filter
+alone missed it. SHA-256 of `run18/SHA256SUMS` is
+`df84dc18558ceef355351e3e3ea30353e67d54d0a25d44464f8e5e186a91ef9e`.
+
+Run 19 passed on `niltempus-a58ba4fd2a4fd551354b` with Sophia
+`ded685ccf`. The CLI now admits that exact name on the exporter
+target. A regression test covers both the CLI and the stored log.
+Event 38 in the ordinary log recorded the failure once.
+
+```text
+sophia_live_scanout_prepare schema=1 status=refused output=2 head=2 stage=Renderer reason=RendererExportFailed detail=GbmSurfaceUnavailable
+```
+
+The six renderer attempts keep their own error details. The panel
+kept the control's full 1280×800 timing at 75 Hz in both readings.
+One refusal led to one replacement and one commit with zero
+adjustments. The input guard was armed. Both logins drained and the
+guest powered down. The SHA-256 of `run19/SHA256SUMS` is
+`84baf4afc88261e8c232885a4e23cd0855fc8e5fc94bb70576db884be7a0eeeb`.
+
+## The worker handoff to a different card
+
+On `ded685ccf`, the worker lease's `export_scanout_dma_buf_fds`
+in `exporter/worker/lease.rs` always returns `Ok(None)`. The donor
+owner in `exporter/export.rs` delegates to that lease and reports
+that it does not share the display card's DRM file. In `prepare.rs`
+that combination yields `ScanoutExportFailed` before PRIME import.
+The renderer can draw successfully and still have no way to hand
+the picture to the other card. A worker on the display card's own
+file already has local handles.
+
+This is a defect visible in the source. The first physical trial
+did not log the failing stage. Run 19 stopped earlier in rendering.
+Test a real worker lease inside the donor owner before the next
+package. Keep the primary card path and the existing admission rules.
+
+Run 20 tested only the trial script for `niltempus-a58ba4fd2a4fd551354b`.
+The guest restored the prior release after a timed stop and after
+early logout. A prior login worked after each restoration. A new
+package needs its own script pins and rehearsal. The SHA-256 of
+`run20/SHA256SUMS` is
+`620d1431a5a30dea22a48de5504210b27d857ffc7976bb670deb63c8069ae139`.
+
 ## Validation and remaining work
 
 Keep [t552](../../../todo.md) open. AMD export worked off screen.
-Record the failing stage and available error number in the ordinary
-log before another hardware trial.
+Only the renderer failure has been captured in a running guest.
+The first dock trial had no corresponding renderer failure. Use the
+ordinary log to identify the stage on the next supervised trial.
 The managed session still has to import the buffer on the real dock,
 present a distinct picture on each screen, move the pointer between
 them, cover both on lock and handle unplug and reconnect. Record
