@@ -37,6 +37,9 @@ impl LiveProductionVisualRuntime {
             return Ok(false);
         }
         let clearing = cover.is_none();
+        if !clearing {
+            self.interrupt_output_bars();
+        }
         // A covered sheet can never be recomposed. Drop only the retained
         // owner now. Native frames and readers keep their own leases until
         // retirement. Otherwise the panel can be waiting for ResourceReleased

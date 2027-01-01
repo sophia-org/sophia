@@ -351,6 +351,7 @@ impl LiveProductionVisualRuntime {
         // Detached native frames cannot issue first-presentation receipts.
         // Keep only their exact unsatisfied claims for the resumed topology.
         self.rearm_all_shell_retirement_claims()?;
+        self.remember_output_bar_input();
         let invalidation_epoch = self
             .input_projections
             .iter()
@@ -535,6 +536,7 @@ impl LiveProductionVisualRuntime {
             })
             .collect();
         let _ = self.retain_shell_content_outputs(outputs)?;
+        self.remember_output_bar_input();
         self.translations.settle();
         self.translation_deadlines.clear();
         native_scanout.stop_translation_motion();
@@ -545,6 +547,7 @@ impl LiveProductionVisualRuntime {
         native_scanout.handoff_topology_custody(&mut self.outputs, &mut next)?;
         self.backgrounds.retain_native(outputs, &next);
         self.outputs = next;
+        self.reproject_output_bars();
         self.source_availability.outputs_rebound();
         self.ordinary_repaints_pending.clear();
         self.input_projections = input_projections;

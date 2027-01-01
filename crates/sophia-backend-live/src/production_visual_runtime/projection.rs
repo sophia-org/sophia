@@ -206,6 +206,11 @@ impl LiveProductionVisualRuntime {
                 self.shell_content
                     .iter()
                     .filter(|((id, _), _)| *id == output)
+                    .filter(|(_, frame)| {
+                        !self.output_bars.get(&output).is_some_and(|bar| {
+                            bar.blocks_committed_input(frame, self.session_lock.is_some())
+                        })
+                    })
                     .map(|(_, frame)| {
                         content_binding_from_frame(
                             frame,
@@ -245,7 +250,8 @@ impl LiveProductionVisualRuntime {
             let Some(output) = self.outputs.output_id(index) else {
                 continue;
             };
-            if let Some(frame) = native_scanout.presented_frame_id(output) {
+            let presented_frame = native_scanout.presented_frame_id(output);
+            if let Some(frame) = presented_frame {
                 self.settle_shell_retirement_claims(output, frame);
             }
             if let Some(frame) = native_scanout.presented_frame(output) {
@@ -260,7 +266,7 @@ impl LiveProductionVisualRuntime {
                 chrome_occlusion,
                 descriptor_targets,
                 descriptor_occlusion,
-                content,
+                mut content,
                 presented_scene_surfaces,
             ) = native_scanout.presented_frame(output).map_or_else(
                 || {
@@ -309,6 +315,13 @@ impl LiveProductionVisualRuntime {
                 },
             );
             let heads = native_scanout.presented_head_frames(output);
+            // A primary can flip before its mirror. Do not restore input from
+            // a suspended bar until the whole output has the new frame.
+            if presented_frame.is_none()
+                && let Some(bar) = self.output_bars.get(&output)
+            {
+                content.retain(|binding| !bar.awaits_first_frame(binding));
+            }
             let publication = LivePresentedPolicyPublication::from_presented_heads(&heads);
             let policy_visible = heads
                 .iter()
@@ -473,10 +486,15 @@ impl LiveProductionVisualRuntime {
         projection.descriptor_projection = descriptor_projection;
         projection.tab_occlusions = tab_occlusions;
         for binding in &mut content {
+            let resumed = self
+                .output_bars
+                .get_mut(&output)
+                .and_then(|bar| bar.take_previous(binding));
             let previous = projection
                 .content
                 .iter()
-                .find(|old| old.grant == binding.grant);
+                .find(|old| old.grant == binding.grant)
+                .or(resumed.as_ref());
             sophia_engine::reconcile_content_continuity(previous, binding);
             // Another component changing does not reissue this presentation.
             binding.presentation_epoch = previous

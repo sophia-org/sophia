@@ -85,6 +85,13 @@ impl LiveContentSession {
         // or a held reader. A new publication is not required to make progress.
         let mut retiring = Vec::new();
         for row in &snapshot.rows {
+            if let OutputBindingRow::Bound(key) = row {
+                let descriptor = outputs
+                    .iter()
+                    .find(|o| o.id.raw() == key.output.id)
+                    .ok_or("bound bar has no current output")?;
+                runtime.register_output_bar(key.grant, key.output, *descriptor)?;
+            }
             if let OutputBindingRow::Retiring(key) = row {
                 self.presented.remove(&key.output);
                 self.actions.retire_dismissals(key.output);

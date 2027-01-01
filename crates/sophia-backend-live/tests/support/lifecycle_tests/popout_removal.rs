@@ -2,7 +2,7 @@
 use super::*;
 
 /// A bar and its popout in one admitted candidate.
-fn with_popout(
+pub(super) fn with_popout(
     output: HeadlessOutput,
     grant: sophia_protocol::ContentGrant,
     bar: sophia_runtime::ContentResourceLease,
@@ -173,7 +173,7 @@ fn popout_withdrawal_preserves_parent_and_retains_old_pixels_until_replacement()
     );
 }
 
-fn cover() -> Option<sophia_engine::SessionLockCover> {
+pub(super) fn cover() -> Option<sophia_engine::SessionLockCover> {
     Some(sophia_engine::SessionLockCover::fill(
         sophia_engine::SessionLockEpoch::from_raw(7).unwrap(),
         sophia_engine::CompositorRgb8 {

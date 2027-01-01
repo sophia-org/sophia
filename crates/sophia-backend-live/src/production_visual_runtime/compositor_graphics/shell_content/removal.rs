@@ -105,6 +105,7 @@ impl LiveProductionVisualRuntime {
             .get(&key)
             .filter(|owned| owned.frame.grant == grant && owned.frame.content_output == output)
         else {
+            self.withdraw_held_popout(grant, output, allocation);
             return Ok(true);
         };
         let Some(popout) = owned
@@ -299,6 +300,22 @@ impl LiveProductionVisualRuntime {
                 if grant == removal.grant && output == removal.output)
             })
         })
+    }
+}
+
+impl AdmittedShellContent {
+    pub(in crate::production_visual_runtime) fn remove_held_popouts(
+        &mut self,
+        allocation: Option<ContentAllocationId>,
+    ) {
+        for popout in self.frame.popouts.clone() {
+            if allocation.is_none_or(|id| id == popout.allocation) {
+                remove_popout(&mut self.frame, popout.allocation, popout.surface_index);
+            }
+        }
+        if let Some(ReplacedShellContent(Some(shown))) = &mut self.unpresented {
+            shown.remove_held_popouts(allocation);
+        }
     }
 }
 
