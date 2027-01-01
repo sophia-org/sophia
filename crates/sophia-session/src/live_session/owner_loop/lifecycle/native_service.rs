@@ -53,6 +53,16 @@ if let (Some(runtime), Some(native_scanout)) = (runtime.as_mut(), native_scanout
                 }
                 _ => Ok(service),
             });
+            let served = served.and_then(|service| match native_scanout.borrowed_flip_refusal() {
+                Some(refused)
+                    if stalled_monitor_answer(
+                        active_output_topology_preparation.as_ref().map(|execution| execution.phase),
+                    ) == StalledMonitorAnswer::RollBack =>
+                {
+                    Err(refused.into())
+                }
+                _ => Ok(service),
+            });
             let service = match served {
                 Ok(service) => {
                     stalled_monitor = service.stalled;

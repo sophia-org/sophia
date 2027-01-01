@@ -20,8 +20,6 @@ mod persistent_native_scanout;
 pub(crate) use persistent_native_scanout::CombinedAcceptNative;
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
 pub(crate) use persistent_native_scanout::DonorFramePlan;
-#[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
-pub use persistent_native_scanout::LiveBorrowedScreenRefusal;
 #[cfg(all(feature = "libdrm-events", feature = "experimental-shell-capture"))]
 pub use persistent_native_scanout::LiveNativeShellCaptureEndpoint;
 #[cfg(all(
@@ -38,6 +36,10 @@ pub use persistent_native_scanout::{CombinedAccept, CombinedAcceptPlan, Combined
 ))]
 pub use persistent_native_scanout::{
     CombinedDeclaredHead, CombinedNativeFixture, CombinedSeen, CombinedSettleFault,
+};
+#[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+pub use persistent_native_scanout::{
+    LiveBorrowedFlipRefusal, LiveBorrowedScreenRefusal, LiveHeadFirstFlip,
 };
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]

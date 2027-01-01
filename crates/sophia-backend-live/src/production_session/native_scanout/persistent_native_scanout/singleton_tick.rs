@@ -29,6 +29,10 @@ impl LiveProductionNativeScanout {
             return Ok(report);
         }
         let index = self.primary_head(output)?;
+        if self.heads[index].first_flip_refused() {
+            self.retire_ready_and_retry_cleanup(output, runtime)?;
+            return Ok(runtime.run_tick(input)?);
+        }
         // Keep the exporter queue intact until this CRTC is available.
         if self.heads[index].cursor_flight.is_some() {
             return Ok(runtime.run_tick(input)?);
@@ -95,9 +99,17 @@ impl LiveProductionNativeScanout {
         // accepted; a deferred or failed submission leaves the position
         // pending, because a cursor must never be lost to a frame that
         // did not happen.
-        let cursor_ride = self.arm_cursor_ride(index);
+        // Its cursor stays pending for the next commit, so that what the driver
+        // may call busy is the picture alone.
+        let first_borrowed_flip =
+            self.exporters[index].borrows_renderer() && self.heads[index].owes_first_flip();
+        let cursor_ride = if first_borrowed_flip {
+            None
+        } else {
+            self.arm_cursor_ride(index)
+        };
         runtime.set_cursor_ride_request(output, cursor_ride.map(|(cursor, _)| cursor));
-        let (report, exported_nonzero, worker_was_in_flight, submitted_direct) = {
+        let (mut report, exported_nonzero, worker_was_in_flight, submitted_direct, busy_flip) = {
             let groups = &mut self.groups;
             let head = &mut self.heads[index];
             let exporter = self
@@ -118,7 +130,8 @@ impl LiveProductionNativeScanout {
                 &head.primary_properties,
                 groups[group].session.card().property_identity(),
                 head.target_generation,
-            );
+            )
+            .repeat_busy_flip(first_borrowed_flip);
             #[cfg(all(
                 feature = "experimental-panel-loan",
                 target_os = "linux",
@@ -155,8 +168,20 @@ impl LiveProductionNativeScanout {
                 exported_nonzero,
                 worker_was_in_flight,
                 submitted_direct,
+                device.busy_flip(),
             )
         };
+        if let Some(busy) = busy_flip {
+            tracing::info!(
+                target: "sophia_scanout_evidence",
+                "sophia_native_first_flip schema=1 status=busy output={} head={} retries={} waited_usec={} end={:?}",
+                output.raw(),
+                self.heads[index].head.raw(),
+                busy.retries,
+                busy.waited.as_micros(),
+                busy.end,
+            );
+        }
         if exported_nonzero {
             self.nonzero_exports = self.nonzero_exports.saturating_add(1);
             self.heads[index].nonzero_exports = self.heads[index].nonzero_exports.saturating_add(1);
@@ -188,6 +213,9 @@ impl LiveProductionNativeScanout {
                     format!("compositor display-list render transition failed: {error}")
                 })?;
         }
+        let refused_first_flip = report
+            .rendered_primary_plane_scanout_submit
+            .is_some_and(|submit| first_flip_was_refused(submit.status, busy_flip));
         if let Some(submit) = report.rendered_primary_plane_scanout_submit {
             self.heads[index].last_submit_report = Some(submit);
             use crate::LiveTrackedRenderedPrimaryPlaneScanoutSubmitStatus as Status;
@@ -211,6 +239,8 @@ impl LiveProductionNativeScanout {
                     self.heads[index].submitted_clock_source =
                         self.clock_source_for_submission(index);
                     self.heads[index].submitted_at = Some(Instant::now());
+                    self.heads[index].first_flip =
+                        LiveHeadFirstFlip::Accepted(self.heads[index].target_generation);
                     self.heads[index].completion_fence_status =
                         crate::LibdrmNativeCompletionFenceStatus::Unsupported;
                     self.heads[index].submitted_ust_usec = Some(Self::monotonic_ust_usec());
@@ -279,6 +309,9 @@ impl LiveProductionNativeScanout {
                         );
                     }
                 }
+                _ if refused_first_flip => {
+                    self.submit_failures = self.submit_failures.saturating_add(1);
+                }
                 Status::ScanoutExportPending => {
                     if worker_was_in_flight && !worker_is_in_flight {
                         self.settle_deferred_renderer_content(index)?;
@@ -313,6 +346,11 @@ impl LiveProductionNativeScanout {
                     );
                 }
             }
+        }
+        if refused_first_flip
+            && let Some(submit) = report.rendered_primary_plane_scanout_submit.as_mut()
+        {
+            self.heads[index].refuse_first_flip(worker_was_in_flight, &mut submit.status);
         }
         self.max_in_flight_ticks = self
             .max_in_flight_ticks

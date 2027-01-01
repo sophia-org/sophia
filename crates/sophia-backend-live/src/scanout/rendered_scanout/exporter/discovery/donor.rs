@@ -45,6 +45,11 @@ impl<R: RenderDeviceDiscoveryBackend> NativeGbmRenderedScanoutBufferDiscoveryExp
         self
     }
 
+    /// Whether another card's GPU draws this output.
+    pub(crate) const fn borrows_renderer(&self) -> bool {
+        self.donor_frame.is_some()
+    }
+
     pub(in super::super) fn export_rendered_scanout_buffer_measured(
         &mut self,
         target: LiveGbmEglFrameTargetRecord,

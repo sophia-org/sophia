@@ -17,7 +17,10 @@ pub struct LiveNativeOutputRequest {
 
 mod borrowed_screen;
 pub use borrowed_screen::LiveBorrowedScreenRefusal;
+mod first_flip;
 use borrowed_screen::blame_borrowed;
+use first_flip::first_flip_was_refused;
+pub use first_flip::{LiveBorrowedFlipRefusal, LiveHeadFirstFlip};
 #[cfg(feature = "seat-control")]
 mod discovery;
 #[cfg(feature = "seat-control")]
@@ -443,6 +446,8 @@ pub struct LiveProductionNativeHead {
     pub submitted_at: Option<Instant>,
     /// The `submitted_at` of the overdue frame the session goes on without.
     pub left_out_since: Option<Instant>,
+    /// Only a screen that borrows its renderer ever has it refused.
+    pub first_flip: LiveHeadFirstFlip,
     /// Clock incarnation retained by this exact KMS submission, never rebound.
     pub submitted_clock_source: Option<crate::LiveNativePresentClockSource>,
     pub submitted_ust_usec: Option<u64>,

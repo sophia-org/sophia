@@ -1,10 +1,12 @@
 use super::*;
 use sophia_backend_live::{
-    LiveFirstPictureTimeout, LivePageFlipHardStall, LiveProductionNativeScanout,
+    LiveBorrowedFlipRefusal, LiveFirstPictureTimeout, LivePageFlipHardStall,
+    LiveProductionNativeScanout,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Connected monitors that gave no picture in time, or whose page flip is overdue. The others are chosen as if
+/// Connected monitors that gave no picture in time, whose page flip is overdue,
+/// or that refused their first flip on a borrowed renderer. The others are chosen as if
 /// these were not there. Whatever starts a new recovery series clears the list:
 /// a topology notice, a seat return, a changed profile. Only a monitor whose
 /// last picture is still unreported stays on it.
@@ -64,6 +66,30 @@ impl SilentMonitors {
         native.go_on_without_stalled_head();
         self.note_stall(stalled, connectors);
         true
+    }
+
+    /// Whether the session goes on without a screen that refused its first flip,
+    /// which is then noted. Nothing of it is still out.
+    pub fn observe_refused_flip(
+        &mut self,
+        refused: LiveBorrowedFlipRefusal,
+        native: &mut LiveProductionNativeScanout,
+    ) -> bool {
+        let connectors = connectors_of(native, &[refused.head]);
+        native.go_on_without_refused_flip(refused);
+        self.note_refused_flip(refused, connectors)
+    }
+
+    fn note_refused_flip(
+        &mut self,
+        refused: LiveBorrowedFlipRefusal,
+        connectors: Vec<String>,
+    ) -> bool {
+        for connector in &connectors {
+            tracing::warn!(connector, error = %refused, "monitor left out: first flip refused");
+            self.connectors.entry(connector.clone()).or_insert_with(now);
+        }
+        !connectors.is_empty()
     }
 
     fn note_stall(&mut self, stalled: LivePageFlipHardStall, connectors: Vec<String>) {

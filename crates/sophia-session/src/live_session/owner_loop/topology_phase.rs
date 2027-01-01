@@ -119,6 +119,20 @@
         output_recovery = output_replacement::OutputRecovery::default();
         output_topology_owner.rebuild_owed = Some("silent_monitor");
     }
+    // A screen without its own GPU that never took its first flip. As above, a
+    // monitor change in progress is answered first.
+    while stalled_monitor_answer(
+        active_output_topology_preparation.as_ref().map(|execution| execution.phase),
+    ) == StalledMonitorAnswer::LeaveOut
+        && let Some(native) = native_scanout.as_mut()
+        && let Some(refused) = native.borrowed_flip_refusal()
+    {
+        if !silent_monitors.observe_refused_flip(refused, native) {
+            return Err(refused.into());
+        }
+        output_recovery = output_replacement::OutputRecovery::default();
+        output_topology_owner.rebuild_owed = Some("refused_monitor");
+    }
     if let Some(wm) = wm_session.as_mut() {
         wm.profile_report.silent_monitors(silent_monitors.since());
     }

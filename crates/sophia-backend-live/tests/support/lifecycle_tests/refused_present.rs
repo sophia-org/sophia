@@ -600,3 +600,13 @@ fn panel_pending_replans_only_the_unsubmitted_present_and_keeps_the_last_scanout
     settle_submitted(&mut scene, output);
     assert_eq!(flip_on(&mut scene, output).unwrap().transaction, tx);
 }
+
+/// Why a borrowed screen's refused first flip is reported as deferred (t552).
+#[test]
+fn a_failed_plane_submit_ends_the_service_and_a_deferred_one_does_not() {
+    for recovering in [false, true] {
+        let check = |status| check_frame_service_submission(status, None, recovering);
+        assert!(check(Status::PrimaryPlaneSubmitFailed).is_err());
+        assert!(check(Status::ScanoutExportPending).is_ok());
+    }
+}

@@ -36,6 +36,14 @@ impl LiveProductionNativeScanout {
     }
 
     pub fn pending_frame(&self, output: OutputId) -> bool {
+        // It takes no frame again, so none is owed while the session drops it.
+        if self
+            .heads
+            .iter()
+            .any(|head| head.output.id == output && head.first_flip_refused())
+        {
+            return false;
+        }
         if self.preview_failures.contains_key(&output) {
             // Recovery runs at the start of service, before frame selection.
             // Keep owed work visible to the Session's wait policy meanwhile.

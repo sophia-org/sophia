@@ -353,6 +353,7 @@ impl LiveProductionNativeScanout {
                     target_generation: 1,
                     submitted_at: None,
                     left_out_since: None,
+                    first_flip: LiveHeadFirstFlip::default(),
                     submitted_clock_source: None,
                     submitted_ust_usec: None,
                     pending_nonzero_pixel_bytes: 0,
