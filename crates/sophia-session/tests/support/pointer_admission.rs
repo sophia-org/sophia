@@ -735,3 +735,6 @@ fn refusing_a_stale_press_still_settles_the_previous_hover_and_count() {
         })
     );
 }
+
+#[path = "pointer_flood_admission.rs"]
+mod pointer_flood_admission;
