@@ -201,11 +201,15 @@ impl ShellComponentProcesses {
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    pub(crate) fn select_each_output(
+    pub(crate) fn select_bar_output(
         &mut self,
         slot: usize,
+        selected: &sophia_config::ShellComponentConfig,
     ) -> Result<(), ComponentConnectionError> {
-        self.connections.select_each_output(slot)
+        if self.slots.get(slot).is_some_and(ProcessSlot::retained) {
+            return Err(ComponentConnectionError::Busy);
+        }
+        self.connections.select_bar_output(slot, selected)
     }
 
     /// Select the protected source path before any component is started.

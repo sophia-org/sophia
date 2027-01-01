@@ -101,6 +101,11 @@ fn changing_divisibility_alone_retires_only_the_changed_binding_once_published()
     let next = project(1, &old.facts.outputs, &heads);
     assert_eq!(old.facts, next.facts);
     assert_ne!(old.unsupported, next.unsupported);
+    assert_eq!(next.interruption(&old.facts.outputs, first.output), None);
+    assert_eq!(
+        next.interruption(&old.facts.outputs, second.output),
+        Some(6)
+    );
     assert_eq!(
         owner.publish(&next.facts, |row| next.eligibility(row), |_| false),
         Err(OutputBindingError::PublicationFailed)
@@ -144,6 +149,10 @@ fn scale_change_keeps_output_identity_and_moves_only_its_scale_generation() {
     assert_eq!(resized.facts.outputs[1].scale_generation, 2);
     assert_eq!(resized.facts.outputs[1].local_width, 1600);
     let removed = project(2, &resized.facts.outputs, &heads[..1]);
+    assert_eq!(
+        removed.interruption(&resized.facts.outputs, resized.facts.outputs[1].output),
+        Some(7)
+    );
     let back = project(3, &removed.facts.outputs, &heads);
     assert_eq!(back.facts.outputs[1].output.generation, 4);
     assert_eq!(back.facts.outputs[0], old.facts.outputs[0]);

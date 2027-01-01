@@ -66,6 +66,8 @@ pub(in crate::live_session) fn prepare_on(
         catalog: None,
         grant,
         output: bundle.output,
+        #[cfg(feature = "experimental-output-bindings")]
+        binding_generation: content.stream_generation(transport, bundle.output).unwrap(),
         candidate_generation: bundle.candidate_generation,
         bands,
         allocations: bundle.surfaces.iter().map(|s| s.allocation).collect(),

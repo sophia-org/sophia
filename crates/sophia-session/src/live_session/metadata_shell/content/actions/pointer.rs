@@ -1,4 +1,4 @@
-//! Admission and delivery for the one bar on a connection. The physical
+//! Admission and delivery for the bars on a connection. The physical
 //! target can change many times while the peer still knows the old one.
 use super::*;
 use sophia_engine::{
@@ -69,6 +69,42 @@ fn reason(cause: Cause, external: u16) -> u16 {
 }
 
 impl PointerState {
+    #[cfg(feature = "experimental-output-bindings")]
+    fn retire_output(
+        &mut self,
+        out: &mut impl Output,
+        output: sophia_protocol::ContentOutputId,
+        reason: u16,
+    ) -> Result<()> {
+        if self.reported.as_ref().is_some_and(|t| t.output == output) {
+            self.clear(out, reason)?;
+        }
+        if self.wanted.as_ref().is_some_and(|t| t.output == output) {
+            self.wanted = None;
+        }
+        if self
+            .steps
+            .as_ref()
+            .is_some_and(|s| s.target.output == output)
+        {
+            self.steps = None;
+        }
+        if let Some(press) = &self.press
+            && press.target.output == output
+        {
+            let target = press.target.clone();
+            let value = press.pending.or(press.last);
+            self.finish(
+                out,
+                &target,
+                Outcome::Cancelled(Cause::Interrupted),
+                value,
+                reason,
+            )?;
+        }
+        Ok(())
+    }
+
     fn over_cost(&self, target: &Target) -> usize {
         if !target.pointer.hover {
             return 0;
@@ -334,7 +370,12 @@ impl PointerState {
                 self.clear(out, reason(cause, external))?;
             } else if missing {
                 self.clear(out, 2)?;
-            } else if !clear_last && self.wanted.is_none() && clear.is_some() {
+            } else if !clear_last
+                && self
+                    .wanted
+                    .as_ref()
+                    .map_or_else(|| clear.is_some(), |next| next.output != old.output)
+            {
                 self.clear(out, 1)?;
             }
         }
@@ -480,6 +521,31 @@ impl Output for Connection<'_, '_> {
 }
 
 impl super::super::LiveContentSession {
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(in crate::live_session::metadata_shell) fn interrupt_output_pointer(
+        &mut self,
+        state: &mut PointerState,
+        transport: &mut ShellTransportConnection<'_>,
+        output: Option<sophia_protocol::ContentOutputId>,
+        reason: u16,
+        transaction: &mut dyn FnMut() -> Result<TransactionId>,
+    ) -> Result<()> {
+        let now_msec = self.now_msec();
+        let mut out = Connection {
+            ledger: &mut self.actions,
+            transport,
+            transaction,
+            now_msec,
+        };
+        if let Some(output) = output {
+            return state.retire_output(&mut out, output, reason);
+        }
+        for row in &self.published_facts {
+            state.retire_output(&mut out, row.output, reason)?;
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::live_session::metadata_shell) fn deliver_pointer(
         &mut self,
@@ -495,6 +561,18 @@ impl super::super::LiveContentSession {
             .content_grant()
             .ok_or(ShellTransportError::WrongContentGrant)?;
         let permissions = transport.pointer_permissions();
+        // An output change may have already spent the standing PressEnd.
+        // Its later physical release cannot end a press on a different bar.
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.each_output
+            && let Some(Event::End { target, .. }) = &input.event
+            && target.grant == grant
+            && state.press.as_ref().is_none_or(|p| {
+                p.target.output != target.output || p.target.allocation != target.allocation
+            })
+        {
+            return Ok(false);
+        }
         // A Presented receipt must precede the first input on that picture.
         if runtime.session_lock().is_none() && external != 8 {
             while self.observe_presentation(transport, runtime)? {}
@@ -505,6 +583,10 @@ impl super::super::LiveContentSession {
             .flat_map(|p| &p.content)
             .filter(|b| b.authority_current && b.grant == grant)
             .filter(|b| {
+                #[cfg(feature = "experimental-output-bindings")]
+                if self.revoking_outputs.contains(&b.output) {
+                    return false;
+                }
                 self.presented.get(&b.output).is_some_and(|p| {
                     p.grant == grant
                         && p.candidate_generation == b.candidate_generation

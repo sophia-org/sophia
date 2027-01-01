@@ -125,6 +125,7 @@ fn requested_components_do_not_authorize_shortcuts_without_active_provider() {
     assert_eq!(fixture.wm.command_registry.generation, old_generation);
 }
 
+#[cfg(not(all(feature = "experimental-output-host", target_os = "linux", target_arch = "x86_64")))]
 #[test]
 fn an_unsupported_each_output_reload_keeps_the_running_selection() {
     let mut fixture = fixture(COMPONENTS);
@@ -141,4 +142,37 @@ fn an_unsupported_each_output_reload_keeps_the_running_selection() {
     assert_eq!(fixture.source.config.session_profile.slot(), &before);
     assert_eq!(fixture.wm.command_registry.generation, generation);
     assert!(!fixture.wm.desktop_reload_pending());
+}
+
+#[cfg(all(feature = "experimental-output-host", target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn an_output_selector_is_published_only_for_the_next_launch_of_the_same_bar() {
+    let each = COMPONENTS.replace("reservation", r#"outputs "each"; reservation"#);
+    let named = COMPONENTS.replace("reservation", r#"output "DP-1"; reservation"#);
+    let mut fixture = fixture(&each);
+    let original = fixture.source.config.session_profile.slot().clone();
+    let path = fixture.source.config.desktop_profile_source.clone().unwrap();
+    std::fs::write(&path, profile(&named, "/usr/bin/kitty", true)).unwrap();
+    assert_eq!(fixture.reload(), DesktopProfileReloadOutcome::Applied);
+    let selected = fixture.source.config.next_bar_output.clone().unwrap();
+    assert!(!selected.each_output);
+    assert_eq!(selected.preferred_output.as_deref(), Some("DP-1"));
+    assert_eq!(fixture.source.config.session_profile.slot(), &original);
+
+    for invalid in [
+        each.replace("/absent/lom", "/absent/replacement"),
+        each.replace("reservation", "pointer-press #true; reservation"),
+        each.replace("reservation", r#"output "DP-1"; reservation"#),
+    ] {
+        let generation = fixture.wm.command_registry.generation;
+        std::fs::write(&path, profile(&invalid, "/usr/bin/xterm", true)).unwrap();
+        assert_eq!(fixture.reload(), DesktopProfileReloadOutcome::Declined);
+        assert_eq!(fixture.wm.command_registry.generation, generation);
+        assert_eq!(fixture.source.config.next_bar_output.as_ref(), Some(&selected));
+    }
+    std::fs::write(&path, profile(&each, "/usr/bin/xterm", true)).unwrap();
+    assert_eq!(fixture.reload(), DesktopProfileReloadOutcome::Applied);
+    let next = fixture.source.config.next_bar_output.as_ref().unwrap();
+    assert!(next.each_output && next.preferred_output.is_none());
+    assert_eq!(fixture.source.config.session_profile.slot(), &original);
 }

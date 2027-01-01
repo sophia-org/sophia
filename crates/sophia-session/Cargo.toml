@@ -129,6 +129,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
+experimental-output-host = ["experimental-output-bindings"]
 experimental-output-bindings = [
     "experimental-target-pointer",
     "sophia-config/experimental-output-bindings",

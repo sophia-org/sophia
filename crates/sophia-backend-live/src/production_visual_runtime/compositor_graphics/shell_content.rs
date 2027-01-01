@@ -257,6 +257,33 @@ impl LiveProductionVisualRuntime {
         });
     }
 
+    /// Session has cancelled the submitted picture for this retiring bar.
+    /// Forget only its presentation obligations. Native readers still own
+    /// their resource leases until their normal completion.
+    pub fn retire_shell_bar(
+        &mut self,
+        grant: sophia_protocol::ContentGrant,
+        output: sophia_protocol::ContentOutputId,
+    ) {
+        let key = (OutputId::from_raw(output.id), LiveShellContentLayer::Shell);
+        if self
+            .shell_content
+            .get(&key)
+            .is_some_and(|owned| owned.frame.grant != grant || owned.frame.content_output != output)
+        {
+            return;
+        }
+        self.stop_recomposing(|shown, owner| *shown == key && owner == grant);
+        self.covered_candidates
+            .retain(|shown, (owner, id, _)| *shown != key || *owner != grant || *id != output);
+        self.retained_projection_retirements
+            .retain(|shown, owner| *shown != key || *owner != grant);
+        self.queued_shell_retirements.retain(|_, claims| {
+            claims.retain(|shown, owner| *shown != key || *owner != grant);
+            !claims.is_empty()
+        });
+    }
+
     /// The next composition leaves this content out. Pixels already on screen
     /// keep occluding input until then, but no longer act on it.
     fn stop_recomposing(
@@ -386,6 +413,9 @@ impl LiveProductionVisualRuntime {
 
 #[path = "shell_content/removal.rs"]
 mod removal;
+
+#[path = "../../../tests/support/shell_output_retirement.rs"]
+mod output_retirement;
 
 /// Why a combined accept did not happen. Nothing changed in any case: the
 /// frame comes back, and the facade still holds its result for disposal.

@@ -43,6 +43,9 @@ mod idle_neighbor;
 mod lock;
 #[path = "component_reconnect/one_output.rs"]
 mod one_output;
+#[cfg(feature = "experimental-output-bindings")]
+#[path = "component_reconnect/output_pause.rs"]
+mod output_pause;
 #[path = "component_reconnect/picker.rs"]
 mod picker;
 #[path = "component_reconnect/reservations.rs"]

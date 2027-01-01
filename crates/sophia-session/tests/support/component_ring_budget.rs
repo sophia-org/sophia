@@ -2,6 +2,72 @@
 use super::*;
 use sophia_runtime::OwnedRingGeometry;
 
+#[cfg(all(
+    feature = "experimental-output-host",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[test]
+fn an_output_bar_keeps_only_its_profile_pointer_grants_and_never_downgrades() {
+    use crate::live_session::c_sdk_fixture_process::Scratch;
+    let root = Scratch::new();
+    let mut owner = ShellComponentConnections::new().unwrap();
+    let uid = rustix::process::geteuid().as_raw();
+    let slot = owner
+        .add("panel", ShellComponentRole::Bar, &root.0.join("panel"), uid)
+        .unwrap();
+    let mut selection = sophia_config::ShellComponentConfig {
+        id: "panel".into(),
+        role: ShellComponentRole::Bar,
+        executable: "/absent/lom".into(),
+        config: None,
+        gpu: sophia_config::ShellGpuMode::Denied,
+        transport: Default::default(),
+        reservation: None,
+        services: vec![],
+        service_actions: vec![],
+        pointer: Default::default(),
+        each_output: true,
+        preferred_output: None,
+    };
+    owner.select_bar_output(slot, &selection).unwrap();
+    assert_eq!(owner.connections[slot].output_bar, Some(Default::default()));
+    assert!(owner.enable_shell_r20(Default::default()).is_err());
+    let key = owner.reserve_attempt(slot).unwrap();
+    let evidence = ProtectionDomainEvidence {
+        backend: sophia_runtime::ProtectionBackendKind::LinuxNamespace,
+        supervisor_pid: std::process::id(),
+        peer_pid: std::process::id(),
+        roles: [sophia_runtime::ProtectionDomainRole::MetadataShell]
+            .into_iter()
+            .collect(),
+    };
+    let policy = ShellContentAdmissionPolicy::Granted {
+        discrete_input: true,
+    };
+    assert!(matches!(
+        owner.begin_negotiation(key, &evidence, Duration::from_secs(5), policy),
+        Err(ComponentConnectionError::Transport(
+            ShellTransportError::WrongContentGrant
+        ))
+    ));
+    owner.close(key).unwrap();
+    selection.each_output = false;
+    owner.select_bar_output(slot, &selection).unwrap();
+    assert!(owner.connections[slot].output_bar.is_none());
+    selection.each_output = true;
+    selection.pointer.press = true;
+    owner.select_bar_output(slot, &selection).unwrap();
+    assert_eq!(
+        owner.connections[slot].output_bar,
+        Some(sophia_runtime::ContentPointerPermissions {
+            press: true,
+            ..Default::default()
+        })
+    );
+    assert!(owner.shell_r20.is_none());
+}
+
 #[cfg(feature = "experimental-native-frame-transaction")]
 #[test]
 fn frame_bar_leaves_room_for_the_edge_and_its_replacement() {

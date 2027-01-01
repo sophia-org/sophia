@@ -151,6 +151,8 @@ struct PersistentXtermSessionConfig {
     session_application_overrides: SessionApplicationOverrides,
     session_profile: PreparedSessionProfile,
     active_launch_profile: Option<sophia_config::DesktopSessionCandidate>,
+    #[cfg(all(feature = "experimental-output-host", target_os = "linux", target_arch = "x86_64"))]
+    next_bar_output: Option<sophia_config::ShellComponentConfig>,
     control_access: sophia_config::DesktopControlAccess,
     control_transport: ControlTransportSelection,
     control_socket: Option<std::path::PathBuf>,

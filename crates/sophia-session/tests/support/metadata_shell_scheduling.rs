@@ -116,6 +116,19 @@ fn authenticated_startup_timeout_counts_once() {
     let wake = sophia_wake::Wake::new().unwrap();
     let key = owner.start_next(Instant::now(), |_| true).unwrap().unwrap();
     assert!(owner.process_retained(key));
+    #[cfg(all(
+        feature = "experimental-output-host",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    let each = {
+        let mut selected = owner.plans[0].selection().clone();
+        selected.each_output = true;
+        owner.refresh_bar_output(Some(&selected)).unwrap();
+        assert!(!owner.plans[0].selection().each_output);
+        assert_eq!(owner.attempt(0), Some(key));
+        selected
+    };
     // No authority is available. Advance the launch clock past its deadline.
     let expired = Instant::now() + Duration::from_secs(11);
     let visit = owner
@@ -132,6 +145,31 @@ fn authenticated_startup_timeout_counts_once() {
     assert!(!owner.process_retained(key));
     assert_eq!(owner.failures[0], 1);
     assert_eq!(owner.started_at[0], None);
+    #[cfg(all(
+        feature = "experimental-output-host",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    {
+        let outputs = [sophia_engine::HeadlessOutput {
+            id: sophia_protocol::OutputId::from_raw(1),
+            size: sophia_protocol::Size {
+                width: 64,
+                height: 64,
+            },
+            scale: 1,
+        }];
+        let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+        owner.settle_revocations(Some(&mut runtime)).unwrap();
+        owner.refresh_bar_output(Some(&each)).unwrap();
+        assert!(owner.plans[0].selection().each_output);
+        assert_eq!(owner.failures[0], 1);
+        let mut named = each;
+        named.each_output = false;
+        named.preferred_output = Some("DP-1".into());
+        owner.refresh_bar_output(Some(&named)).unwrap();
+        assert_eq!(owner.plans[0].selection(), &named);
+    }
     retire(owner, &root);
 }
 

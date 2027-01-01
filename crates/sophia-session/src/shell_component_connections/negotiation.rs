@@ -62,6 +62,17 @@ impl ShellComponentConnections {
                     policy,
                 );
             }
+            #[cfg(all(feature = "experimental-output-bindings", target_os = "linux", target_arch = "x86_64"))]
+            if let Some(pointer) = connection.output_bar {
+                if connection.role != ShellComponentRole::Bar || !connection.trial.as_ref()
+                    .and_then(|trial| trial.pull.as_ref()).is_some_and(|panel| panel.each_output()) {
+                    return Err(ShellTransportError::WrongContentGrant);
+                }
+                return connection.transport.begin_output_bar_negotiation(
+                    &self.epochs, key.grant.connection_epoch, timeout, policy,
+                    pointer,
+                );
+            }
             #[cfg(all(
                 feature = "experimental-target-pointer",
                 target_os = "linux",

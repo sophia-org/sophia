@@ -17,6 +17,10 @@ impl LiveContentSession {
         now: u64,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let output = bundle.output;
+        #[cfg(feature = "experimental-output-bindings")]
+        let binding_generation = self
+            .stream_generation(transport, output)
+            .ok_or(ShellTransportError::WrongCandidate)?;
         let generation = bundle.candidate_generation;
         #[cfg(all(
             feature = "experimental-panel-loan",
@@ -120,6 +124,8 @@ impl LiveContentSession {
             catalog: bundle.persistent_catalog,
             grant,
             output,
+            #[cfg(feature = "experimental-output-bindings")]
+            binding_generation,
             candidate_generation: generation,
             bands,
             allocations: candidate_allocations,

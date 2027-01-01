@@ -217,9 +217,12 @@ fn paired_requests_select_only_their_reserved_byte_stream_and_leave_the_grant_un
 fn each_output_fixes_two_helpers_only_for_the_selected_bar() {
     use crate::launch_authentication::startup::preparation::PullProfile;
     let mut pair = Pair::new();
-    assert!(pair.owner.select_each_output(1).is_err());
-    pair.owner.select_each_output(0).unwrap();
-    assert!(pair.owner.select_each_output(0).is_err());
+    let mut selected = pair.panel();
+    selected.each_output = true;
+    assert!(pair.owner.select_bar_output(1, &selected).is_err());
+    pair.owner.select_bar_output(0, &selected).unwrap();
+    assert!(pair.owner.select_bar_output(0, &selected).is_err());
+    assert!(pair.owner.enable_shell_r20(Default::default()).is_err());
     assert_eq!(
         pair.owner.connections.pull_profile(0),
         Ok(PullProfile::EachOutput)
@@ -244,7 +247,7 @@ fn each_output_fixes_two_helpers_only_for_the_selected_bar() {
     assert_eq!(grant.capacity, 4 << 20);
     assert_eq!(profile, PullProfile::EachOutput);
     assert_eq!(
-        pair.owner.select_each_output(0),
+        pair.owner.select_bar_output(0, &selected),
         Err(ComponentConnectionError::Busy)
     );
     pair.owner.connections.close(bar).unwrap();

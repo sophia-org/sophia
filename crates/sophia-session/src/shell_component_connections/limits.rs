@@ -56,6 +56,26 @@ pub(super) fn raise_to_r20(limits: &mut ContentLimits) {
     limits.max_popout_extent_px = 2048;
 }
 
+/// Three independent pairs of pictures, one copy per source. Physical
+/// source and destination extents are funded separately before exec.
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(super) fn set_output_bar_limits(limits: &mut ContentLimits) {
+    raise_to_r20(limits);
+    limits.max_resource_bytes = 2 * MIB;
+    limits.max_staging_bytes = 4 * MIB;
+    limits.max_resident_bytes = 12 * MIB;
+    limits.max_retiring_bytes = 12 * MIB;
+    limits.max_allocations_total = 3;
+    limits.max_allocations_per_output = 2;
+    limits.max_popouts_per_output = 1;
+    limits.max_live_resources = 6;
+    limits.max_open_transfers = 2;
+}
+
 pub(super) fn record_reconnect_budget(
     slot: usize,
     role: ShellComponentRole,

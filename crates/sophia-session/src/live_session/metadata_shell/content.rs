@@ -132,6 +132,8 @@ struct PendingPresentation {
     catalog: Option<sophia_runtime::PersistentCatalogCandidateBinding>,
     grant: sophia_protocol::ContentGrant,
     output: ContentOutputId,
+    #[cfg(feature = "experimental-output-bindings")]
+    binding_generation: u64,
     candidate_generation: u64,
     bands: Vec<WorkAreaClaim>,
     allocations: Vec<sophia_protocol::ContentAllocationId>,
@@ -170,6 +172,10 @@ pub(super) struct LiveContentSession {
     pub(super) each_output: bool,
     #[cfg(feature = "experimental-output-bindings")]
     unsupported_scales: Vec<ContentOutputId>,
+    #[cfg(feature = "experimental-output-bindings")]
+    revoking_outputs: Vec<ContentOutputId>,
+    #[cfg(feature = "experimental-output-bindings")]
+    publication_owed: bool,
     facts_generation: u64,
     published_facts: Vec<sophia_protocol::ContentOutputFactsEntry>,
     next_allocation_id: u64,
@@ -221,6 +227,10 @@ impl LiveContentSession {
             each_output: false,
             #[cfg(feature = "experimental-output-bindings")]
             unsupported_scales: Vec::new(),
+            #[cfg(feature = "experimental-output-bindings")]
+            revoking_outputs: Vec::new(),
+            #[cfg(feature = "experimental-output-bindings")]
+            publication_owed: false,
             facts_generation: 0,
             published_facts: Vec::new(),
             next_allocation_id: 1,
@@ -428,10 +438,7 @@ impl LiveContentSession {
         self.stage = ContentServiceStage::Resources;
         transport.service_content_resources(now)?;
         self.stage = ContentServiceStage::Outputs;
-        if !self.publish_service_outputs(transport, outputs, transaction)? {
-            self.stage = ContentServiceStage::Idle;
-            return Ok(());
-        }
+        self.publish_outputs(transport, outputs, transaction)?;
         self.stage = ContentServiceStage::Allocations;
         transport.service_content_allocation_requests(&presented_allocations, now)?;
         #[cfg(all(
@@ -668,6 +675,14 @@ impl LiveContentSession {
             .iter()
             .enumerate()
             .find_map(|(index, pending)| {
+                #[cfg(feature = "experimental-output-bindings")]
+                if self.each_output
+                    && (self.revoking_outputs.contains(&pending.output)
+                        || self.stream_generation(transport, pending.output)
+                            != Some(pending.binding_generation))
+                {
+                    return None;
+                }
                 runtime
                     .shell_content_presentation_epoch(
                         OutputId::from_raw(pending.output.id),
@@ -747,6 +762,12 @@ impl LiveContentSession {
             Box<dyn std::error::Error>,
         >,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        // The panel owner has already interrupted affected input and committed
+        // the matching pair before any pending picture could be presented.
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.each_output {
+            return Ok(());
+        }
         let facts = outputs
             .iter()
             .copied()

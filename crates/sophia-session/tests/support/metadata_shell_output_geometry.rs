@@ -1,4 +1,5 @@
 //! One logical thickness, two independent placement and reservation decisions.
+use super::super::geometry;
 use super::*;
 use sophia_runtime::{ContentAllocationError, OutputBindings, OutputEligibility};
 

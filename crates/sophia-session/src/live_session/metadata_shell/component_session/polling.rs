@@ -199,9 +199,13 @@ impl ShellComponentSession {
             }
         }
         if !self.available || self.stopping {
-            // Wires are revoked, but submitted image validation still owns
-            // descriptors and must finish its retired-store handoff.
+            // Keep draining submitted image validation. A bar retained across
+            // a topology pause still owns a wire, so a failure must revoke it.
             for (key, error) in turn(&mut self.processes).into_iter().flatten() {
+                #[cfg(feature = "experimental-output-bindings")]
+                if self.output_pause == Some(key) {
+                    self.stop_after_failure(key)?;
+                }
                 crate::session_eprintln!(
                     "sophia_shell_component schema=1 status=image_drain_failed slot={} reason={error}",
                     key.slot

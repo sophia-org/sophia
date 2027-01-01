@@ -79,6 +79,19 @@ pub(super) struct BindingProjection {
 
 #[cfg(feature = "experimental-output-bindings")]
 impl BindingProjection {
+    /// An affected binding loses input before publication. Use its own key
+    /// even when a later incarnation already has the same numeric output id.
+    pub fn interruption(
+        &self,
+        previous: &[ContentOutputFactsEntry],
+        output: ContentOutputId,
+    ) -> Option<u16> {
+        let Some(row) = self.facts.outputs.iter().find(|row| row.output == output) else {
+            return Some(7);
+        };
+        (!previous.contains(row) || self.unsupported.contains(&output)).then_some(6)
+    }
+
     pub fn eligibility(&self, row: &ContentOutputFactsEntry) -> sophia_runtime::OutputEligibility {
         if self.unsupported.contains(&row.output) {
             sophia_runtime::OutputEligibility::UnsupportedScale

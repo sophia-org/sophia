@@ -11,7 +11,52 @@ pub(super) struct PendingDismissal {
     withdrawal_error_reported: bool,
 }
 
+fn cancel_notification(
+    pending: &mut PendingDismissal,
+    transport: &mut ShellTransportConnection<'_>,
+    transaction: &mut dyn FnMut() -> Result<TransactionId, Box<dyn std::error::Error>>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    if pending.notification_sent && !pending.acknowledged && !pending.cancellation_sent {
+        let mut cancel = pending.action.clone();
+        cancel.kind = ACTION_CANCEL;
+        cancel.reason = ContentReason::Stale as u16;
+        match transport.send_content_action(transaction()?, &cancel) {
+            Ok(()) => pending.cancellation_sent = true,
+            Err(ShellTransportError::ContentQueueSaturated) => return Ok(false),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(true)
+}
+
 impl ContentActionLedger {
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn cancel_output_dismissals(
+        &mut self,
+        output: sophia_protocol::ContentOutputId,
+        transport: &mut ShellTransportConnection<'_>,
+        transaction: &mut dyn FnMut() -> Result<TransactionId, Box<dyn std::error::Error>>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        for pending in self
+            .dismissals
+            .iter_mut()
+            .filter(|p| p.action.output == output)
+        {
+            if !cancel_notification(pending, transport, transaction)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(in crate::live_session::metadata_shell::content) fn retire_dismissals(
+        &mut self,
+        output: sophia_protocol::ContentOutputId,
+    ) {
+        self.dismissals.retain(|p| p.action.output != output);
+    }
+
     pub(super) fn issue_dismissal(
         &mut self,
         popout: PresentedContentDismissal,
@@ -173,6 +218,10 @@ impl super::super::LiveContentSession {
         if !self.input_requested || transport.content_grant() != Some(popout.grant) {
             return Ok(None);
         }
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.revoking_outputs.contains(&popout.output) {
+            return Ok(None);
+        }
         while self.observe_presentation(transport, runtime)? {}
         let current = runtime
             .input_projections()
@@ -241,12 +290,8 @@ impl super::super::LiveContentSession {
                 index += 1;
                 continue;
             }
-            if pending.notification_sent && !pending.acknowledged && !pending.cancellation_sent {
-                let mut cancel = action.clone();
-                cancel.kind = ACTION_CANCEL;
-                cancel.reason = ContentReason::Stale as u16;
-                transport.send_content_action(transaction()?, &cancel)?;
-                pending.cancellation_sent = true;
+            if !cancel_notification(pending, transport, transaction)? {
+                return Err(ShellTransportError::ContentQueueSaturated.into());
             }
             // ACK is receipt, not proof that the peer withdrew anything.
             let withdrawal = match native.as_deref_mut() {

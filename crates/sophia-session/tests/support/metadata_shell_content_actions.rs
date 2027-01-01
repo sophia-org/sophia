@@ -110,6 +110,23 @@ fn indicator_activation_does_not_wait_for_action_ack() {
     );
 }
 
+#[cfg(feature = "experimental-output-bindings")]
+#[test]
+fn losing_one_bar_revokes_only_its_pending_action() {
+    let mut actions = ledger(AckState::Consumed);
+    let mut other = actions.live[0].clone();
+    other.action.event_id += 1;
+    other.action.output.id += 1;
+    other.target.output = other.action.output;
+    actions.live.push(other);
+    actions.revoke_output(target().output);
+    assert_eq!(
+        actions.indicator_admission(&activation(14), 50),
+        LinkedIndicatorAdmission::Stale
+    );
+    assert_eq!(actions.live[1].activation, ActivationState::Awaiting);
+}
+
 #[test]
 fn lock_revokes_even_acknowledged_clicks_and_preserves_admitted_effects() {
     let mut acknowledged = ledger(AckState::Consumed);

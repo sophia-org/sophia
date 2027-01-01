@@ -153,17 +153,39 @@ impl ShellComponentConnections {
         target_os = "linux",
         target_arch = "x86_64"
     ))]
-    pub(crate) fn select_each_output(
+    pub(crate) fn select_bar_output(
         &mut self,
         slot: usize,
+        selected: &sophia_config::ShellComponentConfig,
     ) -> Result<(), ComponentConnectionError> {
-        self.require_unstarted_bar()?;
         let bar = self
             .connections
             .get_mut(slot)
-            .filter(|c| c.role == ShellComponentRole::Bar && !c.each_output)
+            .filter(|c| c.role == ShellComponentRole::Bar && c.id == selected.id)
             .ok_or(ComponentConnectionError::InvalidSelection)?;
-        bar.each_output = true;
+        if bar
+            .attempt
+            .is_some_and(|(_, phase)| phase != ComponentConnectionPhase::Revoked)
+        {
+            return Err(ComponentConnectionError::Busy);
+        }
+        if selected.role != ShellComponentRole::Bar
+            || selected.gpu != sophia_config::ShellGpuMode::Denied
+            || selected.transport != bar.wire
+            || self.shell_r20.is_some()
+            || bar.output_bar.is_some() == selected.each_output
+            || (selected.each_output && selected.preferred_output.is_some())
+        {
+            return Err(ComponentConnectionError::InvalidSelection);
+        }
+        bar.output_bar =
+            selected
+                .each_output
+                .then_some(sophia_runtime::ContentPointerPermissions {
+                    hover: selected.pointer.hover,
+                    press: selected.pointer.press,
+                    drag: selected.pointer.drag,
+                });
         Ok(())
     }
 
@@ -182,7 +204,9 @@ impl ShellComponentConnections {
             .ok_or(ComponentConnectionError::UnknownComponent)?;
         match connection.role {
             #[cfg(feature = "experimental-output-bindings")]
-            ShellComponentRole::Bar if connection.each_output => Ok(PullProfile::EachOutput),
+            ShellComponentRole::Bar if connection.output_bar.is_some() => {
+                Ok(PullProfile::EachOutput)
+            }
             ShellComponentRole::Bar if cfg!(feature = "native-pixel-popout") => {
                 Ok(PullProfile::BarWithPopout)
             }
@@ -214,7 +238,7 @@ impl ShellComponentConnections {
             return Err(ComponentConnectionError::InvalidSelection);
         }
         #[cfg(feature = "experimental-output-bindings")]
-        if connection.each_output != selected.each_output {
+        if connection.output_bar.is_some() != selected.each_output {
             return Err(ComponentConnectionError::InvalidSelection);
         }
         connection
@@ -321,7 +345,7 @@ impl ShellComponentConnections {
             return Err("shell already has an image path".into());
         }
         #[cfg(feature = "experimental-output-bindings")]
-        if c.each_output != pull.each_output() {
+        if c.output_bar.is_some() != pull.each_output() {
             return Err("shell source set does not match its selection".into());
         }
         c.trial = Some(Trial {

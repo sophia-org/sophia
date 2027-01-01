@@ -130,6 +130,38 @@ fn a_supplied_each_output_bar_cannot_take_the_single_source_launch_path() {
     bar.each_output = true;
     let error = ShellComponentLaunch::new(bar, Some(24), None)
         .err()
-        .expect("the host cannot yet hand off one source per binding");
+        .expect("a standalone launch has no owner for a second source");
     assert!(error.to_string().contains(r#"outputs "each""#));
+}
+
+#[test]
+fn only_the_funded_host_accepts_an_explicit_cpu_bar_without_a_connector() {
+    use crate::live_session::metadata_shell::component_launch::validate_output_profile;
+    let mut bar = component("bar", ShellComponentRole::Bar, ShellGpuMode::Denied);
+    let menu = component(
+        "menu",
+        ShellComponentRole::ApplicationLauncher,
+        ShellGpuMode::Denied,
+    );
+    assert!(validate_output_profile(&[bar.clone()], true, true).is_ok());
+    bar.each_output = true;
+    let enabled = cfg!(all(
+        feature = "experimental-output-host",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ));
+    assert_eq!(
+        validate_output_profile(&[bar.clone(), menu], true, false).is_ok(),
+        enabled
+    );
+    assert!(validate_output_profile(&[bar.clone()], true, true).is_err());
+    assert!(validate_output_profile(&[bar.clone()], false, false).is_err());
+    bar.preferred_output = Some("DP-1".into());
+    assert!(validate_output_profile(&[bar.clone()], true, false).is_err());
+    bar.preferred_output = None;
+    bar.gpu = ShellGpuMode::Direct;
+    assert!(validate_output_profile(&[bar.clone()], true, false).is_err());
+    bar.gpu = ShellGpuMode::Denied;
+    bar.role = ShellComponentRole::ApplicationLauncher;
+    assert!(validate_output_profile(&[bar], true, false).is_err());
 }

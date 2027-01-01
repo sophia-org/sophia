@@ -22,7 +22,9 @@ const WORK_STATS_ENV: &str = "SOPHIA_SHELL_WORK_STATS";
 ))]
 pub(crate) mod linux;
 
+mod outputs;
 mod tests;
+pub(crate) use outputs::{validate_output_profile, validate_output_reload};
 
 /// Operator-selected launch policy, never negotiated from a client request.
 /// Preparation opens no device or display. Per-attempt GPU preparation still
@@ -50,22 +52,25 @@ impl<'a> From<&'a Path> for ComponentProgram<'a> {
     }
 }
 
-/// A running bar cannot change its launch shape. Until the host can reserve
-/// all the sources, reject the profile before startup or reload can apply it.
-pub(crate) fn validate_output_bindings(selected: &[ShellComponentConfig]) -> LaunchResult<()> {
-    if selected.iter().any(|entry| entry.each_output) {
-        return Err(r#"bar outputs "each" requires unavailable multi-output host support"#.into());
-    }
-    Ok(())
-}
-
 impl ShellComponentLaunch {
+    /// A standalone launch has no owner for a second source or its helper.
     pub fn new(
+        selection: ShellComponentConfig,
+        panel_thickness: Option<u16>,
+        device: Option<LiveRenderDeviceIdentitySnapshot>,
+    ) -> LaunchResult<Self> {
+        if selection.each_output {
+            return Err(r#"bar outputs "each" requires the protected Session owner"#.into());
+        }
+        Self::for_session(selection, panel_thickness, device)
+    }
+
+    pub(super) fn for_session(
         mut selection: ShellComponentConfig,
         panel_thickness: Option<u16>,
         device: Option<LiveRenderDeviceIdentitySnapshot>,
     ) -> LaunchResult<Self> {
-        validate_output_bindings(std::slice::from_ref(&selection))?;
+        outputs::validate_selection(std::slice::from_ref(&selection))?;
         if !selection.executable.is_absolute() {
             return Err("component executable must be absolute".into());
         }

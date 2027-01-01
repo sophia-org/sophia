@@ -217,6 +217,19 @@ impl PanelComponentService {
             }
         };
         let next = &mut self.next_transaction;
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.content.each_output
+            && !self.content.service_output_bindings(
+                transport,
+                runtime,
+                outputs,
+                #[cfg(feature = "experimental-target-pointer")]
+                &mut self.pointer,
+                &mut || take_shell_transaction(next),
+            )?
+        {
+            return Ok(());
+        }
         self.content.service_on(
             transport,
             runtime,
@@ -259,6 +272,23 @@ impl PanelComponentService {
             only,
             self.content.input_requested(),
             lock,
+            &mut || take_shell_transaction(next),
+        )
+    }
+
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn interrupt_pointer(
+        &mut self,
+        transport: &mut ShellTransportConnection<'_>,
+        reason: u16,
+    ) -> ServiceResult<()> {
+        self.validate(transport)?;
+        let next = &mut self.next_transaction;
+        self.content.interrupt_output_pointer(
+            &mut self.pointer,
+            transport,
+            None,
+            reason,
             &mut || take_shell_transaction(next),
         )
     }
