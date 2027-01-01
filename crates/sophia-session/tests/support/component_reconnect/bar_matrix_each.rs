@@ -13,8 +13,8 @@ const QUIET: Duration = Duration::from_millis(150);
 /// The held request must be let go well before Session gives up on its copy.
 const HELD: Duration = Duration::from_millis(1500);
 
-struct Bars<'a> {
-    desktop: Desktop<'a>,
+struct Bars {
+    desktop: Desktop,
     /// Each new picture an output showed in its bar's place, as a digest.
     shown: [Vec<String>; 2],
     /// Each copy request seen in progress on a source, once.
@@ -25,13 +25,9 @@ fn index(output: OutputId) -> usize {
     output.raw() as usize - 1
 }
 
-impl Bars<'_> {
-    fn asked(&self) -> &Request {
-        self.desktop.asked
-    }
-
+impl Bars {
     fn place(&self, output: OutputId) -> Rect {
-        let bounds = &self.asked().bounds;
+        let bounds = &self.desktop.bounds;
         bounds.iter().find(|(id, _)| *id == output).unwrap().1
     }
 
@@ -55,8 +51,7 @@ impl Bars<'_> {
     fn pass(&mut self) {
         let desktop = &mut self.desktop;
         desktop.poll();
-        let asked = desktop.asked;
-        content_pass(&mut desktop.h, desktop.key, &asked.heads, &asked.bounds);
+        content_pass(&mut desktop.h, desktop.key, &desktop.heads, &desktop.bounds);
         for output in [LEFT, RIGHT] {
             if !self.desktop.h.backend.queued(output) {
                 continue;
@@ -99,7 +94,7 @@ impl Bars<'_> {
     }
 
     fn pixels(&self, output: OutputId, rect: Rect) -> Vec<u8> {
-        shown_at(&self.desktop.h.backend, &self.asked().bounds, output, rect).unwrap()
+        shown_at(&self.desktop.h.backend, &self.desktop.bounds, output, rect).unwrap()
     }
 
     /// Clicks that the client took on a target, by Session's own lines.
@@ -116,8 +111,7 @@ impl Bars<'_> {
     fn press(&mut self, output: OutputId, number: u64) -> ((i32, i32), usize) {
         let desktop = &mut self.desktop;
         let at = target(&desktop.h.backend, output, Some(number));
-        let asked = desktop.asked;
-        let dismissed = route_click(&mut desktop.h, &asked.heads, &asked.bounds, at);
+        let dismissed = route_click(&mut desktop.h, &desktop.heads, &desktop.bounds, at);
         (at, dismissed)
     }
 

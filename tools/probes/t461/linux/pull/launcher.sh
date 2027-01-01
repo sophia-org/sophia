@@ -5,8 +5,9 @@
 # it sophia-slider-rs. Tested with SDK 141d86edf.
 # --agent-bar CLIENT WxH WxH horizontal|vertical runs the same bar on two outputs
 # of these sizes. The last line is SOPHIA_AGENT_RESULT and one JSON object.
-# --bar-matrix fixed PROFILE C_CLIENT RUST_CLIENT WxH WxH LAYOUT runs each client
-# once on two outputs. A host that cannot serve them stops before boot. PROFILE is
+# --bar-matrix SCENARIO PROFILE C_CLIENT RUST_CLIENT WxH WxH LAYOUT runs each client
+# once on two outputs. A host that cannot serve them stops before boot. SCENARIO is
+# fixed, or change or layout where the build runs them, without legacy. PROFILE is
 # base or pointer (revision 22), or legacy or legacy-off (revision 20, with the
 # output bindings compiled in or left out).
 set -euo pipefail
@@ -34,11 +35,15 @@ elif [[ ${1-} == --agent-bar ]]; then
     features+=,native-session,experimental-target-pointer
     shift
 elif [[ ${1-} == --bar-matrix ]]; then
-    [[ $# == 8 && $2 == fixed && $3 =~ ^(legacy|legacy-off|base|pointer)$ ]] || exit 2
+    [[ $# == 8 && "$2 $3" =~ ^(fixed (legacy|legacy-off)|(fixed|change|layout) (base|pointer))$ ]] || exit 2
+    # Output 2 is used at scale 2.
+    if [[ $2 != fixed ]]; then [[ $7 =~ ^[0-9]+[02468]x[0-9]+[02468]$ ]] || exit 2; fi
     for f in "$4" "$5"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
     if cmp -s "$4" "$5"; then exit 2; fi
     sizes "$6" "$7" "$8"
     client=sophia-bar-c check=bar_matrix_check.py
+    # These take the same words.
+    if [[ $2 != fixed ]]; then check=bar_matrix_$2.py; fi
     matrix="$2 $3 $6 $7 $8"
     define=("-DSOPHIA_BAR_MATRIX=\"$matrix\"") verify=("$2" "$3" "$6" "$7" "$8")
     features+=,native-session,native-pixel-popout
