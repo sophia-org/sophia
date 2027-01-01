@@ -141,8 +141,8 @@ fn setup() -> (Lane, Lane, Store) {
     let b = ImageBudget::new(1024 * 1024);
     let e = EngineInstance::next().unwrap();
     (
-        Lane::new(1, &b, e),
-        Lane::new(2, &b, e),
+        Lane::new(G.content_grant_epoch, &b, e),
+        Lane::new(G.content_grant_epoch, &b, e),
         Store::new(l).unwrap(),
     )
 }
