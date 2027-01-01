@@ -145,8 +145,8 @@ cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
 
 `fixed` keeps both outputs side by side or stacked. `layout` sets them apart
 and out of line, one from a negative position, with output 2 at scale 2.
-`move` shifts output 2 and reverses Session's list of outputs. `change`, `lock`
-and `pressure` are described below. All but `fixed` take `base` or `pointer` only. The sizes and layouts are those of `--bar`. The two clients come from the
+`move` shifts output 2 and reverses Session's list of outputs. `change`, `lock`,
+`pressure` and `capacity` are described below. All but `fixed` take `base` or `pointer` only. The sizes and layouts are those of `--bar`. The two clients come from the
 C and Rust SDKs and run in turn, one launch each.
 
 | Profile | Revision and mask that the client negotiates | What the build contains |
@@ -236,6 +236,18 @@ After the release bar 2 must show the picture of that one click, without a
 second click or a third offer. The checker computes every picture from the
 trial bars' colours. The files are `bar_matrix_pressure.py` and
 `bar_matrix_pressure_controls.py`.
+
+`capacity` makes four outputs of the two sizes, for a host with two sources.
+Outputs 1 and 3 get a bar. Output 2 has the second size with an odd width, at
+scale 2, which placement refuses (`m08`, reason 1). It comes before output 3,
+so a source is still free when it is refused. Output 4 could have a bar, but no
+source is left (`m10`, reason 2). The golden row has four eligible outputs and
+three sources, and the result says so in `golden_differs`. Each output gets one
+click where target 1 is or would be. The bars must each take theirs and repaint
+once. The other two outputs must have no allocation, picture or reservation,
+and no click there may reach the client. The reasons are those that Session
+published. The trial bars do not print them. The files are
+`bar_matrix_capacity.py` and `bar_matrix_capacity_controls.py`.
 
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies

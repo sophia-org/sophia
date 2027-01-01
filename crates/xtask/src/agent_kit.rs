@@ -21,7 +21,7 @@ path and SOPHIA_OPERATOR_LAYOUT to its layout name. Only inspect is granted.
 
 Disposable Linux KVM checks with trusted absolute client paths:
   agent-kit --bar CLIENT WIDTHxHEIGHT WIDTHxHEIGHT horizontal|vertical
-  agent-kit --bar-matrix fixed|layout|change|move|lock|pressure PROFILE CLIENT_C CLIENT_RUST WIDTHxHEIGHT WIDTHxHEIGHT horizontal|vertical
+  agent-kit --bar-matrix fixed|layout|change|move|lock|pressure|capacity PROFILE CLIENT_C CLIENT_RUST WIDTHxHEIGHT WIDTHxHEIGHT horizontal|vertical
   agent-kit --native-windows COLOUR_C COLOUR_RS
 PROFILE is base or pointer at revision 22. Only fixed also accepts legacy or legacy-off at revision 20.
 For layout and change, give even dimensions for output 2. Layout needs at least 400x288 there.

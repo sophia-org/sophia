@@ -3,6 +3,7 @@
 use super::guest::{Output, WorkArea, work_area};
 use serde::Deserialize;
 
+mod capacity;
 mod lock;
 mod movement;
 mod pressure;
@@ -55,7 +56,7 @@ pub(super) fn validate_request(
     let [first, second] = outputs;
     match scenario {
         "fixed" => return Ok(()),
-        "lock" | "pressure" if profile.bars() == 2 => return Ok(()),
+        "lock" | "pressure" | "capacity" if profile.bars() == 2 => return Ok(()),
         "move" if profile.bars() == 2 => {
             if (first.width, first.height) == (second.width, second.height) {
                 return Err("move needs outputs of different sizes".into());
@@ -116,6 +117,10 @@ enum Run {
     },
     Pressure {
         clients: Box<[Client<pressure::Pressure>; 2]>,
+    },
+    Capacity {
+        clients: Box<[Client<capacity::Capacity>; 2]>,
+        golden_differs: capacity::Difference,
     },
 }
 
@@ -239,6 +244,16 @@ impl Matrix {
                 both(clients, profile, |client| client.retried(outputs, layout))?;
                 vec!["m20"]
             }
+            (
+                Run::Capacity {
+                    clients,
+                    golden_differs,
+                },
+                "capacity",
+            ) if golden_differs.stated() => {
+                both(clients, profile, |client| client.served(outputs, layout))?;
+                vec!["m08", "m10"]
+            }
             _ => return Err("guest did not run the requested bar scenario".into()),
         };
         let left: Vec<_> = (1..=33)
@@ -320,8 +335,11 @@ impl Bar {
         self.output == output.id
             && self.width == output.width
             && self.height == THICKNESS * scale
-            && self.picture.len() == 64
-            && self.picture.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && Self::is_digest(&self.picture)
+    }
+
+    fn is_digest(text: &str) -> bool {
+        text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
     }
 }
 

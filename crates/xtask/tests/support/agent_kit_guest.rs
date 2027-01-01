@@ -303,11 +303,13 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
     assert!(parses(&moved));
     moved[6] = moved[5];
     assert!(!parses(&moved));
-    let mut pressure = good;
-    pressure[1] = "pressure";
-    assert!(parses(&pressure));
-    pressure[2] = "legacy";
-    assert!(!parses(&pressure));
+    for scenario in ["pressure", "capacity"] {
+        let mut request = good;
+        request[1] = scenario;
+        assert!(parses(&request));
+        request[2] = "legacy";
+        assert!(!parses(&request));
+    }
     for scenario in ["layout", "change"] {
         let mut request = good;
         request[1] = scenario;
@@ -514,6 +516,72 @@ fn a_cancelled_bar_is_retried_once_while_the_other_bar_goes_on() {
         }
         assert_ne!(bad, good);
         refuses(&bad.to_string());
+    }
+}
+
+#[test]
+fn outputs_without_a_bar_say_why_and_take_nothing_from_the_others() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python
+        .current_dir(Path::new(PROBE).parent().unwrap())
+        .args(["-B", "bar_matrix_capacity_controls.py", "base"])
+        .args(["640x360", "800x600", "vertical"]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let asked = |scenario, layout| Check::BarMatrix {
+        scenario,
+        profile: bar_matrix::Profile::Base,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout,
+    };
+    let check = asked("capacity", "vertical");
+    check.receipt(result.as_bytes()).unwrap();
+    for other in [asked("fixed", "vertical"), asked("capacity", "horizontal")] {
+        assert!(other.receipt(result.as_bytes()).is_err());
+    }
+    let good: serde_json::Value =
+        serde_json::from_str(result.trim().strip_prefix("SOPHIA_AGENT_RESULT ").unwrap()).unwrap();
+    use serde_json::json;
+    for (place, wrong) in [
+        ("/cases", json!(["m10"])),
+        ("/golden_differs/m10/sources", json!(2)),
+        ("/clients/0/ready/rows/1/reason", json!(2)),
+        ("/clients/0/clicked/rows/3/reason", json!(1)),
+        ("/clients/1/ready/rows/3/reason", json!(4)),
+        // The refused output has the source that output 3 needs.
+        (
+            "/clients/0/ready/rows/1",
+            json!({"output": 2, "binding": 2, "source": 2}),
+        ),
+        (
+            "/clients/0/ready/rows/1",
+            json!({"output": 2, "reason": 1, "source": 2}),
+        ),
+        (
+            "/clients/0/ready/allocations",
+            json!([[1, 1, 1], [3, 2, 1], [4, 3, 1]]),
+        ),
+        ("/clients/1/clicked/allocations/1/2", json!(2)),
+        ("/clients/0/ready/reserved", json!([1, 2, 3])),
+        ("/clients/0/ready/reserved", json!([1, 4])),
+        ("/clients/0/ready/bars/1/output", json!(4)),
+        ("/clients/0/clicked/work_areas/1", json!([0, 384, 400, 276])),
+        ("/clients/0/clicked/work_areas/2", json!([0, 660, 800, 600])),
+        ("/clients/0/clicks/1/actions", json!([0, 1, 0, 0])),
+        ("/clients/0/clicks/3/actions", json!([1, 0, 0, 0])),
+        ("/clients/1/clicks/2/actions", json!([0, 0, 0, 0])),
+        ("/clients/0/outputs/1/scale", json!(1)),
+        ("/clients/0/outputs/1/pixels", json!([800, 600])),
+        (
+            "/clients/0/clicked/bars/1",
+            good["clients"][0]["ready"]["bars"][1].clone(),
+        ),
+    ] {
+        let mut bad = good.clone();
+        *bad.pointer_mut(place).unwrap() = wrong;
+        assert_ne!(bad, good, "{place}");
+        let bad = format!("SOPHIA_AGENT_RESULT {bad}");
+        assert!(check.receipt(bad.as_bytes()).is_err(), "{place}");
     }
 }
 

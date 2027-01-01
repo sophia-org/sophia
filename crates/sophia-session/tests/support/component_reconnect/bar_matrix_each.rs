@@ -6,6 +6,8 @@ use crate::live_session::metadata_shell::content::ContentNative;
 use sophia_protocol::shell_r22::discovery;
 use sophia_runtime::{OutputBindingKey, OutputBindingRow, OutputPullProbe};
 
+#[path = "bar_matrix_capacity.rs"]
+mod capacity;
 #[path = "bar_matrix_change.rs"]
 mod change;
 
@@ -78,6 +80,14 @@ impl Bars {
             let shown = &mut self.shown[index(output)];
             if shown.last() != Some(&bar) {
                 shown.push(bar);
+            }
+        }
+        // Outputs beyond the first two have no record of pictures here.
+        let others = self.desktop.heads.iter().map(|head| head.id);
+        for output in others.filter(|output| ![LEFT, RIGHT].contains(output)) {
+            if self.desktop.h.backend.queued(output) {
+                self.desktop.h.backend.simulate_submit(output);
+                self.desktop.h.backend.simulate_completion(output);
             }
         }
         if let Some(probe) = self.probe() {
@@ -200,6 +210,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         "move" => relocate::measure(asked, leaf, name, client),
         "lock" => lock::measure(asked, leaf, name, client),
         "pressure" => pressure::measure(asked, leaf, name, client),
+        "capacity" => capacity::measure(asked, leaf, name, client),
         other => panic!("{other}"),
     }
 }
