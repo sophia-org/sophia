@@ -296,6 +296,7 @@ input {
         config.native_pointer_policy(),
         sophia_backend_live::NativeLibinputPointerPolicy {
             natural_scroll: Some(true),
+            touchpad_natural_scroll: None,
             accel_profile: Some(sophia_backend_live::NativeLibinputAccelProfile::Flat),
             accel_speed: Some(-0.25),
             left_handed: Some(true),
@@ -305,6 +306,55 @@ input {
     );
 
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn touchpad_natural_scroll_overrides_only_the_tap_capable_pointer() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = crate::live_session::c_sdk_fixture_process::Scratch::new();
+    let path = root.0.join("desktop.kdl");
+    let load = |settings: &str| {
+        std::fs::write(
+            &path,
+            format!("schema 1\ninput {{ pointer {{ {settings} }}; }}\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        isolated_session_config(&[format!("--desktop-profile={}", path.display())])
+            .map(|config| config.native_pointer_policy())
+    };
+    for (settings, mouse, touchpad) in [
+        ("", None, None),
+        ("natural-scroll #true;", Some(true), Some(true)),
+        ("touchpad-natural-scroll #true;", None, Some(true)),
+        (
+            "natural-scroll #false; touchpad-natural-scroll #true;",
+            Some(false),
+            Some(true),
+        ),
+        (
+            "touchpad-natural-scroll #false; natural-scroll #true;",
+            Some(true),
+            Some(false),
+        ),
+    ] {
+        let policy = load(settings).unwrap();
+        for (fingers, expected) in [(0, mouse), (2, touchpad), (1, touchpad), (0, mouse)] {
+            let resolved = policy.for_tap_finger_count(fingers);
+            assert_eq!(
+                resolved.natural_scroll, expected,
+                "{settings}, fingers={fingers}"
+            );
+            assert_eq!(resolved.requires_device_configuration(), expected.is_some());
+        }
+    }
+    for invalid in [
+        "touchpad-natural-scroll #true; touchpad-natural-scroll #false;",
+        r#"touchpad-natural-scroll "true";"#,
+    ] {
+        assert!(load(invalid).is_err(), "{invalid}");
+    }
 }
 
 #[test]

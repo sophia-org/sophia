@@ -32,6 +32,7 @@ pub enum DesktopPointerAccelProfile {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DesktopPointerCandidate {
     pub natural_scroll: Option<bool>,
+    pub touchpad_natural_scroll: Option<bool>,
     pub accel_profile: Option<DesktopPointerAccelProfile>,
     pub accel_speed: Option<f64>,
     pub left_handed: Option<bool>,
@@ -211,6 +212,9 @@ fn parse_pointer(node: &KdlNode) -> Result<DesktopPointerCandidate, DesktopProfi
             "natural-scroll" if result.natural_scroll.is_none() => {
                 result.natural_scroll = Some(one_bool(child, "natural-scroll")?);
             }
+            "touchpad-natural-scroll" if result.touchpad_natural_scroll.is_none() => {
+                result.touchpad_natural_scroll = Some(one_bool(child, "touchpad-natural-scroll")?);
+            }
             "accel-profile" if result.accel_profile.is_none() => {
                 result.accel_profile =
                     Some(match one_string(child, "accel-profile", 1, 16)?.as_str() {
@@ -231,8 +235,13 @@ fn parse_pointer(node: &KdlNode) -> Result<DesktopPointerCandidate, DesktopProfi
             "scroll-factor" if result.scroll_factor.is_none() => {
                 result.scroll_factor = Some(one_number(child, "scroll-factor", 0.01, 10.0)?);
             }
-            "natural-scroll" | "accel-profile" | "accel-speed" | "left-handed"
-            | "middle-emulation" | "scroll-factor" => {
+            "natural-scroll"
+            | "touchpad-natural-scroll"
+            | "accel-profile"
+            | "accel-speed"
+            | "left-handed"
+            | "middle-emulation"
+            | "scroll-factor" => {
                 return Err(schema_error("duplicate pointer setting"));
             }
             _ => return Err(schema_error("unsupported pointer setting")),

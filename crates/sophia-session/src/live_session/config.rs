@@ -374,6 +374,7 @@ impl PersistentXtermSessionConfig {
         };
         sophia_backend_live::NativeLibinputPointerPolicy {
             natural_scroll: candidate.natural_scroll,
+            touchpad_natural_scroll: candidate.touchpad_natural_scroll,
             accel_profile: candidate.accel_profile.map(|profile| match profile {
                 sophia_config::DesktopPointerAccelProfile::Flat => {
                     sophia_backend_live::NativeLibinputAccelProfile::Flat

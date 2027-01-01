@@ -9,6 +9,7 @@ pub enum NativeLibinputAccelProfile {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NativeLibinputPointerPolicy {
     pub natural_scroll: Option<bool>,
+    pub touchpad_natural_scroll: Option<bool>,
     pub accel_profile: Option<NativeLibinputAccelProfile>,
     pub accel_speed: Option<f64>,
     pub left_handed: Option<bool>,
@@ -20,6 +21,7 @@ impl Default for NativeLibinputPointerPolicy {
     fn default() -> Self {
         Self {
             natural_scroll: None,
+            touchpad_natural_scroll: None,
             accel_profile: None,
             accel_speed: None,
             left_handed: None,
@@ -39,8 +41,19 @@ impl NativeLibinputPointerPolicy {
         (speed_valid && factor_valid).then_some(self)
     }
 
+    /// Resolve for a pointer using libinput's tap capability, independent of
+    /// whether tapping is enabled. Mice and pointing sticks report zero.
+    pub fn for_tap_finger_count(mut self, fingers: u32) -> Self {
+        let touchpad = self.touchpad_natural_scroll.take();
+        if fingers > 0 {
+            self.natural_scroll = touchpad.or(self.natural_scroll);
+        }
+        self
+    }
+
     pub const fn requires_device_configuration(self) -> bool {
         self.natural_scroll.is_some()
+            || self.touchpad_natural_scroll.is_some()
             || self.accel_profile.is_some()
             || self.accel_speed.is_some()
             || self.left_handed.is_some()
