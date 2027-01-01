@@ -15,12 +15,12 @@ used a bar on only one of the available outputs.
 
 ## Evidence
 
-Two disposable guests on Crunch ran the private desktop
+Three disposable guests on Crunch ran the private desktop
 `niltempus-73b6d3e362ae91be2cf7` on 2027-01-01. The inputs were
 Sophia `d98cdc57e`, Niltempus `74afa1af2`, Konche `6cf670942`,
 Quickshell `7560c6ad6`, C SDK `8d2097f3f` and Hagia `e02b88e6b`.
 The build selected the two-source host and client. Only the panel
-requested `outputs "each"`. Both guests added a logout shortcut.
+requested `outputs "each"`. All three guests added a logout shortcut.
 
 The evidence is under `~/.local/state/sophia/t543-clients/` on Crunch.
 The SHA-256 digests of the verified lists are
@@ -30,6 +30,8 @@ The SHA-256 digests of the verified lists are
 | `guest/out/142121-two-bars/SHA256SUMS` | `bebf0f3ad8adcf0de4e05703feb655a0cb3c09b9e9a39c38020e246ee4f290c2` |
 | `guest2/frozen.sums` | `b6738c4a2ce17f29004cd24741656c3a5277011de32348f4364670d419497a3d` |
 | `guest2/out/143006-two-bars/SHA256SUMS` | `72c02099315c9e4fe2af7281203f14fcb26e509cb58dba407d102071a54a3be8` |
+| `guest3/frozen.sums` | `4fe69c68affb6270f5a34b97e6e7c673882337c9a3180b714e01d32c01a2ebf4` |
+| `guest3/out/144227-one-card/SHA256SUMS` | `af9642e70106d56b5d1c8324dadee24a6dc717ac8f3a9d62bcfcb7220adef4bf` |
 
 ## Finding and resolution
 
@@ -56,10 +58,37 @@ does not identify those children. The display test passed, but those
 records fail the stricter check in
 [`desktop_check.py`](../../../tools/probes/t461/linux/pull/desktop_check.py).
 
+### Two connectors on one virtual card
+
+The third guest repeated the clicks, lock and unlock at the same sizes
+and with the same flat pointer settings. Session mapped Virtual-1 and
+Virtual-2 to different heads on card 0. One panel process used one
+connection. The action records and pictures again agreed on which
+workspace changed. Lock covered both heads and intercepted both clicks.
+Both bars returned after unlock.
+
+This fixture ran its sampling helpers outside the login group and took
+a process census before logout. Immediately after Session exited, the
+guest init counted zero live processes across 103 groups. It matched
+six exited children to that census before reaping them.
+
+| Child | Wait result |
+| --- | --- |
+| WirePlumber and pipewire-pulse | Exit 0 |
+| Kleis | Exit 1 |
+| Battery, volume and network providers | Signal 9 |
+
+The guest then had no children left to reap, all 103 groups were empty
+and it powered down normally. The fixture accepted these six known
+children. The unchanged `desktop_check.py` rejected the same console
+because it requires zero orphan records. The census identifies the
+children in the third guest only.
+
 ## Validation and remaining work
 
 This is interaction and lock evidence for [t543](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543).
 The guest supplied the login environment and synthetic input. It did not
-test the installed login, adaptive motion, hotplug, popouts, a second
-connector on one card or a physical dock. Identify the children during
-teardown before drawing conclusions about who owned them.
+test the installed login, adaptive motion, hotplug, popouts or a
+physical dock. Keep strict shutdown verification open. Trace who
+stops and reaps the providers, Kleis and the two sound processes
+before changing the shutdown order.
