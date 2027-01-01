@@ -112,6 +112,8 @@ pub struct ShellComponentConfig {
     pub pointer: ShellPointerPermissions,
     /// A connector for the single output of a pull bar. Never sent to the peer.
     pub preferred_output: Option<String>,
+    /// Request a binding on every eligible output, even when only one is connected.
+    pub each_output: bool,
 }
 
 /// The real path of a component's private `config`. Only a regular file is
@@ -178,6 +180,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
     let mut service_actions = None;
     let mut pointer = [None; 3];
     let mut preferred_output = None;
+    let mut each_output = false;
     for child in children.nodes() {
         match child.name().value() {
             "executable" if executable.is_none() => {
@@ -220,6 +223,23 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
             "service-actions" if service_actions.is_none() => {
                 service_actions = Some(crate::service_providers::parse_actions(child)?);
             }
+            "outputs" if role == ShellComponentRole::Bar && !each_output => {
+                if !cfg!(feature = "experimental-output-bindings") {
+                    return Err(invalid("outputs requires experimental-output-bindings"));
+                }
+                let [entry] = child.entries() else {
+                    return Err(invalid("outputs requires one positional selector"));
+                };
+                if child.ty().is_some()
+                    || child.children().is_some()
+                    || entry.name().is_some()
+                    || entry.ty().is_some()
+                    || entry.value().as_string() != Some("each")
+                {
+                    return Err(invalid(r#"expected outputs "each""#));
+                }
+                each_output = true;
+            }
             "output" if role == ShellComponentRole::Bar && preferred_output.is_none() => {
                 let [entry] = child.entries() else {
                     return Err(invalid("output requires one connector name"));
@@ -259,6 +279,9 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
             _ => return Err(invalid("unknown or repeated setting")),
         }
     }
+    if each_output && preferred_output.is_some() {
+        return Err(invalid("output and outputs are mutually exclusive"));
+    }
     if role == ShellComponentRole::ApplicationLauncher && reservation.is_some() {
         return Err(invalid(
             "transient launcher cannot reserve a persistent edge",
@@ -288,6 +311,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
         service_actions,
         pointer: ShellPointerPermissions { hover, press, drag },
         preferred_output,
+        each_output,
     })
 }
 

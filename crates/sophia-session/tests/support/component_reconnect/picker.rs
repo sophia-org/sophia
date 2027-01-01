@@ -64,6 +64,7 @@ fn unscanned() -> Harness {
             services: Vec::new(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            each_output: false,
             preferred_output: None,
         });
     h.config.session_profile = PreparedSessionProfile::new(selected).unwrap();

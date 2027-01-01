@@ -50,12 +50,22 @@ impl<'a> From<&'a Path> for ComponentProgram<'a> {
     }
 }
 
+/// A running bar cannot change its launch shape. Until the host can reserve
+/// all the sources, reject the profile before startup or reload can apply it.
+pub(crate) fn validate_output_bindings(selected: &[ShellComponentConfig]) -> LaunchResult<()> {
+    if selected.iter().any(|entry| entry.each_output) {
+        return Err(r#"bar outputs "each" requires unavailable multi-output host support"#.into());
+    }
+    Ok(())
+}
+
 impl ShellComponentLaunch {
     pub fn new(
         mut selection: ShellComponentConfig,
         panel_thickness: Option<u16>,
         device: Option<LiveRenderDeviceIdentitySnapshot>,
     ) -> LaunchResult<Self> {
+        validate_output_bindings(std::slice::from_ref(&selection))?;
         if !selection.executable.is_absolute() {
             return Err("component executable must be absolute".into());
         }

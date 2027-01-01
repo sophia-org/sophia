@@ -136,6 +136,7 @@ impl Pair {
             services: vec![],
             service_actions: vec![],
             pointer: Default::default(),
+            each_output: false,
             preferred_output: None,
         }
     }
@@ -153,6 +154,7 @@ fn menu() -> ShellComponentConfig {
         services: vec![],
         service_actions: vec![],
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     }
 }

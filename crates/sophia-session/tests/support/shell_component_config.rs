@@ -102,6 +102,9 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         PersistentXtermSessionConfig::from_args(args)
     };
+    let each = valid.replace("gpu \"direct\"", r#"outputs "each""#);
+    let error = parse(&each, &args).unwrap_err().to_string();
+    assert!(error.contains("outputs"), "{error}");
     for text in [
         &valid,
         &source(bar, "panel 32;", "", ""),
@@ -215,6 +218,7 @@ fn component_catalog_scan_is_outer_owned_and_shutdown_cannot_restart_it() {
             services: Vec::new(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            each_output: false,
             preferred_output: None,
         });
     config.session_profile = PreparedSessionProfile::new(candidate).unwrap();

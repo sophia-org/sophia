@@ -108,6 +108,7 @@ fn component_scheduler_spaces_a_service_failure_like_a_refused_start() {
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     };
     let mut owner = ShellComponentSession::prepare(
@@ -222,6 +223,7 @@ fn selected_component_launches_bind_only_their_socket_and_config() {
                 services: Vec::new(),
                 service_actions: Vec::new(),
                 pointer: Default::default(),
+                each_output: false,
                 preferred_output: None,
             },
             Some(28),
@@ -325,6 +327,7 @@ fn a_file_selected_component_is_told_only_its_9p_endpoint() {
             services: Vec::new(),
             service_actions: Vec::new(),
             pointer: Default::default(),
+            each_output: false,
             preferred_output: None,
         },
         Some(28),
@@ -379,6 +382,7 @@ fn component_launch_accepts_only_a_regular_file_as_config() {
                 services: Vec::new(),
                 service_actions: Vec::new(),
                 pointer: Default::default(),
+                each_output: false,
                 preferred_output: None,
             },
             None,
@@ -406,6 +410,7 @@ fn component_launch_refuses_unadmitted_gpu_and_unbounded_panel() {
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     };
     for thickness in [None, Some(0)] {
@@ -448,6 +453,7 @@ fn joined_session_retains_failed_attempt_until_reap_and_exact_cleanup() {
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     };
     let mut owner = ShellComponentSession::prepare(
@@ -547,6 +553,7 @@ fn component_scheduler_skips_unready_role_and_bounds_retries() {
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     });
     let mut owner = ShellComponentSession::prepare(

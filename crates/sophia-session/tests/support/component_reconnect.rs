@@ -182,6 +182,7 @@ impl Harness {
                 services: Vec::new(),
                 service_actions: Vec::new(),
                 pointer: Default::default(),
+                each_output: false,
                 preferred_output: connector
                     .filter(|_| role == ShellComponentRole::Bar)
                     .map(str::to_owned),
