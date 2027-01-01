@@ -65,10 +65,17 @@ impl LiveProductionVisualRuntime {
             || chrome_surfaces_changed
             || focus_changed
             || indicator_publication_changed;
+        // An overview or switcher can be the only consumer of a hidden
+        // window. Choose the renderer and collect sources for the same set,
+        // without making preview windows visible at their own placements.
+        let sampled = self
+            .policy_presentation
+            .as_ref()
+            .map(|_| self.sampled_surface_order());
         let committed_projection_requires_gpu =
             live_production_committed_projection_requires_gpu_scanout(
                 self.production.committed_surfaces(),
-                &self.presentation_order,
+                sampled.as_deref().unwrap_or(&self.presentation_order),
             );
         // A retained CPU layer is a snapshot from before this authority batch is
         // committed. Let a CPU-only scene compose the current updates instead of
@@ -330,6 +337,7 @@ impl LiveProductionVisualRuntime {
                     .ok_or_else(|| "persistent backend runtime has no outputs".into())
             },
         );
+        adapter.native_source_order = sampled.as_deref();
         let report = production
             .run_cycle(&intakes, &mut adapter)
             .map_err(|error| {
