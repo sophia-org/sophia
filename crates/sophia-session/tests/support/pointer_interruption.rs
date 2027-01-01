@@ -1,12 +1,13 @@
-//! What a client is told when a lock or a lost output interrupts its pointer
-//! (t535). Real: Engine's capture state, Session's admission, the record codec
-//! and the client state that the Rust SDK uses. Supplied: the picture, the
-//! journal (`Peer`) and the owner loop's calls, which its macro holds inline.
-//! A real connection at revision 20 needs the protected launch in a guest.
+//! What a client is told when a lock, a lost output, a lost device or a moved
+//! target interrupts its pointer (t535). Real: Engine's capture state,
+//! Session's admission, the record codec and the client state that the Rust SDK
+//! uses. Supplied: the picture, the journal (`Peer`) and the owner loop's calls,
+//! which its macro holds inline. A real connection at revision 20 needs the
+//! protected launch in a guest.
 use super::*;
 use sophia_engine::{
     ContentCaptureState, PresentedContentBinding, PresentedContentTransform,
-    resolve_content_pointer_input,
+    reconcile_content_continuity, resolve_content_pointer_input,
 };
 use sophia_protocol::shell_r20::{Limits, pointer as wire};
 use sophia_protocol::{ContentLimits, DeviceId, InputEventKind as Kind, Point, Rect, SeatId};
@@ -27,6 +28,7 @@ const BUTTON: f64 = 140.;
 /// The contract's reasons.
 const WITHDRAWN: u16 = 2;
 const TOPOLOGY: u16 = 6;
+const DEVICE: u16 = 7;
 const LOCK: u16 = 8;
 
 /// One bar with a slider on the left and a button on the right.
@@ -93,6 +95,7 @@ struct Desk {
     read: (usize, usize),
     /// The presented picture, or none once its output is gone.
     picture: Option<PresentedContentBinding>,
+    mouse: DeviceId,
     now_usec: u64,
 }
 
@@ -118,6 +121,7 @@ impl Desk {
             client: wire::PointerState::new(&limits),
             read: (0, 0),
             picture: Some(picture),
+            mouse: MOUSE,
             now_usec: 0,
         }
     }
@@ -226,7 +230,7 @@ impl Desk {
         let input = resolve_content_pointer_input(
             &mut self.engine,
             SEAT,
-            MOUSE,
+            self.mouse,
             packet,
             Some(Point { x, y: 10. }),
             self.picture.as_slice(),
@@ -315,7 +319,8 @@ impl Desk {
         self.pointer(BUTTON, UP);
         assert_eq!(self.client.press(), None);
         assert_eq!(self.client.hover().unwrap().target_id, 2);
-        assert_eq!(self.peer.actions, [(1, 1)]);
+        let epoch = self.picture.as_ref().unwrap().presentation_epoch;
+        assert_eq!(self.peer.actions, [(1, epoch)]);
     }
 }
 
@@ -390,4 +395,74 @@ fn an_output_removed_during_a_press_ends_it_once() {
             assert_eq!(desk.client.hover().unwrap().output.generation, 2);
         }
     }
+}
+
+/// The calls and the reason are those of `DeviceRemoved` in `input/routing.rs`,
+/// repeated here. A real mouse may send its release before it goes.
+#[test]
+fn a_removed_device_ends_its_hover_and_press_once() {
+    for held in HELD {
+        // A new device may have the ID of the one that left.
+        for next in [MOUSE, DeviceId::from_raw(3)] {
+            let mut desk = Desk::new();
+            let x = desk.begin(held);
+            let free = std::mem::take(&mut desk.peer.free);
+            let other = DeviceId::from_raw(9);
+            assert!(desk.engine.departing_pointer_input(SEAT, other).is_none());
+            let input = desk.engine.departing_pointer_input(SEAT, MOUSE).unwrap();
+            let records = desk.deliver(&input, DEVICE);
+            desk.engine.remove_device(MOUSE);
+            desk.check_end(held, &records, DEVICE);
+            desk.peer.free += free;
+            desk.acknowledge();
+
+            assert!(desk.engine.departing_pointer_input(SEAT, MOUSE).is_none());
+            // The picture is still there, but no device points at it.
+            let again = desk.idle(x);
+            assert!(again.is_empty(), "{again:?}");
+            desk.mouse = next;
+            desk.check_click();
+        }
+    }
+}
+
+/// The track moves under a still pointer, which remains inside it.
+#[test]
+fn a_target_moved_during_a_drag_ends_it_once() {
+    let mut desk = Desk::new();
+    let x = desk.begin(Held::Drag);
+    let free = std::mem::take(&mut desk.peer.free);
+    let old = desk.picture.take().unwrap();
+    let mut next = old.clone();
+    next.candidate_generation += 1;
+    next.presentation_epoch += 1;
+    for target in &mut next.targets {
+        target.candidate_generation += 1;
+        target.presentation_epoch += 1;
+    }
+    next.targets[0].bounds_px.x += 8;
+    next.targets[0].bounds_px.width -= 8;
+    reconcile_content_continuity(Some(&old), &mut next);
+    desk.picture = Some(next);
+    let records = desk.idle(x);
+    desk.check_end(Held::Drag, &records, WITHDRAWN);
+    desk.peer.free += free;
+
+    // The moved track is hovered as a new state. The old release gives nothing.
+    let records = desk.idle(x);
+    assert!(
+        matches!(records[..], [Message::Hover { over: Some(_), .. }]),
+        "{records:?}"
+    );
+    let late = desk.pointer(x, UP);
+    assert!(late.is_empty(), "{late:?}");
+
+    // The next press is on the track where it is now.
+    desk.pointer(x, DOWN);
+    let press = desk.client.press().unwrap();
+    assert_eq!((press.target_id, press.presentation_epoch), (1, 2));
+    desk.pointer(x, UP);
+    assert_eq!(desk.client.press(), None);
+    assert!(desk.peer.actions.is_empty());
+    desk.check_click();
 }
