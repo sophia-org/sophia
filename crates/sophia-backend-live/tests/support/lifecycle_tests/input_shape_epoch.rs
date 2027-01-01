@@ -119,6 +119,42 @@ fn a_shape_only_commit_moves_the_presented_input_epoch() {
     assert_ne!(whole.epoch, left.epoch, "a new target needs a new epoch");
 }
 
+#[test]
+fn a_reversed_output_proposal_keeps_input_on_the_display_that_presented_it() {
+    let outputs = outputs();
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let mut scene = LiveProductionCpuScene::new(outputs[0].size);
+    let mut target = MirroredTarget::new(&outputs);
+    runtime.presentation_order = vec![WINDOW];
+    runtime.surface_outputs.insert(WINDOW, outputs[0].id);
+    draw(&mut runtime, &mut scene, 1, rect(0, 0, 32, 16));
+    present(&mut runtime, &scene, &mut target, &outputs);
+    target.teardown();
+
+    let reversed = [outputs[1], outputs[0]];
+    let viewports = [
+        (outputs[1].id, rect(64, 0, 64, 32)),
+        (outputs[0].id, rect(0, 0, 64, 32)),
+    ];
+    let mut target = MirroredTarget::new(&reversed);
+    runtime
+        .rebind_applied_topology_on(&mut target, &reversed, &viewports)
+        .unwrap();
+    present(&mut runtime, &scene, &mut target, &reversed);
+    target.teardown();
+
+    let hit = |id| {
+        let row = runtime
+            .input_projections()
+            .iter()
+            .find(|row| row.output == id)
+            .unwrap();
+        right_half(row)
+    };
+    assert_eq!(hit(outputs[0].id), Some(WINDOW));
+    assert_eq!(hit(outputs[1].id), None);
+}
+
 /// Two replacements with no publication between them, as one owner pass can
 /// make: the output leaves and returns under its own ID.
 #[test]
