@@ -18,6 +18,11 @@ Historical candidate identities in the details require revalidation before use.
 
 ## t020
 
+For [Sophia 0.1](queue-01-critical-path.md#sophia-01), account for all
+15 delivery tasks before closing the review. The required evidence includes
+the physical lock checks and application notifications in the default
+profile. Missing evidence keeps this review open.
+
 Review workflow evidence, recovery, clean teardown, bounded warmed
 resources/no steady-state allocation growth, and relevant refresh-relative
 latency evidence. Record the accepted candidate, limitations, and why earlier
@@ -83,7 +88,6 @@ uncertain cases for their owners. Cleanup does not delay acceptance.
 Exit: the declared workflow is usable and recoverable with no unresolved
 blockers, and Sophia's native-X authority model is preserved. Comparison and
 optional soak evidence remain separately labelled incomplete and non-blocking.
-Lock, audio controls, screenshots, notifications, conferencing, broader confined
-workflows, and effects are outside this first target; promote them when actual
-use establishes the need. Targeted protocol repairs remain part of these stages;
-the full family audit follows below and is not a prerequisite for pilot use.
+The earlier pilot excluded lock and notifications. Both are required for
+Sophia 0.1. Audio controls, screenshots, conferencing, broader confined
+workflows, effects and a full protocol family audit remain separate.

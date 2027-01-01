@@ -42,6 +42,11 @@ Decided by niltempus on 2026-12-27. The list stays flexible, but it must not gro
 - Any current task can be exchanged for a deferred one when something else matters more.
 - One person or agent, the lead, adds rows. Others propose them.
 
+The [Sophia 0.1 freeze](notes/plans/queue-01-critical-path.md#sophia-01)
+covers the 17 IDs open on 2027-01-01, including t541. Queue admission or a
+priority change does not add a task to `+v0-1`. Only an explicit decision by
+Mason can reopen that set.
+
 ## Task format and order
 
 A task looks like this:

@@ -367,6 +367,10 @@ the grant.
 
 ### t541
 
+Phase 6 of [Sophia 0.1](queue-01-critical-path.md#sophia-01). Verify the
+default profile on the signed candidate before the release review. A trial
+presenter receiving a synthetic record alone leaves the application path open.
+
 **Notices from ordinary applications to a native presenter.** Owner: portal
 admission and Session. Related: t045, which accepts the portal group on a
 signed release and does not cover this.
