@@ -23,6 +23,9 @@ mod guest;
 #[path = "bar_matrix_guest.rs"]
 mod matrix;
 
+#[path = "one_output_change.rs"]
+mod change;
+
 const LEFT: OutputId = OutputId::from_raw(1);
 const RIGHT: OutputId = OutputId::from_raw(2);
 
