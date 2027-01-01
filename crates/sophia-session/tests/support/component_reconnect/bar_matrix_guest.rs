@@ -459,6 +459,12 @@ fn route_click(
     }
 }
 
+fn parent(pid: &str) -> String {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let line = status.lines().find_map(|line| line.strip_prefix("PPid:"));
+    line.unwrap().trim().into()
+}
+
 /// The size of each picture memory that a process maps, by its inode.
 fn mapped_pictures(process: &str) -> Vec<u64> {
     let maps = std::fs::read_to_string(format!("/proc/{process}/maps")).unwrap();
@@ -553,8 +559,12 @@ fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         .peer_id()
         .unwrap()
         .to_string();
-    let members = desktop.members();
-    assert!(members.contains(&pid));
+    // Session starts a wrapper, which starts the client. Both are in the group.
+    let wrapper = parent(&pid);
+    assert_eq!(parent(&wrapper), std::process::id().to_string());
+    let mut members = desktop.members();
+    assert!(members.contains(&pid) && members.contains(&wrapper));
+    members.retain(|member| *member != wrapper);
     let sources = mapped_pictures(&pid);
     let destinations = mapped_pictures("self");
     let limits: ContentLimits = desktop
@@ -614,6 +624,18 @@ fn guest_one_connection_serves_both_outputs() {
     for (leaf, (name, client)) in (1..).zip(CLIENTS) {
         measure(&asked, leaf, name, client);
     }
+}
+
+#[test]
+fn a_childs_parent_is_this_process() {
+    let mut child = std::process::Command::new("cat")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let found = parent(&child.id().to_string());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(found, std::process::id().to_string());
 }
 
 #[test]
