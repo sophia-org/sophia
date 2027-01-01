@@ -239,7 +239,13 @@ impl PanelComponentService {
             bounds,
             root,
             &mut || take_shell_transaction(next),
-        )
+        )?;
+        #[cfg(feature = "experimental-output-bindings")]
+        if matches!(self.placement, Placement::On(_)) {
+            self.content
+                .register_selected_bar(self.grant, runtime, outputs[0])?;
+        }
+        Ok(())
     }
 
     pub fn observe_presentation(

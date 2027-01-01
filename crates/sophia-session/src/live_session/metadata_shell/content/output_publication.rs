@@ -138,6 +138,25 @@ impl LiveContentSession {
         Ok(true)
     }
 
+    /// A one-row bar has no binding to publish. Its picture is registered, so
+    /// that a rebuild for another output leaves its input as it was.
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(in crate::live_session::metadata_shell) fn register_selected_bar(
+        &self,
+        grant: sophia_protocol::ContentGrant,
+        runtime: &mut sophia_backend_live::LiveProductionVisualRuntime,
+        selected: HeadlessOutput,
+    ) -> Result<(), &'static str> {
+        for row in &self.published_facts {
+            if self.presented.contains_key(&row.output)
+                || self.pending.iter().any(|p| p.output == row.output)
+            {
+                runtime.register_output_bar(grant, row.output, selected)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn stream_generation(
         &self,
         transport: &ShellTransportConnection<'_>,

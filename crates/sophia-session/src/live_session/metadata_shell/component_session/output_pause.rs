@@ -1,5 +1,7 @@
-//! Keep an admitted multi-output bar through a scanout rebuild. No other
-//! service may use its connection until presentation becomes available again.
+//! Keep an admitted multi-output bar, or a one-row bar with its output chosen,
+//! through a scanout rebuild. No other service may use its connection until
+//! presentation becomes available again.
+use super::super::panel_service::Placement;
 use super::*;
 use sophia_engine::ContentCaptureState;
 use sophia_protocol::SeatId;
@@ -13,7 +15,8 @@ impl ShellComponentSession {
             let ShellComponentService::Bar(bar) = &ready.service else {
                 return None;
             };
-            (bar.content.each_output
+            // If its own output changed, a one-row bar ends at the next pass.
+            ((bar.content.each_output || matches!(bar.placement, Placement::On(_)))
                 && self.processes.phase(ready.key).ok()
                     == Some(ComponentConnectionPhase::Connected))
             .then_some(ready.key)
