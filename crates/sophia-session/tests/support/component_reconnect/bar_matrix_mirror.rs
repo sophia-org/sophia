@@ -110,9 +110,10 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     bars.desktop.finish();
 }
 
-/// A made-up bar on the group. Its picture is presented after the last flip.
+/// A made-up bar on the group. The primary head's flip presents it, with its input
+/// (engine-architecture.md). The other head's own flip follows and adds no outcome.
 #[test]
-fn a_picture_is_on_the_group_once_both_heads_show_it() {
+fn the_primary_head_presents_the_bar_before_the_other_shows_it() {
     let outputs = [LEFT, RIGHT].map(head);
     let bounds = [(LEFT, at(0, 0)), (RIGHT, at(64, 0))];
     let mut h = Harness::new();
@@ -138,28 +139,42 @@ fn a_picture_is_on_the_group_once_both_heads_show_it() {
         .unwrap();
     content_pass(&mut h, key, &outputs, &bounds);
     h.backend.simulate_submit(LEFT);
+    // The kinds of outcome and then of action that the client hears of.
+    let mut heard = [Vec::new(), Vec::new()];
+    let mut wait = |h: &mut Harness| {
+        let until = Instant::now() + QUIET;
+        while Instant::now() < until {
+            h.owner
+                .with_service(key, |_, t| {
+                    t.service_owner_turn().unwrap();
+                    t.poll_io().unwrap();
+                })
+                .unwrap();
+            match peer.poll_content().unwrap() {
+                Some((_, ShellContentRecord::CandidateOutcome(outcome))) => {
+                    heard[0].push(outcome.kind);
+                }
+                Some((_, ShellContentRecord::Action(action))) => heard[1].push(action.kind),
+                Some(other) => panic!("{other:?}"),
+                None => {}
+            }
+        }
+        heard.clone()
+    };
     let mut flip = |head| {
         h.backend.simulate_head_completion(LEFT, head);
-        content_pass(&mut h, key, &outputs, &bounds);
         let corners = h.backend.shown_heads(LEFT).into_iter();
         let lit = corners.map(|(_, frame)| frame.is_some_and(|f| f.bytes[..3] == [1, 2, 3]));
         let lit: Vec<_> = lit.collect();
-        // Accepted comes first. Nothing else may follow before the last flip.
-        let (first, silent) = (h.owner)
-            .with_service(key, |_, t| {
-                wire::outcome(t, &mut peer, 1, if head == 0 { 1 } else { 2 });
-                let silent = (0..20).all(|_| {
-                    t.poll_io().unwrap();
-                    peer.poll_content().unwrap().is_none()
-                });
-                (lit, silent)
-            })
-            .unwrap();
-        assert!(silent, "another record after flip {head}");
-        first
+        content_pass(&mut h, key, &outputs, &bounds);
+        // The bar's one pixel.
+        route_click(&mut h, &outputs, &bounds, (0, 0));
+        let [outcomes, actions] = wait(&mut h);
+        (lit, outcomes, actions)
     };
-    assert_eq!(flip(0), [true, false]);
-    assert_eq!(flip(1), [true, true]);
+    // Prepared and Presented, then one Activate for each click.
+    assert_eq!(flip(0), (vec![true, false], vec![1, 2], vec![1]));
+    assert_eq!(flip(1), (vec![true, true], vec![1, 2], vec![1, 1]));
 }
 
 /// Two frames on each output. One flip of the group is not the group.
