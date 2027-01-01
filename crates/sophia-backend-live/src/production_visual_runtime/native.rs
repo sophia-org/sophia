@@ -516,14 +516,15 @@ impl LiveProductionVisualRuntime {
             .unwrap_or(0)
             .checked_add(1)
             .ok_or("presented input projection epoch exhausted")?;
-        let input_projections = outputs
-            .iter()
+        // In the order of the runtime set, which each frame's index refers to.
+        let input_projections = (0..next.output_count())
+            .filter_map(|index| next.output_id(index))
             .map(|output| LivePresentedInputProjection {
                 policy_publication: None,
                 frame_completed: false,
                 policy_visible: false,
                 presented_keyboard: Default::default(),
-                output: output.id,
+                output,
                 epoch: input_epoch,
                 layers: Vec::new(),
                 chrome_targets: Vec::new(),
