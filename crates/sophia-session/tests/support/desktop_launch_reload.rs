@@ -20,10 +20,10 @@ use crate::live_session::tests::shortcut_keys::route_test_key;
 
 #[path = "component_launch_reload.rs"]
 mod component_launch_reload;
-
+#[path = "control_profile_reload.rs"]
+mod control_profile_reload;
 #[path = "default_policy_catalog.rs"]
 mod default_policy_catalog;
-
 #[path = "policy_presentation_lifecycle.rs"]
 mod policy_presentation_lifecycle;
 
