@@ -3,6 +3,9 @@ use super::*;
 use sophia_runtime::{CpuPixelValidation, ValidatedCpuPixels, image_budget::ImageBudget};
 use std::sync::Arc;
 
+#[path = "preview_background.rs"]
+mod preview_background;
+
 const BYTES: u64 = 64 * 32 * 4;
 const RGB: CompositorRgb8 = CompositorRgb8 {
     red: 30,

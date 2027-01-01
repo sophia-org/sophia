@@ -21,6 +21,26 @@ impl CompositorDisplayList {
         if self.commands.len() >= MAX_COMPOSITOR_DISPLAY_COMMANDS {
             return Err(CompositorDisplayListError::CapacityExceeded);
         }
+        if self
+            .content_images()
+            .any(|image| matches!(image.node, CompositorNodeId::Background { .. }))
+        {
+            return Err(CompositorDisplayListError::InvalidOutput);
+        }
+        let image = CompositorContentImage::background(self.output, output_size_px, pixels)?;
+        self.commands
+            .insert(0, CompositorDisplayCommand::ContentImage(image));
+        Ok(())
+    }
+}
+
+impl CompositorContentImage {
+    /// Validate the base image once, before deriving any scaled placements.
+    pub fn background(
+        output: OutputId,
+        output_size_px: Size,
+        pixels: Arc<dyn BackgroundPixels>,
+    ) -> Result<Self, CompositorDisplayListError> {
         let size = pixels.size();
         let stride = u32::try_from(size.width)
             .ok()
@@ -38,33 +58,24 @@ impl CompositorDisplayList {
                         height: 1,
                     }))
             || len != Some(pixels.bytes().len())
-            || self
-                .content_images()
-                .any(|image| matches!(image.node, CompositorNodeId::Background { .. }))
         {
             return Err(CompositorDisplayListError::InvalidOutput);
         }
-        self.commands.insert(
-            0,
-            CompositorDisplayCommand::ContentImage(CompositorContentImage {
-                node: CompositorNodeId::Background {
-                    output: self.output,
-                },
-                generation: pixels.pixel_version().get(),
-                output_size_px,
-                geometry_px: Rect {
-                    x: 0,
-                    y: 0,
-                    width: output_size_px.width,
-                    height: output_size_px.height,
-                },
-                size_px: size,
-                stride,
-                format: sophia_renderer_live_format_argb8888(),
-                resource: CompositorImageSource::Background(pixels),
-            }),
-        );
-        Ok(())
+        Ok(Self {
+            node: CompositorNodeId::Background { output },
+            generation: pixels.pixel_version().get(),
+            output_size_px,
+            geometry_px: Rect {
+                x: 0,
+                y: 0,
+                width: output_size_px.width,
+                height: output_size_px.height,
+            },
+            size_px: size,
+            stride,
+            format: sophia_renderer_live_format_argb8888(),
+            resource: CompositorImageSource::Background(pixels),
+        })
     }
 }
 
@@ -208,16 +219,69 @@ pub struct CompositorContentIdentity {
 }
 
 impl CompositorContentIdentity {
-    pub(super) fn valid_background(&self, output: OutputId, index: usize) -> bool {
-        match (self.node, &self.resource) {
+    pub(super) fn valid_for<C: CompositorContentMetadata>(
+        &self,
+        list: &CompositorDisplayList<C>,
+        index: usize,
+        stamp_owner: Option<u64>,
+    ) -> bool {
+        let source_valid = match (self.node, &self.resource) {
             (
-                CompositorNodeId::Background { output: id },
+                CompositorNodeId::Background { output },
                 CompositorImageSourceIdentity::Background(version),
-            ) => index == 0 && output == id && self.generation == version.get(),
-            (CompositorNodeId::Background { .. }, _)
+            ) => index == 0 && output == list.output && self.generation == version.get(),
+            (
+                CompositorNodeId::BackgroundPreview {
+                    output,
+                    owner_epoch,
+                    id,
+                },
+                CompositorImageSourceIdentity::Background(version),
+            ) => {
+                // Only reuse this output's base pixels under its active stamp.
+                let Some(CompositorDisplayCommand::ContentImage(base)) = list.commands.first()
+                else {
+                    return false;
+                };
+                let base = base.content_identity();
+                output == list.output
+                    && id != 0
+                    && stamp_owner == Some(owner_epoch)
+                    && base.node == CompositorNodeId::Background { output }
+                    && base.resource == self.resource
+                    && self.generation == version.get()
+                    && base.output_size_px == self.output_size_px
+                    && base.size_px == self.size_px
+            }
+            (
+                CompositorNodeId::Background { .. } | CompositorNodeId::BackgroundPreview { .. },
+                _,
+            )
             | (_, CompositorImageSourceIdentity::Background(_)) => false,
             _ => true,
-        }
+        };
+        source_valid
+            && self.generation != 0
+            && self.output_size_px.width > 0
+            && self.output_size_px.height > 0
+            && !self.geometry_px.is_empty()
+            && self.size_px.width > 0
+            && self.size_px.height > 0
+            && self.stride
+                == u32::try_from(self.size_px.width)
+                    .ok()
+                    .and_then(|width| width.checked_mul(4))
+                    .unwrap_or(0)
+            && self.format == sophia_renderer_live_format_argb8888()
+            && self.source_bytes
+                == usize::try_from(self.stride)
+                    .ok()
+                    .and_then(|stride| {
+                        usize::try_from(self.size_px.height)
+                            .ok()
+                            .and_then(|height| stride.checked_mul(height))
+                    })
+                    .unwrap_or(usize::MAX)
     }
 }
 
