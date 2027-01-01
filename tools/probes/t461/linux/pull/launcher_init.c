@@ -102,6 +102,10 @@ static void empty(const char *path)
 #define GUEST_TEST "live_session::metadata_shell::component_session::reconnect_tests::" \
     "one_output::guest::guest_an_agent_asks_for_a_bar_on_two_outputs"
 #define WRAPPED_GUEST
+#elif defined(SOPHIA_BAR_MATRIX)
+#define GUEST_TEST "live_session::metadata_shell::component_session::reconnect_tests::" \
+    "one_output::matrix::guest_one_connection_serves_both_outputs"
+#define WRAPPED_GUEST
 #else
 #define GUEST_TEST MENU_TEST "guest_bemenu_opens_draws_and_exits"
 #define WRAPPED_GUEST
@@ -157,6 +161,9 @@ int main(int argc, char **argv)
         CHECK(setenv("SOPHIA_INTAKE_CGROUP_ROOT", "/cg/lab/owner/intake", 1) == 0);
 #ifdef SOPHIA_AGENT_BAR
         CHECK(setenv("SOPHIA_AGENT_BAR", SOPHIA_AGENT_BAR, 1) == 0);
+#endif
+#ifdef SOPHIA_BAR_MATRIX
+        CHECK(setenv("SOPHIA_BAR_MATRIX", SOPHIA_BAR_MATRIX, 1) == 0);
 #endif
         struct rlimit files = {256, 256};
         CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);

@@ -195,3 +195,119 @@ fn guest_exit_requires_the_last_writer_to_close_stdout() {
     assert!(error.to_string().contains("left stdout open"));
     drop(writer);
 }
+
+const PROBE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tools/probes/t461/linux/pull/bar_matrix_controls.py"
+);
+
+/// The checker's own result for a made-up good run. It is never evidence.
+fn matrix_result(args: &[&str]) -> String {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python.args(["-B", PROBE]).args(args);
+    String::from_utf8(capture(&mut python).unwrap()).unwrap()
+}
+
+fn matrix<'a>(profile: &str, second: &str, layout: &'a str) -> Check<'a> {
+    Check::BarMatrix {
+        profile: bar_matrix::Profile::parse(profile).unwrap(),
+        outputs: [output(1, "640x360").unwrap(), output(2, second).unwrap()],
+        layout,
+    }
+}
+
+#[test]
+fn altered_bar_matrix_transcripts_are_refused_by_the_guest_checker() {
+    assert!(matrix_result(&[]).starts_with("Refused "));
+}
+
+#[test]
+fn a_bar_matrix_result_answers_only_its_own_request() {
+    let requests: Vec<_> = ["legacy", "legacy-off", "base", "pointer"]
+        .into_iter()
+        .flat_map(|profile| {
+            [("800x600", "horizontal"), ("640x360", "vertical")]
+                .map(|(second, layout)| (profile, second, layout))
+        })
+        .collect();
+    for request in &requests {
+        let &(profile, second, layout) = request;
+        let good = matrix_result(&[profile, "640x360", second, layout]);
+        for other in &requests {
+            let asked = matrix(other.0, other.1, other.2);
+            assert_eq!(
+                asked.receipt(good.as_bytes()).is_ok(),
+                other == request,
+                "{request:?} {other:?}"
+            );
+        }
+        assert!(bar("horizontal").receipt(good.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn a_bar_matrix_result_needs_both_clients_and_both_bars() {
+    let good = matrix_result(&["base", "640x360", "800x600", "vertical"]);
+    let case = matrix("base", "800x600", "vertical");
+    assert!(case.receipt(good.as_bytes()).is_ok());
+    for (from, to) in [
+        ("\"client\":\"rust\"", "\"client\":\"c\""),
+        ("\"scenario\":\"fixed\"", "\"scenario\":\"change\""),
+        ("\"cases\":[\"m02\",", "\"cases\":[\"m02\",\"m22\","),
+        ("\"not_run\":[\"m01\",", "\"not_run\":["),
+        ("\"held_request\":true", "\"held_request\":false"),
+        ("\"launches\":1", "\"launches\":2"),
+        ("\"revision\":22", "\"revision\":20"),
+        ("0x430040783", "0x70040783"),
+        ("\"binding\":2", "\"binding\":1"),
+        ("\"source\":2", "\"source\":1"),
+        ("\"output\":2,\"binding\"", "\"output\":1,\"binding\""),
+        ("\"width\":800,\"height\":24", "\"width\":640,\"height\":24"),
+        ("\"presented\":\"bb", "\"presented\":\"ba"),
+        ("[0,384,800,576]", "[0,360,800,600]"),
+        ("\"shown\":0", "\"shown\":1"),
+        ("\"other_shown\":3", "\"other_shown\":1"),
+        ("\"settled\":1", "\"settled\":2"),
+        ("\"groups_empty\":true", "\"groups_empty\":false"),
+        ("disposable", "live"),
+    ] {
+        let bad = good.replacen(from, to, 1);
+        assert_ne!(bad, good, "{from}");
+        assert!(case.receipt(bad.as_bytes()).is_err(), "{from}");
+    }
+}
+
+#[test]
+fn a_bar_matrix_request_is_complete_before_anything_is_built() {
+    let exe = std::env::current_exe().unwrap();
+    let path = exe.to_str().unwrap();
+    let good = [
+        "--bar-matrix",
+        "fixed",
+        "base",
+        path,
+        "/bin/sh",
+        "640x360",
+        "800x600",
+        "vertical",
+    ];
+    let parses = |args: &[&str]| {
+        Check::parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).is_ok()
+    };
+    assert!(parses(&good));
+    assert!(!parses(&good[..7]));
+    for (at, wrong) in [
+        (1, "change"),
+        (2, "r19"),
+        (3, "client"),
+        (4, path),
+        (5, "0640x360"),
+        (6, "800x6000"),
+        (7, "diagonal"),
+    ] {
+        let mut args = good;
+        args[at] = wrong;
+        assert!(!parses(&args), "{wrong}");
+    }
+}

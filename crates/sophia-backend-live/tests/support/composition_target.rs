@@ -26,6 +26,10 @@ pub(super) struct Target {
     device: Device,
     history: crate::LiveRendererSlotDamageHistory,
     pub backing_owners: Rc<Cell<usize>>,
+    /// Composed pictures, kept only for a test that asks to read them.
+    pub compose: bool,
+    composed: BTreeMap<OutputId, crate::LiveCpuComposedFrame>,
+    shown: BTreeMap<OutputId, crate::LiveCpuComposedFrame>,
 }
 
 impl Target {
@@ -76,7 +80,15 @@ impl Target {
             },
             history: crate::LiveRendererSlotDamageHistory::new(),
             backing_owners: Rc::new(Cell::new(0)),
+            compose: false,
+            composed: BTreeMap::new(),
+            shown: BTreeMap::new(),
         }
+    }
+
+    /// The whole picture of the last completed flip, in the output's own pixels.
+    pub fn shown(&self, output: OutputId) -> Option<&crate::LiveCpuComposedFrame> {
+        self.shown.get(&output)
     }
 
     pub fn drain(&mut self) {
@@ -168,6 +180,13 @@ impl Target {
     pub fn finish_render(&mut self, output: OutputId) {
         let (pending, content) = self.rendering.remove(&output).unwrap();
         let target = self.outputs[&output];
+        if self.compose {
+            let crate::PendingRenderedFrame::Mixed(frame, _) = &pending else {
+                unreachable!()
+            };
+            self.composed
+                .insert(output, compose(frame, target.native_size));
+        }
         let submission = copy_submission(
             pending,
             target,
@@ -221,6 +240,9 @@ impl Target {
             return false;
         }
         self.submitted.remove(&output);
+        if let Some(picture) = self.composed.remove(&output) {
+            self.shown.insert(output, picture);
+        }
         let presented = self
             .frames
             .get_mut(&output)
@@ -422,6 +444,55 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
     fn destroy_mode_blob(&self, _: u64) -> io::Result<()> {
         unreachable!()
     }
+}
+
+/// The lowered layers through the software compositor, in their order. It takes
+/// CPU and solid layers, unrotated and opaque as a whole, and refuses others.
+fn compose(frame: &LiveOwnedMixedCompositionFrame, size: Size) -> crate::LiveCpuComposedFrame {
+    use sophia_renderer_live::{
+        LiveCpuBufferSourceRef, LiveCpuCompositionElementRef as Element, LiveCpuCompositionLayerRef,
+    };
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        width: size.width,
+        height: size.height,
+    };
+    let elements: Vec<_> = frame
+        .layers
+        .iter()
+        .map(|layer| match layer {
+            LiveOwnedMixedCompositionLayer::Cpu { buffer, placement } => {
+                assert_eq!(placement.transform, Transform::IDENTITY);
+                assert_eq!(placement.alpha, 1.0);
+                Element::ScaledLayer {
+                    layer: LiveCpuCompositionLayerRef {
+                        geometry: placement.target,
+                        buffer: LiveCpuBufferSourceRef {
+                            pixel_version: buffer.pixel_version,
+                            handle: buffer.handle,
+                            size: buffer.size,
+                            stride: buffer.stride,
+                            format: buffer.format,
+                            generation: buffer.generation,
+                            bytes: &buffer.bytes,
+                        },
+                    },
+                    clip: placement.clip.unwrap_or(whole),
+                    opacity_millis: 1000,
+                }
+            }
+            LiveOwnedMixedCompositionLayer::Solid { geometry, color } => Element::Solid {
+                opacity: u8::MAX,
+                geometry: *geometry,
+                color: *color,
+            },
+            _ => panic!("the software picture takes CPU and solid layers only"),
+        })
+        .collect();
+    sophia_renderer_live::compose_live_cpu_display_list_frame(size, &elements, None)
+        .unwrap()
+        .frame
 }
 
 // Fake worker/device edge shared by both native-queue integration adapters.
