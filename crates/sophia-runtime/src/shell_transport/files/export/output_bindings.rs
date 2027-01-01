@@ -2,6 +2,14 @@
 //! together. The second publication is sufficient on a binding-only change.
 use super::*;
 
+#[cfg(all(
+    feature = "test-support",
+    feature = "experimental-target-pointer",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "../../../../tests/support/session_output_bar.rs"]
+mod session_fixture;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "../../../../tests/support/shell_output_feeds.rs"]
 mod tests;

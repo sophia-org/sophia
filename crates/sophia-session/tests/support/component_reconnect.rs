@@ -46,6 +46,13 @@ mod one_output;
 #[cfg(feature = "experimental-output-bindings")]
 #[path = "component_reconnect/output_pause.rs"]
 mod output_pause;
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "component_reconnect/output_publication.rs"]
+mod output_publication;
 #[path = "component_reconnect/picker.rs"]
 mod picker;
 #[path = "component_reconnect/reservations.rs"]
