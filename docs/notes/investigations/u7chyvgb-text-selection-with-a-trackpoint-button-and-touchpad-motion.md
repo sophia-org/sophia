@@ -59,6 +59,13 @@ and Rust exchange through real files. The SHA256 digest of
 `gate-9c5cbf6f/gate.log` is
 `cfbce77edaf976cf2ca85aca9df3eda86f60715ea87e5aff135d1b2d417ee65a`.
 
+The full locked, offline `cargo xtask check` on Bean passed at
+`1f3880c2f38a60147e2fe93390d74d62ca703a79`. Its log includes a pass
+for each of the four split pointer tests. The SHA256 digest of
+`gate-1f3880c2/gate.log` is
+`884d5567716042b4edd58bf8e7821201c2421ac99a24aa0f70322c711727d17d`.
+This revision predates the login guard changes.
+
 No physical gesture was sent. The remaining check is to select known
 text in Kitty with the top button and pad, copy it, paste it and compare
 the text. Repeat with the pad alone. Record only the build, gesture and
