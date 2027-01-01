@@ -685,6 +685,30 @@ fn normal_session_application_registry_is_bounded_and_explicit() {
 }
 
 #[test]
+fn only_a_proof_session_needs_an_xterm() {
+    let missing = "/absent/xterm";
+    let mut desktop = isolated_session_config(&[
+        "--session-mode=normal".to_owned(),
+        "--session-app=terminal=/usr/bin/kitty".to_owned(),
+        "--session-action-app=terminal=terminal".to_owned(),
+    ])
+    .unwrap();
+    desktop.terminal = missing.to_owned();
+    assert_eq!(resolve_proof_terminal(&desktop).unwrap(), None);
+
+    let proof =
+        |argument: String| resolve_proof_terminal(&isolated_session_config(&[argument]).unwrap());
+    let error = proof(format!("--terminal={missing}")).unwrap_err();
+    assert!(error.to_string().contains(missing), "{error}");
+    let present = std::env::current_exe().unwrap();
+    assert_eq!(
+        proof(format!("--terminal={}", present.display())).unwrap(),
+        Some(present)
+    );
+    assert_eq!(proof("--client=/absent/client".to_owned()).unwrap(), None);
+}
+
+#[test]
 fn mixed_output_gate_apps_satisfy_probe_profile() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let core = root.join("tools/config/sophia/core.kdl");
