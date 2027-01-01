@@ -41,6 +41,18 @@ impl ShellComponentSession {
             .is_some_and(|target| target.grant == key.grant)
     }
 
+    pub(in crate::live_session) fn holds_paused_bar_press(
+        &self,
+        captures: &ContentCaptureState,
+        seat: SeatId,
+    ) -> bool {
+        self.output_pause.is_some_and(|key| {
+            captures
+                .captured_content_target(seat)
+                .is_some_and(|target| target.grant == key.grant)
+        })
+    }
+
     /// A lock can take the seat while scanout is detached. Normal input is
     /// unavailable, but the retained wire still owes the ends of old presses.
     pub(in crate::live_session) fn interrupt_paused_bar(&mut self, reason: u16) -> Result<()> {
@@ -57,7 +69,11 @@ impl ShellComponentSession {
         else {
             return Ok(());
         };
-        bar.content.revoke_pending_actions();
+        // A cover revokes the whole seat. An ordinary release during the
+        // rebuild only ends the held button and never cancels another action.
+        if reason == 8 {
+            bar.content.revoke_pending_actions();
+        }
         if self
             .processes
             .with_connection(key, |transport| bar.interrupt_pointer(transport, reason))?

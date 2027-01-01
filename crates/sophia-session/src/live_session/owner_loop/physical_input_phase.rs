@@ -39,7 +39,8 @@ macro_rules! drain_physical_input {
         }
         if let Some(poller) = physical_input.as_mut() {
             #[cfg(feature = "experimental-output-bindings")]
-            let held = content_captures.captured_content_target(seat).is_some();
+            let paused_bar_press = shell_components.as_ref()
+                .is_some_and(|owner| owner.holds_paused_bar_press(&content_captures, seat));
             let empty_committed = [];
             let committed_surfaces = runtime
                 .as_ref()
@@ -132,7 +133,7 @@ macro_rules! drain_physical_input {
             // During a rebuild the router still consumes a matching release,
             // but the paused bar cannot borrow its normal input service.
             #[cfg(feature = "experimental-output-bindings")]
-            if held && content_captures.captured_content_target(seat).is_none()
+            if paused_bar_press && content_captures.captured_content_target(seat).is_none()
                 && let Some(components) = shell_components.as_mut()
             {
                 components.interrupt_paused_bar(6)?;
