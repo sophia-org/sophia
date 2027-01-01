@@ -47,6 +47,16 @@ file that cannot prevent login or expand access. Keep existing defaults
 through the migration check. Record the build, test inputs and separate
 hardware evidence before switching the generic profile.
 
+### Login account
+
+For the packaged Linux login, Session and the intake helper belong under
+`/sophia-pull/u<uid>/owner` in the `session` and `intake` groups respectively.
+Sophia derives the decimal UID from its effective identity before spawning
+the helper. The login package must supply the matching intake directory.
+The existing UID 1000 layout remains valid for that account. Keep placement
+checks separate from proof that the installer can create a fresh login and
+tear it down for a second account.
+
 ## Connections
 
 Niltempus plan `utb3z9do` and decision `zhn4zqxw` describe the package

@@ -7,59 +7,62 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 struct Layout {
-    directory: &'static str,
-    owner: &'static [u8],
-    helper: &'static [u8],
+    directory: String,
+    helper: Vec<u8>,
 }
-
-const LOGIN: Layout = Layout {
-    directory: "/sys/fs/cgroup/sophia-pull/u1000/owner/intake",
-    owner: b"0::/sophia-pull/u1000/owner/session\n",
-    helper: b"0::/sophia-pull/u1000/owner/intake\n",
-};
-const GUEST: Layout = Layout {
-    directory: "/cg/lab/owner/intake",
-    owner: b"0::/lab/owner/session\n",
-    helper: b"0::/lab/owner/intake\n",
-};
 
 fn select(
     packaged: bool,
+    uid: libc::uid_t,
     root: Option<&OsStr>,
     membership: &[u8],
-) -> io::Result<Option<&'static Layout>> {
-    let denied = io::ErrorKind::PermissionDenied;
-    if membership == LOGIN.owner && root == Some(OsStr::new(LOGIN.directory)) {
-        return Ok(Some(&LOGIN));
+) -> io::Result<Option<Layout>> {
+    // Derive the only permissible login path from Session's own identity.
+    // Both the supplied root and kernel membership must match it exactly.
+    let login =
+        membership.starts_with(b"0::/sophia-pull/u") && membership.ends_with(b"/owner/session\n");
+    let (mount, owner) = if packaged || login {
+        if uid == 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        ("/sys/fs/cgroup", format!("/sophia-pull/u{uid}/owner"))
+    } else if membership == b"0::/lab/owner/session\n" {
+        ("/cg", "/lab/owner".to_owned())
+    } else if root.is_none() {
+        return Ok(None);
+    } else {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    };
+    let directory = format!("{mount}{owner}/intake");
+    if membership != format!("0::{owner}/session\n").as_bytes()
+        || root != Some(OsStr::new(&directory))
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
     }
-    if packaged || membership == LOGIN.owner {
-        return Err(denied.into());
-    }
-    if membership == GUEST.owner && root == Some(OsStr::new(GUEST.directory)) {
-        return Ok(Some(&GUEST));
-    }
-    if root.is_some() || membership == GUEST.owner {
-        return Err(denied.into());
-    }
-    Ok(None)
+    Ok(Some(Layout {
+        directory,
+        helper: format!("0::{owner}/intake\n").into_bytes(),
+    }))
 }
 
 pub(super) struct Placement {
     procs: File,
-    expected: &'static [u8],
+    expected: Vec<u8>,
 }
 
 impl Placement {
     pub(super) fn prepare() -> io::Result<Option<Self>> {
         let Some(layout) = select(
             option_env!("SOPHIA_INTAKE_PROGRAM").is_some(),
+            // SAFETY: geteuid reads the effective UID and has no preconditions.
+            unsafe { libc::geteuid() },
             std::env::var_os("SOPHIA_INTAKE_CGROUP_ROOT").as_deref(),
             &fs::read("/proc/self/cgroup")?,
         )?
         else {
             return Ok(None);
         };
-        let dir = Path::new(layout.directory);
+        let dir = Path::new(&layout.directory);
         if dir.canonicalize()? != dir {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -109,7 +112,7 @@ impl Placement {
             libc::close(fd);
             n
         };
-        if count != self.expected.len() as isize || !buf.starts_with(self.expected) {
+        if count != self.expected.len() as isize || !buf.starts_with(&self.expected) {
             return Err(io::Error::from_raw_os_error(libc::EXDEV));
         }
         Ok(())
