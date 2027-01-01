@@ -4,6 +4,10 @@ use super::ContentStoreProfile;
 use sophia_protocol::*;
 mod image;
 mod native;
+#[cfg(feature = "experimental-output-bindings")]
+mod output;
+#[cfg(feature = "experimental-output-bindings")]
+pub use output::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContentAllocationError {
@@ -50,6 +54,8 @@ pub struct ContentAllocationSnapshot {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContentAllocationEvent {
+    #[cfg(feature = "experimental-output-bindings")]
+    pub binding_generation: Option<u64>,
     pub transaction: TransactionId,
     pub record: ShellContentRecord,
 }
@@ -68,6 +74,8 @@ struct PendingAllocation {
 /// freshness, budgets and terminal results; a grant accepts only an exact
 /// Engine-resolved snapshot against the currently published output facts.
 pub struct ContentAllocationStore {
+    #[cfg(feature = "experimental-output-bindings")]
+    routes: Option<OutputAllocations>,
     profile: ContentStoreProfile,
     limits: ContentLimits,
     facts_generation: u64,
@@ -107,7 +115,18 @@ impl ContentAllocationStore {
     }
 
     pub(crate) fn control_occupancy(&self) -> usize {
-        self.events.len() + self.response_credits
+        let used = self.events.len() + self.response_credits;
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.routes.is_some() {
+            return used
+                + self.active.len()
+                + self
+                    .pending
+                    .values()
+                    .filter(|p| p.request.operation == 1)
+                    .count();
+        }
+        used
     }
 
     pub fn new(limits: ContentLimits) -> Result<Self, ContentAllocationError> {
@@ -122,6 +141,8 @@ impl ContentAllocationStore {
             return Err(ContentAllocationError::Malformed);
         }
         Ok(Self {
+            #[cfg(feature = "experimental-output-bindings")]
+            routes: None,
             profile,
             limits,
             facts_generation: 0,
@@ -197,6 +218,10 @@ impl ContentAllocationStore {
         outputs: Vec<ContentOutputFactsEntry>,
     ) -> Result<(), ContentAllocationError> {
         self.check_grant(self.limits.grant)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.routes.is_some() {
+            return Err(ContentAllocationError::Stale);
+        }
         if !transaction.is_valid() || facts_generation <= self.facts_generation {
             return Err(ContentAllocationError::Stale);
         }
@@ -241,6 +266,10 @@ impl ContentAllocationStore {
         presented_parents: &[(ContentAllocationId, u64)],
         now: u64,
     ) -> Result<(), ContentAllocationError> {
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.routes.is_some() {
+            return Err(ContentAllocationError::Stale);
+        }
         // Persistent catalog components reuse edge allocations, but cannot
         // inherit a bar popout or a transient launcher's opening-bound surface.
         let allowed = match self.profile {
@@ -254,7 +283,9 @@ impl ContentAllocationStore {
         if !allowed {
             return Err(ContentAllocationError::Malformed);
         }
-        self.request_inner(transaction, request, presented_parents, None, now)
+        self.request_inner(transaction, request, presented_parents, None, now, |_| {
+            Ok(())
+        })
     }
 
     fn request_inner(
@@ -264,6 +295,7 @@ impl ContentAllocationStore {
         presented_parents: &[(ContentAllocationId, u64)],
         native_opening: Option<u64>,
         now: u64,
+        route: impl FnOnce(&Self) -> Result<(), ContentAllocationError>,
     ) -> Result<(), ContentAllocationError> {
         self.check_grant(request.grant)?;
         self.time(now)?;
@@ -272,6 +304,7 @@ impl ContentAllocationStore {
             return Err(ContentAllocationError::Stale);
         }
         self.last_request_id = request.allocation_request_id;
+        route(self)?;
         if !self.outputs.iter().any(|row| row.output == request.output) {
             return Err(ContentAllocationError::OutputLost);
         }
@@ -317,6 +350,8 @@ impl ContentAllocationStore {
         if pending.native_opening != snapshot.native_opening {
             return Err(ContentAllocationError::Stale);
         }
+        #[cfg(feature = "experimental-output-bindings")]
+        self.check_bound(pending.request.output)?;
         self.validate_live_references(&pending.request, presented_parents)?;
         self.validate_snapshot(&pending.request, &snapshot)?;
         let pending = self.pending.remove(&request_id).expect("checked request");
@@ -368,6 +403,8 @@ impl ContentAllocationStore {
             .pending
             .get(&request_id)
             .ok_or(ContentAllocationError::Stale)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        self.check_bound(pending.request.output)?;
         if pending.request.operation != 3
             || self
                 .active
@@ -442,7 +479,13 @@ impl ContentAllocationStore {
         let expired: Vec<_> = self
             .pending
             .iter()
-            .filter_map(|(id, pending)| (now >= pending.deadline).then_some(*id))
+            .filter_map(|(id, pending)| {
+                #[cfg(feature = "experimental-output-bindings")]
+                if self.check_bound(pending.request.output).is_err() {
+                    return None;
+                }
+                (now >= pending.deadline).then_some(*id)
+            })
             .collect();
         for request_id in expired {
             self.reject(request_id, ContentAllocationError::Timeout)?;
@@ -566,12 +609,14 @@ impl ContentAllocationStore {
             .active
             .values()
             .filter(|entry| Some(entry.allocation) != replacing);
-        let total = active.clone().count()
-            + self
-                .pending
-                .values()
-                .filter(|entry| entry.request.operation != 3)
-                .count();
+        let counts = |entry: &&PendingAllocation| {
+            #[cfg(feature = "experimental-output-bindings")]
+            if self.routes.is_some() {
+                return entry.request.operation == 1;
+            }
+            entry.request.operation != 3
+        };
+        let total = active.clone().count() + self.pending.values().filter(counts).count();
         let per_output = active
             .clone()
             .filter(|entry| entry.output == request.output)
@@ -579,9 +624,7 @@ impl ContentAllocationStore {
             + self
                 .pending
                 .values()
-                .filter(|entry| {
-                    entry.request.operation != 3 && entry.request.output == request.output
-                })
+                .filter(|entry| counts(entry) && entry.request.output == request.output)
                 .count();
         let per_role = active
             .filter(|entry| entry.output == request.output && entry.role == request.role)
@@ -590,7 +633,7 @@ impl ContentAllocationStore {
                 .pending
                 .values()
                 .filter(|entry| {
-                    entry.request.operation != 3
+                    counts(entry)
                         && entry.request.output == request.output
                         && entry.request.role == request.role
                 })
@@ -712,6 +755,13 @@ impl ContentAllocationStore {
 
     fn push(&mut self, transaction: TransactionId, record: ShellContentRecord) {
         self.events.push_back(ContentAllocationEvent {
+            #[cfg(feature = "experimental-output-bindings")]
+            binding_generation: self.routes.as_ref().and_then(|routes| match &record {
+                ShellContentRecord::AllocationResult(result) => {
+                    routes.key(result.output).map(|k| k.binding_generation)
+                }
+                _ => None,
+            }),
             transaction,
             record,
         });

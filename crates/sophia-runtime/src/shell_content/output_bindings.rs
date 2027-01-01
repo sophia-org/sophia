@@ -204,6 +204,44 @@ impl OutputBindings {
         self.table.last_generation
     }
 
+    /// After checking the grant and request id. Retired generations take
+    /// precedence over output lookup. Only the last comparison uses the
+    /// claimed output generation.
+    pub fn resolve(
+        &self,
+        output: ContentOutputId,
+        generation: u64,
+    ) -> Result<OutputBindingKey, super::ContentAllocationError> {
+        use super::ContentAllocationError as Error;
+        if generation == 0 || generation > self.last_issued() {
+            return Err(Error::Malformed);
+        }
+        let key = self
+            .table
+            .sources
+            .iter()
+            .flatten()
+            .find(|slot| !slot.retiring && slot.key.binding_generation == generation)
+            .ok_or(Error::Stale)?
+            .key;
+        if !self
+            .table
+            .outputs
+            .iter()
+            .any(|(f, _)| f.output.id == output.id)
+        {
+            return Err(Error::OutputLost);
+        }
+        if self.snapshot().is_some_and(|s| {
+            s.rows
+                .iter()
+                .any(|row| matches!(row, OutputBindingRow::Unbound(o,_) if o.id == output.id))
+        }) {
+            return Err(Error::Budget);
+        }
+        (key.output == output).then_some(key).ok_or(Error::Stale)
+    }
+
     pub fn current(&self, key: OutputBindingKey) -> bool {
         !self.disconnected
             && self

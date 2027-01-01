@@ -69,6 +69,10 @@ impl ContentResourceStore {
         Ok(store)
     }
 
+    pub(in crate::shell_content) fn funds_popout(&self) -> bool {
+        self.output.popout_names.is_some() && !self.revoked
+    }
+
     /// Includes the gap between cancelling a waiting copy and settling
     /// its loan, even if the old binding has already started retiring.
     pub fn popout_drained(&self, bindings: &OutputBindings) -> bool {
