@@ -1,5 +1,6 @@
-//! Revision 22 when output 2 goes with its popout on screen and another copy for
-//! it outstanding, and is back before that copy ends. Output 1 is used meanwhile.
+//! Revision 22 when output 2 joins output 1, goes with its popout on screen and
+//! another copy for it outstanding, and is back before that copy ends. Output 1
+//! is used meanwhile, and alone again at the end.
 //! Supplied: the outputs, the flips, the hold, the clicks and the activations.
 use super::change::{Steps, bound};
 use super::lock::{presented, replayed};
@@ -59,8 +60,8 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     let one = (two.0[..1].to_vec(), two.1[..1].to_vec());
     let scale = two.0[1].scale as i32;
     let launch = Request {
-        heads: two.0.clone(),
-        bounds: two.1.clone(),
+        heads: one.0.clone(),
+        bounds: one.1.clone(),
         ..asked.clone()
     };
     let mut bars = Bars {
@@ -75,9 +76,13 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         done: Vec::new(),
         taken: [0; 2],
     };
-    bars.until("bar on both outputs", Bars::whole);
-    steps.end(&mut bars, "ready");
+    bars.until("bar on the only output", Bars::whole);
+    steps.end(&mut bars, "alone");
     let (pid, members) = bars.desktop.client();
+    let (heads, bounds) = two.clone();
+    bars.rearrange(heads, bounds);
+    bars.until("bar on the new output", Bars::whole);
+    steps.end(&mut bars, "added");
     let allocations = bars.allocations();
     let (_, rows) = published(&mut bars);
     let mut keys = rows.iter().filter_map(bound);
@@ -134,7 +139,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     let mut counts = vec![Counts::now(&mut bars, slot).since(&first)];
 
     let retiring = OutputBindingRow::Retiring(key);
-    let (heads, bounds) = one;
+    let (heads, bounds) = one.clone();
     bars.rearrange(heads, bounds);
     bars.until("retiring output", |bars| {
         published(bars).1.contains(&retiring)
@@ -193,6 +198,12 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     steps.end(&mut bars, "activated");
     bars.repaint(RIGHT);
     steps.end(&mut bars, "clicked");
+
+    let (heads, bounds) = one;
+    bars.rearrange(heads, bounds);
+    bars.until("bar on the last output", Bars::whole);
+    bars.repaint(LEFT);
+    steps.end(&mut bars, "single");
     let cancelled = bars.probe().unwrap().cancelled;
 
     let (revision, capabilities) = bars.desktop.welcome.unwrap();

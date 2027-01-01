@@ -270,13 +270,15 @@ and no click there may reach the client. The reasons are those that Session
 published. The trial bars do not print them. The files are
 `bar_matrix_capacity.py` and `bar_matrix_capacity_controls.py`.
 
-`unplug` joins three things that `change` takes one at a time (`m12`, `m13`,
-`m14`). Output 2 goes while its popout is on screen and another copy on its
-source is held. Output 1 takes a click and repaints while the old binding is
-retiring. Output 2 then returns with the same id, and the old copy is let go
-only after that. `horizontal` leaves both outputs at scale 1. `vertical` also
-moves output 2 to the right by 40 and puts it at scale 2. In both, output 2
-must be at least 400x288, in even numbers.
+`unplug` joins things that `change` takes one at a time (`m11` to `m14`).
+Output 1 is alone at first and must keep its bar when output 2 joins. Output 2
+goes while its popout is on screen and another copy on its source is held.
+Output 1 takes a click and repaints while the old binding is retiring. Output 2
+then returns with the same id, and the old copy is let go only after that. At
+the end output 1 is alone again and takes one more click. `horizontal` leaves
+both outputs at scale 1. `vertical` also moves output 2 to the right by 40 and
+puts it at scale 2. In both, output 2 must be at least 400x288, in even
+numbers.
 
 To get there the fixture holds back the flip of the popout's frame and clicks
 target 1 of bar 2. The screen still shows the bar alone, so Session's router

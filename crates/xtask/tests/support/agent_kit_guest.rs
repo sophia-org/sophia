@@ -805,17 +805,21 @@ fn a_returned_bar_never_shows_or_takes_what_was_left_of_the_old_one() {
     }
     let good: serde_json::Value =
         serde_json::from_str(result.trim().strip_prefix("SOPHIA_AGENT_RESULT ").unwrap()).unwrap();
-    let late = &good["clients"][0]["steps"][5]["bars"][1]["picture"];
-    let second = &good["clients"][0]["steps"][4]["bars"][1];
+    let late = &good["clients"][0]["steps"][6]["bars"][1]["picture"];
+    let second = &good["clients"][0]["steps"][5]["bars"][1];
     for (place, wrong) in [
         ("/held_request", serde_json::json!(false)),
-        ("/cases", serde_json::json!(["m12", "m13"])),
+        ("/cases", serde_json::json!(["m12", "m13", "m14"])),
         ("/clients/0/unplug/popout/shown", serde_json::json!(0)),
         (
             "/clients/1/unplug/popout/copy_held",
             serde_json::json!(false),
         ),
         ("/clients/0/unplug/retiring/1", serde_json::json!(false)),
+        // Bar 1 was replaced when output 2 joined.
+        ("/clients/0/steps/1/bars/0/binding", serde_json::json!(3)),
+        ("/clients/0/steps/1/allocation", serde_json::json!([5, 1])),
+        ("/clients/1/steps/8/actions", serde_json::json!([0, 0])),
         // Settled before the removal, and twice.
         ("/clients/0/unplug/counts/0", serde_json::json!([1, 1])),
         ("/clients/1/unplug/counts/3", serde_json::json!([1, 2])),
@@ -831,16 +835,16 @@ fn a_returned_bar_never_shows_or_takes_what_was_left_of_the_old_one() {
         ("/clients/0/unplug/injected/old/1", serde_json::json!(1)),
         ("/clients/1/unplug/injected/old/2", serde_json::json!(1)),
         ("/clients/0/unplug/injected/current", serde_json::json!(0)),
-        ("/clients/0/steps/2/actions", serde_json::json!([0, 0])),
+        ("/clients/0/steps/3/actions", serde_json::json!([0, 0])),
         (
-            "/clients/0/steps/3/bars",
-            serde_json::json!([good["clients"][0]["steps"][3]["bars"][0], second]),
+            "/clients/0/steps/4/bars",
+            serde_json::json!([good["clients"][0]["steps"][4]["bars"][0], second]),
         ),
-        ("/clients/0/steps/3/work_areas/1/3", serde_json::json!(276)),
-        ("/clients/0/steps/0/outputs/1/x", serde_json::json!(0)),
-        ("/clients/0/steps/0/outputs/1/scale", serde_json::json!(1)),
-        ("/clients/0/steps/4/bars/1/binding", serde_json::json!(2)),
-        ("/clients/0/steps/4/bars/1/picture", late.clone()),
+        ("/clients/0/steps/4/work_areas/1/3", serde_json::json!(276)),
+        ("/clients/0/steps/1/outputs/1/x", serde_json::json!(0)),
+        ("/clients/0/steps/1/outputs/1/scale", serde_json::json!(1)),
+        ("/clients/0/steps/5/bars/1/binding", serde_json::json!(2)),
+        ("/clients/0/steps/5/bars/1/picture", late.clone()),
         ("/clients/1/allocations/1", serde_json::json!([3, 1])),
     ] {
         let mut bad = good.clone();

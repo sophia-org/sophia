@@ -74,8 +74,7 @@ def controls():
         assert sorted(result["cases"] + result["not_run"]) == [f"m{n:02}" for n in range(1, 34)]
         lines = [f"r22 {line}\n" for line in SAYS]
         said = "".join(lines)
-        check(log.replace(said, "".join([lines[1], lines[0], *lines[2:]])), *request)
-        bad_logs = []
+        bad_logs = [log.replace(said, "".join([lines[1], lines[0], *lines[2:]]), 1)]
         for path, value in leaves(good):
             # Output 2 may have any allocation that output 1 has not, if it keeps it.
             free = path[1:3] == ("allocations", 1)
@@ -101,32 +100,37 @@ def controls():
             return (0, "unplug", *path)
         fresh, late = (bar_picture(both[1], n) for n in (0, 1))
         rebound = copy.deepcopy(good)
-        rebound[0]["steps"][3]["bars"].append(rebound[0]["steps"][4]["bars"][1])
+        rebound[0]["steps"][4]["bars"].append(rebound[0]["steps"][5]["bars"][1])
         bad_logs += [
             # The popout was not on screen, or no copy was held, when output 2 went.
             altered(good, (at("popout", "shown"), 0)),
             altered(good, (at("popout", "copy_held"), False), (at("counts", 0), [0, 0])),
             altered(good, (at("counts"), [[1, 1]] * 4 + [[2, 2]])),
             # Output 1 stood still while the old binding was there.
-            altered(good, *(change for n in range(2, 7) for change in bar(n, 1, 0))),
+            altered(good, *(change for n in range(3, 8) for change in bar(n, 1, 0))),
+            # Bar 1 did not keep its binding, or its picture, when output 2 joined.
+            altered(good, ((0, "steps", 1, "bars", 0, "binding"), 3)),
+            altered(good, *bar(1, 1, 1)),
+            # Output 1 took no click when it was alone again.
+            altered(good, ((0, "steps", 8, "actions"), [0, 0]), *bar(8, 1, 1)),
             # The output had a bar again too early.
             transcript(rebound), altered(good, (at("retiring"), [True, False])),
             # The late copy settled twice, or never.
             altered(good, (at("counts", 3), [1, 2]), (at("counts", 4), [2, 3])),
             altered(good, (at("counts", 3), [1, 0]), (at("counts", 4), [2, 1])),
             # The late picture came through, in the end or only for a moment.
-            altered(good, *bar(4, 2, 1), (at("returned_pictures"), [late])),
+            altered(good, *bar(5, 2, 1), (at("returned_pictures"), [late])),
             altered(good, (at("returned_pictures"), [late, fresh])),
             altered(good, (at("returned_pictures"), [])),
             # An old target was taken at one of the three times, or no current one.
             *(altered(good, (at("injected", "old", n), 1)) for n in range(3)),
             altered(good, (at("injected", "current"), 0)),
             # The returned bar never took a click.
-            altered(good, ((0, "steps", 6, "actions"), [0, 0]), *bar(6, 2, 1)),
+            altered(good, ((0, "steps", 7, "actions"), [0, 0]), *bar(7, 2, 1)),
             # Both outputs have one allocation.
             altered(good, ((0, "allocations", 1), [3, 1])),
             # The binding that came back is the old one.
-            altered(good, *(((0, "steps", n, "bars", 1, "binding"), 2) for n in range(4, 7))),
+            altered(good, *(((0, "steps", n, "bars", 1, "binding"), 2) for n in range(5, 8))),
             # The popout was shown before the second click was taken.
             log.replace(said, "".join([*lines[:3], lines[4], lines[3], *lines[5:]]), 1)]
         for n in range(len(lines)):

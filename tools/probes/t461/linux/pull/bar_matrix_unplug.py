@@ -1,5 +1,5 @@
-"""Judge one run of the bar matrix in which output 2 goes with its popout on screen and a
-copy for it outstanding, and returns before that copy ends.
+"""Judge one run of the bar matrix in which output 2 joins output 1, goes with its popout on
+screen and a copy for it outstanding, and returns before that copy ends.
 
 Same arguments and rules as bar_matrix_change.py. The pictures are computed here: the late
 copy holds bar 2 after one repaint, and the returned bar must start with none.
@@ -14,22 +14,23 @@ from bar_matrix_check import PROFILES, whole
 from bar_matrix_pressure import drawn
 from named_bar_check import THICKNESS
 
-CASES = ["m12", "m13", "m14"]
+CASES = ["m11", "m12", "m13", "m14"]
 # Each step: if output 2 is there, the binding of its bar, or None without one, the clicks
 # that the client took on each output, and the repaints that each bar shows.
 STEPS = [
-    ("ready", True, 2, [0, 0], [0, 0]),
+    ("alone", False, None, [0, 0], [0, None]),
+    ("added", True, 2, [0, 0], [0, 0]),
     ("removed", False, None, [0, 2], [0, None]),
     ("used", False, None, [1, 0], [1, None]),
     ("returned", True, None, [0, 0], [1, None]),
     ("settled", True, 3, [0, 0], [1, 0]),
     ("activated", True, 3, [0, 1], [1, 1]),
     ("clicked", True, 3, [0, 1], [1, 2]),
+    ("single", False, None, [1, 0], [2, None]),
 ]
-# The bars may become ready in either order. The second click on output 2 is taken before
-# the popout is on screen.
+# The second click on output 2 is taken before the popout is on screen.
 SAYS = ["ready 1 1 1", "ready 2 2 2", "action 2 2", "action 2 1", "popout 2", "action 1 1",
-        "ready 2 3 2", "action 2 1", "action 2 1"]
+        "ready 2 3 2", "action 2 1", "action 2 1", "action 1 1"]
 # Copies asked for and settled on source 2, since the popout's own: before the removal,
 # after the use of output 1, after the return, when the old binding ends, with the new bar.
 COUNTS = [[1, 0], [1, 0], [1, 0], [1, 1], [2, 2]]
@@ -99,7 +100,7 @@ def judge(text, client, profile, sizes, layout):
 
 
 def check(log, profile, sizes, layout):
-    return check_steps(log, profile, sizes, layout, "unplug", judge, SAYS, CASES, unordered=2)
+    return check_steps(log, profile, sizes, layout, "unplug", judge, SAYS, CASES)
 
 
 if __name__ == "__main__":

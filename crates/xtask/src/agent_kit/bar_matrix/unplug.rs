@@ -1,11 +1,11 @@
-//! Output 2 goes with its popout on screen and a copy outstanding, and returns
-//! before that copy ends. The late copy must settle once and show nothing.
+//! Output 2 joins output 1, goes with its popout on screen and a copy
+//! outstanding, and returns before that copy ends. The late copy must settle once and show nothing.
 use super::{Bar, LogicalOutput, Output, Step, THICKNESS, work_area};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub(super) struct Unplug {
-    steps: [Step; 7],
+    steps: [Step; 9],
     allocations: [[u64; 2]; 2],
     unplug: Removal,
 }
@@ -45,13 +45,15 @@ struct Injected {
 impl Unplug {
     pub(super) fn returned(&self, outputs: &[Output; 2], layout: &str) -> bool {
         let steps = [
-            ("ready", Some(2), [0, 0]),
+            ("alone", None, [0, 0]),
+            ("added", Some(2), [0, 0]),
             ("removed", None, [0, 2]),
             ("used", None, [1, 0]),
             ("returned", None, [0, 0]),
             ("settled", Some(3), [0, 0]),
             ("activated", Some(3), [0, 1]),
             ("clicked", Some(3), [0, 1]),
+            ("single", None, [1, 0]),
         ];
         let [first, second] = self.allocations;
         let all_as_expected = self.steps.iter().zip(steps).all(|(step, expected)| {
@@ -69,7 +71,7 @@ impl Unplug {
             return false;
         }
         let picture = |step: usize, bar: usize| self.steps[step].bars[bar].picture.as_str();
-        let scale = self.steps[0].outputs[1].scale;
+        let scale = self.steps[1].outputs[1].scale;
         let unplug = &self.unplug;
         let popout = &unplug.popout;
         let injected = &unplug.injected;
@@ -85,16 +87,18 @@ impl Unplug {
             && unplug.counts == [[1, 0], [1, 0], [1, 0], [1, 1], [2, 2]]
             && unplug.supplied_cancellations == [0; 2]
             && (injected.old_targets, injected.old, injected.current) == (2, [0; 3], 1)
-            // Bar 1 changed for its one click and at no other time.
-            && picture(1, 0) == picture(0, 0)
-            && picture(2, 0) != picture(1, 0)
-            && (3..7).all(|step| picture(step, 0) == picture(2, 0))
+            // Bar 1 changed for each of its two clicks and at no other time.
+            && (1..3).all(|step| picture(step, 0) == picture(0, 0))
+            && picture(3, 0) != picture(0, 0)
+            && (4..8).all(|step| picture(step, 0) == picture(3, 0))
+            && picture(8, 0) != picture(3, 0)
+            && picture(8, 0) != picture(0, 0)
             // The new bar 2 starts afresh, then changes for each action.
-            && unplug.returned_pictures == [picture(0, 1)]
-            && picture(4, 1) == picture(0, 1)
-            && picture(5, 1) != picture(4, 1)
+            && unplug.returned_pictures == [picture(1, 1)]
+            && picture(5, 1) == picture(1, 1)
             && picture(6, 1) != picture(5, 1)
-            && picture(6, 1) != picture(4, 1)
+            && picture(7, 1) != picture(6, 1)
+            && picture(7, 1) != picture(5, 1)
     }
 }
 

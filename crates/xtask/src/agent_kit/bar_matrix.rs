@@ -284,7 +284,7 @@ impl Matrix {
             }
             (Run::Unplug { clients }, "unplug") => {
                 both(clients, profile, |client| client.returned(outputs, layout))?;
-                vec!["m12", "m13", "m14"]
+                vec!["m11", "m12", "m13", "m14"]
             }
             _ => return Err("guest did not run the requested bar scenario".into()),
         };
