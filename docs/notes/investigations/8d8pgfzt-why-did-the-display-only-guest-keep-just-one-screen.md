@@ -45,6 +45,8 @@ the verified checksum lists are
 | `t1/SHA256SUMS` | `7b6c592adca116f09424da0b8df13cefa59a7a8bc7684f76ff2e9d449b600542` |
 | `t2/SHA256SUMS` | `2a681d65c61733938b4cf81056ff281b4695c4068e84b94325b04e1e2b1a443f` |
 | `run14/SHA256SUMS` | `11610f81b84527f589f60bd4832dddf996f7dc1f302dd59cfea0ae5a361fb8ba` |
+| `run15/SHA256SUMS` | `5f0c3272d436092308c025b01b6fc83da8135c443f70d911c3888be5c74627dd` |
+| `run16/SHA256SUMS` | `7ae6cd226605341b450e0607a40a64b1aba959c0bbbe5eb944b7fb95e4c3541f` |
 | `amd-offscreen/SHA256SUMS` | `a7b215432bdd9d969e84746f0f570128104124b8c8d631b0c541ff6d56130096` |
 
 ## Finding and resolution
@@ -154,6 +156,35 @@ unspecified modifier. Neither establishes a linear layout.
 Only the AMD render node was available to the probe. The session
 records before and after were identical. The probe used its own
 surface and did not open the dock or change a display.
+
+### Managed stop and rollback
+
+Runs 15 and 16 used the same private desktop as run 14,
+`niltempus-c2a97397a55adbcab7d9`. The prior release was
+`niltempus-1e115aa4e0b5202087bd`. Both were disposable guests.
+
+In run 15 the managed login refused a switch to tty2. Session drained
+the outputs, logged `sophia_live_session_vt` with `status=rejected` and
+`phase=request`, and stayed on tty7. The intended command never ran on
+tty2. The record does not give the cause of the refusal. The bar and
+launcher restarted and Session tried the borrowed display again.
+This leaves [the VT round trip](../plans/8jcykhdc-secure-session-lock-authority-and-lock-provider-role.md#t297-attended-acceptance)
+open for the installed seat.
+
+A timer started on a separate console before login invoked the installed
+`sophia-stop hagia` after 180 seconds. It returned 0. Session reported
+143 after TERM. The wrapper, guard and groups were gone, the keyboard
+was back in Unicode mode and the greeter returned. Run 15 stopped
+before a logged-out rollback.
+
+Run 16 avoided switching consoles within Sophia. The guest upgraded
+while logged out. After an early normal logout the timer stopped
+without signalling another process. Rollback restored the prior release
+and its original permission files and removed the trial's files. The
+timer declined to stop the prior login. That login then ended normally
+with no groups or guard left. Activation ran as root on the guest
+console. These checks used virtual devices and did not exercise a
+physical dock or a stalled driver.
 
 ## Validation and remaining work
 
