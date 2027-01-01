@@ -106,6 +106,34 @@ def members(section, tick, prefix, extra=False):
     return clients
 
 
+LIMITS = [
+    "group=. memory=max swap=max tasks=5632",
+    "group=owner memory=4294967296 swap=0 tasks=2048",
+    "group=owner/session memory=3221225472 swap=0 tasks=1536",
+    "group=owner/intake memory=1073741824 swap=0 tasks=512",
+    "group=native memory=3221225472 swap=0 tasks=1536",
+    "group=native/p64 memory=268435456 swap=0 tasks=24",
+    "group=shell memory=1073741824 swap=0 tasks=512",
+    "group=shell/p32 memory=134217728 swap=0 tasks=24",
+    "group=app memory=max swap=max tasks=1536",
+]
+
+
+def ordinary(active):
+    """One host application, started by Session, stays alone in the app group."""
+    require(re.findall(r"^desktop limits (.+)$", active, re.M) == LIMITS, "group limits")
+    require(active.splitlines().count(
+        "sophia_session_app schema=1 status=started id=ordinary source=startup") == 1, "ordinary start")
+    program = "/usr/bin/busybox"
+    seen = {tuple(row for row in re.findall(r"^desktop member=(\S+) pid=(\d+) exe=(\S*)$", block, re.M)
+                  if row[0] == "app" or row[2] == program)
+            for block in active.split("desktop sample=")[1:]}
+    require(len(seen) == 1, f"ordinary application changed {seen}")
+    rows = seen.pop()
+    require(len(rows) == 1 and rows[0][::2] == ("app", program), f"ordinary placement {rows}")
+    print("Ordinary application stayed in app", rows[0][1])
+
+
 def samples(log):
     rows = {}
     for line in log.splitlines():
@@ -249,6 +277,7 @@ def verify_log(folder, mode, log):
     require(not re.search("Kernel panic|init failed|panicked|BUG:|Oops:|out of memory", log, re.I),
             "guest fault")
     active, stop = shutdown(log)
+    ordinary(active)
     rows = samples(log)
     target = "session" if mode == "focus" else mode.removeprefix("boot-")
     before, running = pressure(active, "warm", target, rows)

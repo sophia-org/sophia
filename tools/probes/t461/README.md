@@ -161,17 +161,21 @@ Its producer gets no authority over group membership.
 
 | Group | Memory cap | Task cap |
 | --- | ---: | ---: |
-| Login | 8192 MiB | 4096 |
+| Login | max | 5632 |
 | Owner | 4096 MiB | 2048 |
 | Owner / Session | 3072 MiB | 1536 |
 | Owner / intake | 1024 MiB | 512 |
 | Native applications | 3072 MiB | 1536 |
 | Shell components | 1024 MiB | 512 |
+| Ordinary applications | max | 1536 |
 
-The matched login has zero swap and leaves `memory.high` at `max`.
+Session places each ordinary application in the login's `app` group before
+exec. That group and the login itself also have `memory.swap.max` at `max`.
+Every other group has zero swap. `memory.high` is `max` in all of them.
 Only the disposable tests lower the threshold. The observer samples
 usage and local events every 250 ms and also watches event notifications.
 It uses the smaller of the hard cap and any finite high threshold.
+With neither on the login, what applications use there does not count.
 At 85% usage or a new high event it suspends new work. At 95%, on a
 new hard limit or OOM event, or on loss of trustworthy data it fails
 closed. A sample older than two seconds cannot authorize work. Four
@@ -241,6 +245,11 @@ python3 -B shutdown_controls.py
 python3 -B desktop_controls.py "$OUT/series" "$OUT/refocus/1-focus"
 python3 -B desktop_check.py "$OUT/refocus/1-focus" focus
 ```
+
+Every boot also starts one ordinary application, a program without a window
+or a namespace recipe. The fixture only makes its group and names it. At
+every sample the same process must be alone in `app`, and every group must
+have the limits above. This does not show an ordinary application under load.
 
 The separate focus boot binds Super+F8 to Hagia's first column. It
 brings the original C window back into view after a fourth application

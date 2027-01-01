@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import sys
 
-from desktop_check import pressure, require, samples, verify, verify_log
+from desktop_check import ordinary, pressure, require, samples, verify, verify_log
 
 
 def rejected(log, role, marker):
@@ -19,6 +19,35 @@ def rejected(log, role, marker):
         print("Rejected", role, "premature normal before", marker)
         return
     raise ValueError("premature normal passed")
+
+
+def ordinary_controls(log):
+    started = "sophia_session_app schema=1 status=started id=ordinary source=startup\n"
+    with redirect_stdout(StringIO()):
+        ordinary(log)
+    moved, limits = "ordinary application changed", "group limits"
+    for label, reason, pattern, change in [
+        ("left in Session", moved, r"member=app ", "member=owner/session "),
+        ("absent", moved, r"desktop member=app .*\n", ""),
+        ("replaced", moved, r"member=app pid=", "member=app pid=9"),
+        ("joined by Session", moved, r"(desktop member=app .*\n)", r"\1desktop member=app pid=1 exe=/x/sophia\n"),
+        ("not started", "ordinary start", started, ""),
+        ("login limit", limits, r"group=\. memory=max", "group=. memory=8589934592"),
+        ("app limit", limits, r"group=app memory=max", "group=app memory=3221225472"),
+        ("owner limit", limits, r"group=owner memory=4294967296", "group=owner memory=max"),
+        ("Session swap", limits, r"(group=owner/session memory=\d+ swap=)0", r"\1max"),
+    ]:
+        # One sample is enough to refuse.
+        bad, count = re.subn(pattern, change, log, count=1)
+        require(count, f"missing control {label}")
+        try:
+            with redirect_stdout(StringIO()):
+                ordinary(bad)
+        except ValueError as error:
+            require(str(error).startswith(reason), f"unexpected refusal {error}")
+            print("Rejected ordinary", label)
+        else:
+            raise ValueError(f"accepted ordinary {label}")
 
 
 def focus_controls(folder):
@@ -52,6 +81,7 @@ if __name__ == "__main__":
     original = (series/"4-boot-session/console").read_text()
     with redirect_stdout(StringIO()):
         pressure(original, "boot", "session", samples(original))
+    ordinary_controls(original)
     for role in ["shell", "native"]:
         for marker in ["desktop boot handshake observed", "desktop pressure boot lifted"]:
             rejected(original, role, marker)

@@ -10,13 +10,16 @@
 #define INTAKE OWNER "/intake"
 #define NATIVE LOGIN "/native"
 #define SHELL LOGIN "/shell"
+#define APP LOGIN "/app"
 
+/* As the login does, mib 0 leaves memory and swap to the host. */
 static void scope(const char *path, int mib, int tasks, int tree, int migrate)
 {
     char count[16], memory[24];
     snprintf(count, sizeof count, "%d", tasks);
     snprintf(memory, sizeof memory, "%lu", (unsigned long)mib << 20);
-    group(path, count, memory);
+    group(path, count, mib ? memory : "max");
+    if (!mib) put("memory.swap.max", "max");
     CHECK(!chown("cgroup.procs", migrate ? 1000 : 0, 0));
     if (tree) put("cgroup.subtree_control", "+memory +pids");
 }
@@ -70,7 +73,7 @@ int main(int argc, char **argv)
     put("/sys/fs/cgroup/cgroup.subtree_control", "+memory +pids");
     CHECK(!mkdir(BASE, 0755));
     put(BASE "/cgroup.subtree_control", "+memory +pids");
-    scope(LOGIN,8192,4096,1,1);
+    scope(LOGIN,0,5632,1,1);
     scope(OWNER,4096,2048,1,1);
     scope(SESSION,3072,1536,0,0);
     scope(INTAKE,1024,512,0,1);
@@ -78,6 +81,7 @@ int main(int argc, char **argv)
     leaves(NATIVE,64,256);
     scope(SHELL,1024,512,1,0);
     leaves(SHELL,32,128);
+    scope(APP,0,1536,0,1);
     char target[32];
     f = fopen("/target", "r");
     CHECK(f && fgets(target, sizeof target, f) && !fclose(f));
@@ -108,6 +112,7 @@ int main(int argc, char **argv)
         CHECK(!setenv("SOPHIA_NATIVE_CGROUP_ROOT",NATIVE,1));
         CHECK(!setenv("SOPHIA_SHELL_CGROUP_ROOT",SHELL,1));
         CHECK(!setenv("SOPHIA_INTAKE_CGROUP_ROOT",INTAKE,1));
+        CHECK(!setenv("SOPHIA_APPLICATION_CGROUP_ROOT",APP,1));
         execl("/bin/sh","sh","/launch",NULL);
         CHECK(0);
     }
