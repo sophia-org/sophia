@@ -700,3 +700,28 @@ and archive link failures. The log ends with exit code 0 and has SHA-256
 Bean had no display device for the pixel checks. The two guest runs
 above used their own host and panel revisions. Physical acceptance and
 the x13 desktop release remain separate.
+
+### Reordered binding rows in the two clients
+
+On 2027-01-01 the Linux checks on Bean passed on Sophia
+`cfb43fd11230228d67ec39ef242942a36f01f2c5` with C
+`8d2097f3f023ee849dee1b464a824d1ccb147a90` and Rust
+`34db354cde03a2531cbad5f2d3562b195a453b56`. The new m16 test in each
+SDK runs with both masks. A scripted peer reverses the binding rows
+while output 2 has a loan and restores their order later. Neither
+publication causes a new request, stream, picture offer or frame.
+Output 1 repaints while the loan is outstanding. Output 2 shows its
+own picture once the loan ends. Both bars still take their own clicks
+and the popout on output 2 opens and closes. The bindings, allocations
+and streams stay with their outputs.
+
+The peer changes only `output-bindings`. The `Outputs` and SP2D rows
+keep their order. The live host sorts by output ID, so the move guests
+and these scripted tests establish different parts of m16. Neither
+demonstrates a live Session publishing a reversed `Outputs` file.
+
+The locked offline Rust SDK check logged 1,468 passes and one ignored
+test. The shell C wire check and the staged `OUTPUT_BAR=1 check-output-bar`
+also passed. The log at `gate-cfb43fd11/gate.log` under the Mini's
+`t547-p5.qSHhLr49` directory has SHA-256
+`de6825f0dd685dae8a1a0960c7058290759a6fba21fb66dce473682559a8c3ec`.

@@ -57,8 +57,8 @@ Mirroring is semantic rather than framebuffer identity:
   previously flattened output;
 - client raster content uses the best ready authority-owned variant for the
   head, with explicit resampling when no matching variant exists; and
-- the logical output retires only after every required head retires that scene
-  generation.
+- the primary head's flip retires the logical output generation. Each head
+  releases its own target once it has moved off that generation.
 
 This contract does not promise that arbitrary client pixels can be recreated at
 another resolution. A raster buffer contains pixels, not the semantic operations

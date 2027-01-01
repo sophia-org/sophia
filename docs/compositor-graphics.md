@@ -307,10 +307,10 @@ logical-output cohort that joins required heads. New damage is computed against
 that head's in-flight submitted list when one exists, otherwise against its
 last presented list. A superseded or failed pending frame cannot advance the
 baseline; an accepted KMS submit moves the list to submitted, and only its
-page-flip callback makes it presented. A mirror output publishes logical
-presentation only after every required head reaches that state. This keeps
-compositor damage synchronized with the pixels and retirement event it
-describes even when head sizes differ.
+page-flip callback makes it presented. For a mirror group, the primary
+head's callback establishes logical presentation. Each other head advances
+its own damage baseline when it flips. A head keeps its old target until
+it has finished using it.
 
 Every CPU or mixed frame also carries an immutable output-damage snapshot. It
 combines ordered opaque surface IDs, committed client generations, geometry,
