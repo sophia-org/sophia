@@ -2548,7 +2548,27 @@ passed. The full graphics log has SHA-256
 `622848f885be91a8d09f37a9a53c1be752a723e2f37a8940587e3e9480e6866a`.
 
 The private follow-up package `niltempus-2355796bfee8cfe4c64f` pairs
-Sophia `22c94ef2d` and Niltempus `7806c26b0` with the same Hagia. Its
-installer and release hashes passed before activation. This build check
-leaves both physical shortcuts open under
+Sophia `22c94ef2d` and Niltempus `7806c26b0` with the same Hagia. On the
+x13, the login starting at 11:45 EST ran that package. Through record
+36567 it committed six overview actions and thirteen recent-window
+actions without a fatal error. Every transaction placed one surface.
+The startup and action extracts have SHA-256
+`3613e85fe70e495d8a6b0052bd444ec1bbedf7809b457e026c9b3c57336ceeb3`
+and `f75000d2156bd8e3dba0af62a3f697310bab85957356590dc4221a2cecadf179`.
+
+The operator saw one regular bar and space for it in the previews.
+The dark surround between workspace frames agrees with Niri's default.
+Hagia `eb3697707` filtered out inactive empty workspaces. With one window
+and three configured workspaces its overview returned just one row.
+Hagia `e02b88e6b` offers one trailing empty workspace per output when
+capacity permits. On Linux the overview and adapter suites passed 22 and
+14 tests. The full Hagia check passed with no skips. Its log has SHA-256
+`bff32e69d9f295c34ed158125f198c15caa5a30857366d77112f7c84c2b974a1`.
+The private package `niltempus-1e115aa4e0b5202087bd` takes this Hagia
+through Niltempus `c87e0d246`. Comparison with the running package
+found Hagia was the only changed executable. The 31 checks passed before
+activation. The checklist has SHA-256
+`e446e9e6f4ae6bb5f2993a7fa2d9be7b8bac1c6d256dfd078e28c013ea090391`.
+The exact empty-workspace failure case and the new row on hardware
+remain to be checked under
 [t081](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081).
