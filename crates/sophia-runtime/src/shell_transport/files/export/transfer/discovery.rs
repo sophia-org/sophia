@@ -27,6 +27,8 @@ pub(in crate::shell_transport) struct OutputDiscovery {
     rows: [Option<Row>; BARS + 1],
     record: Vec<u8>,
     pub(super) opened: bool,
+    #[cfg(all(feature = "test-support", target_os = "linux", target_arch = "x86_64"))]
+    pub(super) first_read: Option<(u32, Vec<u8>)>,
 }
 
 impl OutputDiscovery {
@@ -36,6 +38,8 @@ impl OutputDiscovery {
             rows: [None; BARS + 1],
             record: Vec::with_capacity(HEADER + ROW * (BARS + 1)),
             opened: false,
+            #[cfg(all(feature = "test-support", target_os = "linux", target_arch = "x86_64"))]
+            first_read: None,
         };
         discovery.encode();
         discovery

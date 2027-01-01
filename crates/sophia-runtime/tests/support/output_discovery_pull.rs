@@ -128,14 +128,33 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         sophia_wake::Wake::new().unwrap(),
     ];
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    #[cfg(feature = "test-support")]
+    let measured = prepared.measured;
     files
         .install_output_pull(
             GRANT,
             tx,
             prepared.into_test_panels(),
             work.each_ref().map(|w| w.notifier()),
+            #[cfg(feature = "test-support")]
+            measured,
         )
         .unwrap();
+    #[cfg(feature = "test-support")]
+    {
+        assert!(files.output_pull_probe().unwrap().first_discovery.is_none());
+        let ReadOutcome::Ready(record) = files.read(&Node::Trial, &mut handle, 0, 360).unwrap()
+        else {
+            panic!()
+        };
+        let probe = files.output_pull_probe().unwrap();
+        assert_eq!(probe.source_bytes, [4 << 20; 2]);
+        assert_eq!(probe.destination_bytes, [16 << 20; 2]);
+        assert_eq!(probe.first_discovery_count, Some(360));
+        assert_eq!(probe.first_discovery, Some(record));
+        assert_eq!(probe.grant, GRANT);
+        assert_eq!(probe.settled, [0, 0]);
+    }
     let first = offer(a, 1, 1, 1);
     let second = offer(b, 2, 2, 1);
     let retry = offer(b, 3, 2, 2);
@@ -197,6 +216,24 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         files.output_interest(0).unwrap().as_raw_fd(),
         files.output_interest(1).unwrap().as_raw_fd()
     );
+    #[cfg(feature = "test-support")]
+    {
+        let deadline = files.transfer_deadline();
+        assert!(files.hold_output_pull(0, true).is_err());
+        files.hold_output_pull(1, true).unwrap();
+        assert!(files.hold_output_pull(2, true).is_err());
+        assert_eq!(
+            files.output_pull_probe().unwrap().issued,
+            [Some(1), Some(3)]
+        );
+        assert!(files.output_interest(0).is_none());
+        assert!(files.output_interest(1).is_some());
+        assert_eq!(
+            files.visit_output(0, &mut store, Instant::now(), 0, false),
+            Ok(Some(Step::Waiting))
+        );
+        assert_eq!(files.transfer_deadline(), deadline);
+    }
     files
         .discovery
         .as_mut()
@@ -204,10 +241,27 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         .remove(a, first.allocation)
         .unwrap();
     finish(&mut files, &mut store, 1);
+    #[cfg(feature = "test-support")]
+    {
+        let probe = files.output_pull_probe().unwrap();
+        assert_eq!(probe.issued, [Some(1), None]);
+        assert_eq!(probe.settled, [0, 2]);
+        assert_eq!(probe.held, [true, false]);
+        work[0].clear().unwrap();
+        files.hold_output_pull(1, false).unwrap();
+        assert!(
+            work[0]
+                .wait(Some(Instant::now() + Duration::from_secs(1)))
+                .unwrap()
+        );
+        assert!(files.output_interest(0).is_some());
+    }
     terminal(&files, 376, 5, retry, false);
     let held = store.lease(GRANT, retry.resource).unwrap();
     assert_eq!(held.cpu_bytes().unwrap(), [22, 1, 2, 255, 22, 1, 2, 255]);
     finish(&mut files, &mut store, 0);
+    #[cfg(feature = "test-support")]
+    assert_eq!(files.output_pull_probe().unwrap().settled, [1, 2]);
     terminal(&files, 560, 7, first, true);
     assert!(store.output_drained(files.output_owner().unwrap(), a));
     assert_eq!(files.journal().records(), 8);

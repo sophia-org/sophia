@@ -24,13 +24,22 @@ impl OutputLanes {
         panels: OutputPullPanels,
     ) -> Result<Self, ShellTransportError> {
         let refused = || ShellTransportError::WrongContentGrant;
+        #[cfg(feature = "test-support")]
+        let measured = panels.measured;
         let panels = panels
             .into_panels(expected.pid, budget)
             .map_err(|_| refused())?;
         let wake = || sophia_wake::Wake::new().map_err(|e| ShellTransportError::Io(e.to_string()));
         let work = [wake()?, wake()?];
         files
-            .install_output_pull(grant, report, panels, work.each_ref().map(|w| w.notifier()))
+            .install_output_pull(
+                grant,
+                report,
+                panels,
+                work.each_ref().map(|w| w.notifier()),
+                #[cfg(feature = "test-support")]
+                measured,
+            )
             .map_err(|_| refused())?;
         Ok(Self {
             grant,

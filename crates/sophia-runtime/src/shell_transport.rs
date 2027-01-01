@@ -67,6 +67,27 @@ mod frame_controls;
 #[cfg(feature = "experimental-native-frame-transaction")]
 mod frame_events;
 pub use files::{ShellPollRole, ShellReadinessObservation, ShellReadinessSubscription};
+
+/// Isolated guest observations in inherited source order. Each destination
+/// total includes both the bar pair and the popout pair.
+#[cfg(all(
+    feature = "test-support",
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OutputPullProbe {
+    pub grant: sophia_protocol::ContentGrant,
+    pub source_bytes: [u64; 2],
+    pub destination_bytes: [u64; 2],
+    pub first_discovery_count: Option<u32>,
+    pub first_discovery: Option<Vec<u8>>,
+    pub issued: [Option<u64>; 2],
+    pub settled: [u64; 2],
+    pub held: [bool; 2],
+}
+
 // G3-5d d-2b3d, test-support only: read-only transport, journal and store facts.
 #[cfg(any(test, feature = "test-support"))]
 mod observe;

@@ -366,8 +366,16 @@ impl ShellFiles {
     }
     pub(super) fn read_transfer(&mut self, offset: u64, count: u32) -> Result<ReadOutcome, Errno> {
         #[cfg(feature = "experimental-output-bindings")]
-        if let Some(d) = &self.discovery {
-            return Ok(slice(d.bytes(), offset, count));
+        if let Some(d) = &mut self.discovery {
+            let reply = slice(d.bytes(), offset, count);
+            #[cfg(all(feature = "test-support", target_os = "linux", target_arch = "x86_64"))]
+            if d.first_read.is_none()
+                && offset == 0
+                && let ReadOutcome::Ready(bytes) = &reply
+            {
+                d.first_read = Some((count, bytes.clone()));
+            }
+            return Ok(reply);
         }
         let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);
@@ -426,7 +434,7 @@ impl ShellFiles {
             if self.output_transfer.is_some() {
                 return self.offer_output(b, now);
             }
-            return Err(Errno::EOPNOTSUPP);
+            return Err(Errno::EAGAIN);
         }
         let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);

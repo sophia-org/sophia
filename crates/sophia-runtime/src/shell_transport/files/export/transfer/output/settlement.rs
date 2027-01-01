@@ -70,6 +70,14 @@ impl ShellFiles {
         let dest = &mut source.destinations[held.pending.index];
         let scope = dest.scope;
         let Phase::Waiting(ticket, place) = &held.phase else {
+            #[cfg(feature = "test-support")]
+            if owner.probe.held[index] {
+                return if now < held.deadline {
+                    Ok(Some(Step::Waiting))
+                } else {
+                    Err(held.uncertain(&owner.report, scope, Failure::Deadline))
+                };
+            }
             return dest
                 .rx
                 .read(store, scope, now)
@@ -108,6 +116,10 @@ impl ShellFiles {
         self.journal.release_reservation(*place);
         held.terminal(&mut self.journal, scope, ContentReason::Cancelled, None)?;
         bindings.settle_loan(loan).map_err(|_| Errno::ESTALE)?;
+        #[cfg(feature = "test-support")]
+        {
+            owner.probe.settled[index] += 1;
+        }
         dest.baseline = None;
         source.held = None;
         Ok(None)
@@ -145,6 +157,10 @@ impl ShellFiles {
         };
         held.terminal(&mut self.journal, scope, reason, Some(store))?;
         bindings.settle_loan(loan).map_err(|_| Errno::ESTALE)?;
+        #[cfg(feature = "test-support")]
+        {
+            owner.probe.settled[index] += 1;
+        }
         source.held = None;
         Ok(())
     }

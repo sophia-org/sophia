@@ -4,6 +4,28 @@ use super::*;
 
 pub struct OutputPullPanels {
     panels: [PullPanel; 2],
+    #[cfg(feature = "test-support")]
+    pub(crate) measured: [[u64; 2]; 2],
+}
+
+/// Query the actual source file and both destination pairs before the
+/// handoff. No job has started, so each mapped slice is still accessible.
+#[cfg(feature = "test-support")]
+fn measured(panel: &mut PullPanel) -> Result<[u64; 2], Failure> {
+    let source = panel
+        .source
+        .as_ref()
+        .ok_or(Failure::Unbacked)?
+        .metadata()
+        .map_err(|_| Failure::Unbacked)?
+        .len();
+    let child = panel.popout.as_mut().ok_or(Failure::Unbacked)?;
+    let mut destinations = 0;
+    for storage in panel.receiver.free.iter_mut().chain(&mut child.free) {
+        let mapping = storage.unfilled_mapping().ok_or(Failure::Unbacked)?;
+        destinations += mapping.bytes().len() as u64;
+    }
+    Ok([source, destinations])
 }
 
 impl OutputPullPanels {
@@ -19,9 +41,14 @@ impl OutputPullPanels {
         // quarantine holds the destinations until the helper is reaped.
         let (first, first_exit) = PullPanel::start_pair(a.bar, a.popout, a.slot, budget)?;
         let (second, second_exit) = PullPanel::start_pair(b.bar, b.popout, b.slot, budget)?;
+        let panels = [first, second];
+        #[cfg(feature = "test-support")]
+        let mut panels = panels;
         Ok((
             Self {
-                panels: [first, second],
+                #[cfg(feature = "test-support")]
+                measured: [measured(&mut panels[0])?, measured(&mut panels[1])?],
+                panels,
             },
             [first_exit, second_exit],
         ))

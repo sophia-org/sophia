@@ -237,7 +237,7 @@ fn same_open_file_reads_the_latest_record_and_clunk_withdraws_it() {
     assert!(read(&mut files).is_empty());
     assert_eq!(
         files.write(&Node::Trial, &mut handle, 0, b"SP1O"),
-        Err(Errno::EOPNOTSUPP)
+        Err(Errno::EAGAIN)
     );
     files.release(Node::Trial, Some(handle));
     assert!(!files.disclose_transfer());

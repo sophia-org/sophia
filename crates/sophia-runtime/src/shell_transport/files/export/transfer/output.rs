@@ -8,6 +8,8 @@ use discovery::OutputDiscovery;
 use sophia_protocol::shell_r22::loans;
 use std::sync::mpsc::SyncSender;
 
+#[cfg(feature = "test-support")]
+mod probe;
 mod settlement;
 
 struct Destination {
@@ -39,6 +41,8 @@ pub(in crate::shell_transport) struct OutputTransfer {
     grant: ContentGrant,
     report: SyncSender<TransferFault>,
     sources: [Source; 2],
+    #[cfg(feature = "test-support")]
+    probe: crate::OutputPullProbe,
 }
 
 impl OutputTransfer {
@@ -119,6 +123,7 @@ impl ShellFiles {
         report: SyncSender<TransferFault>,
         [a, b]: [PullPanel; 2],
         [left, right]: [sophia_wake::Notifier; 2],
+        #[cfg(feature = "test-support")] measured: [[u64; 2]; 2],
     ) -> Result<(), Errno> {
         let limits = self.content_limits.as_ref().ok_or(Errno::EACCES)?;
         if self.output_transfer.is_some()
@@ -148,6 +153,17 @@ impl ShellFiles {
             grant,
             report,
             sources,
+            #[cfg(feature = "test-support")]
+            probe: crate::OutputPullProbe {
+                grant,
+                source_bytes: measured.map(|m| m[0]),
+                destination_bytes: measured.map(|m| m[1]),
+                first_discovery_count: None,
+                first_discovery: None,
+                issued: [None; 2],
+                settled: [0; 2],
+                held: [false; 2],
+            },
         }));
         Ok(())
     }
@@ -156,7 +172,12 @@ impl ShellFiles {
         &self,
         index: usize,
     ) -> Option<BorrowedFd<'_>> {
-        let source = self.output_transfer.as_ref()?.sources.get(index)?;
+        let owner = self.output_transfer.as_ref()?;
+        let source = owner.sources.get(index)?;
+        #[cfg(feature = "test-support")]
+        if owner.probe.held[index] {
+            return None;
+        }
         let held = source.held.as_ref()?;
         if matches!(held.phase, Phase::Copying(_)) {
             Some(source.destinations[held.pending.index].rx.input.pull_fd())
@@ -172,7 +193,7 @@ impl ShellFiles {
             .discovery
             .as_ref()
             .filter(|d| d.opened)
-            .ok_or(Errno::EACCES)?;
+            .ok_or(Errno::ESTALE)?;
         let owner = self.output_transfer.as_mut().ok_or(Errno::ESTALE)?;
         let grant = owner.grant;
         let bindings = self.bindings.as_mut().ok_or(Errno::ESTALE)?;
@@ -183,7 +204,7 @@ impl ShellFiles {
         }
         let index = usize::from(target.role == OutputPanelRole::Popout);
         let dest = &mut source.destinations[index];
-        let frame = dest.frame.checked_add(1).ok_or(Errno::ENOSPC)?;
+        let frame = dest.frame.checked_add(1).ok_or(Errno::ESTALE)?;
         let layout = WindowImageLayout {
             frame,
             size,
@@ -257,9 +278,8 @@ impl ShellFiles {
                     self.journal.release_reservation(r);
                 }
                 return Err(match error {
-                    Failure::Busy => Errno::EAGAIN,
+                    Failure::Busy | Failure::Budget => Errno::EAGAIN,
                     Failure::Stale => Errno::ESTALE,
-                    Failure::Budget => Errno::ENOSPC,
                     _ => Errno::EINVAL,
                 });
             }
