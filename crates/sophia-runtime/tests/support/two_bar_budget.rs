@@ -539,3 +539,104 @@ fn cancellation_keeps_a_retiring_source_busy_until_the_loan_settles() {
     t.settle_loan(loan).unwrap();
     assert!(s.output_drained(&t, ka.binding));
 }
+
+#[test]
+fn owner_retires_each_accepted_picture_once_on_its_original_transaction() {
+    let (mut a, mut b, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    let pa = popout(ka, 3);
+    let mut s = Store::new_two_bars_with_popout(with_popout()).unwrap();
+    let bar = k(1, 1);
+    let child = k(2, 1);
+    let other = k(3, 1);
+    a.complete(&mut s, &mut t, ka, 11, bar);
+    a.complete(&mut s, &mut t, pa, 12, child);
+    b.complete(&mut s, &mut t, kb, 13, other);
+    let wrong = OutputBindingKey {
+        binding_generation: ka.binding.binding_generation + 1,
+        ..ka.binding
+    };
+    let stale = ContentAllocationId {
+        generation: 2,
+        ..pa.allocation
+    };
+    assert!(s.output_resource_matches(ka.binding, ka.allocation, bar));
+    assert!(!s.output_resource_matches(ka.binding, ka.allocation, k(1, 2)));
+    assert!(!s.output_resource_matches(ka.binding, ka.allocation, child));
+    assert!(!s.output_resource_matches(wrong, pa.allocation, child));
+    assert!(!s.output_resource_matches(ka.binding, stale, child));
+    s.retire_output(wrong).unwrap();
+    s.retire_output_allocation(ka.binding, stale).unwrap();
+    let held = s.lease(G, child).unwrap();
+    s.retire_output_allocation(ka.binding, pa.allocation)
+        .unwrap();
+    assert!(s.lease(G, child).is_err());
+    assert!(s.lease(G, bar).is_ok());
+    assert!(s.take_event().is_none());
+    s.retire_output(ka.binding).unwrap();
+    s.retire_output(ka.binding).unwrap();
+    assert_eq!(s.usage().retiring, 16);
+    let release = s.take_event().unwrap();
+    assert_eq!(release.transaction, tx(11));
+    assert!(matches!(release.record, ShellContentRecord::ResourceReleased(r) if r.resource == bar));
+    assert!(s.output_resource_matches(ka.binding, ka.allocation, bar));
+    s.confirm_isb_release(bar).unwrap();
+    assert!(!s.output_resource_matches(ka.binding, ka.allocation, bar));
+    assert!(!s.output_drained(&t, ka.binding));
+    drop(held);
+    s.collect();
+    let release = s.take_event().unwrap();
+    assert_eq!(release.transaction, tx(12));
+    assert!(
+        matches!(release.record, ShellContentRecord::ResourceReleased(r) if r.resource == child)
+    );
+    s.confirm_isb_release(child).unwrap();
+    assert!(s.output_drained(&t, ka.binding));
+    assert!(s.lease(G, other).is_ok());
+    assert_eq!(s.usage().resident, 8);
+    assert_eq!(s.usage().retiring, 0);
+    assert!(s.take_event().is_none());
+}
+
+#[test]
+fn owner_retirement_preflights_both_roles_before_moving_a_charge() {
+    let (mut a, _, _) = setup();
+    let (mut t, ka, _) = bindings();
+    let mut limits = with_popout();
+    limits.max_retiring_bytes = 8;
+    let mut s = Store::new(limits).unwrap();
+    a.complete(&mut s, &mut t, ka, 1, k(1, 1));
+    a.complete(&mut s, &mut t, popout(ka, 3), 2, k(2, 1));
+    let before = s.usage();
+    assert_eq!(s.retire_output(ka.binding), Err(ContentStoreError::Budget));
+    assert_eq!(s.usage(), before);
+    assert!(s.lease(G, k(1, 1)).is_ok());
+    assert!(s.lease(G, k(2, 1)).is_ok());
+    assert!(s.take_event().is_none());
+}
+
+#[test]
+fn retiring_both_roles_preserves_a_prior_explicit_retire_and_a_reused_name() {
+    let (mut a, _, _) = setup();
+    let (mut t, ka, _) = bindings();
+    let mut s = Store::new_two_bars_with_popout(with_popout()).unwrap();
+    let old = popout(ka, 3);
+    let next = popout(ka, 4);
+    a.complete(&mut s, &mut t, ka, 1, k(1, 1));
+    a.complete(&mut s, &mut t, old, 2, k(2, 1));
+    let held = s.lease(G, k(1, 1)).unwrap();
+    retire(&mut s, k(1, 1));
+    s.retire_output(ka.binding).unwrap();
+    assert_eq!(s.take_event().unwrap().transaction, tx(2));
+    s.confirm_isb_release(k(2, 1)).unwrap();
+    drop(held);
+    s.collect();
+    assert_eq!(s.take_event().unwrap().transaction, tx(1001));
+    s.confirm_isb_release(k(1, 1)).unwrap();
+    a.complete(&mut s, &mut t, next, 3, k(2, 2));
+    assert!(!s.output_resource_matches(ka.binding, old.allocation, k(2, 1)));
+    s.retire_output_allocation(ka.binding, old.allocation)
+        .unwrap();
+    assert!(s.output_resource_matches(ka.binding, next.allocation, k(2, 2)));
+    assert!(s.lease(G, k(2, 2)).is_ok());
+}
