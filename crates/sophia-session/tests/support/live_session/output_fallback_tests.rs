@@ -15,6 +15,7 @@ fn profile() -> DesktopOutputCandidate {
         inherit_sophia: false,
         availability: DesktopOutputAvailability::Adaptive,
         fallback_policy_key: Some(1),
+        enable_unnamed: false,
         named: vec![DesktopNamedOutputCandidate {
             connector: "DP-1".into(),
             policy_key: Some(1),

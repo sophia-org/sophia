@@ -763,6 +763,7 @@ fn validate_setting(
             "inherit-sophia",
             "availability",
             "fallback-policy-key",
+            "enable-unnamed",
             "named",
         ]
         .contains(&name),

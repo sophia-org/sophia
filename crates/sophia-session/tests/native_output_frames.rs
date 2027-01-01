@@ -59,6 +59,7 @@ fn plan(outputs: &[u64], disabled: &[u64]) -> NativeOutputActivationPlan {
         inherit_sophia: true,
         availability: sophia_config::DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: disabled
             .iter()
             .map(|output| DesktopNamedOutputCandidate {

@@ -19,6 +19,7 @@ fn profile() -> DesktopOutputCandidate {
         inherit_sophia: false,
         availability: DesktopOutputAvailability::Adaptive,
         fallback_policy_key: Some(1),
+        enable_unnamed: false,
         named: Vec::new(),
     }
 }

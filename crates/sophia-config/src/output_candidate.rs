@@ -111,6 +111,10 @@ pub struct DesktopOutputCandidate {
     /// connector a fallback lands on says nothing about which workspaces
     /// belong there. Only an adaptive candidate may name one.
     pub fallback_policy_key: Option<u64>,
+    /// Light every usable connector the profile does not name. Without it an
+    /// unnamed connector is inherited or stays off. Only an adaptive candidate
+    /// may ask, and it leaves no connector for a fallback to choose.
+    pub enable_unnamed: bool,
     pub named: Vec<DesktopNamedOutputCandidate>,
 }
 
@@ -149,6 +153,7 @@ impl DesktopOutputCandidate {
         self.availability == other.availability
             && self.fallback_policy_key == other.fallback_policy_key
             && self.inherit_sophia == other.inherit_sophia
+            && self.enable_unnamed == other.enable_unnamed
             && keys(self) == keys(other)
             && excluded(self) == excluded(other)
             && mirrors(self) == mirrors(other)
@@ -541,9 +546,11 @@ pub fn prepare_desktop_output_candidate(
         inherit_sophia: true,
         availability: DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
+        enable_unnamed: false,
         named: Vec::new(),
     };
     let mut inheritance_seen = false;
+    let mut enable_unnamed_seen = false;
     let mut availability_seen = false;
     let mut connectors = BTreeSet::new();
     let mut focused_connector = None;
@@ -554,6 +561,10 @@ pub fn prepare_desktop_output_candidate(
             "inherit-sophia" if !inheritance_seen => {
                 prepared.inherit_sophia = one_bool(&node, "inherit-sophia")?;
                 inheritance_seen = true;
+            }
+            "enable-unnamed" if !enable_unnamed_seen => {
+                prepared.enable_unnamed = one_bool(&node, "output enable-unnamed")?;
+                enable_unnamed_seen = true;
             }
             "availability" if !availability_seen => {
                 prepared.availability = match one_string(&node, "output availability")? {
@@ -597,7 +608,7 @@ pub fn prepare_desktop_output_candidate(
                 }
                 prepared.named.push(output);
             }
-            "inherit-sophia" | "availability" | "fallback-policy-key" => {
+            "inherit-sophia" | "availability" | "fallback-policy-key" | "enable-unnamed" => {
                 return Err(schema_error("duplicate output setting"));
             }
             _ => return Err(schema_error("candidate contains a non-output setting")),
@@ -613,7 +624,21 @@ pub fn prepare_desktop_output_candidate(
             "output fallback-policy-key requires availability adaptive",
         ));
     }
-    if !prepared.inherit_sophia && prepared.named.is_empty() {
+    if prepared.enable_unnamed {
+        if prepared.availability != DesktopOutputAvailability::Adaptive {
+            return Err(schema_error(
+                "output enable-unnamed requires availability adaptive",
+            ));
+        }
+        // With every usable connector lit there is no fallback, so the key
+        // would read as an affinity that is never applied.
+        if prepared.fallback_policy_key.is_some() {
+            return Err(schema_error(
+                "output enable-unnamed and fallback-policy-key exclude each other",
+            ));
+        }
+    }
+    if !prepared.inherit_sophia && !prepared.enable_unnamed && prepared.named.is_empty() {
         return Err(schema_error(
             "non-inheriting output candidate requires a named output",
         ));
