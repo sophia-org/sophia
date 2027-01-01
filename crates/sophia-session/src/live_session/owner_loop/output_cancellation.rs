@@ -114,7 +114,11 @@ fn restore_frontend_output_topology(
         .checked_add(2)
         .ok_or("output publication generation exhausted")?;
     let snapshot =
-        output_topology_from_authority_at_generation(&execution.effect.published_snapshot, generation)?;
+        output_topology_on_outputs(
+            &execution.effect.published_snapshot,
+            &execution.published_outputs,
+            generation,
+        )?;
     let (ack_sender, ack_receiver) = sync_channel(1);
     frontend.update_output_topology(snapshot, ack_sender)?;
     if !matches!(

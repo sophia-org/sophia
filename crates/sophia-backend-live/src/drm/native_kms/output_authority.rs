@@ -59,6 +59,18 @@ pub struct LiveOutputAuthorityLogicalViewport {
     pub logical: Rect,
 }
 
+impl LiveOutputAuthorityLogicalViewport {
+    /// Viewports are in desktop units. Native output extents are in pixels.
+    pub fn matches_output(&self, output: &HeadlessOutput) -> bool {
+        let Ok(scale) = i32::try_from(output.scale) else {
+            return false;
+        };
+        self.output == output.id
+            && ceil_div_positive(output.size.width, scale) == Some(self.logical.width)
+            && ceil_div_positive(output.size.height, scale) == Some(self.logical.height)
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveResolvedOutputTopology {
     pub primary_output: OutputId,
@@ -509,9 +521,14 @@ pub fn project_live_output_authority_candidate_snapshot(
         {
             return Err(LiveOutputAuthorityProjectionError::CandidateSnapshotMismatch);
         }
-        if resolved.outputs[index].size.width != group.logical.width
-            || resolved.outputs[index].size.height != group.logical.height
-            || resolved.outputs[index].scale != 1
+        let native = &resolved.outputs[index];
+        if !resolved.logical_viewports[index].matches_output(native)
+            || (native.scale > 1
+                && !resolved.targets.iter().any(|target| {
+                    target.head.raw() == primary.raw()
+                        && target.output == output
+                        && target.native_size == native.size
+                }))
         {
             return Err(LiveOutputAuthorityProjectionError::CandidateSnapshotMismatch);
         }
@@ -558,15 +575,18 @@ impl LiveResolvedOutputTopology {
     pub fn head_render_targets(&self) -> Vec<HeadRenderTarget> {
         self.targets
             .iter()
-            .map(|target| HeadRenderTarget {
-                head: target.head,
-                output: target.output,
-                target_generation: target.target_generation,
-                native_size: target.native_size,
-                scale: 1,
-                refresh_millihz: target.timing.refresh_millihz,
-                transform: target.transform,
-                mapping: target.mapping,
+            .filter_map(|target| {
+                let output = self.outputs.iter().find(|row| row.id == target.output)?;
+                Some(HeadRenderTarget {
+                    head: target.head,
+                    output: target.output,
+                    target_generation: target.target_generation,
+                    native_size: target.native_size,
+                    scale: output.scale,
+                    refresh_millihz: target.timing.refresh_millihz,
+                    transform: target.transform,
+                    mapping: target.mapping,
+                })
             })
             .collect()
     }

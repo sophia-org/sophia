@@ -108,7 +108,7 @@ impl WmTransportSelection {
     }
 }
 use crate::desktop_output_publication::{
-    output_topology_from_authority_at_generation, prepare_output_topology_publication,
+    output_topology_on_outputs, prepare_output_topology_publication,
 };
 use output::{
     LiveOutputAuthorityBootstrap, PreparedOutputProfile, output_topology_from_engine_outputs,
