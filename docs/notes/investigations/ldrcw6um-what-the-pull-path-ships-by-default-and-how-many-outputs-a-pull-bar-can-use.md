@@ -725,3 +725,81 @@ test. The shell C wire check and the staged `OUTPUT_BAR=1 check-output-bar`
 also passed. The log at `gate-cfb43fd11/gate.log` under the Mini's
 `t547-p5.qSHhLr49` directory has SHA-256
 `de6825f0dd685dae8a1a0960c7058290759a6fba21fb66dce473682559a8c3ec`.
+
+### Four outputs, replug and a mirror beside an independent output
+
+On 2027-01-01 the first capacity guest stopped on the C client at
+`2421e33ce`. The software target used the fourth output's index to
+look up a renderer slot in a pool of three. It panicked before measuring
+either row. Removing the unused history left the presentation state
+per output intact. The host regression now completes all four flips.
+The separate move test now services the owner turn before checking for
+silence at the old position.
+
+On `7f0fd1ba7ab49c864c77e7df537b02dae919add5`, the 12 Session matrix
+tests, 21 agent-kit tests, controls, strict Session Clippy, format and
+grant checks passed before six guests ran on Crunch. Capacity, change
+and mirror each ran once with base horizontal and once with pointer
+vertical, using 640×360 and 800×600 as the two input sizes. Each guest
+ran both C `8d2097f3` and Rust `34db354c`, with one launch and one
+process per client.
+
+- For m08 and m10, output 2 had width 801 at scale 2. Session refused
+  it with reason 1 while a source was still free. Output 3 took source
+  2 and output 4 got reason 2. Outputs 1 and 3 each took one click
+  and repainted once. Outputs 2 and 4 had no action, allocation,
+  picture or reservation. The reasons come from Session's published
+  rows. Three of four outputs were eligible for two sources. The m10
+  golden case calls for four eligible outputs and three sources.
+- For m11, m12, m13, m14, m17 and m25, old targets gave zero actions
+  while absent, returned, retiring, replaced or rescaled. A click on
+  the current target gave one action. The open popout had no forced
+  commit in flight, the held copy was already confirmed and the size
+  change was a change of scale. This guest exercised stale targets.
+  The socket check below covers a stale commit separately.
+- For m09, output 1 had two heads and output 2 had one. After the
+  click on output 1, the primary showed the new picture while its
+  mirror still showed the old one. The next flip brought them into
+  agreement. Output 2 kept its picture until its own click. The two
+  allocations stayed fixed. The host test also checks that the
+  primary flip suffices for logical presentation.
+
+These are supplied software targets. The guests did not drive a physical
+monitor or form a mirror from a desktop profile. The SHA-256 digests of
+the manifests under `~/.local/state/sophia/t543-in` on Crunch are
+
+* `capacity-change-series-1-failed/SHA256SUMS`
+  `b54b87cce437132b21345b76754e3119f34d1f6aa52b83090e390b338ef9e24d`
+* `three-series-1-passed/SHA256SUMS`
+  `6885b0ca4a8227c17be13115b1d8cc0b48f8a8bfe88903e96d023a9c8a1f98d2`
+
+### Stale commits and rollback on either side of publication
+
+On `f75622d49f7b7a469174d45dc3517f87f39e3e62`, two Runtime tests and
+two Session tests passed on Crunch, as did strict Clippy for both
+test targets. The first stale-commit test had moved its synthetic
+clock backwards. Correcting the test clock required no production
+change.
+
+The m14 socket test reintroduced the same output with binding 3 on the
+same connection. A frame commit for retired binding 2 received
+`ContentReason::Stale`. Discovery still reported bindings 1 and 3 and
+the new stream closed normally.
+
+For m18, Session tried both removal and rescaling. Before publication,
+a full journal blocked the change. Rollback restored input on the
+original picture without changing the binding, allocation or held loan.
+After publication the Retiring row stayed in force until the held copy
+ended. The other bar kept working. Settlement produced one higher
+generation on the same source. The Runtime test observed removal over
+9P, with one allocation end, one stream close and one new binding
+publication. Repeating settlement produced no duplicates.
+
+These were local tests with supplied picture and flip state. They did
+not run either example client or a guest. The log hashes in
+`~/.local/state/sophia/t543-in/rollback-checks-1` on Crunch are
+
+* `runtime-tests.log`
+  `604eebe5f7a437cc8b9b03eb6e31003b2f7613c4faeceb75e7ed1bfc1d8a1eee`
+* `session-tests.log`
+  `17721687c40fdaac78e3fda2a85723896254b0b8b240afb495494a2db95700ac`
