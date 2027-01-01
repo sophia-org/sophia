@@ -108,6 +108,7 @@ pub struct ShellComponentSession {
     policy: ShellContentAdmissionPolicy,
     available: bool,
     output_pause: Option<ComponentConnectionKey>,
+    paused_launcher: Option<ComponentConnectionKey>,
     stopping: bool,
     #[cfg(feature = "experimental-panel-transfer")]
     pilot: Option<private_panel::Pilot>,
@@ -384,6 +385,7 @@ impl ShellComponentSession {
             portal_edge: None,
             available: false,
             output_pause: None,
+            paused_launcher: None,
             stopping: false,
             #[cfg(feature = "experimental-panel-transfer")]
             pilot: private_panel::Pilot::configured(selections, policy),
@@ -706,6 +708,7 @@ impl ShellComponentSession {
         self.available = available && !self.stopping;
         if self.available {
             self.output_pause = None;
+            self.paused_launcher = None;
         }
         if !self.available {
             self.stop_all()?;
@@ -716,6 +719,7 @@ impl ShellComponentSession {
         self.stopping = true;
         self.available = false;
         self.output_pause = None;
+        self.paused_launcher = None;
         self.stop_all()
     }
     fn stop_all(&mut self) -> Result<()> {
@@ -732,7 +736,7 @@ impl ShellComponentSession {
             let Some(key) = self.processes.attempt(slot) else {
                 continue;
             };
-            if self.output_pause == Some(key) && !self.stopping {
+            if self.held_for_topology(key) && !self.stopping {
                 continue;
             }
             if let Err(error) = self.stop(key)
@@ -752,6 +756,7 @@ impl ShellComponentSession {
         // Do not let a stale caller fill the cleanup inventory for a successor.
         self.processes.phase(key)?;
         self.output_pause.take_if(|paused| *paused == key);
+        self.paused_launcher.take_if(|paused| *paused == key);
         #[cfg(all(
             feature = "experimental-panel-loan",
             target_os = "linux",

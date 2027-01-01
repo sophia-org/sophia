@@ -15,6 +15,10 @@ pub struct NativeLauncherActionService {
     ledger: ContentActionLedger,
 }
 impl NativeLauncherActionService {
+    pub(in crate::live_session::metadata_shell) fn is_idle(&self) -> bool {
+        self.ledger.live.is_empty() && self.ledger.dismissals.is_empty()
+    }
+
     pub(in crate::live_session::metadata_shell) fn revoke_pending_actions(&mut self) {
         self.ledger.revoke_pending();
     }

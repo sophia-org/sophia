@@ -21,10 +21,19 @@ fn select(h: &mut Harness, key: ComponentConnectionKey) {
 }
 
 #[test]
-fn topology_pause_keeps_only_the_selected_connected_bar_and_denies_service() {
+fn topology_pause_keeps_the_selected_bar_and_stops_a_pending_launcher() {
     let mut h = Harness::new();
     let (key, _bar) = wire::connect(&mut h.owner, 0);
     let (neighbor, _menu) = wire::connect(&mut h.owner, 1);
+    // An opening still waiting to be sent belongs to the old layout.
+    h.owner
+        .with_service(neighbor, |service, _| {
+            let ShellComponentService::Launcher { content, .. } = service else {
+                panic!()
+            };
+            assert!(content.request_open(output().id, 1));
+        })
+        .unwrap();
     select(&mut h, key);
     for _ in 0..2 {
         h.owner.pause_presentation(true).unwrap();
@@ -72,6 +81,56 @@ fn seat_loss_or_shutdown_during_a_rebuild_stops_the_retained_bar() {
         h.owner.set_presentation_available(true).unwrap();
         assert!(h.owner.with_service(key, |_, _| ()).is_err());
     }
+}
+
+#[cfg(feature = "experimental-output-bindings")]
+#[test]
+fn a_quiet_launcher_keeps_its_source_across_rebuilds_but_not_seat_loss_or_shutdown() {
+    for shutdown in [false, true] {
+        let mut h = Harness::new();
+        let (bar, _panel) = wire::connect(&mut h.owner, 0);
+        select(&mut h, bar);
+        let (key, _menu) = wire::connect(&mut h.owner, 1);
+        for _ in 0..5 {
+            h.owner.pause_presentation(true).unwrap();
+            assert!(h.owner.with_service(key, |_, _| ()).is_err());
+            h.service_in(&[output()], ComponentPresentation::Unavailable);
+            h.owner.pause_presentation(true).unwrap();
+            h.owner.set_presentation_available(true).unwrap();
+            assert_eq!(
+                h.owner.with_service(key, |_, t| t.content_grant()).unwrap(),
+                Some(key.grant)
+            );
+        }
+        h.owner.pause_presentation(true).unwrap();
+        if shutdown {
+            h.owner.request_shutdown().unwrap();
+        } else {
+            h.owner.pause_presentation(false).unwrap();
+        }
+        assert_ne!(
+            h.owner.processes.phase(key).ok(),
+            Some(ComponentConnectionPhase::Connected)
+        );
+        h.owner.set_presentation_available(true).unwrap();
+        assert!(h.owner.with_service(key, |_, _| ()).is_err());
+    }
+}
+
+#[test]
+fn topology_pause_revokes_a_presented_launcher_with_focus() {
+    let mut h = Harness::new();
+    let (bar, _panel) = wire::connect(&mut h.owner, 0);
+    select(&mut h, bar);
+    let (key, _peer, binding) = coordination::present_launcher(&mut h, &[output()]);
+    assert_eq!(key.grant, binding.grant);
+    h.owner.pause_presentation(true).unwrap();
+    assert_ne!(
+        h.owner.processes.phase(key).ok(),
+        Some(ComponentConnectionPhase::Connected)
+    );
+    h.owner.set_presentation_available(true).unwrap();
+    assert!(h.owner.with_service(key, |_, _| ()).is_err());
 }
 
 #[test]

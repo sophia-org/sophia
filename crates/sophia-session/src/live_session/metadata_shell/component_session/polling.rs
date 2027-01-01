@@ -199,10 +199,10 @@ impl ShellComponentSession {
             }
         }
         if !self.available || self.stopping {
-            // Keep draining submitted image validation. A bar retained across
-            // a topology pause still owns a wire, so a failure must revoke it.
+            // Retained connections still own a wire. A failed validation
+            // during the pause must revoke the exact owner.
             for (key, error) in turn(&mut self.processes).into_iter().flatten() {
-                if self.output_pause == Some(key) {
+                if self.held_for_topology(key) {
                     self.stop_after_failure(key)?;
                 }
                 crate::session_eprintln!(

@@ -1,13 +1,13 @@
 //! Keep an admitted multi-output bar, or a one-row bar with its output chosen,
-//! through a scanout rebuild. No other service may use its connection until
-//! presentation becomes available again.
+//! through a scanout rebuild. A launcher with no active opening can wait
+//! with it. Both are unavailable for service until presentation resumes.
 use super::super::panel_service::Placement;
 use super::*;
 use sophia_engine::ContentCaptureState;
 use sophia_protocol::SeatId;
 
 impl ShellComponentSession {
-    fn output_bar(&self) -> Option<ComponentConnectionKey> {
+    fn output_bar(&self) -> Option<(ComponentConnectionKey, bool)> {
         if self.stopping {
             return None;
         }
@@ -23,12 +23,40 @@ impl ShellComponentSession {
             ((each_output || matches!(bar.placement, Placement::On(_)))
                 && self.processes.phase(ready.key).ok()
                     == Some(ComponentConnectionPhase::Connected))
-            .then_some(ready.key)
+            .then_some((ready.key, each_output))
         })
     }
 
+    /// A fresh launcher consumes another source reservation for the rest
+    /// of this session. A quiet one has no displayed or pending UI to move.
+    fn quiet_launcher(&mut self) -> Option<ComponentConnectionKey> {
+        let key = self.ready.iter().flatten().find_map(|ready| {
+            matches!(ready.service, ShellComponentService::Launcher { .. }).then_some(ready.key)
+        })?;
+        self.with_service(key, |service, transport| {
+            let ShellComponentService::Launcher { content, actions } = service else {
+                return false;
+            };
+            actions.is_idle() && content.can_pause_for_topology(transport)
+        })
+        .ok()?
+        .then_some(key)
+    }
+
+    pub(super) fn held_for_topology(&self, key: ComponentConnectionKey) -> bool {
+        self.output_pause == Some(key) || self.paused_launcher == Some(key)
+    }
+
     pub(in crate::live_session) fn pause_presentation(&mut self, topology: bool) -> Result<()> {
-        self.output_pause = if topology { self.output_bar() } else { None };
+        let bar = if topology { self.output_bar() } else { None };
+        self.output_pause = bar.map(|(key, _)| key);
+        // Only the two-source bar shares this pause with an idle launcher.
+        // Repeated notices during a pause cannot admit another connection.
+        if !matches!(bar, Some((_, true))) {
+            self.paused_launcher = None;
+        } else if self.available {
+            self.paused_launcher = self.quiet_launcher();
+        }
         self.set_presentation_available(false)
     }
 
@@ -39,7 +67,7 @@ impl ShellComponentSession {
         captures: &ContentCaptureState,
         seat: SeatId,
     ) -> bool {
-        let Some(key) = self.output_bar() else {
+        let Some((key, _)) = self.output_bar() else {
             return false;
         };
         captures
@@ -66,7 +94,7 @@ impl ShellComponentSession {
         let Some(key) = self.output_pause else {
             return Ok(());
         };
-        if self.output_bar() != Some(key) {
+        if self.output_bar().map(|(bar, _)| bar) != Some(key) {
             return Ok(());
         }
         let Some(Ready {
