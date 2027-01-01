@@ -450,7 +450,11 @@ record can enter or leave it) remains covered by the code controls.
 
 The [December 31 virtual terminal guest](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#grant-refusal-and-a-subsequent-isolated-launch)
 exercised two locked switches and both password outcomes with seatd.
-The installed check still needs the real seat, provider loss and hotplug.
+The [January 1 managed login](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md#managed-stop-and-rollback)
+on a Void guest refused a VT switch from an unlocked desktop. The
+pre-armed stop timer worked independently. The installed check still
+needs a VT round trip under lock on the real seat, provider loss and
+hotplug.
 
 On an exact installed release with a lock provider: two outputs, hotplug while
 locked, a VT round trip, a provider kill, a wrong and a right password. Physical

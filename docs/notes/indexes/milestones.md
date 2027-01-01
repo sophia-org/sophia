@@ -7,6 +7,8 @@ They do not revive work, close a current milestone, or change acceptance gates.
 
 ## Milestone records
 
+- 2027-01-01 [Assign the two-output checks for Sophia 0.1](../milestones/501job7l-assign-the-two-output-checks-for-sophia-0-1.md)
+
 - 2026-12-31 [Select Konche for the Niltempus bar and launcher](../milestones/fscc1gbq-select-konche-for-the-niltempus-bar-and-launcher.md)
 
 - 2026-12-29 [Keep private snapshots and defer pixel performance qualification](../milestones/oqwiva5r-keep-private-snapshots-and-defer-pixel-performance-qualification.md)

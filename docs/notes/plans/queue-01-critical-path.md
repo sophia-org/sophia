@@ -64,7 +64,14 @@ change so neither waits for the other to close first.
 
 ### First two-output candidate
 
-The next software checkpoint is **one bar process on two unequal outputs**.
+The [C and Rust guests](../investigations/0bs396sd-what-the-two-output-bar-tests-prove-across-unplug-and-return.md)
+passed the combined unplug sequence. On private pins,
+[one Konche panel process served both bars through a connector change](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md#packaged-return-and-second-launcher-opening).
+The strict checker refused the planned launcher replacement. The next
+software checkpoint is to verify the public pins, including Konche's
+Quickshell and SDK inputs, and repeat the unplug pair and the
+single-output checks on the final sources.
+
 Use one connection and two independent bar sources. Start on A, add B,
 then remove B during a copy with its popout open. A must still take a click
 and present the result. Reconnect B with the same name and verify that a
@@ -72,12 +79,18 @@ late copy and an old click cannot reach its replacement. Each bar must
 reserve space only on its own output. Repeat with the outputs stacked,
 offset and at different scales, then return to one output.
 
-Run the [binding tests](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
-with independent C and Rust programs against Session. Repeat on the
-selected desktop with both Konche roles. Record the connection, sources,
-grants, visible effects and retirement counts. A preferred output for a
-single bar, two wallpapers, or agreement on object bytes alone cannot
-establish this result.
+In the [C and Rust guest runs](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543),
+measure the open popout, accepted actions and outstanding copy together
+just before removal. Capture the old target after the popout appears.
+Return B before releasing the copy. B must have no bar or reservation
+while retiring. Record one settlement, no stale picture or activation,
+and a fresh generation on the same source. Prove that the new bar works.
+
+On the selected desktop repeat the visible sequence with both Konche
+roles. Verify the connector mapping, bar placement, work areas, clicks
+and launcher while B is absent, then B's new bar after its return.
+Finish on one output with lock, unlock and logout. Keep the package
+unchanged. Its pictures cannot establish when the copy settled.
 
 ### Candidate rehearsal
 
