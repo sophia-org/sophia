@@ -139,6 +139,13 @@ fn same_geometry_with_new_capabilities_publishes_at_a_new_epoch() {
         assert_eq!(owner.topology_epoch, 2);
         assert_eq!(owner.publication_generation, 2);
         assert_eq!(replacement.snapshot.topology_epoch, 2);
+        // An advertised mode or VRR capability does not alter the current
+        // output. Mapping its pixels differently does.
+        assert_eq!(
+            replacement.snapshot.groups[0].generation != published.groups[0].generation,
+            change == "mapping",
+            "{change}",
+        );
         assert!(!replacement.already_published);
         assert!(!replacement.has_stale_epoch(Some(published.topology_epoch)));
         assert_eq!(authority.published(), &published);
@@ -150,6 +157,24 @@ fn same_geometry_with_new_capabilities_publishes_at_a_new_epoch() {
             .unwrap();
         assert_eq!(authority.published(), &replacement.snapshot);
     }
+}
+
+#[test]
+fn a_new_pixel_size_changes_the_allocation_even_at_the_same_logical_size() {
+    let mut owner = owner();
+    let mut replacement = publication();
+    let published = replacement.snapshot.clone();
+    // The fresh projection can give a different timing the same mode id.
+    replacement.snapshot.heads[0].modes[0].pixel_size = Size {
+        width: 3840,
+        height: 2160,
+    };
+    replacement.snapshot.validate().unwrap();
+    assert_eq!(
+        observe(&mut owner, &mut replacement, Some(&published), false),
+        LiveOutputTopologyRebuild::TopologyChanged
+    );
+    assert!(replacement.snapshot.groups[0].generation > published.groups[0].generation);
 }
 
 #[test]
@@ -213,4 +238,20 @@ fn an_already_published_settlement_still_refuses_an_absent_or_superseded_epoch()
         replacement.has_stale_epoch(Some(1)),
         "a new publication still needs a newer epoch"
     );
+}
+
+#[test]
+fn a_fresh_scan_of_the_same_output_does_not_publish_its_initial_counter() {
+    let mut owner = owner();
+    owner.topology_epoch = 4;
+    let mut replacement = publication();
+    let mut published = replacement.snapshot.clone();
+    published.topology_epoch = 4;
+    published.groups[0].generation = 3;
+    assert_eq!(
+        observe(&mut owner, &mut replacement, Some(&published), false),
+        LiveOutputTopologyRebuild::TransportReplaced
+    );
+    assert!(replacement.already_published);
+    assert_eq!(replacement.snapshot, published);
 }

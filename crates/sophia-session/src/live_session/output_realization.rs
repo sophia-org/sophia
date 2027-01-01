@@ -3,7 +3,9 @@
 
 use sophia_backend_live::LibdrmNativeOutputCapability;
 use sophia_config::{DesktopOutputCandidate, DesktopOutputReconciliation};
-use sophia_protocol::OutputId;
+use sophia_protocol::{
+    DisplayHeadId, OutputAuthoritySnapshot, OutputHeadDescriptor, OutputId, Size,
+};
 
 mod layout;
 pub(super) use layout::OutputPolicyLayout;
@@ -18,12 +20,54 @@ pub(super) struct OutputRealizationBinding {
 
 pub(super) struct PendingOutputPublication {
     pub binding: OutputRealizationBinding,
-    pub snapshot: sophia_protocol::OutputAuthoritySnapshot,
+    pub snapshot: OutputAuthoritySnapshot,
     pub capabilities: Vec<LibdrmNativeOutputCapability>,
     pub already_published: bool,
 }
 
+fn active_pixels(heads: &[OutputHeadDescriptor], id: DisplayHeadId) -> Option<Size> {
+    let head = heads.iter().find(|head| head.head == id && head.enabled)?;
+    let mode = head.current_mode?;
+    head.modes
+        .iter()
+        .find(|m| m.mode == mode)
+        .map(|m| m.pixel_size)
+}
+
 impl PendingOutputPublication {
+    /// A new native owner starts its counters at one. The logical outputs
+    /// outlive that owner. Moving a neighbour can change the desktop origin
+    /// without changing a single pixel of a surviving output's allocation.
+    pub(super) fn reconcile_group_generations(
+        &mut self,
+        published: &OutputAuthoritySnapshot,
+    ) -> Result<(), &'static str> {
+        for group in &mut self.snapshot.groups {
+            let previous = published.groups.iter().find(|old| {
+                old.output == group.output
+                    && old.logical.width == group.logical.width
+                    && old.logical.height == group.logical.height
+                    && old.members == group.members
+                    && group.members.iter().all(|member| {
+                        active_pixels(&published.heads, member.head)
+                            == active_pixels(&self.snapshot.heads, member.head)
+                    })
+            });
+            // Groups start at one. A policy commit advances the epoch at
+            // least as far as each generation. The next epoch is fresh even
+            // for an output id absent from the last publication.
+            group.generation = match previous {
+                Some(old) => old.generation,
+                None => self
+                    .snapshot
+                    .topology_epoch
+                    .checked_add(1)
+                    .ok_or("live topology epoch exhausted")?,
+            };
+        }
+        Ok(())
+    }
+
     /// A replacement that owes no public update still owes presentation and
     /// ledger settlement at exactly the epoch whose snapshot it matched.
     pub fn has_stale_epoch(&self, current: Option<u64>) -> bool {

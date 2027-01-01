@@ -302,6 +302,9 @@ impl LiveOutputTopologyOwner {
         published: Option<&sophia_protocol::OutputAuthoritySnapshot>,
     ) -> Result<LiveOutputTopologyRebuild, &'static str> {
         publication.snapshot.topology_epoch = self.topology_epoch;
+        if let Some(published) = published {
+            publication.reconcile_group_generations(published)?;
+        }
         let authority_changed = published != Some(&publication.snapshot);
         let rebuild = self.observe_resolved_rebuild(
             outputs,

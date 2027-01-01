@@ -98,9 +98,9 @@ fn allocation(
     (output_id != 0).then_some(LockAllocation {
         output_id,
         output_generation: generation,
-        // One allocation per output: its identity is the output's, and its
-        // generation moves with the output's, so a topology change makes
-        // every older candidate stale.
+        // The new lock object can grant the same allocation to a surviving
+        // output. A change to its extent or a return after removal gives it
+        // a new generation even when the output id is reused.
         allocation_id: output_id,
         allocation_generation: generation,
         pixel_width,
