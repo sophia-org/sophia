@@ -101,7 +101,10 @@ fn held_copy_delays_only_its_binding_while_a_neighbor_keeps_its_allocation() {
                     .rows
                     .contains(&OutputBindingRow::Retiring(a))
             );
-            assert_eq!(t.content_allocation_snapshots(), [survivor.clone()]);
+            assert_eq!(
+                t.content_allocation_snapshots().as_slice(),
+                std::slice::from_ref(&survivor)
+            );
         }
     });
     visit(&mut t, &[right]);
