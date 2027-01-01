@@ -64,7 +64,10 @@ change so neither waits for the other to close first.
 
 ### First two-output candidate
 
-The next software checkpoint is **one bar process on two unequal outputs**.
+The [C and Rust guests](../investigations/0bs396sd-what-the-two-output-bar-tests-prove-across-unplug-and-return.md)
+passed the combined unplug sequence. The next software checkpoint is
+**one Konche panel process serving both bars through a connector change**.
+
 Use one connection and two independent bar sources. Start on A, add B,
 then remove B during a copy with its popout open. A must still take a click
 and present the result. Reconnect B with the same name and verify that a
