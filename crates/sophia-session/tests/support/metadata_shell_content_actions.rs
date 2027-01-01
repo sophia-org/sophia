@@ -314,10 +314,13 @@ impl super::super::LiveContentSession {
         let current = reply(&pending.action, ACK_CONSUMED);
         let now = pending.deadline_msec - 1;
         let retired = action_from_target(old, old_event, ACTION_ACTIVATE);
-        assert_eq!(retired.output, current.output);
+        assert_eq!(retired.output.id, current.output.id);
+        assert!(retired.output.generation < current.output.generation);
         assert_eq!(retired.target_id, current.target_id);
         assert_ne!(retired.allocation, current.allocation);
         assert!(old_event < fresh_event);
+        let mut old_output = reply(&pending.action, ACK_REJECTED_STALE);
+        old_output.output = retired.output;
         let mut crossed = reply(&pending.action, ACK_REJECTED_STALE);
         crossed.allocation = retired.allocation;
         let state = |ledger: &ContentActionLedger| {
@@ -328,7 +331,7 @@ impl super::super::LiveContentSession {
                 .unwrap()
                 .ack
         };
-        for ack in [reply(&retired, ACK_CONSUMED), crossed] {
+        for ack in [reply(&retired, ACK_CONSUMED), old_output, crossed] {
             ledger.acknowledge(&ack, now).unwrap();
             assert_eq!(state(ledger), AckState::Awaiting);
         }
