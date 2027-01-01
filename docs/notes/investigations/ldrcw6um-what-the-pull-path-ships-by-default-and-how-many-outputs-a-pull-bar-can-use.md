@@ -803,3 +803,29 @@ not run either example client or a guest. The log hashes in
   `604eebe5f7a437cc8b9b03eb6e31003b2f7613c4faeceb75e7ed1bfc1d8a1eee`
 * `session-tests.log`
   `17721687c40fdaac78e3fda2a85723896254b0b8b240afb495494a2db95700ac`
+
+### A one-row bar and a change to another output
+
+The Session test at `89666a59c` supplied the owner's topology rebuild
+order and software flips. When the selected output disappeared, the
+shown bar ended without receiving an empty output list. The next launch
+selected the remaining output. The test ran in both directions. The
+separate m33 draft lost the connection even when only the other
+output changed. Omitting the pause kept the picture but left its input
+without current authority. The Mini's private
+`w3p6-t543-m32-evidence/SHA256SUMS` has SHA-256
+`860bfe0f3dcbeddfe7a9cbc50e4a7e8a30286bae20b062a0547de3f97d83575b`.
+
+On the private `integration/v0.1-foundation` branch, `d0f1042e2`
+keeps a placed bar across the pause and registers its picture for input
+restoration when the selected output is unchanged. On Crunch, with
+`native-session,experimental-output-host,native-pixel-pull`, 29
+one-output tests passed and four guest tests were ignored. The pause
+and publication filters passed four and two tests respectively.
+The pointer filter passed 91 with two ignored. Strict Session Clippy
+passed in both builds. Logs are in `t543-in/keep-checks-1`.
+
+Without the experimental output host, 13 one-output tests passed but
+the m33 test was compiled out. The ordinary rebuild still stops the
+bar. Keep m33 open until the same test passes with the feature off
+and the guest checks both legacy clients on their matching builds.
