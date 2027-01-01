@@ -118,11 +118,33 @@ Init collected only WirePlumber and pipewire-pulse, both with exit 0.
 All 103 groups were empty and the guest powered down. The unchanged
 `desktop_check.py` still refused the two orphan records.
 
+### A detached helper in the managed login
+
+The guest init and the managed login wait for different children.
+The login's `supervise` loop can collect children other than the
+desktop while the desktop is still running. The fourth guest used
+the test init, so it could not demonstrate this.
+
+Niltempus test `fa23fe985` on `private/t543-detached-helper` uses
+the login code from `74afa1af2`. A helper becomes the login's child
+and exits with status 3. The desktop waits until the login collects
+that helper, then exits with status 7. The test requires the login
+to return 7 and have no remaining child. The test is private because
+public Niltempus `6e947e15` lacks the function and test harness.
+
+The login harness passed on Crunch, as did 100 repetitions of the
+guard test. Restricting the wait to the known desktop and guard
+left the old test green and failed the new case. The receipt is
+`~/.local/state/sophia/t543-guardtest/SHA256SUMS` on Crunch, SHA-256
+`3c170015727f3360b0241d936db31dc4ab164343ae4d76bfc31d9f8080232d8c`.
+This test used a synthetic helper. It does not cover a helper that
+outlives the desktop.
+
 ## Validation and remaining work
 
 This is interaction and lock evidence for [t543](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543).
 The guest supplied the login environment and synthetic input. It did not
 test the installed login, adaptive motion, hotplug, popouts or a
 physical dock. Keep strict shutdown verification open. Check the
-installed login's handling of detached sound processes separately
-from the guest init's behavior.
+installed login with the actual sound processes, including any that
+outlive the desktop.

@@ -458,9 +458,12 @@ reserves only its own bar, a click reaches only its intended target, and no
 stale target survives removal. Repeat with the supported single-output
 profile. Keep guest evidence separate from the physical release checks.
 
-The [packaged Konche guest](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md)
-checks independent clicks and lock coverage on two virtual cards. Its
-teardown still needs investigation.
+The [packaged Konche guests](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md)
+confirmed independent clicks and lock coverage on one and two virtual
+cards with fixed outputs. After the shutdown fix the guest init reaped
+only the two sound helpers. The strict check still refused those records.
+The [next software checkpoint](queue-01-critical-path.md#first-two-output-candidate)
+removes an output during a copy with a popout open and reconnects it.
 
 ### t544
 

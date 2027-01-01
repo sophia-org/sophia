@@ -43,6 +43,9 @@ the verified checksum lists are
 | `run10/SHA256SUMS` | `9d4f50a8f91e29a897d08c4ec25ed3465b64acee37ebcd596853cded978f5360` |
 | `run11/SHA256SUMS` | `c8d8ad40d94cbb4c7bfcea61a0cab499209ef2c4254779d1b463e6f7322c1374` |
 | `t1/SHA256SUMS` | `7b6c592adca116f09424da0b8df13cefa59a7a8bc7684f76ff2e9d449b600542` |
+| `t2/SHA256SUMS` | `2a681d65c61733938b4cf81056ff281b4695c4068e84b94325b04e1e2b1a443f` |
+| `run14/SHA256SUMS` | `11610f81b84527f589f60bd4832dddf996f7dc1f302dd59cfea0ae5a361fb8ba` |
+| `amd-offscreen/SHA256SUMS` | `a7b215432bdd9d969e84746f0f570128104124b8c8d631b0c541ff6d56130096` |
 
 ## Finding and resolution
 
@@ -117,10 +120,45 @@ test in the same guest also succeeded on the primary node and returned
 This explains all six refusals for this software guest. It leaves open
 whether a different renderer can export a usable buffer to the dock.
 
+The separate `t2` attempt to start a virtual 3D device was inconclusive.
+QEMU exited while paused, before the guest ran. The launcher did not
+save an exit status or identify the cause. No 3D allocation was tested.
+
+### Keeping the panel mode during fallback
+
+Run 14 used `niltempus-c2a97397a55adbcab7d9`, with only Sophia changed
+from run 11 to `5c4a99bdb` on `private/t552-first-picture-refusal`.
+The test deliberately used the software renderer that failed in run 11.
+The same six attempts failed again. One replacement followed the
+startup refusal. Records 47 and 80 in `run14/101-decoded.txt` show
+one output resolved and committed with zero adjustments.
+
+The kernel timings in `100-modes.txt`, `101-modes-early.txt` and
+`101-modes-late.txt` agree. The panel kept 1280×800 at 75 Hz and the
+console stayed on vkms at 1024×768. The trial logged out with status 0,
+no remaining user processes, groups or guards and no OOM record.
+This demonstrates fallback at login. It does not establish a second
+picture, recovery after hotplug or behavior after a successful flip.
+
+### Off-screen export on the x13
+
+In one unprivileged probe the x13's AMD render node used Mesa
+`radeonsi`. The first XR24 request combined a linear modifier list
+with linear usage and failed with `EINVAL`. The second, using the
+linear modifier with usage 5, drew, swapped and exported a 1920×1080
+buffer. It had one plane, modifier 0, stride 7680, offset 0 and size
+8,294,400 bytes. All 4,800 samples of the mapped buffer matched the
+drawn color. Both requests without a modifier list returned an
+unspecified modifier. Neither establishes a linear layout.
+
+Only the AMD render node was available to the probe. The session
+records before and after were identical. The probe used its own
+surface and did not open the dock or change a display.
+
 ## Validation and remaining work
 
-Keep [t552](../../../todo.md) open. Verify that the new recovery
-preserves the surviving panel's mode. Exercise import, the first flip
-and its retry with a renderer that can export the frame.
-The real AMD and DisplayLink pair, lock
-coverage, unplug and reconnect still need the installed-session test.
+Keep [t552](../../../todo.md) open. AMD export worked off screen.
+The managed session still has to import the buffer on the real dock,
+present a distinct picture on each screen, move the pointer between
+them, cover both on lock and handle unplug and reconnect. Record
+whether the first flip needs a retry.
