@@ -456,15 +456,26 @@ impl LiveContentSession {
                 continue;
             }
             let active_allocations = transport.content_allocation_snapshots();
-            match self.resolve_allocation(&request, outputs, &active_allocations) {
-                Ok(snapshot) => transport.grant_content_allocation(
+            let refused = match self.resolve_allocation(&request, outputs, &active_allocations) {
+                Ok(snapshot) => match transport.grant_content_allocation(
                     request.allocation_request_id,
                     snapshot,
                     &presented_allocations,
-                )?,
-                Err(error) => {
-                    transport.reject_content_allocation(request.allocation_request_id, error)?
-                }
+                ) {
+                    // The store checks coverage before it changes anything, so
+                    // the request still waits for its answer.
+                    Err(ShellTransportError::ContentAllocation(
+                        error @ sophia_runtime::ContentAllocationError::Budget,
+                    )) => Some(error),
+                    granted => {
+                        granted?;
+                        None
+                    }
+                },
+                Err(error) => Some(error),
+            };
+            if let Some(error) = refused {
+                transport.reject_content_allocation(request.allocation_request_id, error)?;
             }
         }
         // Unlock restores the retained scene, so no popout may stay in it. An

@@ -135,18 +135,29 @@ impl NativeLauncherContentService {
                 transport.release_content_allocation(request.allocation_request_id)?;
                 continue;
             }
-            match self
+            let refused = match self
                 .content
                 .resolve_native_allocation(&request, opening, outputs)
             {
-                Ok(snapshot) => transport.grant_content_allocation(
+                Ok(snapshot) => match transport.grant_content_allocation(
                     request.allocation_request_id,
                     snapshot,
                     &[],
-                )?,
-                Err(error) => {
-                    transport.reject_content_allocation(request.allocation_request_id, error)?
-                }
+                ) {
+                    // The store checks coverage before it changes anything, so
+                    // the request still waits for its answer.
+                    Err(ShellTransportError::ContentAllocation(
+                        error @ sophia_runtime::ContentAllocationError::Budget,
+                    )) => Some(error),
+                    granted => {
+                        granted?;
+                        None
+                    }
+                },
+                Err(error) => Some(error),
+            };
+            if let Some(error) = refused {
+                transport.reject_content_allocation(request.allocation_request_id, error)?;
             }
         }
         while let Some((demand_transaction, demand)) = transport.next_content_demand() {
