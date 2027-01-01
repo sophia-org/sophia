@@ -18,6 +18,8 @@ mod persistent_native_scanout;
     feature = "experimental-combined-frame-job"
 ))]
 pub(crate) use persistent_native_scanout::CombinedAcceptNative;
+#[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+pub(crate) use persistent_native_scanout::DonorFramePlan;
 #[cfg(all(feature = "libdrm-events", feature = "experimental-shell-capture"))]
 pub use persistent_native_scanout::LiveNativeShellCaptureEndpoint;
 #[cfg(all(

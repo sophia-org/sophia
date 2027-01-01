@@ -7,6 +7,16 @@ use crate::{
     create_native_primary_plane_resources_from_dma_bufs,
     drm::framebuffer_test_device::{DCC, Device, SIZE, descriptor},
 };
+use crate::{
+    LiveKmsScanoutTargetStatus, LivePageFlipCallbackDecision, LivePageFlipCallbackReport,
+    LivePageFlipEvent, LivePageFlipEventStatus, LiveRenderedPrimaryPlaneScanoutPrepareResult,
+    LiveRenderedPrimaryPlaneScanoutSubmission, LiveRenderedScanoutBufferExporter,
+    LiveRenderedScanoutBufferPrimeSource, LiveRenderedScanoutDmaBufFds,
+    prepare_rendered_primary_plane_scanout_from_target_and_selection_with as prepare,
+    retire_rendered_primary_plane_scanout_after_page_flip as retire,
+    retry_rendered_primary_plane_scanout_cleanup as retry,
+    submit_prepared_rendered_primary_plane_scanout as submit,
+};
 use DonorFrameRefusal as Refusal;
 use sophia_protocol::DRM_FORMAT_ARGB8888;
 
@@ -35,7 +45,7 @@ fn plane(layouts: &[(u64, u64)]) -> Snapshot {
 #[test]
 fn a_plan_asks_for_linear_even_where_the_plane_prefers_another_layout() {
     for layouts in [vec![(1, LINEAR)], vec![(3, DCC), (3, LINEAR)]] {
-        let plan = DonorFramePlan::new(SIZE, &plane(&layouts), None).unwrap();
+        let plan = DonorFramePlan::new(&plane(&layouts), None).unwrap();
         assert_eq!(plan.modifiers(), [LINEAR]);
     }
 }
@@ -46,7 +56,7 @@ fn a_plane_without_linear_xrgb_has_no_plan() {
     for layouts in [vec![(3, DCC)], vec![(2, LINEAR), (1, DCC)], vec![]] {
         for modifiers in [None, Some(false), Some(true)] {
             assert_eq!(
-                DonorFramePlan::new(SIZE, &plane(&layouts), modifiers),
+                DonorFramePlan::new(&plane(&layouts), modifiers),
                 Err(Refusal::LinearUnsupported)
             );
         }
@@ -56,17 +66,17 @@ fn a_plane_without_linear_xrgb_has_no_plan() {
 #[test]
 fn a_missing_list_is_linear_only_on_a_card_known_to_have_no_modifiers() {
     let absent = Snapshot::unavailable(13, Unknown::Unavailable);
-    assert!(DonorFramePlan::new(SIZE, &absent, Some(false)).is_ok());
+    assert!(DonorFramePlan::new(&absent, Some(false)).is_ok());
     for modifiers in [None, Some(true)] {
         assert_eq!(
-            DonorFramePlan::new(SIZE, &absent, modifiers),
+            DonorFramePlan::new(&absent, modifiers),
             Err(Refusal::LayoutUnknown)
         );
     }
     for reason in [Unknown::ReadFailed, Unknown::Malformed] {
         let unread = Snapshot::unavailable(13, reason);
         assert_eq!(
-            DonorFramePlan::new(SIZE, &unread, Some(false)),
+            DonorFramePlan::new(&unread, Some(false)),
             Err(Refusal::LayoutUnknown)
         );
     }
@@ -74,9 +84,15 @@ fn a_missing_list_is_linear_only_on_a_card_known_to_have_no_modifiers() {
 
 #[test]
 fn only_the_planned_linear_frame_is_admitted() {
-    let plan = DonorFramePlan::new(SIZE, &plane(&[(1, LINEAR)]), None).unwrap();
+    let plan = DonorFramePlan::new(&plane(&[(1, LINEAR)]), None).unwrap();
     let good = descriptor(LINEAR);
-    assert_eq!(plan.admit(&good), Ok(()));
+    let donor_handle = LiveRendererScanoutBufferDescriptor {
+        gem_handle: 41,
+        plane_handles: [41, 0, 0, 0],
+        ..good
+    };
+    // The donor's handle number never reaches the display card.
+    assert_eq!(plan.admit(SIZE, &donor_handle), Ok(good));
     let frame = |size, format, pitch, modifier| {
         LiveRendererScanoutBufferDescriptor::for_imported_dma_buf_planes(
             size,
@@ -108,30 +124,24 @@ fn only_the_planned_linear_frame_is_admitted() {
             Refusal::InvalidFrame,
         ),
     ] {
-        assert_eq!(plan.admit(&refused), Err(reason), "{refused:?}");
-    }
-    for size in [(0, 1080), (1920, 0), (-1, 1080)] {
-        let size = Size {
-            width: size.0,
-            height: size.1,
-        };
-        assert_eq!(
-            DonorFramePlan::new(size, &plane(&[(1, LINEAR)]), None),
-            Err(Refusal::InvalidSize)
-        );
+        assert_eq!(plan.admit(SIZE, &refused), Err(reason), "{refused:?}");
     }
 }
 
-/// The display card imports the donor's file, and never sees a donor handle.
-#[test]
-fn an_admitted_frame_takes_the_existing_import_path_on_the_display_card() {
-    let selection = LibdrmNativePrimaryPlaneSelection::new(
+fn selection() -> LibdrmNativePrimaryPlaneSelection {
+    LibdrmNativePrimaryPlaneSelection::new(
         ::drm::control::from_u32(11).unwrap(),
         ::drm::control::from_u32(12).unwrap(),
         ::drm::control::from_u32(13).unwrap(),
         SIZE,
         None,
-    );
+    )
+}
+
+/// The display card imports the donor's file, and never sees a donor handle.
+#[test]
+fn an_admitted_frame_takes_the_existing_import_path_on_the_display_card() {
+    let selection = selection();
     let frame = descriptor(LINEAR);
     for (modifiers, call, detail) in [
         (None, "explicit", Created::CreatedWithAddFb2Modifiers),
@@ -140,9 +150,9 @@ fn an_admitted_frame_takes_the_existing_import_path_on_the_display_card() {
         let card = Device::new();
         card.modifiers_supported.set(modifiers);
         card.framebuffer_calls.replace(Some(Vec::new()));
-        DonorFramePlan::new(SIZE, &plane(&[(1, LINEAR)]), modifiers)
+        DonorFramePlan::new(&plane(&[(1, LINEAR)]), modifiers)
             .unwrap()
-            .admit(&frame)
+            .admit(SIZE, &frame)
             .unwrap();
         let file = std::fs::File::open("/dev/null").unwrap();
         let created = create_native_primary_plane_resources_from_dma_bufs(
@@ -168,4 +178,184 @@ fn an_admitted_frame_takes_the_existing_import_path_on_the_display_card() {
     );
     assert!(refused.resources.is_none() && refused.cleanup.is_none());
     assert_eq!(card.addfb_calls.get(), 0);
+}
+
+/// Stands for the renderer's slot: dropped is given back.
+#[derive(Debug)]
+struct Slot {
+    import_only: bool,
+    released: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.released.set(self.released.get() + 1);
+    }
+}
+
+impl LiveRenderedScanoutBufferPrimeSource for Slot {
+    fn shares_kms_drm_file(&self) -> bool {
+        !self.import_only
+    }
+
+    fn export_scanout_dma_buf_fds(&self) -> std::io::Result<Option<LiveRenderedScanoutDmaBufFds>> {
+        let file = std::fs::File::open("/dev/null")?.into();
+        Ok(Some(LiveRenderedScanoutDmaBufFds::new_for_test(
+            [Some(file), None, None, None],
+            1,
+        )))
+    }
+}
+
+/// A donor that returns `frame` with its own GEM handle in it.
+struct Donor {
+    frame: LiveRendererScanoutBufferDescriptor,
+    released: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl Donor {
+    fn new(modifier: u64) -> Self {
+        let frame = descriptor(modifier);
+        Self {
+            // Every plane has a handle, so the layout is all that is wrong.
+            frame: LiveRendererScanoutBufferDescriptor {
+                gem_handle: 41,
+                plane_handles: frame.plane_handles.map(|handle| handle.min(1) * 41),
+                ..frame
+            },
+            released: Default::default(),
+        }
+    }
+
+    fn prepare(&mut self, card: &Device) -> LiveRenderedPrimaryPlaneScanoutPrepareResult<Slot> {
+        card.rejected_descriptor.set(descriptor(DCC));
+        prepare(
+            LiveKmsScanoutTargetStatus::Ready,
+            Some(crate::LiveGbmEglFrameTargetRecord::new(SIZE)),
+            crate::LibdrmNativePrimaryPlaneSelectionResult {
+                status: crate::LibdrmNativePrimaryPlaneSelectionStatus::Selected,
+                selection: Some(selection()),
+            },
+            None,
+            card,
+            self,
+        )
+    }
+
+    fn submit(&mut self, card: &Device) -> LiveRenderedPrimaryPlaneScanoutSubmission<Slot> {
+        let prepared = self.prepare(card).prepared.expect("an importable frame");
+        submit(card, prepared)
+            .submission
+            .expect("an accepted commit")
+    }
+}
+
+impl LiveRenderedScanoutBufferExporter for Donor {
+    type Owner = Slot;
+
+    fn export_rendered_scanout_buffer(
+        &mut self,
+        target: crate::LiveGbmEglFrameTargetRecord,
+    ) -> LiveRenderedScanoutBufferExport<Slot> {
+        let rendered = LiveRenderedScanoutBufferExport::new(
+            LiveRendererScanoutBufferExportStatus::Exported,
+            LiveRendererScanoutBufferExportDetail::Exported,
+            Some(self.frame),
+            Some(Slot {
+                import_only: false,
+                released: self.released.clone(),
+            }),
+        );
+        DonorFramePlan::new(&plane(&[(1, LINEAR)]), None)
+            .unwrap()
+            .admit_export(target.size, rendered, |mut slot| {
+                slot.import_only = true;
+                Some(slot)
+            })
+    }
+}
+
+fn flip(serial: u64) -> LivePageFlipCallbackReport {
+    LivePageFlipCallbackReport {
+        decision: LivePageFlipCallbackDecision::Accepted,
+        event: LivePageFlipEvent {
+            status: LivePageFlipEventStatus::Presented,
+            frame_serial: Some(serial),
+        },
+    }
+}
+
+#[test]
+fn a_presented_donor_frame_holds_its_slot_until_it_retires() {
+    let card = Device::new();
+    let mut donor = Donor::new(LINEAR);
+    let shown = donor.submit(&card);
+    assert_eq!(card.imports.get(), 1);
+    assert_eq!(donor.released.get(), 0);
+    let retired = retire(&card, shown, &flip(1));
+    assert!(retired.cleanup.is_none());
+    drop(retired);
+    // The handle that the card imported, and not the donor's 41.
+    assert_eq!(*card.closed.borrow(), [200]);
+    assert_eq!(*card.destroyed.borrow(), [100]);
+    assert_eq!(donor.released.get(), 1);
+}
+
+#[test]
+fn a_tiled_donor_frame_is_never_imported() {
+    let card = Device::new();
+    let mut donor = Donor::new(DCC);
+    assert!(donor.frame.is_valid_scanout_buffer());
+    let refused = donor.prepare(&card);
+    assert!(refused.prepared.is_none() && refused.cleanup.is_none());
+    assert_eq!(
+        refused.export_detail,
+        Some(LiveRendererScanoutBufferExportDetail::InvalidBufferDescriptor)
+    );
+    assert_eq!((card.imports.get(), card.addfb_calls.get()), (0, 0));
+    assert_eq!(donor.released.get(), 1);
+}
+
+#[test]
+fn a_refused_import_gives_the_slot_back_and_leaves_nothing_on_the_card() {
+    let card = Device::new();
+    card.import_failure.set(Some(1));
+    let mut donor = Donor::new(LINEAR);
+    let refused = donor.prepare(&card);
+    assert!(refused.prepared.is_none() && refused.cleanup.is_none());
+    assert_eq!(
+        refused.resources,
+        Some(crate::LibdrmNativePrimaryPlaneResourceCreateStatus::BufferImportFailed)
+    );
+    assert_eq!(card.addfb_calls.get(), 0);
+    assert!(card.closed.borrow().is_empty() && card.destroyed.borrow().is_empty());
+    assert_eq!(donor.released.get(), 1);
+}
+
+#[test]
+fn a_refused_commit_closes_only_the_imported_handle() {
+    let card = Device::new();
+    card.test_errno.set(Some(22));
+    let mut donor = Donor::new(LINEAR);
+    let prepared = donor.prepare(&card).prepared.unwrap();
+    let refused = submit(&card, prepared);
+    assert!(refused.submission.is_none() && refused.cleanup.is_none());
+    drop(refused);
+    assert_eq!(*card.closed.borrow(), [200]);
+    assert_eq!(*card.destroyed.borrow(), [100]);
+    assert_eq!(donor.released.get(), 1);
+}
+
+#[test]
+fn a_slot_outlives_a_cleanup_that_fails() {
+    let card = Device::new();
+    let mut donor = Donor::new(LINEAR);
+    let shown = donor.submit(&card);
+    card.close_failure.set(true);
+    let owed = retire(&card, shown, &flip(1)).cleanup.expect("still open");
+    assert_eq!(donor.released.get(), 0);
+    card.close_failure.set(false);
+    assert!(retry(&card, owed).cleanup.is_none());
+    assert_eq!(*card.closed.borrow(), [200]);
+    assert_eq!(donor.released.get(), 1);
 }

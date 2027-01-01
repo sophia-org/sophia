@@ -1,11 +1,12 @@
 impl LiveProductionNativeScanout {
         pub fn clone_render_device_file(&self) -> std::io::Result<std::fs::File> {
+            use crate::RenderDeviceDiscoveryBackend as _;
             self.groups
                 .first()
                 .ok_or_else(|| std::io::Error::other("native scanout has no DRM device group"))?
                 .session
-                .card()
-                .try_clone_file()
+                .render_device_discovery()?
+                .open_render_device()
         }
 
         /// Queries the fixed device inventory before frontend construction.
@@ -16,14 +17,29 @@ impl LiveProductionNativeScanout {
             if self.groups.is_empty() {
                 return Err(LiveDmaBufCapabilityError::DeviceUnavailable);
             }
+            use crate::RenderDeviceDiscoveryBackend as _;
+            // A donor imports for its own card and for every card that borrows
+            // it. Count it once, or one GPU looks like two.
+            let mut donors = self
+                .groups
+                .iter()
+                .filter(|group| group.session.render_donor().is_none())
+                .filter_map(|group| render_devices::card_device(group.session.card()))
+                .collect::<BTreeSet<_>>();
             let devices = self
                 .groups
                 .iter()
+                .filter(|group| {
+                    group
+                        .session
+                        .render_donor()
+                        .is_none_or(|donor| donors.insert(donor.to_owned()))
+                })
                 .map(|group| {
                     let device = group
                         .session
-                        .card()
-                        .try_clone_file()
+                        .render_device_discovery()
+                        .and_then(|discovery| discovery.open_render_device())
                         .map_err(|_| LiveDmaBufCapabilityError::DeviceUnavailable)?;
                     query_dma_buf_import_formats(device)
                 })

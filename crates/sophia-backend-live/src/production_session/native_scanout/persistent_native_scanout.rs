@@ -88,6 +88,7 @@ mod output_capabilities;
 #[path = "../../../tests/support/output_installed_rollback.rs"]
 mod output_installed_rollback_tests;
 mod render_devices;
+pub(crate) use render_devices::DonorFramePlan;
 pub use render_devices::{
     LiveOutputAllocationContext, LiveOutputAllocationFormatPreference,
     LiveOutputAllocationPreference, LiveRenderDeviceNodeIdentity,

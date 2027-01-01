@@ -73,6 +73,17 @@ fn no_gpu_or_several_leave_a_display_only_card_without_a_renderer() {
 }
 
 #[test]
+fn only_a_display_only_card_gets_a_donor_and_a_missing_one_is_an_error() {
+    let (own, dock) = (device("gpu"), device("dock"));
+    let cards = [display_only("dock"), gpu("gpu", 128)];
+    assert_eq!(donor(&own, &cards), Ok(None));
+    assert_eq!(donor(&dock, &cards), Ok(cards[1].render.clone()));
+    assert_eq!(donor(&dock, &cards[..1]), Err(E::DiscoveryUnavailable));
+    let cards = [display_only("dock"), gpu("first", 128), gpu("second", 129)];
+    assert_eq!(donor(&dock, &cards), Err(E::AmbiguousRenderNode));
+}
+
+#[test]
 fn an_inconsistent_or_unbounded_inventory_is_refused() {
     let dock = device("dock");
     // Not in the inventory, or in it twice.

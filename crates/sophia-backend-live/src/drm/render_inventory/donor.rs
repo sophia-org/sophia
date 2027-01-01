@@ -59,5 +59,18 @@ pub(super) fn scanout_renderer(
     })
 }
 
+/// The donor for a card, or nothing for a card that draws with its own.
+pub(super) fn donor(
+    physical_device: &Path,
+    cards: &[CardRenderer],
+) -> Result<Option<RenderCandidate>, E> {
+    match scanout_renderer(physical_device, cards)? {
+        ScanoutRenderer::Own(_) => Ok(None),
+        ScanoutRenderer::Donor(render) => Ok(Some(render)),
+        ScanoutRenderer::NoDonor => Err(E::DiscoveryUnavailable),
+        ScanoutRenderer::AmbiguousDonor => Err(E::AmbiguousRenderNode),
+    }
+}
+
 #[path = "../../../tests/support/render_donor.rs"]
 mod tests;

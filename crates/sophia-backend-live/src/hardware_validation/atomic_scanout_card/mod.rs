@@ -18,6 +18,8 @@ pub use cursor::*;
 pub use page_flip_wait::*;
 pub(crate) use readiness::*;
 #[cfg(feature = "gbm-probe")]
+use render_device::RenderDonor;
+#[cfg(feature = "gbm-probe")]
 pub use render_device::*;
 #[cfg(feature = "gbm-probe")]
 pub use rendered_smoke::{

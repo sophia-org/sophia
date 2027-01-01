@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{OFlags, fstat, major, minor, stat};
 
 mod admitted_opener;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "t552: no output uses a donor yet")
-)]
+#[cfg(all(
+    feature = "seat-control",
+    feature = "libdrm-events",
+    feature = "gbm-probe"
+))]
 mod donor;
 mod selection;
 use super::seat_inventory::{SeatDrmCard, discover_admitted_seat_cards, policy as seat_policy};
@@ -176,6 +177,47 @@ fn open_candidate(
             physical_device: physical,
         },
     })
+}
+
+#[cfg(all(
+    feature = "seat-control",
+    feature = "libdrm-events",
+    feature = "gbm-probe"
+))]
+/// The admitted render device that draws for `card`, when it has none itself.
+/// `cards` is the complete admitted inventory. Nothing is opened here.
+pub(crate) fn admit_render_donor(
+    card: &SeatDrmCard,
+    cards: &[SeatDrmCard],
+) -> Result<Option<LiveAdmittedRenderDeviceOpener>, LiveRenderDeviceInventoryError> {
+    use LiveRenderDeviceInventoryError as E;
+    let mut inventory = Vec::with_capacity(cards.len());
+    for card in cards {
+        card.validate_current(&card.seat)
+            .map_err(|_| E::IdentityChanged)?;
+        inventory.push(donor::CardRenderer {
+            physical_device: card.physical_device.clone(),
+            render: selection::render_sibling_with(
+                Path::new("/sys/class/drm"),
+                &card.physical_device,
+                true,
+            )?,
+        });
+    }
+    let Some(render) = donor::donor(&card.physical_device, &inventory)? else {
+        return Ok(None);
+    };
+    let lender = cards
+        .iter()
+        .find(|card| card.physical_device == render.physical_device)
+        .ok_or(E::IdentityChanged)?;
+    let opener = LiveAdmittedRenderDeviceOpener::from_primary(lender)?;
+    if opener.render_identity().device_number != render.device_number
+        || opener.render_identity().physical_device != render.physical_device
+    {
+        return Err(E::IdentityChanged);
+    }
+    Ok(Some(opener))
 }
 
 #[cfg(all(

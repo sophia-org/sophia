@@ -156,6 +156,7 @@ impl LiveProductionNativeScanout {
             initial_mapping,
             &BTreeMap::new(),
             &BTreeMap::new(),
+            |_| Ok(()),
         )
     }
 
@@ -166,6 +167,9 @@ impl LiveProductionNativeScanout {
         initial_mapping: sophia_protocol::OutputHeadMapping,
         initial_settings: &BTreeMap<String, LiveNativeOutputRequest>,
         numbers: &BTreeMap<String, OutputId>,
+        mut choose_renderer: impl FnMut(
+            &mut crate::RealAtomicScanoutPageFlipSession,
+        ) -> std::io::Result<()>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let authority = crate::RealAtomicScanoutSmokeConfig::default_primary_output()
             .ok_or("persistent native scanout config is invalid")?
@@ -177,6 +181,9 @@ impl LiveProductionNativeScanout {
                 sessions.status
             )
             .into());
+        }
+        for session in &mut sessions.sessions {
+            choose_renderer(session)?;
         }
         // Ownership is complete when every discovered connector has a head, not
         // when the logical-output count matches. A mirror group is several heads
@@ -294,11 +301,23 @@ impl LiveProductionNativeScanout {
                 let formats = session.scanout_format_capabilities_for_selection(selection);
                 let modifiers = formats.preferred_xrgb8888_modifiers.clone();
                 let snapshot = formats.snapshot.clone();
-                exporters.push(
-                    crate::NativeGbmRenderedScanoutBufferDiscoveryExporter::new(discovery)
+                let exporter =
+                    crate::NativeGbmRenderedScanoutBufferDiscoveryExporter::new(discovery);
+                exporters.push(if session.render_donor().is_some() {
+                    use crate::LibdrmNativePrimaryPlaneResourceDevice as _;
+                    let plan = crate::DonorFramePlan::new(
+                        &snapshot,
+                        session.card().addfb2_modifiers_supported(),
+                    )
+                    .map_err(|reason| {
+                        format!("display card cannot take a donor frame: {reason:?}")
+                    })?;
+                    exporter.with_donor_frame_plan(plan)
+                } else {
+                    exporter
                         .with_preferred_modifiers(modifiers)
-                        .with_layout_probe_formats(snapshot),
-                );
+                        .with_layout_probe_formats(snapshot)
+                });
                 heads.push(LiveProductionNativeHead {
                     head: head_id,
                     enabled: true,

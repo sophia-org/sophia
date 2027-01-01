@@ -36,6 +36,17 @@ pub struct LiveResolvedOutputReplacement {
     records: Vec<LiveSysfsConnectorRecord>,
     grouping: NativeMirrorGrouping,
     requests: BTreeMap<String, LiveNativeOutputRequest>,
+    borrow_renderers: bool,
+}
+
+#[cfg(feature = "drm-hotplug")]
+impl LiveResolvedOutputReplacement {
+    /// Lets a card without a render node draw on the one admitted GPU. Off
+    /// unless asked for, and nothing in Session asks for it yet (t552).
+    pub fn borrow_renderers(mut self) -> Self {
+        self.borrow_renderers = true;
+        self
+    }
 }
 
 impl LiveNativeOutputDiscovery {
@@ -295,8 +306,26 @@ impl LiveNativeOutputDiscovery {
             records,
             grouping,
             requests,
+            borrow_renderers: false,
         })
     }
+}
+
+/// The opened card decides which admitted record it is, not its position.
+#[cfg(feature = "drm-hotplug")]
+fn borrow_renderer(
+    session: &mut crate::RealAtomicScanoutPageFlipSession,
+    admitted: &[SeatDrmCard],
+) -> io::Result<()> {
+    let opened = rustix::fs::fstat(session.card())?;
+    let card = admitted
+        .iter()
+        .find(|card| card.validate_opened(&opened).is_ok())
+        .ok_or_else(|| io::Error::other("display card is not admitted"))?;
+    if let Some(donor) = crate::drm::admit_render_donor(card, admitted).map_err(io::Error::other)? {
+        session.borrow_renderer(donor);
+    }
+    Ok(())
 }
 
 #[cfg(feature = "drm-hotplug")]
@@ -389,6 +418,16 @@ impl LiveProductionNativeScanout {
             mapping,
             &replacement.requests,
             numbers,
+            |session| {
+                if !replacement.borrow_renderers {
+                    return Ok(());
+                }
+                #[cfg(feature = "drm-hotplug")]
+                borrow_renderer(session, &replacement.admitted)?;
+                #[cfg(not(feature = "drm-hotplug"))]
+                let _ = session;
+                Ok(())
+            },
         )?;
         for group in &mut native.groups {
             group.session.set_hardware_cursor_asset(cursor.clone())?;
