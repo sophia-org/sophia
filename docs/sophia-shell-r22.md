@@ -243,9 +243,13 @@ list only when a row differs
 (`crates/sophia-session/src/live_session/metadata_shell/content.rs:753-755,907-937`),
 so a move alone does not give it a new value.
 
-An allocation belongs to one binding for its whole life. Allocation
-identities are not reused on a connection: Session issues them from one
-counter that only rises
+An allocation belongs to one binding for its whole life. A successful
+change (operation 2) keeps the allocation id and raises its generation by
+one. If the generation cannot rise, Session refuses the change with
+status 2, reason 2 (Budget) and keeps the allocation.
+
+Session never reuses allocation ids on a connection. It issues them from
+one counter that only rises
 (`crates/sophia-session/src/live_session/metadata_shell/content.rs:877-882`),
 and the runtime accepts a new one only above the last
 (`crates/sophia-runtime/src/shell_content/allocations.rs:625-630`). A record that names an
@@ -383,9 +387,17 @@ contract judges a record against a binding.
 | 5 | a Bound generation, with an output or output generation other than that binding's | status 2, reason 1 (Stale) |
 | 6 | a Bound generation and its own output | judged by the ordinary rules |
 
-Check the connection, grant and channel before consulting the generation
-counter. An offer from an old connection remains stale. For an otherwise
-valid record, line 1 has two distinct outcomes.
+Lines 3 and 4 look up the output by `output_id` alone. Line 5 compares its
+generation. This order applies only to revision 22 bars.
+
+After decoding, check the connection, grant and channel. An offer from an
+old connection remains stale. For an `AllocationRequest`, Session next
+checks that `allocation_request_id` exceeds the last id it took. Otherwise
+it returns status 2, reason 1 (Stale) and keeps the previous id. A rising
+id is taken at this point, whatever lines 1 to 6 or the ordinary rules
+then decide. A request that fails decoding consumes no id.
+
+Line 1 distinguishes two cases.
 
 - A zero binding generation fails decoding. The submit returns `EINVAL`
   and produces no result event.
@@ -416,8 +428,10 @@ not round for itself.
 ### Discovery
 
 At revision 22 the discovery read on `pixel-pull-v1` returns `SP2D`
-(*proposed* record) in place of `SP1D`: a count and one row of 64 bytes for
-each live target. The targets are the bar of each bound output, the popout
+(*proposed* record) in place of `SP1D`. Reject a zero connection, grant or
+channel in the 32-byte prefix, even if the target count is zero. The count
+is followed by one 64-byte row for each live target.
+The targets are the bar of each bound output, the popout
 if one is granted and, with `CONTENT_OVERLAY`, the overlay if one is
 granted. Rows are in no order. A row holds the six values of an `SP1D`
 entry and then the binding generation, the source number and the role: 1

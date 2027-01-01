@@ -26,6 +26,12 @@ case	binding-left-out	profile leaves B out	launch	row B None with reason 3
 case	binding-settling	three sources bound, A lost and Retiring, C waiting	A was lost and is still settling	row C None with reason 4; when A has settled row C is Bound
 case	facts-generation-alone	bars on A and B	Outputs with a new facts_generation and equal rows	no record becomes stale
 case	request-current	row A Bound with generation 3	AllocationRequest for a bar on A with binding_generation 3	judged by the ordinary rules; the result repeats 3
+refuse	request-wrong-output-generation	A Bound with binding_generation 3, output_generation 6	request A with binding_generation 3, output_generation 5	status 2, reason 1 at line 5
+refuse	request-id-before-binding	last request id 8, last binding generation 3	request id 8 with binding_generation 4	status 2, reason 1; last request id remains 8
+case	request-id-on-refusal	last request id 8, last binding generation 3	request id 9 with binding_generation 4 then reuse id 9 with a current binding	status 2, reason 3 then status 2, reason 1; last request id 9
+case	request-id-on-decode-error	last request id 8, A Bound	request id 9 with binding_generation 0 then reuse id 9 on A with current binding	EINVAL without event then judged by ordinary rules
+case	request-modify-generation	live allocation 4 generation 2	grant operation 2 on that allocation	allocation 4 generation 3
+refuse	request-modify-overflow	live allocation 4 generation 18446744073709551615	otherwise valid operation 2 on that allocation	status 2, reason 2; allocation unchanged
 refuse	request-stale-binding	row A Bound with generation 6	AllocationRequest with binding_generation 3	status 2, reason 1
 refuse	request-unbound-output	row C None with reason 2, row A Bound with generation 3	AllocationRequest for a bar on C with binding_generation 3	status 2, reason 2
 refuse	request-zero-binding	row A Bound	AllocationRequest with binding_generation 0	submit EINVAL, no result event, connection kept
@@ -33,6 +39,9 @@ refuse	request-second-bar	a bar on A	AllocationRequest for a second bar on A	sta
 case	discovery-two-bars	bars granted on A and B	read pixel-pull-v1 at offset 0	SP2D of 168 bytes with two rows, role 1, sources 1 and 2
 case	discovery-with-popout	bars on A and B, popout on B	read	SP2D of 232 bytes; the popout row has the source and binding of the bar on B and role 2
 case	discovery-none	no bar granted	read	SP2D of 40 bytes with count 0
+refuse	discovery-zero-connection	attached at 22	SP2D with count 0 and connection 0	client refuses the record
+refuse	discovery-zero-grant	attached at 22	SP2D with count 0 and grant 0	client refuses the record
+refuse	discovery-zero-channel	attached at 22	SP2D with count 0 and channel 0	client refuses the record
 refuse	offer-wrong-source	A bound to source 1 and B bound to source 2	SP1O names A and its allocation but carries the binding generation of B	ESTALE; no copy is requested
 case	offer-source-by-binding	A bound to source 1 and B bound to source 2, each containing a distinct pattern	valid SP1O for A	Session reads source 1 only, regardless of which source the client last painted
 case	linux-two-then-third	two sources bound to A and B	add eligible output C	both bindings continue; C None reason 2 and no reservation

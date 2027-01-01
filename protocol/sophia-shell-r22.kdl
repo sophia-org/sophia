@@ -54,7 +54,13 @@ body "Limits" revision=22 size=328 prefix="sophia-shell-r21 Limits" prefix-size=
 // 4 Bound, output row None, reason 2; 5 Bound, another output or output
 // generation, reason 1; 6 ordinary rules. A binding stops being Bound for
 // this order when its row is published as Retiring.
-// Check connection, grant and channel first. For AllocationRequest and
+// Lines 3 and 4 use output_id alone. Line 5 checks output_generation.
+// After decoding check connection, grant and channel. Before lines 1 to 6,
+// take a rising allocation_request_id even if the request then fails.
+// A non-rising id leaves the last id unchanged and gets status 2 reason 1.
+// Operation 2 keeps the allocation id and increments its generation by one.
+// On overflow keep the allocation unchanged and return status 2 reason 2.
+// For AllocationRequest and
 // FrameStreamOpen, FrameStreamClose and FrameCommit, zero fails submit
 // with EINVAL and no event. Above the last issued, return AllocationResult
 // status 2 reason 3 or FrameRefused reason 3 respectively. Keep the
@@ -132,7 +138,8 @@ row "OutputBinding" size=40 {
 }
 
 // Proposed. Replaces SP1D on pixel-pull-v1 at revision 22. The prefix is
-// the ordinary 32 bytes. Rows in any order: one for the bar of each bound
+// the ordinary 32 bytes. Connection, grant and channel must all be nonzero,
+// including when count is zero. Rows in any order: one for the bar of each bound
 // output with a grant, one for the popout when granted and, with
 // CONTENT_OVERLAY, one for the overlay. role 1 bar, 2 popout, 4 overlay;
 // 3 is never valid. A popout or overlay row has the source and binding of
