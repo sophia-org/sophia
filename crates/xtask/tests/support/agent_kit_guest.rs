@@ -7,19 +7,23 @@ const BAR: &str = concat!(
     r#""height":360},{"id":2,"width":800,"height":600}],"revision":20,"#,
     r#""output_bindings":"unavailable","loss":{"output":2,"bar_on_1":"kept","#,
     r#""bar_on_2":"disconnected"},"placements":[{"output":2,"width":800,"reserved":24,"#,
+    r#""requested":"HDMI-A-2","connector":"HDMI-A-2","#,
     r#""other":{"output":1,"reserved":0,"work_area":{"x":0,"y":0,"width":640,"height":360}},"#,
     r#""primary":1,"supplied_flips":1,"work_area":{"x":640,"y":24,"width":800,"#,
     r#""height":576}},{"output":1,"width":640,"reserved":24,"other":{"output":2,"#,
     r#""reserved":0,"work_area":{"x":640,"y":0,"width":800,"height":600}},"primary":1,"#,
+    r#""requested":"unplugged","connector":"DP-2","#,
     r#""supplied_flips":1,"work_area":{"x":0,"y":24,"width":640,"height":336}}]}"#,
 );
 
 const NATIVE: &str = concat!(
     r#"SOPHIA_AGENT_RESULT {"op":"native-windows","desktop":"disposable","stopped":true,"#,
     r#""groups_empty":true,"max_slot_bytes":4194304,"clients":[{"name":"colour-c","#,
+    r#""end_observed":true,"#,
     r#""initial":"budget","resize":"preserved","shrunk":true,"#,
     r#""frames":[[540,352],[540,352],[480,300]],"refused_size":[1266,1396],"#,
     r#""outstanding_bytes":{"initial":0,"resize":765952}},{"name":"colour-rs","#,
+    r#""end_observed":false,"#,
     r#""initial":"budget","resize":"preserved","shrunk":true,"#,
     r#""frames":[[540,352],[540,352],[480,300]],"refused_size":[1266,1396],"#,
     r#""outstanding_bytes":{"initial":0,"resize":765952}}]}"#,
@@ -100,6 +104,9 @@ fn exactly_one_terminal_receipt_from_a_stopped_guest_is_required() {
         BAR.replace("kept", "disconnected"),
         BAR.replace("disconnected", "kept"),
         BAR.replace("unavailable", "bound"),
+        BAR.replace("HDMI-A-2", "DP-2"),
+        BAR.replace("unplugged", "HDMI-A-2"),
+        BAR.replace("\"connector\":\"DP-2\",", ""),
         BAR.replace("\"reserved\":0", "\"reserved\":24"),
         BAR.replace("\"stopped\":true", "\"stopped\":false"),
         BAR.replace("\"groups_empty\":true", "\"groups_empty\":false"),
@@ -133,8 +140,18 @@ fn exactly_one_terminal_receipt_from_a_stopped_guest_is_required() {
 fn both_clients_must_observe_the_limit_and_recover() {
     let case = Check::NativeWindows;
     assert!(case.receipt(NATIVE.as_bytes()).is_ok());
+    for open in ["true", "false"] {
+        let both = NATIVE
+            .replace("\"end_observed\":true", &format!("\"end_observed\":{open}"))
+            .replace(
+                "\"end_observed\":false",
+                &format!("\"end_observed\":{open}"),
+            );
+        assert!(case.receipt(both.as_bytes()).is_ok());
+    }
     for (field, wrong) in [
         ("colour-rs", "colour-c"),
+        ("\"end_observed\":false,", ""),
         ("4194304", "8388608"),
         ("budget", "timeout"),
         ("preserved", "closed"),

@@ -140,7 +140,11 @@ impl<'a> Check<'a> {
                 }
                 for (placed, index) in placements.iter().zip([1, 0]) {
                     let target = &outputs[index];
+                    let (requested, connector) =
+                        [("unplugged", "DP-2"), ("HDMI-A-2", "HDMI-A-2")][index];
                     if placed.output != target.id
+                        || placed.requested != requested
+                        || placed.connector != connector
                         || placed.width != target.width
                         || placed.reserved != 24
                         || placed.other.output != 3 - target.id
@@ -214,6 +218,8 @@ enum Case {
 #[derive(Deserialize)]
 struct Placement {
     output: u32,
+    requested: String,
+    connector: String,
     width: u32,
     reserved: u32,
     primary: u32,
@@ -240,6 +246,10 @@ struct Loss {
 struct Client {
     name: String,
     initial: String,
+    // The events file might not yet be open. Require the observation in
+    // both cases and let the guest checker verify the corresponding records.
+    #[serde(rename = "end_observed")]
+    _end_observed: bool,
     resize: String,
     shrunk: bool,
     frames: [[u32; 2]; 3],

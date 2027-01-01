@@ -6,6 +6,7 @@ import sys
 
 
 FAULT = r"panicked|BUG:|WARNING:|Oops:|Kernel panic|FAILED|teardown orphan|applications init failed"
+FAULT += r"|segfault|[Oo]ut of memory"
 RESULT = (r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; "
           r"[0-9]+ filtered out; finished in [0-9.]+s")
 SLOT = 4194304
@@ -20,28 +21,48 @@ def launch(part, name, first, frames, charged):
     if (start != f"native-size start client={name} first={size}"
             or end != f"native-size end client={name} slot={SLOT} frames={len(frames)} charged={charged}"):
         raise ValueError(f"unexpected launch: {start!r} to {end!r}")
-    own = "\n".join(own) + "\n"
-    drew = [[int(n) for n in row] for row in re.findall(
-        r"^COLOUR frame frame=(\d+) configure=\d+ width=(\d+) height=(\d+) colour=(\d+)$", own, re.M)]
-    expected = [[i + 1, *size, min(i, 1)] for i, size in enumerate(frames)]
-    if drew != expected or own.count("COLOUR frame ") != len(drew):
-        raise ValueError(f"{name} reports the frames {drew}")
-    told = [[int(n) for n in row] for row in re.findall(
-        r"^COLOUR configure serial=\d+ width=(\d+) height=(\d+) scale=120$", own, re.M)]
-    if told != ([frames[0], frames[-1]] if frames else []) or own.count("COLOUR configure ") != len(told):
-        raise ValueError(f"{name} was given the sizes {told}")
-    # 4 is Budget, and 1 is the answer to the client's own Retire.
-    terminal = [line for line in own.splitlines()
-                if line.startswith(("COLOUR close", "COLOUR retired"))]
-    # The Rust pull client prints just the serial for a requested close.
-    reason = " reason=End cause=4"
-    if frames:
-        reason = " reason=CloseRequested" if name == "colour-c" else ""
-    cause = 1 if frames else 4
-    if (len(terminal) != 2 or "COLOUR failed" in own
-            or not re.fullmatch(rf"COLOUR close serial=\d+{reason}", terminal[0])
-            or not re.fullmatch(rf"COLOUR retired window=\d+ cause={cause}", terminal[1])):
-        raise ValueError(f"{name} ended with {terminal!r}")
+    # Observe the order on each client's stdout. Only the two configure
+    # serials and their frames are relevant to the resize decision.
+    if any(line.startswith(("COLOUR failed", "native-size ")) for line in own):
+        raise ValueError(f"{name} failed or emitted an extra receipt")
+    records = [line for line in own if line.startswith((
+        "COLOUR configure", "COLOUR frame", "COLOUR close", "COLOUR retired"))]
+
+    if not frames:
+        # Session always sends Retired on app-v1. It can send End only if
+        # the events file was already open when the layout refused the size.
+        end = "COLOUR close serial=1 reason=End cause=4"
+        if records and records[0] == end:
+            records.pop(0)
+            observed = True
+        else:
+            observed = False
+        if (len(records) != 1 or not re.fullmatch(r"COLOUR retired window=\d+ cause=4", records[0])
+                or any(line.startswith(("COLOUR outcome", "COLOUR released")) for line in own)):
+            raise ValueError(f"{name} budget retirement: {records!r}")
+        return observed
+
+    if len(records) != 7:
+        raise ValueError(f"{name} resize sequence: {records!r}")
+    first_configure = re.fullmatch(
+        r"COLOUR configure serial=1 width=540 height=352 scale=120", records[0])
+    shrink = re.fullmatch(
+        r"COLOUR configure serial=(\d+) width=480 height=300 scale=120", records[3])
+    if not first_configure or not shrink or int(shrink[1]) <= 1:
+        raise ValueError(f"{name} configure sequence: {records!r}")
+    for i, (row, serial, (width, height)) in enumerate(zip(
+            (records[1], records[2], records[4]), (1, 1, shrink[1]), frames, strict=True), 1):
+        if row != (f"COLOUR frame frame={i} configure={serial} width={width} "
+                   f"height={height} colour={int(i > 1)}"):
+            raise ValueError(f"{name} unexpected frame: {row!r}")
+    outcomes = [line for line in own if line.startswith("COLOUR outcome")]
+    if outcomes != [f"COLOUR outcome frame={i} result=Accepted" for i in range(1, 4)]:
+        raise ValueError(f"{name} frame outcomes: {outcomes!r}")
+    # Only the C pull client names CloseRequested on an ordinary close.
+    reason = " reason=CloseRequested" if name == "colour-c" else ""
+    if (not re.fullmatch(rf"COLOUR close serial=\d+{reason}", records[5])
+            or not re.fullmatch(r"COLOUR retired window=\d+ cause=1", records[6])):
+        raise ValueError(f"{name} ended with {records[5:]!r}")
 
 
 def windows(log):
@@ -69,12 +90,12 @@ def windows(log):
         raise ValueError(f"{len(parts)} launches")
     for name, part in zip(names, parts[:2]):
         launch(part, name, DRAWN[0], DRAWN, 765952)
-    for name, part in zip(names, parts[2:]):
-        launch(part, name, OVERSIZED, [], 0)
+    observed = {name: launch(part, name, OVERSIZED, [], 0)
+                for name, part in zip(names, parts[2:])}
     return {"op": "native-windows", "desktop": "disposable", "stopped": True,
             "groups_empty": True, "max_slot_bytes": SLOT, "clients": [
                 {"name": name, "initial": "budget", "resize": "preserved", "shrunk": True,
-                 "refused_size": OVERSIZED, "frames": DRAWN,
+                 "end_observed": observed[name], "refused_size": OVERSIZED, "frames": DRAWN,
                  "outstanding_bytes": {"initial": 0, "resize": 765952}} for name in names]}
 
 

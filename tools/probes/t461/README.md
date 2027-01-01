@@ -126,14 +126,19 @@ An absent connector selects the primary, output 1. Only the selected
 output reserves the top 24 pixels. Removing the second output from the
 supplied rows keeps a bar on output 1 connected. A separate launch on
 output 2 must disconnect on removal and release its reservation. This
-exercises revision 20. Revision 22 bindings, removal during a copy on a
+exercises revision 20. The vertical arrangement checks placement and work
+areas only. It does not project pixels or route input at the vertical
+offset. Revision 22 bindings, removal during a copy on a
 shared connection and physical hotplug still need separate coverage.
 
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies
 layout sizes directly. A first request for 1266×1396 would need 7,069,344
-bytes, over the 4 MiB slot limit. Expect a budget end and retirement,
-no accepted image and no image charge. For a window already drawing at
+bytes, over the 4 MiB slot limit. Require exactly one budget retirement,
+no accepted image and no image charge. If the client had opened the
+events file, it also reads a budget End before reporting Retired.
+Each client's `end_observed` records whether it saw that event.
+For a window already drawing at
 540×352, the oversized request must leave the old size usable. A Space
 key triggers a new picture at that size before the window shrinks to
 480×300. A preserved window receives no oversize configuration.
