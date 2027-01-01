@@ -417,31 +417,44 @@ impl LiveControlState {
     }
 
     /// The reload owner's outcome for the reload a control ticket asked for.
-    /// Without such a ticket (a binding asked) this changes nothing.
+    /// A binding or file change can request another reload during replacement.
     pub(super) fn settle_reload(
         &mut self,
         outcome: DesktopProfileReloadOutcome,
         wm: &LiveWmSession,
     ) {
         use sophia_protocol::ControlOutcome as O;
-        let Some((ticket, ReloadSettlement::Requested)) = self.reloading.take() else {
+        let Some((ticket, phase @ ReloadSettlement::Requested)) = &mut self.reloading else {
             return;
         };
-        match outcome {
-            DesktopProfileReloadOutcome::Deferred => {
-                self.reloading = Some((ticket, ReloadSettlement::Requested));
-            }
-            DesktopProfileReloadOutcome::Unchanged => ticket.finish(O::Unchanged),
-            DesktopProfileReloadOutcome::Declined => ticket.finish(O::Rejected),
-            DesktopProfileReloadOutcome::Applied => ticket.finish(O::Completed),
+        let result = match outcome {
+            DesktopProfileReloadOutcome::Deferred => return,
+            DesktopProfileReloadOutcome::Unchanged => O::Unchanged,
+            DesktopProfileReloadOutcome::Declined => O::Rejected,
+            DesktopProfileReloadOutcome::Applied => O::Completed,
             DesktopProfileReloadOutcome::RestartRequired => {
-                self.reloading = Some((
-                    ticket,
-                    ReloadSettlement::Replacing {
-                        rollbacks: wm.desktop_reload_rollbacks,
-                    },
-                ));
+                *phase = ReloadSettlement::Replacing {
+                    rollbacks: wm.desktop_reload_rollbacks,
+                };
+                return;
             }
+        };
+        ticket.finish(result);
+        self.reloading = None;
+    }
+
+    /// Settle the previous replacement before another can start in this turn.
+    pub(super) fn settle_replacement(&mut self, wm: &LiveWmSession) {
+        use sophia_protocol::ControlOutcome as O;
+        if wm.desktop_reload.is_none()
+            && let Some((ticket, ReloadSettlement::Replacing { rollbacks })) = &self.reloading
+        {
+            ticket.finish(if wm.desktop_reload_rollbacks == *rollbacks {
+                O::Completed
+            } else {
+                O::Rejected
+            });
+            self.reloading = None;
         }
     }
 
@@ -487,6 +500,7 @@ impl LiveControlState {
             self.operator_policy_unavailable();
             return;
         };
+        self.settle_replacement(wm);
         if let Some(service) = &self.service
             && self.profile_revision != Some(wm.profile_report.revision)
         {
@@ -575,15 +589,6 @@ impl LiveControlState {
                 self.catalog.clone(),
                 &wm.supervisor.peer_id().into_iter().collect::<Vec<_>>(),
             );
-        }
-        if let Some((ticket, ReloadSettlement::Replacing { rollbacks })) = self.reloading.take() {
-            if wm.desktop_reload.is_some() {
-                self.reloading = Some((ticket, ReloadSettlement::Replacing { rollbacks }));
-            } else if wm.desktop_reload_rollbacks != rollbacks {
-                ticket.finish(O::Rejected);
-            } else {
-                ticket.finish(O::Completed);
-            }
         }
         if let Some((ticket, epoch, committed)) = self.restarting.take() {
             if wm.degraded || (!replacement_pending && public.connection_epoch != epoch) {
