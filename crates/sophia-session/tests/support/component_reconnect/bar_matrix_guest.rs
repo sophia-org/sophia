@@ -56,6 +56,24 @@ fn session_line(line: &str) {
     console(line);
 }
 
+/// The output bindings, the two-output host and the direct shell, as `launcher.sh`
+/// compiles them for a profile. A receipt names the profile, so the build must match.
+fn features(profile: &str) -> [bool; 3] {
+    match profile {
+        "legacy-off" => [false, false, false],
+        "legacy" => [true, false, false],
+        "legacy-host" => [true, true, false],
+        "base" | "pointer" => [true, true, true],
+        other => panic!("{other}"),
+    }
+}
+
+const BUILT: [bool; 3] = [
+    cfg!(feature = "experimental-output-bindings"),
+    cfg!(feature = "experimental-output-host"),
+    cfg!(feature = "experimental-linux-shell"),
+];
+
 /// `SCENARIO PROFILE WxH WxH LAYOUT`, as the launcher checked it.
 #[derive(Clone)]
 struct Request {
@@ -75,7 +93,7 @@ impl Request {
 
     fn each_output(&self) -> bool {
         match self.profile.as_str() {
-            "legacy" | "legacy-off" => false,
+            "legacy" | "legacy-off" | "legacy-host" => false,
             "base" | "pointer" => true,
             other => panic!("{other}"),
         }
@@ -161,6 +179,12 @@ fn prepare(h: &mut Harness, client: &str, asked: &Request) {
 /// Needs no guest, group or client. Legacy takes the one bar of today.
 fn ready() -> Request {
     let request = request();
+    assert_eq!(
+        features(&request.profile),
+        BUILT,
+        "this build is not the one that profile {} names",
+        request.profile
+    );
     let each_output = request.each_output();
     assert!(
         matches!(request.scenario.as_str(), "fixed") || each_output == (request.scenario != "loss"),

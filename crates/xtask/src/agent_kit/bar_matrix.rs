@@ -20,6 +20,8 @@ pub(super) enum Profile {
     Legacy,
     /// The same without them.
     LegacyOff,
+    /// The first with the two-output host compiled in as well.
+    LegacyHost,
     Base,
     Pointer,
 }
@@ -29,6 +31,7 @@ impl Profile {
         Some(match name {
             "legacy" => Self::Legacy,
             "legacy-off" => Self::LegacyOff,
+            "legacy-host" => Self::LegacyHost,
             "base" => Self::Base,
             "pointer" => Self::Pointer,
             _ => return None,
@@ -37,7 +40,7 @@ impl Profile {
 
     fn welcome(self) -> (u32, &'static str) {
         match self {
-            Self::Legacy | Self::LegacyOff => (20, "0x70040783"),
+            Self::Legacy | Self::LegacyOff | Self::LegacyHost => (20, "0x70040783"),
             Self::Base => (22, "0x430040783"),
             Self::Pointer => (22, "0x470040783"),
         }
@@ -45,7 +48,7 @@ impl Profile {
 
     fn bars(self) -> usize {
         match self {
-            Self::Legacy | Self::LegacyOff => 1,
+            Self::Legacy | Self::LegacyOff | Self::LegacyHost => 1,
             Self::Base | Self::Pointer => 2,
         }
     }

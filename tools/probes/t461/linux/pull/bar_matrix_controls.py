@@ -167,7 +167,7 @@ def controls():
             assert refused(bad, request), (request, n)
             count += 1
         for other in requests:
-            # The two legacy builds must measure the same. Only the request tells them apart.
+            # The legacy builds must measure the same. Only the request tells them apart.
             same = (other[0][:6], *other[1:]) == (request[0][:6], *request[1:])
             assert same or refused(log, other), (request, other)
             count += not same

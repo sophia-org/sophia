@@ -155,7 +155,7 @@ def check(log, profile, sizes, layout):
 if __name__ == "__main__":
     if (len(sys.argv) != 7 or sys.argv[2] != "loss" or not legacy(sys.argv[3])
             or sys.argv[3] not in PROFILES or sys.argv[6] not in ("horizontal", "vertical")):
-        sys.exit("usage: bar_matrix_loss.py LOG loss legacy|legacy-off "
+        sys.exit("usage: bar_matrix_loss.py LOG loss legacy|legacy-off|legacy-host "
                  "WxH WxH horizontal|vertical")
     try:
         sizes = [tuple(map(int, size.split("x"))) for size in sys.argv[4:6]]

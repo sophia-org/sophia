@@ -225,7 +225,7 @@ fn altered_bar_matrix_transcripts_are_refused_by_the_guest_checker() {
 
 #[test]
 fn a_bar_matrix_result_answers_only_its_own_request() {
-    let requests: Vec<_> = ["legacy", "legacy-off", "base", "pointer"]
+    let requests: Vec<_> = ["legacy", "legacy-off", "legacy-host", "base", "pointer"]
         .into_iter()
         .flat_map(|profile| {
             [("800x600", "horizontal"), ("640x360", "vertical")]
@@ -313,7 +313,7 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
     let mut loss = good;
     loss[1] = "loss";
     assert!(!parses(&loss));
-    for profile in ["legacy", "legacy-off"] {
+    for profile in ["legacy", "legacy-off", "legacy-host"] {
         loss[2] = profile;
         loss[6] = "800x600";
         assert!(parses(&loss));
@@ -327,6 +327,7 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
         for (field, value) in [
             (2, "legacy"),
             (2, "legacy-off"),
+            (2, "legacy-host"),
             (6, "801x600"),
             (6, "800x601"),
         ] {
@@ -445,6 +446,11 @@ fn an_older_bar_outlives_every_change_but_the_loss_of_its_output() {
         (
             "legacy-off",
             bar_matrix::Profile::LegacyOff,
+            bar_matrix::Profile::Legacy,
+        ),
+        (
+            "legacy-host",
+            bar_matrix::Profile::LegacyHost,
             bar_matrix::Profile::Legacy,
         ),
     ] {

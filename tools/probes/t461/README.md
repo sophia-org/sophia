@@ -156,11 +156,12 @@ two clients come from the C and Rust SDKs and run in turn, one launch each.
 | `pointer` | 22, `0x470040783`, with `TARGET_POINTER` | the same |
 | `legacy` | 20, `0x70040783` | the output bindings and the pointer code |
 | `legacy-off` | 20, `0x70040783` | the pointer code, no output bindings |
+| `legacy-host` | 20, `0x70040783` | the two-output host, which brings the bindings and the pointer code |
 
 Pointer code in a build is not a grant. In `base` the client does not ask for
 `TARGET_POINTER` and the profile grants no pointer input. In `pointer` the
 profile grants press and drag. The checker compares the mask that the guest
-negotiated. In both legacy profiles the bar's entry does not ask for every
+negotiated. In the legacy profiles the bar's entry does not ask for every
 output.
 
 A result names the rows of the
@@ -174,13 +175,20 @@ python3 -B tools/probes/t461/linux/pull/bar_matrix_controls.py
 
 They alter made-up transcripts and are not evidence of a bar.
 
-For both legacy profiles, `fixed horizontal` uses output 1 as the primary
+For the legacy profiles, `fixed horizontal` uses output 1 as the primary
 with no preference. In `fixed vertical` (m29 and m31), the profile names
 the absent DP-3. The supplied connectors are DP-1 and DP-2. Output 1
 is first and active, but output 2 is the committed primary. The only
 row, bar, reservation and click must belong to output 2 on source 1.
 
-The two legacy profiles need each SDK's revision 20 client:
+`legacy-host` checks that an older bar behaves the same when the two-output
+host is compiled in. It is a compatibility check on a made-up desktop. The
+packaged Konche bar speaks revision 22. Every build refuses a profile whose
+bindings, host or direct shell it was not built with, before it boots and
+again in the guest. The launcher also asks the build under another profile's
+name and stops if it agrees.
+
+The legacy profiles need each SDK's revision 20 client:
 `sophia-slider-c`, built with `TARGET_POINTER=1`, and `sophia-panel-rs`, built
 with `experimental-target-pointer`. `sophia-panel-c` offers revision 19 in
 either build, and Session refuses it here. Both clients are sliders, so a click
@@ -234,7 +242,7 @@ pointer press that the lock interrupts. The files are `bar_matrix_lock.py` and
 `bar_matrix_lock_controls.py`.
 
 `loss` runs a bar of revision 20, which is told of one output for its whole
-life (`m32`, `m33`). It takes `legacy` and `legacy-off`, and the SDKs' own
+life (`m32`, `m33`). It takes the legacy profiles, and the SDKs' own
 sliders. Output 2 comes, changes to half its size, goes and returns. Each time
 the bar must keep its process, its one row, allocation, reservation and picture,
 and take a click on a picture that was flipped after the change. Then output 1

@@ -64,7 +64,8 @@ def refused(log, request):
 
 def controls():
     requests = [(profile, [(640, 360), (800, 600)], layout)
-                for profile in ("legacy", "legacy-off") for layout in ("horizontal", "vertical")]
+                for profile in ("legacy", "legacy-off", "legacy-host")
+                for layout in ("horizontal", "vertical")]
     count = 0
     for request in requests:
         sizes = request[1]
@@ -134,7 +135,7 @@ def controls():
             assert bad != log and refused(bad, request), (request, n)
         count += len(bad_logs)
         for other in requests:
-            # Both profiles negotiate the same. Only the build of Session differs.
+            # All three profiles negotiate the same. Only the build of Session differs.
             if other[2] != request[2]:
                 assert refused(log, other), (request, other)
                 count += 1

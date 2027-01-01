@@ -14,10 +14,11 @@ from named_bar_check import EXITED, THICKNESS, verify
 TEST = ("test live_session::metadata_shell::component_session::reconnect_tests::one_output::"
         "matrix::guest_one_connection_serves_both_outputs ...")
 # The revision and the welcomed capabilities. Legacy is the one-output shape, in a build
-# with the output bindings and in one without.
+# with the output bindings, in one without, and in one with the two-output host.
 PROFILES = {
     "legacy": (20, "0x70040783"),
     "legacy-off": (20, "0x70040783"),
+    "legacy-host": (20, "0x70040783"),
     "base": (22, "0x430040783"),
     "pointer": (22, "0x470040783"),
 }
@@ -178,7 +179,7 @@ def check(log, profile, sizes, layout):
 if __name__ == "__main__":
     if (len(sys.argv) != 7 or sys.argv[2] != "fixed" or sys.argv[3] not in PROFILES
             or sys.argv[6] not in ("horizontal", "vertical")):
-        sys.exit("usage: bar_matrix_check.py LOG fixed legacy|legacy-off|base|pointer "
+        sys.exit("usage: bar_matrix_check.py LOG fixed legacy|legacy-off|legacy-host|base|pointer "
                  "WxH WxH horizontal|vertical")
     try:
         sizes = [tuple(map(int, size.split("x"))) for size in sys.argv[4:6]]

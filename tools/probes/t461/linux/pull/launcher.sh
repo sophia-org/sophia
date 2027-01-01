@@ -9,8 +9,8 @@
 # once on two outputs. A host that cannot serve them stops before boot. SCENARIO is
 # fixed, loss with legacy only, or without legacy capacity, change, layout, lock, mirror,
 # move, pressure or unplug. PROFILE is
-# base or pointer (revision 22), or legacy or legacy-off (revision 20, with the
-# output bindings compiled in or left out).
+# base or pointer (revision 22), or legacy, legacy-off or legacy-host (revision 20,
+# with the output bindings compiled in, left out, or with the two-output host too).
 set -euo pipefail
 umask 077
 client=bemenu-sophia check=launcher_check.py features=native-pixel-pull define=() verify=()
@@ -36,7 +36,7 @@ elif [[ ${1-} == --agent-bar ]]; then
     features+=,native-session,experimental-target-pointer
     shift
 elif [[ ${1-} == --bar-matrix ]]; then
-    [[ $# == 8 && "$2 $3" =~ ^((fixed|loss) (legacy|legacy-off)|(fixed|change|layout|lock|mirror|move|pressure|capacity|unplug) (base|pointer))$ ]] || exit 2
+    [[ $# == 8 && "$2 $3" =~ ^((fixed|loss) (legacy|legacy-off|legacy-host)|(fixed|change|layout|lock|mirror|move|pressure|capacity|unplug) (base|pointer))$ ]] || exit 2
     # These use output 2 at scale 2, or at half its size.
     if [[ $2 == change || $2 == layout || $2 == loss || $2 == unplug ]]; then [[ $7 =~ ^[0-9]+[02468]x[0-9]+[02468]$ ]] || exit 2; fi
     for f in "$4" "$5"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
@@ -56,6 +56,8 @@ elif [[ ${1-} == --bar-matrix ]]; then
         base | pointer) features+=,experimental-linux-shell,experimental-output-host ;;
         legacy) features+=,experimental-target-pointer,experimental-output-bindings ;;
         legacy-off) features+=,experimental-target-pointer ;;
+        # As the package has it, without the direct shell.
+        legacy-host) features+=,experimental-output-host ;;
     esac
     shift 3
 else
@@ -112,6 +114,16 @@ if [[ $client == sophia-bar-c ]]; then
     }
     # A filter that matches nothing also exits with success.
     grep -q '^test result: ok\. 1 passed;' <<<"$answer" || exit 3
+    # The receipt names a profile, so this build must refuse another one's name.
+    read -r _ named rest <<<"$matrix"
+    other=legacy
+    if [[ $named == legacy ]]; then other=legacy-host; fi
+    answer=$(SOPHIA_BAR_MATRIX="fixed $other $rest" "$exe" --exact "$name" --ignored --nocapture --test-threads=1 2>&1 </dev/null) || true
+    grep -q "this build is not the one that profile $other names" <<<"$answer" || {
+        printf '%s\n' "$answer" >&2
+        echo 'bar-matrix: refused before boot' >&2
+        exit 3
+    }
 fi
 strip -o "$image/owner" "$exe"
 cp -L /boot/vmlinuz-6.18.71_1 "$root/kernel"
