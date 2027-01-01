@@ -157,6 +157,75 @@ fn retirement_returns_only_the_neighbours_credit_and_stale_close_cannot_retarget
 }
 
 #[test]
+fn a_retired_permit_alone_cannot_spend_the_returned_bars_credit() {
+    let mut h = Host::new();
+    h.panels();
+    let old = stream(1);
+    let binding = h.table.resolve(old.output, 1).unwrap();
+    assert_eq!(h.routes().open(tx(10), old, 0, 2, || {}), Ok(Accepted));
+    assert!(matches!(h.notice(), Notice::Opened { key, credits: 1, .. } if key == old));
+    h.publish(&[2]);
+    h.store().retire_output_binding(tx(11), binding).unwrap();
+    h.routes().reconcile(0).unwrap();
+    assert!(matches!(h.notice(), Notice::Closed(n) if n.key == old));
+    h.result(1, 0, 4, ContentReason::OutputLost);
+    h.publish(&[1, 2]);
+    let store = h.epochs.allocations_mut(G).unwrap();
+    h.table
+        .settle_retirement(binding, |rows| {
+            store.install_output_facts(&h.facts, rows, || true).is_ok()
+        })
+        .unwrap();
+    let current = FrameStreamKey {
+        allocation: allocation(3),
+        facts_generation: 3,
+        stream_id: 3,
+        ..old
+    };
+    assert_eq!(h.submit(request(3, 3, 1)), Pending);
+    h.store().grant(3, panel(1, 3), &[]).unwrap();
+    h.result(3, 3, 1, ContentReason::None);
+    let mut site = target(h.table.resolve(old.output, 3).unwrap());
+    site.allocation = current.allocation;
+    let (mut lane, _, _) = setup();
+    lane.complete(
+        h.epochs.resources_mut(G).unwrap(),
+        &mut h.table,
+        site,
+        1,
+        k(1, 1),
+    );
+    assert_eq!(h.routes().open(tx(12), current, 0, 2, || {}), Ok(Accepted));
+    assert!(matches!(h.notice(), Notice::Opened { key, credits: 1, .. } if key == current));
+
+    // Repeat the same commit with only the permit corrected. The stale
+    // record must leave the new stream's single credit available.
+    let commit = |permit| {
+        let mut f = frame(1, 1, 1);
+        f.scene.facts_generation = current.facts_generation;
+        f.scene.surfaces[0].allocation = current.allocation;
+        f.scene.pacing_permit = permit;
+        Some(f)
+    };
+    assert_eq!(
+        h.routes().commit(&mut commit(old.stream_id), 0, 2),
+        Ok(Denied(FrameError::Stale))
+    );
+    assert!(matches!(
+        h.notice(),
+        Notice::Refused {
+            reason: ContentReason::Stale,
+            ..
+        }
+    ));
+    assert_eq!(
+        h.routes().commit(&mut commit(current.stream_id), 0, 2),
+        Ok(Accepted)
+    );
+    h.routes().finish(old.output, 1, 1, 0).unwrap();
+}
+
+#[test]
 fn frame_control_precedence_uses_the_binding_and_exact_bar() {
     let mut h = Host::new();
     h.panels();
