@@ -2569,6 +2569,18 @@ through Niltempus `c87e0d246`. Comparison with the running package
 found Hagia was the only changed executable. The 31 checks passed before
 activation. The checklist has SHA-256
 `e446e9e6f4ae6bb5f2993a7fa2d9be7b8bac1c6d256dfd078e28c013ea090391`.
-The exact empty-workspace failure case and the new row on hardware
-remain to be checked under
+At 12:08 EST the x13 started the new package. The running Hagia and
+Sophia matched their release files. The operator gave one affirmative
+reply covering the spare row, cancellation with Escape, wallpaper at
+the top of a preview and dimming under Alt+Tab. The browser launcher
+was running in the same process group as 23 Brave processes.
+
+In that login two Super+O actions and six Alt+Tab actions committed.
+Across the three recorded logins all ten Super+O and 25 Alt+Tab
+transactions placed one window. No owner fatal or WM restart appeared.
+Both finished sessions recorded emergency exit 130. The private receipt
+`x13-receipt-1e115aa4.txt` has SHA-256
+`2dd5a4c5e99c18fbdfba6c7dc45b60fbec07b2b93a1ae02017c1567a52f05b6e`.
+Opening overview from an empty workspace with another workspace
+occupied and a normal logout still need physical confirmation under
 [t081](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081).
