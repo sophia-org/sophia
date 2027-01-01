@@ -451,7 +451,8 @@ fn settle(desktop: &mut Desktop) {
 }
 
 /// The connector asked for and the primary are supplied. The other values are
-/// measured, and the checker works out what they must be.
+/// measured, and the checker works out what they must be. Each line starts a new
+/// one, because the client writes to the same console.
 #[test]
 #[ignore = "requires sophia-slider-rs, sophia-intake and a fresh /cg/lab in a disposable guest"]
 fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
@@ -471,7 +472,7 @@ fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
         });
         assert_eq!(desktop.reserved(), [expected]);
         println!(
-            "agent-bar requested={name} output={} primary={} revision={} bar={width}x{height} \
+            "\nagent-bar requested={name} output={} primary={} revision={} bar={width}x{height} \
              work_area={} other_work_area={} flips={}",
             output.id,
             LEFT.raw(),
@@ -492,7 +493,7 @@ fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
                 desktop.h.owner.phase(desktop.key).unwrap(),
                 ComponentConnectionPhase::Connected
             );
-            println!("agent-bar lost={} bar_on={} kept", RIGHT.raw(), output.id);
+            println!("\nagent-bar lost={} bar_on={} kept", RIGHT.raw(), output.id);
         }
         desktop.finish();
     }
@@ -508,5 +509,5 @@ fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
     );
     assert!(desktop.reserved().is_empty());
     desktop.finish();
-    println!("agent-bar lost={0} bar_on={0} disconnected", RIGHT.raw());
+    println!("\nagent-bar lost={0} bar_on={0} disconnected", RIGHT.raw());
 }
