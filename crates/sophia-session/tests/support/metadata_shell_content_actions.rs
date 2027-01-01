@@ -160,7 +160,13 @@ fn wm_admission_consumes_the_one_use_activation_identity() {
 }
 
 fn acknowledgement(disposition: u16) -> ContentActionAck {
-    let action = action_from_target(&target(), 14, ACTION_ACTIVATE);
+    reply(
+        &action_from_target(&target(), 14, ACTION_ACTIVATE),
+        disposition,
+    )
+}
+
+fn reply(action: &ContentAction, disposition: u16) -> ContentActionAck {
     ContentActionAck {
         grant: action.grant,
         output: action.output,
@@ -283,4 +289,50 @@ fn timeout_cancellation_does_not_retract_an_irreversible_wm_effect() {
     );
     ledger.collect_terminal(101);
     assert!(ledger.live.is_empty());
+}
+
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+impl super::super::LiveContentSession {
+    /// Inject decoded replies at the Session boundary. Only the current
+    /// action can be settled, even when the client reuses its target id.
+    pub(in crate::live_session::metadata_shell) fn check_replug_replies(
+        &mut self,
+        old: &PresentedContentTarget,
+        old_event: u64,
+        fresh_event: u64,
+    ) {
+        let ledger = &mut self.actions;
+        let pending = ledger
+            .live
+            .iter()
+            .find(|p| p.action.event_id == fresh_event)
+            .unwrap();
+        let current = reply(&pending.action, ACK_CONSUMED);
+        let now = pending.deadline_msec - 1;
+        let retired = action_from_target(old, old_event, ACTION_ACTIVATE);
+        assert_eq!(retired.output, current.output);
+        assert_eq!(retired.target_id, current.target_id);
+        assert_ne!(retired.allocation, current.allocation);
+        assert!(old_event < fresh_event);
+        let mut crossed = reply(&pending.action, ACK_REJECTED_STALE);
+        crossed.allocation = retired.allocation;
+        let state = |ledger: &ContentActionLedger| {
+            ledger
+                .live
+                .iter()
+                .find(|p| p.action.event_id == fresh_event)
+                .unwrap()
+                .ack
+        };
+        for ack in [reply(&retired, ACK_CONSUMED), crossed] {
+            ledger.acknowledge(&ack, now).unwrap();
+            assert_eq!(state(ledger), AckState::Awaiting);
+        }
+        ledger.acknowledge(&current, now).unwrap();
+        assert_eq!(state(ledger), AckState::Consumed);
+    }
 }

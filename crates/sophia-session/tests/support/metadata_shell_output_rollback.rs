@@ -344,3 +344,30 @@ fn a_change_taken_back_after_its_publication_still_ends_the_old_binding_once() {
         });
     }
 }
+
+/// m14. The output returns with the same id and the client uses the same
+/// target number. Its old reply must not settle an action on the new bar.
+#[test]
+fn a_late_reply_after_replug_cannot_acknowledge_the_new_bar() {
+    with_two_bars(|desk, t, [a, b]| {
+        let first = desk.target(a.output).unwrap();
+        let old_event = desk.click(t, &first).unwrap();
+        let single = [head(2)];
+        desk.rebind(&single);
+        desk.visit(t, &single);
+        let both = [head(1), head(2)];
+        desk.rebind(&both);
+        desk.visit(t, &both);
+        let fresh = bound(t, head(1).id);
+        assert_eq!(fresh.source, a.source);
+        assert!(fresh.binding_generation > b.binding_generation);
+        assert_eq!(bound(t, head(2).id), b);
+        desk.show(t, &both, fresh, 2);
+        let target = desk.target(fresh.output).unwrap();
+        let current = desk.click(t, &target).unwrap();
+        desk.bar
+            .content
+            .check_replug_replies(&first, old_event, current);
+        assert_eq!(desk.click(t, &first), None);
+    });
+}
