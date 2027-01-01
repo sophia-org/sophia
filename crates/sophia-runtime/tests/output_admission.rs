@@ -443,3 +443,6 @@ fn refusal_at_the_name_limit_leaves_the_offer_available_to_the_sibling() {
 
 #[path = "support/two_bar_budget.rs"]
 mod two_bar_budget;
+
+#[path = "support/output_allocations.rs"]
+mod output_allocations;
