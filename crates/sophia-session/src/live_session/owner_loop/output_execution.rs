@@ -1,6 +1,7 @@
 #[derive(Clone, Debug)]
 struct LiveOutputTopologyExecution {
     effect: crate::live_output_authority::LiveOutputAuthorityEffect,
+    published_outputs: Vec<sophia_engine::HeadlessOutput>,
     phase: LiveOutputTopologyExecutionPhase,
     preparation_deadline: Instant,
     first_frames:

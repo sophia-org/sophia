@@ -79,8 +79,9 @@
                     )
                 })
                 .and_then(|generation| {
-                    output_topology_from_authority_at_generation(
+                    output_topology_on_outputs(
                         &execution.effect.published_snapshot,
+                        &execution.published_outputs,
                         generation,
                     )
                     .map(|snapshot| (generation, snapshot))

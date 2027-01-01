@@ -172,3 +172,66 @@ fn rollback_projection_preserves_same_refresh_modeline_and_refuses_missing_modes
         );
     }
 }
+
+#[test]
+fn startup_rollback_keeps_the_installed_scale_when_the_second_output_moves() {
+    use sophia_engine::{HeadlessOutput, RenderHeadId};
+    use sophia_protocol::{DisplayHeadId, Rect};
+
+    let (mut published, _) = snapshot();
+    let left = head(Some(mode(60, 248_875)), 60_000, 1);
+    let right = LiveProductionNativeTopologyCurrentHead {
+        head: RenderHeadId::from_raw(2),
+        output: OutputId::from_raw(2),
+        scale: 2,
+        ..left
+    };
+    let mut descriptor = published.heads[0].clone();
+    descriptor.head = DisplayHeadId::from_raw(2);
+    let mut group = published.groups[0].clone();
+    group.members[0].head = descriptor.head;
+    group.output = right.output;
+    group.logical = Rect {
+        x: 2560,
+        y: 0,
+        width: 1280,
+        height: 720,
+    };
+    published.heads.push(descriptor);
+    published.groups.push(group);
+    let current = [right, left];
+    let rollback = project_installed_output_topology(&current, &published).unwrap();
+    let mut candidate = rollback.clone();
+    candidate.logical_viewports[1].logical.x = 40;
+    candidate.logical_viewports[1].logical.y = 1440;
+    for target in &mut candidate.targets {
+        target.target_generation += 1;
+    }
+    let plan = plan_live_production_native_topology(&current, &candidate, |head, _| {
+        Ok(head.selection.mode())
+    })
+    .unwrap();
+    validate_live_production_rollback_topology(&plan, &rollback).unwrap();
+    assert_eq!(
+        rollback.outputs[1],
+        HeadlessOutput {
+            id: right.output,
+            size: right.selection.size(),
+            scale: 2
+        }
+    );
+    assert_eq!(
+        rollback.logical_viewports[1].logical,
+        published.groups[1].logical
+    );
+    assert_eq!(rollback.outputs[0].scale, 1);
+    for target in rollback.head_render_targets() {
+        assert_eq!(
+            target.scale,
+            if target.output == right.output { 2 } else { 1 }
+        );
+    }
+    let mut stale = rollback;
+    stale.outputs[1].scale = 1;
+    assert!(validate_live_production_rollback_topology(&plan, &stale).is_err());
+}

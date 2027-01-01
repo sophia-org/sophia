@@ -11,7 +11,7 @@ pub fn prepare_output_topology_publication(
     resolved: &sophia_backend_live::LiveResolvedOutputTopology,
     generation: u64,
 ) -> Result<sophia_protocol::OutputTopologySnapshot, Box<dyn std::error::Error>> {
-    let expected = output_topology_from_authority_at_generation(authority, generation)?;
+    let expected = output_topology_on_outputs(authority, &resolved.outputs, generation)?;
     let publication = output_topology_from_resolved_at_generation(resolved, generation)?;
     let mut nominal = publication.clone();
     for output in &mut nominal.outputs {
@@ -76,6 +76,14 @@ pub fn output_topology_from_authority_at_generation(
     authority: &sophia_protocol::OutputAuthoritySnapshot,
     generation: u64,
 ) -> Result<sophia_protocol::OutputTopologySnapshot, Box<dyn std::error::Error>> {
+    output_topology_on_outputs(authority, &[], generation)
+}
+
+pub(crate) fn output_topology_on_outputs(
+    authority: &sophia_protocol::OutputAuthoritySnapshot,
+    installed: &[sophia_engine::HeadlessOutput],
+    generation: u64,
+) -> Result<sophia_protocol::OutputTopologySnapshot, Box<dyn std::error::Error>> {
     authority
         .validate()
         .map_err(|error| format!("invalid authority output topology: {error:?}"))?;
@@ -92,25 +100,43 @@ pub fn output_topology_from_authority_at_generation(
                 .members
                 .first()
                 .ok_or("authority output group has no primary head")?;
-            let refresh_millihz = heads
+            let mode = heads
                 .get(&member.head)
                 .and_then(|head| {
                     let current = head.current_mode?;
-                    head.modes
-                        .iter()
-                        .find(|mode| mode.mode == current)
-                        .map(|mode| mode.refresh_millihz)
+                    head.modes.iter().find(|mode| mode.mode == current)
                 })
                 .ok_or("authority output group has no enabled mode")?;
+            let viewport = sophia_backend_live::LiveOutputAuthorityLogicalViewport {
+                output: group.output,
+                logical: group.logical,
+            };
+            let (pixel_size, scale) = match installed
+                .iter()
+                .find(|o| o.id == group.output && o.scale > 1)
+            {
+                Some(output)
+                    if viewport.matches_output(output) && mode.pixel_size == output.size =>
+                {
+                    (mode.pixel_size, output.scale)
+                }
+                Some(_) => {
+                    return Err("scaled output disagrees with its mode or logical viewport".into());
+                }
+                None => (
+                    Size {
+                        width: group.logical.width,
+                        height: group.logical.height,
+                    },
+                    1,
+                ),
+            };
             Ok(sophia_protocol::OutputTopologyEntry {
                 output: group.output,
                 logical: group.logical,
-                pixel_size: Size {
-                    width: group.logical.width,
-                    height: group.logical.height,
-                },
-                scale: 1,
-                refresh_millihz,
+                pixel_size,
+                scale,
+                refresh_millihz: mode.refresh_millihz,
                 timing: None,
             })
         })

@@ -278,3 +278,122 @@ fn same_connector_recovery_preserves_live_focus_instead_of_reapplying_startup_fo
         .unwrap();
     assert_eq!(fixture.wm.reference_output(), Some(second.id));
 }
+
+#[test]
+fn startup_keeps_native_scale_and_stacked_position_through_frontend_publication() {
+    use crate::desktop_output_publication::prepare_output_topology_publication;
+    use crate::live_output_authority::LiveOutputAuthorityOwner;
+    use sophia_engine::{HeadlessOutput, RenderHeadId};
+    use sophia_protocol::{
+        OutputHeadTargetProposal, OutputLogicalGroupProposal, OutputTopologyCandidate,
+        OutputTopologyIntent, OutputTransform, OutputV1Proposal, OutputVrrPolicy, TransactionId,
+    };
+    let a = HeadlessOutput {
+        size: Size {
+            width: 1280,
+            height: 800,
+        },
+        ..HeadlessOutput::deterministic()
+    };
+    let b = HeadlessOutput {
+        id: OutputId::from_raw(2),
+        size: Size {
+            width: 1600,
+            height: 900,
+        },
+        scale: 2,
+    };
+    let capabilities = [(a, "Virtual-1"), (b, "Virtual-2")].map(|(output, name)| {
+        capability(output, name)
+            .bind_head(RenderHeadId::from_raw(output.id.raw()))
+            .unwrap()
+    });
+    let snapshot =
+        sophia_backend_live::project_live_output_authority_snapshot(&capabilities, &[a, b], 1)
+            .unwrap();
+    let mut groups = snapshot
+        .groups
+        .iter()
+        .map(|g| OutputLogicalGroupProposal {
+            output: g.output,
+            logical: g.logical,
+            members: g.members.clone(),
+        })
+        .collect::<Vec<_>>();
+    let below = Rect {
+        x: 40,
+        y: 800,
+        width: 800,
+        height: 450,
+    };
+    groups[1].logical = below;
+    let proposal = OutputV1Proposal {
+        connection_epoch: 1,
+        candidate: OutputTopologyCandidate {
+            base_topology_epoch: 1,
+            intent: OutputTopologyIntent::Apply,
+            primary_group_index: 0,
+            groups,
+            heads: snapshot
+                .heads
+                .iter()
+                .map(|h| OutputHeadTargetProposal {
+                    head: h.head,
+                    head_generation: h.generation,
+                    mode: h.current_mode.unwrap(),
+                    transform: OutputTransform::Normal,
+                    vrr: OutputVrrPolicy::Disabled,
+                })
+                .collect(),
+        },
+    };
+    let mut owner = LiveOutputAuthorityOwner::new(1, snapshot.clone()).unwrap();
+    owner
+        .admit_on_outputs(
+            TransactionId::from_raw(1),
+            &proposal,
+            &capabilities,
+            &[b, a],
+        )
+        .unwrap();
+    let effect = owner.active_effect().unwrap();
+    assert_eq!(effect.resolved.outputs, [a, b]);
+    assert_eq!(owner.published(), &snapshot);
+    let frontend =
+        prepare_output_topology_publication(&effect.candidate_snapshot, &effect.resolved, 2)
+            .unwrap();
+    assert_eq!(frontend.outputs[1].logical, below);
+    assert_eq!(frontend.outputs[1].pixel_size, b.size);
+    assert_eq!(frontend.outputs[1].scale, 2);
+    let restored = crate::desktop_output_publication::output_topology_on_outputs(
+        &effect.published_snapshot,
+        &[b, a],
+        3,
+    )
+    .unwrap();
+    assert_eq!(restored.outputs[1].logical, snapshot.groups[1].logical);
+    assert_eq!(restored.outputs[1].pixel_size, b.size);
+    assert_eq!(restored.outputs[1].scale, 2);
+
+    // Neither a scaled pixel extent nor a scale can be supplied by a wire client.
+    let mut peer = LiveOutputAuthorityOwner::new(1, snapshot).unwrap();
+    let mut mismatch = b;
+    mismatch.size.width -= 1;
+    assert!(
+        peer.admit_on_outputs(
+            TransactionId::from_raw(2),
+            &proposal,
+            &capabilities,
+            &[a, mismatch]
+        )
+        .is_err()
+    );
+    assert!(peer.active_effect().is_none());
+    peer.admit(TransactionId::from_raw(3), &proposal, &capabilities)
+        .unwrap();
+    assert_eq!(peer.active_resolved().unwrap().outputs[1].scale, 1);
+
+    let mut wrong = effect.resolved;
+    wrong.outputs[1].size.width -= 1;
+    assert!(prepare_output_topology_publication(&effect.candidate_snapshot, &wrong, 2).is_err());
+}

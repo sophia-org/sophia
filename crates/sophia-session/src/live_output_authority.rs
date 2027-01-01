@@ -230,6 +230,18 @@ impl LiveOutputAuthorityOwner {
         proposal: &OutputV1Proposal,
         capabilities: &[LibdrmNativeOutputCapability],
     ) -> Result<LiveOutputAuthorityAdmission, LiveOutputAuthorityOwnerError> {
+        self.admit_on_outputs(transaction, proposal, capabilities, &[])
+    }
+
+    /// Startup also knows the pixel extent and scale of each installed output.
+    /// A wire proposal supplies only logical rectangles.
+    pub(crate) fn admit_on_outputs(
+        &mut self,
+        transaction: TransactionId,
+        proposal: &OutputV1Proposal,
+        capabilities: &[LibdrmNativeOutputCapability],
+        installed: &[sophia_engine::HeadlessOutput],
+    ) -> Result<LiveOutputAuthorityAdmission, LiveOutputAuthorityOwnerError> {
         if !transaction.is_valid() {
             return Err(LiveOutputAuthorityOwnerError::InvalidTransaction);
         }
@@ -245,12 +257,17 @@ impl LiveOutputAuthorityOwner {
             .checked_add(1)
             .ok_or(LiveOutputAuthorityOwnerError::TopologyEpochExhausted)?;
         let mut candidate_allocator = self.allocator.clone();
-        let resolved = resolve_live_output_topology_candidate(
+        let mut resolved = resolve_live_output_topology_candidate(
             &self.published,
             capabilities,
             &proposal.candidate,
             &mut candidate_allocator,
         )?;
+        for output in &mut resolved.outputs {
+            if let Some(native) = installed.iter().find(|o| o.id == output.id && o.scale > 1) {
+                *output = *native;
+            }
+        }
         let candidate_snapshot = project_live_output_authority_candidate_snapshot(
             &self.published,
             &proposal.candidate,

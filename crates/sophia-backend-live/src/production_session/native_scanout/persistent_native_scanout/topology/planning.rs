@@ -46,10 +46,7 @@ pub fn plan_live_production_native_topology(
         ));
     }
     for (output, viewport) in resolved.outputs.iter().zip(&resolved.logical_viewports) {
-        if viewport.output != output.id
-            || viewport.logical.width != output.size.width
-            || viewport.logical.height != output.size.height
-        {
+        if !viewport.matches_output(output) {
             return Err(LiveProductionNativeTopologyPlanError::InvalidOutput(
                 output.id,
             ));
@@ -329,18 +326,36 @@ pub fn project_live_production_published_topology(
             logical: group.logical,
         })
         .collect::<Vec<_>>();
+    // The authority stores logical rectangles, not the scale that the
+    // installed owner will check when it accepts the rollback frames.
+    // Follow the published primary head even if discovery ordered them differently.
     let outputs = snapshot
         .groups
         .iter()
-        .map(|group| sophia_engine::HeadlessOutput {
-            id: group.output,
-            size: sophia_protocol::Size {
-                width: group.logical.width,
-                height: group.logical.height,
-            },
-            scale: 1,
+        .zip(&logical_viewports)
+        .map(|(group, viewport)| {
+            let primary = current
+                .iter()
+                .find(|head| head.head.raw() == group.members[0].head.raw())
+                .ok_or(LiveProductionNativeTopologyPlanError::PublishedSnapshotMismatch)?;
+            let output = sophia_engine::HeadlessOutput {
+                id: group.output,
+                size: if primary.scale == 1 {
+                    sophia_protocol::Size {
+                        width: group.logical.width,
+                        height: group.logical.height,
+                    }
+                } else {
+                    primary.selection.size()
+                },
+                scale: primary.scale,
+            };
+            viewport
+                .matches_output(&output)
+                .then_some(output)
+                .ok_or(LiveProductionNativeTopologyPlanError::PublishedSnapshotMismatch)
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(crate::LiveResolvedOutputTopology {
         primary_output: snapshot.primary_output,
         primary_heads: snapshot

@@ -60,13 +60,14 @@ impl LiveWmSession {
                     let startup_transaction = startup_candidate
                         .map(|candidate| -> Result<_, Box<dyn std::error::Error>> {
                             let transaction = TransactionId::from_raw(u64::MAX);
-                            let admission = authority.admit(
+                            let admission = authority.admit_on_outputs(
                                 transaction,
                                 &sophia_protocol::OutputV1Proposal {
                                     connection_epoch: 1,
                                     candidate,
                                 },
                                 &capabilities,
+                                outputs,
                             )?;
                             if !matches!(
                                 admission,

@@ -925,6 +925,7 @@
             }
             active_output_topology_preparation = Some(LiveOutputTopologyExecution {
                 effect: effect.clone(),
+                published_outputs: outputs.clone(),
                 phase: LiveOutputTopologyExecutionPhase::WaitingForQuiescence,
                 preparation_deadline: Instant::now() + OUTPUT_TOPOLOGY_QUIESCENCE_TIMEOUT,
                 first_frames: BTreeMap::new(),
