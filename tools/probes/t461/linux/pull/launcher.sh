@@ -41,6 +41,9 @@ elif [[ ${1-} == --bar-matrix ]]; then
     for f in "$4" "$5"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
     if cmp -s "$4" "$5"; then exit 2; fi
     sizes "$6" "$7" "$8"
+    if [[ $2 == layout ]]; then
+        (( ${7%x*} >= 400 && ${7#*x} >= 288 )) || exit 2
+    fi
     client=sophia-bar-c check=bar_matrix_check.py
     # These take the same words.
     if [[ $2 != fixed ]]; then check=bar_matrix_$2.py; fi

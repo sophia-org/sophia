@@ -6,6 +6,9 @@ use crate::live_session::metadata_shell::content::ContentNative;
 use sophia_protocol::shell_r22::discovery;
 use sophia_runtime::{OutputBindingRow, OutputPullProbe};
 
+#[path = "bar_matrix_layout.rs"]
+pub(super) mod layout;
+
 /// The popout that the trial client opens.
 const POPOUT: (i32, i32) = (200, 120);
 /// A wrong extra answer has this long to arrive.

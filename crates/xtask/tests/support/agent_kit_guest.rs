@@ -211,6 +211,7 @@ fn matrix_result(args: &[&str]) -> String {
 
 fn matrix<'a>(profile: &str, second: &str, layout: &'a str) -> Check<'a> {
     Check::BarMatrix {
+        scenario: "fixed",
         profile: bar_matrix::Profile::parse(profile).unwrap(),
         outputs: [output(1, "640x360").unwrap(), output(2, second).unwrap()],
         layout,
@@ -296,9 +297,26 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
         Check::parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).is_ok()
     };
     assert!(parses(&good));
+    for scenario in ["layout", "change"] {
+        let mut request = good;
+        request[1] = scenario;
+        assert!(parses(&request));
+        for (field, value) in [
+            (2, "legacy"),
+            (2, "legacy-off"),
+            (6, "801x600"),
+            (6, "800x601"),
+        ] {
+            let mut invalid = request;
+            invalid[field] = value;
+            assert!(!parses(&invalid));
+        }
+        request[6] = "398x288";
+        assert_eq!(parses(&request), scenario == "change");
+    }
     assert!(!parses(&good[..7]));
     for (at, wrong) in [
-        (1, "change"),
+        (1, "unknown"),
         (2, "r19"),
         (3, "client"),
         (4, path),
@@ -309,5 +327,41 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
         let mut args = good;
         args[at] = wrong;
         assert!(!parses(&args), "{wrong}");
+    }
+}
+
+#[test]
+fn the_layout_receipt_preserves_both_physical_and_logical_heights() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python.current_dir(Path::new(PROBE).parent().unwrap()).args(["-B", "-c", r#"
+import json
+import bar_matrix_layout_controls as test
+rows = [test.receipt(c, "base", "vertical") for c in test.CLIENTS]
+print("SOPHIA_AGENT_RESULT", json.dumps(test.check(test.transcript(rows), "base", test.SIZES, "vertical"), separators=(",", ":")))
+"#]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let check = Check::BarMatrix {
+        scenario: "layout",
+        profile: bar_matrix::Profile::Base,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "vertical",
+    };
+    check.receipt(result.as_bytes()).unwrap();
+    assert!(
+        matrix("base", "800x600", "vertical")
+            .receipt(result.as_bytes())
+            .is_err()
+    );
+    for (was, wrong) in [
+        (r#""scale":2"#, r#""scale":1"#),
+        (r#""height":48,"picture""#, r#""height":24,"picture""#),
+        ("[40,424,400,276]", "[40,448,400,252]"),
+        ("[-40,-400]", "[0,0]"),
+        (r#""heights":[26,52]"#, r#""heights":[24,48]"#),
+    ] {
+        let changed = result.replacen(was, wrong, 1);
+        assert_ne!(result, changed, "{was}");
+        assert!(check.receipt(changed.as_bytes()).is_err(), "{was}");
     }
 }

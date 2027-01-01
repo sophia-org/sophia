@@ -77,6 +77,7 @@ enum Check<'a> {
         layout: &'a str,
     },
     BarMatrix {
+        scenario: &'a str,
         profile: bar_matrix::Profile,
         outputs: [Output; 2],
         layout: &'a str,
@@ -98,16 +99,18 @@ impl<'a> Check<'a> {
             }
             [flag, scenario, profile, c, rust, a, b, layout]
                 if flag == "--bar-matrix"
-                    && scenario == "fixed"
                     && c != rust
                     && matches!(layout.as_str(), "horizontal" | "vertical") =>
             {
                 let profile = bar_matrix::Profile::parse(profile).ok_or(USAGE)?;
+                let outputs = [output(1, a)?, output(2, b)?];
+                bar_matrix::validate_request(scenario, profile, &outputs[1])?;
                 executable(c)?;
                 executable(rust)?;
                 Ok(Self::BarMatrix {
+                    scenario,
                     profile,
-                    outputs: [output(1, a)?, output(2, b)?],
+                    outputs,
                     layout,
                 })
             }
@@ -211,12 +214,13 @@ impl<'a> Check<'a> {
             }
             (
                 Self::BarMatrix {
+                    scenario,
                     profile,
                     outputs,
                     layout,
                 },
                 Case::BarMatrix(result),
-            ) => result.check(*profile, outputs, layout)?,
+            ) => result.check(scenario, *profile, outputs, layout)?,
             _ => return Err("guest result does not match the requested check".into()),
         }
         Ok(json)

@@ -152,7 +152,7 @@ fn ready() -> Request {
     let request = request();
     let each_output = request.each_output();
     assert!(
-        request.scenario == "fixed",
+        matches!(request.scenario.as_str(), "fixed" | "layout"),
         "this build does not run {}",
         request.scenario
     );
@@ -686,7 +686,10 @@ fn guest_one_connection_serves_both_outputs() {
                 feature = "experimental-output-host",
                 not(feature = "experimental-combined-frame-job")
             ))]
-            each::measure(&asked, leaf, name, client);
+            match asked.scenario.as_str() {
+                "layout" => each::layout::measure(&asked, leaf, name, client),
+                _ => each::measure(&asked, leaf, name, client),
+            }
         } else {
             measure(&asked, leaf, name, client);
         }

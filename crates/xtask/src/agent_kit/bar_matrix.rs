@@ -43,24 +43,73 @@ impl Profile {
     }
 }
 
-#[derive(Deserialize)]
-pub(super) struct Matrix {
-    scenario: String,
+pub(super) fn validate_request(
+    scenario: &str,
     profile: Profile,
-    layout: String,
-    outputs: [Output; 2],
-    clients: [Client; 2],
-    cases: Vec<String>,
-    not_run: Vec<String>,
-    held_request: bool,
+    second: &Output,
+) -> Result<(), String> {
+    match scenario {
+        "fixed" => return Ok(()),
+        "layout" | "change" if profile.bars() == 2 => {}
+        _ => return Err(super::USAGE.into()),
+    }
+    if !second.width.is_multiple_of(2) || !second.height.is_multiple_of(2) {
+        return Err("output 2 needs even dimensions at scale 2".into());
+    }
+    if scenario == "layout" && (second.width < 400 || second.height < 288) {
+        return Err("output 2 needs 400x288 for the bar and popout at scale 2".into());
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
-struct Client {
+pub(super) struct Matrix {
+    profile: Profile,
+    layout: String,
+    outputs: [ReportedOutput; 2],
+    cases: Vec<String>,
+    not_run: Vec<String>,
+    held_request: bool,
+    #[serde(flatten)]
+    run: Run,
+}
+
+#[derive(Deserialize)]
+struct ReportedOutput {
+    #[serde(flatten)]
+    output: Output,
+    scale: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "scenario", rename_all = "lowercase")]
+enum Run {
+    Fixed {
+        clients: Box<[Client<Fixed>; 2]>,
+    },
+    Layout {
+        clients: Box<[Client<Layout>; 2]>,
+        thickness: u32,
+        golden_differs: Golden,
+    },
+    Change {
+        clients: Box<[Client<Change>; 2]>,
+    },
+}
+
+#[derive(Deserialize)]
+struct Client<T> {
     client: String,
     launches: u32,
+    processes: u32,
     revision: u32,
     capabilities: String,
+    #[serde(flatten)]
+    result: T,
+}
+
+#[derive(Deserialize)]
+struct Fixed {
     bars: Vec<Bar>,
     /// x, y, width and height of each output's space for windows.
     work_areas: [[u32; 4]; 2],
@@ -85,51 +134,100 @@ struct Held {
     settled: u32,
 }
 
+fn both<T>(
+    clients: &[Client<T>; 2],
+    profile: Profile,
+    verify: impl Fn(&T) -> bool,
+) -> Result<(), String> {
+    for (client, name) in clients.iter().zip(["c", "rust"]) {
+        if client.client != name
+            || client.launches != 1
+            || client.processes != 1
+            || (client.revision, client.capabilities.as_str()) != profile.welcome()
+            || !verify(&client.result)
+        {
+            return Err(format!("{name} client did not hold the bars it must"));
+        }
+    }
+    Ok(())
+}
+
 impl Matrix {
     pub fn check(
         &self,
+        scenario: &str,
         profile: Profile,
         outputs: &[Output; 2],
         layout: &str,
     ) -> Result<(), String> {
-        if self.scenario != "fixed"
-            || self.profile != profile
-            || self.layout != layout
-            || self.outputs != *outputs
-        {
+        let scales = if scenario == "layout" {
+            [Some(1), Some(2)]
+        } else {
+            [None; 2]
+        };
+        let sizes_match = self
+            .outputs
+            .iter()
+            .zip(outputs)
+            .zip(scales)
+            .all(|((row, expected), scale)| row.output == *expected && row.scale == scale);
+        if self.profile != profile || self.layout != layout || !sizes_match {
             return Err("guest ran another bar matrix than the one requested".into());
         }
-        let several = profile.bars() == 2;
-        let mut expected = if !several {
-            vec!["m29"]
-        } else if (outputs[0].width, outputs[0].height) == (outputs[1].width, outputs[1].height) {
-            vec!["m01"]
-        } else {
-            vec!["m02"]
+        let expected = match (&self.run, scenario) {
+            (Run::Fixed { clients }, "fixed") => {
+                both(clients, profile, |client| {
+                    client.served(profile, outputs, layout)
+                })?;
+                fixed_cases(profile, outputs, layout)
+            }
+            (
+                Run::Layout {
+                    clients,
+                    thickness: THICKNESS,
+                    golden_differs,
+                },
+                "layout",
+            ) if golden_differs.m07.thickness == 26 && golden_differs.m07.heights == [26, 52] => {
+                both(clients, profile, |client| client.placed(outputs, layout))?;
+                vec!["m04", "m05", "m06", "m07"]
+            }
+            (Run::Change { clients }, "change") => {
+                both(clients, profile, |client| client.recovered(outputs, layout))?;
+                vec!["m11", "m12", "m13", "m14", "m17", "m25"]
+            }
+            _ => return Err("guest did not run the requested bar scenario".into()),
         };
-        if several && layout == "vertical" {
-            expected.push("m03");
-        }
-        if several {
-            expected.push("m21");
-        }
         let left: Vec<_> = (1..=33)
             .map(|n| format!("m{n:02}"))
             .filter(|case| !expected.contains(&case.as_str()))
             .collect();
-        if self.cases != expected || self.not_run != left || self.held_request != several {
+        let held = profile.bars() == 2 && scenario != "layout";
+        if self.cases != expected || self.not_run != left || self.held_request != held {
             return Err("guest result claims other matrix rows than this run covers".into());
-        }
-        for (client, name) in self.clients.iter().zip(["c", "rust"]) {
-            if client.client != name || !client.served(profile, outputs, layout) {
-                return Err(format!("{name} client did not hold the bars it must"));
-            }
         }
         Ok(())
     }
 }
 
-impl Client {
+fn fixed_cases(profile: Profile, outputs: &[Output; 2], layout: &str) -> Vec<&'static str> {
+    if profile.bars() == 1 {
+        return vec!["m29"];
+    }
+    let [a, b] = outputs;
+    let mut cases = vec![if (a.width, a.height) == (b.width, b.height) {
+        "m01"
+    } else {
+        "m02"
+    }];
+    if layout == "vertical" {
+        cases.push("m03");
+    }
+    cases.push("m21");
+    cases
+}
+
+impl Fixed {
     fn served(&self, profile: Profile, outputs: &[Output; 2], layout: &str) -> bool {
         let count = profile.bars();
         let several = count == 2;
@@ -144,8 +242,6 @@ impl Client {
             _ => false,
         };
         distinct
-            && self.launches == 1
-            && (self.revision, self.capabilities.as_str()) == profile.welcome()
             && self.bars.iter().zip(outputs).all(|(bar, output)| {
                 bar.output == output.id
                     && (bar.width, bar.height) == (output.width, THICKNESS)
@@ -169,5 +265,249 @@ impl Client {
                     several && held.shown == 0 && held.other_shown >= 2 && held.settled == 1
                 }
             }
+    }
+}
+
+impl Bar {
+    fn shown(&self, output: &Output, scale: u32) -> bool {
+        self.output == output.id
+            && self.width == output.width
+            && self.height == THICKNESS * scale
+            && self.picture.len() == 64
+            && self.picture.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && self.picture == self.presented
+    }
+}
+
+#[derive(Deserialize)]
+struct Golden {
+    m07: Thickness,
+}
+
+#[derive(Deserialize)]
+struct Thickness {
+    thickness: u32,
+    heights: [u32; 2],
+}
+
+#[derive(Deserialize)]
+struct Layout {
+    thickness: u32,
+    bars: [Bar; 2],
+    outputs: [Placement; 2],
+    work_areas: [[u32; 4]; 2],
+    clicks: [Click; 3],
+    popout: Popout,
+}
+
+#[derive(Deserialize)]
+struct Placement {
+    output: u32,
+    scale: u32,
+    pixels: [u32; 2],
+    asked: [i32; 2],
+    bounds: [u32; 4],
+}
+
+#[derive(Deserialize)]
+struct Click {
+    output: u32,
+    target: u32,
+    actions: u32,
+    other_actions: u32,
+}
+
+#[derive(Deserialize)]
+struct Popout {
+    parent: u32,
+    pressed: u32,
+    actions: u32,
+    dismissed: u32,
+    width: u32,
+    height: u32,
+    picture: String,
+    presented: String,
+}
+
+impl Layout {
+    fn placed(&self, outputs: &[Output; 2], layout: &str) -> bool {
+        let [first, second] = outputs;
+        let (x, y) = if layout == "horizontal" {
+            (first.width + 40, 40)
+        } else {
+            (40, first.height + 40)
+        };
+        let [a, b] = &self.outputs;
+        let popout = &self.popout;
+        self.thickness == THICKNESS
+            && a.asked == [-(x as i32), -(y as i32)]
+            && b.asked == [0, 0]
+            && a.bounds == [0, 0, first.width, first.height]
+            && b.bounds == [x, y, second.width / 2, second.height / 2]
+            && matches!(
+                (self.bars[0].binding, self.bars[1].binding),
+                (1, 2) | (2, 1)
+            )
+            && matches!((self.bars[0].source, self.bars[1].source), (1, 2) | (2, 1))
+            && self
+                .outputs
+                .iter()
+                .zip(outputs)
+                .enumerate()
+                .all(|(i, (row, expected))| {
+                    let [x, y, w, h] = row.bounds;
+                    row.output == expected.id
+                        && row.scale == if i == 0 { 1 } else { 2 }
+                        && row.pixels == [expected.width, expected.height]
+                        && self.work_areas[i] == [x, y + THICKNESS, w, h - THICKNESS]
+                        && self.bars[i].shown(expected, row.scale)
+                })
+            && self
+                .clicks
+                .iter()
+                .zip([(1, 1), (2, 1), (2, 2)])
+                .all(|(click, key)| {
+                    (click.output, click.target) == key
+                        && click.actions == 1
+                        && click.other_actions == 0
+                })
+            && (
+                popout.parent,
+                popout.pressed,
+                popout.actions,
+                popout.dismissed,
+            ) == (2, 1, 0, 1)
+            && (popout.width, popout.height) == (400, 240)
+            && !popout.picture.is_empty()
+            && popout.picture == popout.presented
+    }
+}
+
+#[derive(Deserialize)]
+struct Change {
+    reserved: Reservation,
+    steps: Vec<Step>,
+    popouts: [End; 2],
+    held: CopyHold,
+}
+
+#[derive(Deserialize)]
+struct Reservation {
+    outputs: u32,
+    sources: [u64; 2],
+}
+
+#[derive(Deserialize)]
+struct Step {
+    step: String,
+    outputs: Vec<LogicalOutput>,
+    bars: Vec<Bar>,
+    work_areas: Vec<[u32; 4]>,
+    allocation: [u64; 2],
+    actions: [u32; 2],
+}
+
+#[derive(Deserialize)]
+struct LogicalOutput {
+    id: u32,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    scale: u32,
+}
+
+#[derive(Deserialize)]
+struct End {
+    output: u32,
+    binding: u64,
+    end: String,
+    dismissed: u32,
+}
+
+#[derive(Deserialize)]
+struct CopyHold {
+    output: u32,
+    binding: u64,
+    requests: u32,
+    retiring: bool,
+    other_shown: u32,
+    settled_while_held: u32,
+    settled: u32,
+}
+
+impl Change {
+    fn recovered(&self, outputs: &[Output; 2], layout: &str) -> bool {
+        // The second binding is absent from the scene as soon as removal
+        // commits, even while the old copy still holds the source.
+        let expected = [
+            ("alone", None, [0, 0]),
+            ("added", Some(2), [0, 0]),
+            ("popout-removed", None, [0, 1]),
+            ("popout-dismissed", None, [1, 0]),
+            ("replugged", Some(3), [0, 0]),
+            ("held-removed", None, [1, 1]),
+            ("settled", None, [1, 0]),
+            ("replugged-again", Some(4), [0, 0]),
+            ("rescaled", Some(5), [0, 0]),
+            ("last-click", Some(5), [1, 0]),
+        ];
+        let [lost, closed] = &self.popouts;
+        let hold = &self.held;
+        self.reserved.outputs == 1
+            && self.reserved.sources == [4_194_304; 2]
+            && (lost.output, lost.binding, lost.end.as_str(), lost.dismissed)
+                == (2, 2, "removed", 0)
+            && (
+                closed.output,
+                closed.binding,
+                closed.end.as_str(),
+                closed.dismissed,
+            ) == (1, 1, "dismissed", 1)
+            && (hold.output, hold.binding, hold.requests) == (2, 3, 1)
+            && hold.retiring
+            && hold.other_shown == 1
+            && hold.settled_while_held == 0
+            && hold.settled == 1
+            && self.steps.len() == expected.len()
+            && self.steps[0].allocation.iter().all(|n| *n != 0)
+            && self
+                .steps
+                .iter()
+                .zip(expected)
+                .all(|(step, (name, binding, actions))| {
+                    step.step == name
+                        && step.actions == actions
+                        && step.allocation == self.steps[0].allocation
+                        && step.matches(outputs, layout, binding)
+                })
+    }
+}
+
+impl Step {
+    fn matches(&self, outputs: &[Output; 2], layout: &str, second: Option<u64>) -> bool {
+        let count = 1 + usize::from(second.is_some());
+        self.outputs.len() == count
+            && self.bars.len() == count
+            && self.work_areas.len() == count
+            && self.outputs.iter().enumerate().all(|(i, row)| {
+                let wanted = &outputs[i];
+                let bar = &self.bars[i];
+                let binding = if i == 0 {
+                    1
+                } else {
+                    second.unwrap_or_default()
+                };
+                let scale = if binding == 5 { 2 } else { 1 };
+                let pos = work_area(outputs, i, layout, 0);
+                let (w, h) = (wanted.width / scale, wanted.height / scale);
+                row.id == wanted.id
+                    && row.scale == scale
+                    && (row.x, row.y, row.width, row.height) == (pos.x, pos.y, w, h)
+                    && self.work_areas[i] == [pos.x, pos.y + THICKNESS, w, h - THICKNESS]
+                    && bar.binding == binding
+                    && u32::from(bar.source) == row.id
+                    && bar.shown(wanted, scale)
+            })
     }
 }
