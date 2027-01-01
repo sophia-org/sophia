@@ -1,0 +1,18 @@
+# Draft. Cases for named openings, keys and the one popout with several outputs at revision 22. Names with m and a number are rows of the decision test matrix. kind (case or refuse), name, state, input, result
+case	m21-press-across-outputs	popout open on A	press on a target of the bar on B	Action kind 2 dismisses the popout on A; no Action kind 1 for B from that press
+case	m22-opening-focus-moves	NAMED_OPENINGS and POPOUT_KEYS, an Opening sent to the bar on A	the focused window changes to one on B	the Opening stays pending on A and is not sent to B; the note for a key lease is cleared; a lease that is held ends with reason 6
+case	m23-opening-output-lost	an Opening pending on A	A is removed	Action kind 3 with the same event_id; the association is dropped; nothing is sent to B
+case	m24-popout-on-another-output	an Opening on A acknowledged as consumed, no popout open	AllocationRequest for a popout on B with that opening_event_id and otherwise valid values	the popout on B opens; no KeyLeaseBegin; the claim is used up
+case	m24-lease-live-on-a	a lease held on a popout on A	the component releases the popout on A, and after its settlement requests a popout on B	KeyLeaseEnd for A; A closed and settled; then the popout on B is granted with no lease until a click
+case	opening-bound-at-send	bars on A and B, focused window on B	key bound to component:bar/calendar	Action kind 5 names the output, allocation and presentation of the bar on B
+case	opening-no-focus	bars on A and B, no focused window	key	Action kind 5 names the bar on the committed primary output
+case	opening-claim-same-binding	an Opening on A acknowledged as consumed	popout request on A with opening_event_id inside the window; first picture has a key target	KeyLeaseBegin with target 0 0
+refuse	opening-claim-after-rebind	an Opening on A with generation 3; A resized and bound with generation 4	popout request on A with that opening_event_id	no lease; the Opening was cancelled when input was revoked on generation 3
+case	opening-bar-not-presented-there	bar presented on A only, A the committed primary, focused window on B	key	Action kind 5 names the bar on A
+refuse	second-popout	popout open on A	AllocationRequest for a popout on B	status 2, reason 2; the popout on A stays open; nothing queues
+case	one-pending-opening	an Opening pending on A	a second request while focus is on B	refused as overloaded; nothing queues
+case	lock-with-opening	an Opening pending on A, bars on A and B	lock	Action kind 3; both bars covered
+refuse	opening-no-presented-bar-in-order	bar presented on C only, focused window on B, committed primary A	key	not sent; nothing is sent to the bar on C
+refuse	opening-consumed-then-output-lost	an Opening on A acknowledged as consumed, no popout requested	A is removed; then a popout request on B with that opening_event_id	the association was dropped when input was revoked on A; the popout on B is judged as any other; no lease
+refuse	opening-ack-while-retiring	an Opening pending on A, input revoked on A	ActionAck consumed arrives while row A is Retiring	no association is created
+case	second-popout-after-release	popout open on A, refused request for B	the component releases A; after settlement it requests B again inside opening_claim_ms	granted; no lease, since the release dropped the association; the window was not extended
