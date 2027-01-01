@@ -449,6 +449,28 @@ integration `dc57e532`, keeping the installed Sophia/Hagia pins `6fd66325b` and
 one-output recovery remains rooted. The broader lock matrix, QEMU/virgl issue,
 performance measurement and 9P qualification keep their own task exits.
 
+### t552
+
+**DisplayLink and other display-only cards.** On 2027-01-01 Mason
+requested the dock display on the x13. The laptop has a rendering GPU
+and a connected evdi card without its own render node. The generic
+profile currently leaves the dock dark. This is parallel work outside
+[Sophia 0.1](queue-01-critical-path.md#sophia-01).
+
+The Linux backend owns buffer allocation and scanout. First check whether
+an admitted rendering GPU can supply a linear buffer that the display
+card can import and present. Keep render eligibility and connector
+eligibility distinct. Respect the session's device selection. If no
+eligible renderer, compatible allocation or working test commit exists,
+report the reason and keep the laptop panel usable.
+
+**Exit.** Test selection, allocation and import failure, including a
+card excluded from the session. On the x13 show distinct content on
+the panel and the dock, move the pointer between them, confirm flips
+on each, cover both on lock, then unplug and reconnect the dock. Record
+the devices, modes, buffer path and cleanup. A missing or incompatible
+dock must leave a working login and a working internal display.
+
 ## Connections
 
 - [Proposed admitted-discovery boundary](../decisions/nrdadhet-resolve-admitted-output-preferences-before-constructing-native-owners.md)
