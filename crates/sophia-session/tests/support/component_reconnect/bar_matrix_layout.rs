@@ -84,6 +84,7 @@ fn normalized(heads: &[HeadlessOutput], profile: [(i32, i32); 2]) -> Vec<(Output
         generation: ConfigGeneration::INITIAL,
         digest: ConfigDigest::new([1; 32]),
         inherit_sophia: true,
+        enable_unnamed: false,
         availability: DesktopOutputAvailability::Strict,
         fallback_policy_key: None,
         named: named.collect(),
