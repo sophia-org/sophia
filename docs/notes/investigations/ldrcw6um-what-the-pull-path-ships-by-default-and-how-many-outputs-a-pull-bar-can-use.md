@@ -512,6 +512,17 @@ The manifest in `~/.local/state/sophia/t547-p5.qSHhLr49/t543/selection`
 has SHA-256
 `6ac510c4b5ae7cba1df34254a785e876f5ec74472add1a61766eb50030cb0a1e`.
 
+With a launcher present, the focused Linux test at `75e9e7f2f` exposed
+both bar sources through the launch channel. The three sets charged
+54,579,200 bytes. A replacement with the old sets still held was refused
+without changing either account. Once destinations drained, two lost
+sources left 46,116,864 bytes free and a new pair succeeded. Four lost
+sources left 37,720,064 bytes and the next pair failed before launch.
+The test passed in the Mini VM. It verifies accounting under lost custody,
+without proving an exposed writer exited or a supervised client restarted.
+The selection directory's `account.SHA256SUMS` has SHA-256
+`5a10a0b3961081cfa610004ec6722958bbfcf311acd6a73eed5194f996a232f7`.
+
 ### Mixed scales and a gap
 
 On Crunch, both guests at `9c30720c3` passed on the first attempt with
