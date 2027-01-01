@@ -39,6 +39,5 @@ pub(crate) fn expand_from(path: &Path, home: Option<&OsStr>) -> io::Result<PathB
         .ok_or_else(|| io::Error::other("no absolute home directory"))
 }
 
-#[cfg(test)]
 #[path = "../tests/support/home_path.rs"]
 mod tests;

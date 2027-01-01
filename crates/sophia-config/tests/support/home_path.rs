@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use super::*;
 use crate::shell_components::resolve_from;
 
