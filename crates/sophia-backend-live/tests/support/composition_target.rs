@@ -448,7 +448,10 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
 
 /// The lowered layers through the software compositor, in their order. It takes
 /// CPU and solid layers, unrotated and opaque as a whole, and refuses others.
-fn compose(frame: &LiveOwnedMixedCompositionFrame, size: Size) -> crate::LiveCpuComposedFrame {
+pub(super) fn compose(
+    frame: &LiveOwnedMixedCompositionFrame,
+    size: Size,
+) -> crate::LiveCpuComposedFrame {
     use sophia_renderer_live::{
         LiveCpuBufferSourceRef, LiveCpuCompositionElementRef as Element, LiveCpuCompositionLayerRef,
     };
