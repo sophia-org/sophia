@@ -829,3 +829,44 @@ Without the experimental output host, 13 one-output tests passed but
 the m33 test was compiled out. The ordinary rebuild still stops the
 bar. Keep m33 open until the same test passes with the feature off
 and the guest checks both legacy clients on their matching builds.
+
+### Matching the one-row behaviour without output bindings
+
+The follow-up `fbcc77fe88a39e0d32249e7e71bab15dd7ef84b0` moved the
+topology pause and picture registration out of the output-bindings
+feature. A placed bar can retain a press when only another output
+changes. A lock during that pause cancels an unanswered click even
+in a build without pointer records. The owner loop still stops an
+unplaced bar, other roles and a bar that loses the seat.
+
+On 2027-01-01 Crunch tested the following configurations of
+`sophia-session` with `native-session,native-pixel-pull`. Counts are
+passes in each library filter. The filters overlap. Pointer counts
+omit the nested child process summary.
+
+| Extra feature | one_output | output_pause | output_publication | lock | pointer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| None | 17 | 4 | 1 | 107 | 66 |
+| `experimental-target-pointer` | 20 | 4 | 1 | 109 | 90 |
+| `experimental-output-host` | 29 | 4 | 2 | 110 | 91 |
+
+All five change tests ran in every build. The neighbour changed size,
+scale and presence. The selected bar kept the same allocation, work
+area and picture, with a click after each change. Loss of its own
+output still ended the bar and the next launch selected again.
+Separate tests covered a change to the selected output, loss of the
+seat and locking with an unanswered action. Each lock filter ignored
+nine tests and each pointer filter ignored two. The last two one-output
+filters ignored four guest helpers each.
+
+Strict library and test Clippy passed for all three feature sets.
+The pointer-only `sophia` CLI binary built on Linux. The workspace
+format check passed on the Mini. The tests supplied the order of
+owner turns. The live C and Rust guest cases still need both legacy
+builds before m32 and m33 can close.
+
+The logs are in `~/.local/state/sophia/t543-in/keep-checks-2` on Crunch.
+The SHA-256 of the output of
+`sha256sum {a,b,c}-{list,one_output,output_pause,output_publication,lock,pointer,clippy}.log cli-build.log`
+in Bash was
+`88a79d860da8aed8c6b1d6d2355b3604453dad7f6211d9767d9bc0e6aa6cfe0a`.
