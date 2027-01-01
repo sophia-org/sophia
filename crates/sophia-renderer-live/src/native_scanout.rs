@@ -15,6 +15,8 @@ pub use sophia_renderer_native_egl::{
     SnapshotReservation as LiveSnapshotReservation,
 };
 
+mod attempts;
+pub use attempts::take_live_scanout_attempts;
 mod image_reads;
 pub use image_reads::{LiveRendererImageRead, LiveRendererImageReads};
 

@@ -45,6 +45,14 @@ where
                 pixels,
                 description,
                 |state, input, request| {
+                    let frame_kind = match &input {
+                        combined::RenderInput::Bound(frame, _) => {
+                            Some(pending_frame_kind_name(frame.frame()))
+                        }
+                        // Nothing was drawn, so nothing was attempted.
+                        combined::RenderInput::Failed(_) => None,
+                    };
+                    let _ = sophia_renderer_live::take_live_scanout_attempts();
                     let outcome = match (input, context.as_mut()) {
                         (combined::RenderInput::Failed(detail), _) => WorkerOutcome::Failed(detail),
                         #[cfg(all(
@@ -84,6 +92,14 @@ where
                             LiveRendererScanoutBufferExportDetail::BackendDeviceUnavailable,
                         ),
                     };
+                    if let Some(frame_kind) = frame_kind {
+                        state.report_attempts(
+                            &outcome,
+                            output,
+                            combined::COMBINED_REQUEST,
+                            frame_kind,
+                        );
+                    }
                     worker_result(
                         context.as_ref(),
                         output,

@@ -34,6 +34,7 @@ pub use combined::{
     CombinedAcceptRefusal, CombinedDisposition, CombinedRenderPlan, CombinedRenderResult,
     CombinedSettleRefused, LiveRendererCombinedWorkerMetrics,
 };
+mod attempt_report;
 mod completion;
 mod head_imports;
 mod lifecycle;

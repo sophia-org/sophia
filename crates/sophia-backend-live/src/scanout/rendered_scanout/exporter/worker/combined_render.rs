@@ -92,8 +92,6 @@ pub(in super::super) fn admits(
 pub(in super::super) struct BoundFrame(PendingRenderedFrame);
 
 impl BoundFrame {
-    // Production renders the frame by value; tests read it in place.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(in super::super) fn frame(&self) -> &PendingRenderedFrame {
         &self.0
     }

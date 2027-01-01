@@ -36,6 +36,7 @@ pub mod panel_exchange;
 mod presentation;
 mod production_cpu_scene;
 mod renderer_image;
+mod scanout_attempt;
 mod scanout_buffer;
 mod text_raster;
 
@@ -67,6 +68,7 @@ pub use production_cpu_scene::*;
 #[cfg(any(feature = "egl-probe", feature = "gbm-probe"))]
 pub use renderer_image::LiveRendererImageCustody;
 pub use renderer_image::LiveRendererImageId;
+pub use scanout_attempt::*;
 pub use scanout_buffer::*;
 pub use text_raster::*;
 

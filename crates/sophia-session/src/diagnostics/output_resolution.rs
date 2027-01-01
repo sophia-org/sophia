@@ -10,6 +10,8 @@ use sophia_config::DesktopOutputAdjustmentReason as Reason;
 
 const RESOLUTION: &str = "sophia_live_output_resolution";
 const ADJUSTMENT: &str = "sophia_live_output_adjustment";
+/// A monitor left out because its card has no renderer of its own.
+const NO_RENDERER: &str = "no_render_sibling";
 /// More fields than either producer prints; the rest are not read.
 const FIELD_LIMIT: usize = 16;
 
@@ -33,7 +35,19 @@ pub(super) fn reduce<'a>(name: &str, fields: impl Iterator<Item = &'a str>) -> O
             .find(|(key, _, _)| *key == wanted)
             .map(|(_, value, _)| *value)
     };
-    value("phase").filter(|phase| matches!(*phase, "startup" | "runtime"))?;
+    let phase = value("phase")?;
+    if name == RESOLUTION && phase == "probe" {
+        // Its connector is free text and stays out.
+        return (value("schema") == Some("1")
+            && value("status") == Some("unavailable")
+            && value("reason") == Some(NO_RENDERER))
+        .then(|| {
+            format!("{RESOLUTION} schema=1 phase=probe status=unavailable reason={NO_RENDERER}")
+        });
+    }
+    if !matches!(phase, "startup" | "runtime") {
+        return None;
+    }
     match name {
         RESOLUTION => value("status").filter(|status| resolution_status(status))?,
         ADJUSTMENT => value("reason").filter(|reason| adjustment_reason(reason))?,

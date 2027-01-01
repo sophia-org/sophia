@@ -183,3 +183,54 @@ fn only_the_first_sixteen_fields_are_read() {
         Some("sophia_renderer_worker schema=3 status=hard_stall")
     );
 }
+
+#[test]
+fn a_refused_attempt_keeps_only_its_bounded_facts() {
+    use sophia_renderer_live::{
+        LiveScanoutAttempt, LiveScanoutAttemptStage as Stage, LiveScanoutAttempts,
+        LiveScanoutModifierMode as Mode, LiveScanoutRequest,
+    };
+    let refused = [
+        Stage::CpuBuffer,
+        Stage::KeptTarget,
+        Stage::Config,
+        Stage::Target,
+        Stage::Draw,
+        Stage::ImageBridge,
+        Stage::CaptureTarget,
+    ]
+    .into_iter()
+    .flat_map(|stage| {
+        [Mode::Unstated, Mode::Linear, Mode::Listed].map(|modifiers| LiveScanoutAttempt {
+            stage,
+            detail: Detail::GbmSurfaceUnavailable,
+            errno: Some(u32::MAX),
+            request: Some(LiveScanoutRequest {
+                format: u32::MAX,
+                modifiers,
+                usage: u32::MAX,
+            }),
+        })
+    })
+    .collect();
+    let attempts = LiveScanoutAttempts {
+        refused,
+        dropped: 3,
+    };
+    for frame in ["cpu", "dmabuf", "mixed"] {
+        for record in attempts.records(u64::MAX, u64::MAX, frame) {
+            assert!(record.contains(" attempts=24 "), "{record}");
+            kept(&record);
+        }
+    }
+    let line = "sophia_renderer_worker schema=3 status=attempt_refused output=2 request=7 frame=private attempt=-1 attempts=one stage=Private detail=Private errno=ENOSYS format=XR24 modifiers=private usage=4294967296 path=/secret age_ms=3";
+    assert_eq!(
+        reduced_record(line).as_deref(),
+        Some("sophia_renderer_worker schema=3 status=attempt_refused output=2 request=7")
+    );
+    let other = "sophia_renderer_worker schema=3 status=failed output=2 request=7 detail=GbmSurfaceUnavailable";
+    assert_eq!(
+        reduced_record(&format!("{other} stage=Draw errno=38 usage=5")).as_deref(),
+        Some(other)
+    );
+}

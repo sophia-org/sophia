@@ -15,7 +15,7 @@ fn create_rendered_scanout_surface<T: std::os::fd::AsFd>(
     if modifiers.is_empty() {
         gbm_device
             .create_surface::<()>(width, height, format, usage)
-            .map_err(|_error| NativeGbmScanoutBufferExportDetail::GbmSurfaceUnavailable)
+            .map_err(|error| refused_allocation(&error))
     } else {
         gbm_device
             .create_surface_with_modifiers2::<()>(
@@ -25,7 +25,7 @@ fn create_rendered_scanout_surface<T: std::os::fd::AsFd>(
                 modifiers.iter().copied(),
                 usage,
             )
-            .map_err(|_error| NativeGbmScanoutBufferExportDetail::GbmSurfaceUnavailable)
+            .map_err(|error| refused_allocation(&error))
     }
 }
 

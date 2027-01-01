@@ -237,7 +237,12 @@ impl NativeCaptureAllocation {
                 key.usage,
             )
         }
-        .map_err(|_| E::GbmSurfaceUnavailable)?;
+        .map_err(|error| {
+            let detail = refused_allocation(&error);
+            let request = NativeScanoutRequest::new(key.format, &key.modifiers, key.usage);
+            note_refusal(NativeScanoutAttemptStage::CaptureTarget, detail, Some(request));
+            detail
+        })?;
         let buffer = native_owned_scanout_buffer_from_bo(key.width, key.height, bo, None)?;
         if !is_supported_rendered_scanout_candidate_buffer(&buffer)
             || buffer.format() != key.format as u32
