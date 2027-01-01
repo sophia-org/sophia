@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use super::*;
-use sophia_config::Rgb8;
+use sophia_config::{Rgb8, WallpaperMode};
 use sophia_protocol::Size;
 use sophia_wake::Wake;
 use std::{
@@ -61,6 +61,7 @@ impl Folder {
                 blue: 1,
             },
             image: Some(path),
+            mode: WallpaperMode::Exact,
         }
     }
 }
@@ -93,6 +94,7 @@ fn output_settings_prefer_qualified_then_plain_then_default() {
             blue: 0,
         },
         image: None,
+        mode: WallpaperMode::Exact,
     };
     let bare = DesktopWallpaper {
         connector: Some("DP-2".into()),
@@ -267,6 +269,7 @@ fn a_4k_reload_shows_the_fill_until_the_previous_scanout_releases_its_image() {
             blue: 3,
         },
         image: Some(path),
+        mode: WallpaperMode::Exact,
     };
     let wake = Wake::new().unwrap();
     owner.reconcile(&mut runtime, BASE, &[output], |_| Some(&setting));
@@ -341,6 +344,7 @@ fn an_image_too_large_for_an_empty_account_stops_at_its_color() {
             blue: 10,
         },
         image: Some("/never-opened.ppm".into()),
+        mode: WallpaperMode::Exact,
     };
     let wake = Wake::new().unwrap();
     owner.reconcile(&mut runtime, BASE, &[output], |_| Some(&setting));
@@ -428,6 +432,7 @@ fn a_neighbor_returning_its_image_budget_makes_a_previously_refused_image_fit() 
                 blue: 3,
             },
             image: Some(path),
+            mode: WallpaperMode::Exact,
         }
     };
     let mut first = file_for(large);
@@ -462,6 +467,7 @@ fn a_bare_connector_rule_applies_to_a_gpu_qualified_native_head() {
             blue: 3,
         },
         image: None,
+        mode: WallpaperMode::Exact,
     };
     let mut runtime = LiveProductionVisualRuntime::new(&[A], None).unwrap();
     let mut owner = Backgrounds::new();

@@ -1,6 +1,8 @@
 #![cfg(test)]
 
 use super::*;
+const HEADER_MAX: usize = 4096;
+const CHUNK: usize = 60 * 1024;
 use sophia_engine::{BackgroundPixels, CompositorRgb8};
 use sophia_protocol::Size;
 use sophia_runtime::image_budget::ImageBudget;
@@ -46,7 +48,7 @@ fn load_path(path: &Path, size: Size) -> Result<Vec<u8>, &'static str> {
     let charge = size.width as u64 * size.height as u64 * 4;
     let budget = ImageBudget::new(charge);
     let reservation = LiveBackgroundImage::reserve(&budget, size).unwrap();
-    let result = load(path, reservation);
+    let result = load(path, reservation, WallpaperMode::Exact, [0; 3]);
     let color = CompositorRgb8 {
         red: 1,
         green: 2,
@@ -149,7 +151,13 @@ fn refuses_other_formats_and_broken_headers() {
         let file = with_samples(header, &[7, 8, 9]);
         assert_eq!(
             load_bytes(&file, size(1, 1)),
-            Err("ppm-format"),
+            Err(if header.starts_with(b"P6") {
+                "ppm-format"
+            } else if header.starts_with(b"\x89PNG") {
+                "image-decode"
+            } else {
+                "image-format"
+            }),
             "{}",
             String::from_utf8_lossy(header)
         );
@@ -228,6 +236,9 @@ fn a_smaller_reservation_refuses_and_refunds() {
     let file = folder.file(&with_samples(b"P6\n2 1\n255\n", &[0; 6]));
     let budget = ImageBudget::new(4);
     let reservation = LiveBackgroundImage::reserve(&budget, size(1, 1)).unwrap();
-    assert_eq!(load(&file, reservation).err(), Some("ppm-size"));
+    assert_eq!(
+        load(&file, reservation, WallpaperMode::Exact, [0; 3]).err(),
+        Some("ppm-size")
+    );
     assert_eq!(budget.used(), 0);
 }

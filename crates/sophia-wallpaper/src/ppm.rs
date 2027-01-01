@@ -1,55 +1,30 @@
-//! Reads one binary PPM (P6) file as the still background of one output.
-use rustix::fs::OFlags;
-use sophia_backend_live::{LiveBackgroundImage, LiveBackgroundReservation};
-use sophia_runtime::CpuPixelValidation;
-use std::{
-    fs::OpenOptions,
-    io::{ErrorKind, Read},
-    os::unix::fs::OpenOptionsExt,
-    path::Path,
-    sync::Arc,
-};
-
+//! P6 has a bounded header and exactly one 8-bit RGB raster.
+use crate::{Mode, Target, raster};
+use std::io::{ErrorKind, Read};
 const HEADER_MAX: usize = 4096;
-/// Whole RGB pixels. With the header this is at most 64 KiB of scratch.
 const CHUNK: usize = 60 * 1024;
 
-/// Runs on the bounded worker. The reservation supplies the only allowed size.
-/// An error drops the reservation, which refunds it.
-pub(super) fn load(
-    path: &Path,
-    reservation: LiveBackgroundReservation,
-) -> Result<Arc<LiveBackgroundImage>, &'static str> {
-    let size = reservation.size();
-    // NONBLOCK keeps a FIFO from holding the worker before the type check.
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
-        .open(path)
-        .map_err(|_| "ppm-open")?;
-    let metadata = file.metadata().map_err(|_| "ppm-read")?;
-    if !metadata.is_file() {
-        return Err("ppm-not-regular");
-    }
+pub(super) fn read(
+    mut file: impl Read,
+    len: usize,
+    target: Target,
+) -> Result<Vec<u8>, &'static str> {
     let mut start = Vec::with_capacity(HEADER_MAX);
     (&mut file)
         .take(HEADER_MAX as u64)
         .read_to_end(&mut start)
         .map_err(|_| "ppm-read")?;
     let (width, height, header) = header(&start)?;
-    if (Ok(width), Ok(height)) != (size.width.try_into(), size.height.try_into()) {
+    raster::check_source(width, height).map_err(|_| "ppm-size")?;
+    if target.mode == Mode::Exact && (width, height) != (target.width, target.height) {
         return Err("ppm-size");
     }
-    let count = usize::try_from(width)
-        .ok()
-        .and_then(|width| width.checked_mul(height as usize))
-        .filter(|count| count.checked_mul(4).is_some())
-        .ok_or("ppm-size")?;
-    let expected = (count as u64 * 3) + header as u64;
-    if metadata.len() < expected {
+    let count = (width * height) as usize;
+    let expected = count * 3 + header;
+    if len < expected {
         return Err("ppm-truncated");
     }
-    if metadata.len() > expected {
+    if len > expected {
         return Err("ppm-trailing-data");
     }
 
@@ -80,12 +55,8 @@ pub(super) fn load(
         Err(_) => return Err("ppm-read"),
     }
 
-    let mut check =
-        CpuPixelValidation::from_owned(pixels.into_boxed_slice()).map_err(|_| "ppm-pixels")?;
-    while !check.step().map_err(|_| "ppm-pixels")? {}
-    reservation
-        .finish(check.finish().map_err(|_| "ppm-pixels")?)
-        .map_err(|_| "ppm-reservation")
+    let image = image::RgbaImage::from_raw(width, height, pixels).ok_or("ppm-size")?;
+    raster::place(image, target)
 }
 
 /// Width, height and the offset of the first sample.
@@ -151,6 +122,3 @@ fn byte(bytes: &[u8], at: usize) -> Result<u8, &'static str> {
         "ppm-truncated"
     })
 }
-
-#[path = "../../../tests/support/background_ppm.rs"]
-mod tests;

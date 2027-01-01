@@ -1,6 +1,6 @@
 //! Static backgrounds belong to Session. Selection changes only at a committed
 //! profile or topology. A worker reads one selected image at a time.
-mod ppm;
+mod loader;
 
 use super::{DesktopProfileReloadOutcome, LiveOutputTopologyOwner, PersistentXtermSessionConfig};
 use sophia_backend_live::{
@@ -297,13 +297,15 @@ impl Backgrounds {
                 continue;
             };
             let reservation = reservation.with_release_wake(wake());
+            let mode = output.setting.mode;
+            let rgb = output.setting.color;
             let (send, result) = mpsc::sync_channel(1);
             let notifier = wake();
             let spawn = std::thread::Builder::new()
                 .name("wallpaper".into())
                 .spawn(move || {
                     let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        ppm::load(&path, reservation)
+                        loader::load(&path, reservation, mode, [rgb.red, rgb.green, rgb.blue])
                     }))
                     .unwrap_or(Err("reader-stopped"));
                     if send.send(image).is_ok() {

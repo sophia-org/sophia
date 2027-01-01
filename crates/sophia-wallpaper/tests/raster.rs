@@ -29,7 +29,16 @@ fn target(width: u32, height: u32, mode: Mode) -> Target {
 
 fn encode(picture: impl Into<DynamicImage>, format: ImageFormat) -> Vec<u8> {
     let mut bytes = Cursor::new(Vec::new());
-    picture.into().write_to(&mut bytes, format).unwrap();
+    let picture = picture.into();
+    if format == ImageFormat::Pnm {
+        // The general PNM encoder defaults to P7. Desktop files use binary P6.
+        use image::codecs::pnm::{PnmEncoder, PnmSubtype, SampleEncoding};
+        let encoder =
+            PnmEncoder::new(&mut bytes).with_subtype(PnmSubtype::Pixmap(SampleEncoding::Binary));
+        picture.write_with_encoder(encoder).unwrap();
+    } else {
+        picture.write_to(&mut bytes, format).unwrap();
+    }
     bytes.into_inner()
 }
 
@@ -57,7 +66,7 @@ impl Shown {
             "the rows are not tightly packed"
         );
         assert!(
-            bytes.chunks_exact(4).all(|pixel| pixel[3] == 255),
+            bytes.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255),
             "a pixel is not opaque"
         );
         Self {
