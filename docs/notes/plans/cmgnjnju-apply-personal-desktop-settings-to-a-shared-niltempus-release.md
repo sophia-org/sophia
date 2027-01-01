@@ -57,6 +57,26 @@ The existing UID 1000 layout remains valid for that account. Keep placement
 checks separate from proof that the installer can create a fresh login and
 tear it down for a second account.
 
+### Application placement and recovery
+
+For an ordinary program started by the desktop, a shortcut or the
+application catalogue, the managed login must also supply
+`SOPHIA_APPLICATION_CGROUP_ROOT=/sys/fs/cgroup/sophia-pull/u<uid>/app`.
+The verifier sets it before launching Session. The child starts in
+`owner/session`, moves to the sibling `app` group and checks its
+membership before it runs the program. A missing or mismatched root in
+a managed login prevents the program from starting. Package this version
+of Sophia with the login helper that creates and verifies the group.
+An unmanaged launch outside the login tree needs no such setting.
+
+The login may start the independent input guard itself and supply its
+status socket as `SOPHIA_INPUT_GUARD_STATUS_FD=9`. This mode requires
+an installed session with automatic arming on seat0 and no watchdog.
+Include `tools/lib/input_guard_status.py` with the session wrapper. The
+wrapper waits for the guard to arm before graphics takeover and starts
+recovery if the guard triggers or disappears. Without this variable the
+wrapper starts the guard itself.
+
 ## Connections
 
 Niltempus plan `utb3z9do` and decision `zhn4zqxw` describe the package
