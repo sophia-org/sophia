@@ -316,9 +316,8 @@ impl LiveProductionVisualRuntime {
         }
     }
 
-    /// Drops content whose output disappeared or changed pixel size after a
-    /// quiescent topology replacement. An output number alone cannot make an
-    /// old allocation valid. Its presentation claims must first be revoked.
+    /// Only a registered bar can retain an incompatible frame and claim
+    /// outside composition. A claim bound to a native frame must drain first.
     pub(in crate::production_visual_runtime) fn retain_shell_content_outputs(
         &mut self,
         outputs: &[HeadlessOutput],
@@ -329,6 +328,14 @@ impl LiveProductionVisualRuntime {
                 .find(|output| output.id == key.0)
                 .is_some_and(|output| {
                     self.shell_content.get(key).is_none_or(|owned| {
+                        if key.1 == LiveShellContentLayer::Shell
+                            && self
+                                .output_bars
+                                .get(&key.0)
+                                .is_some_and(|bar| bar.incompatible(owned, *output))
+                        {
+                            return false;
+                        }
                         owned
                             .frame
                             .images

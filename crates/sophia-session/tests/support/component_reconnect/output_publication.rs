@@ -115,4 +115,17 @@ fn held_copy_delays_only_its_binding_while_a_neighbor_keeps_its_allocation() {
     assert!(replacement.binding_generation > a.binding_generation);
     assert_eq!(bound(&t, right.id), b);
     assert_eq!(t.content_allocation_snapshots(), [survivor]);
+
+    // A rescale can publish Retiring and then its replacement in this pass.
+    let scaled = HeadlessOutput { scale: 2, ..left };
+    visit(&mut t, &[scaled, right]);
+    let rescaled = bound(&t, left.id);
+    assert_eq!(rescaled.output, replacement.output);
+    assert!(rescaled.binding_generation > replacement.binding_generation);
+    assert!(
+        backend
+            .runtime_mut()
+            .register_output_bar(grant, rescaled.output, left)
+            .is_err()
+    );
 }

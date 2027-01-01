@@ -168,12 +168,15 @@ fn pending_unplug_claim_survives_rollback_and_releases_only_on_exact_retirement(
     retire(&mut store, grant(), resource);
     let key = (left.id, LiveShellContentLayer::Shell);
     assert!(runtime.retain_shell_content_outputs(&[right]).is_err());
+    let scaled = HeadlessOutput { scale: 2, ..left };
+    assert!(
+        runtime
+            .retain_shell_content_outputs(&[scaled, right])
+            .is_err()
+    );
     target.teardown();
     runtime.suspend_revoked_native_scanout(&outputs).unwrap();
-    for replacement in [
-        vec![right],
-        vec![HeadlessOutput { scale: 2, ..left }, right],
-    ] {
+    for replacement in [vec![right], vec![scaled, right]] {
         runtime.retain_shell_content_outputs(&replacement).unwrap();
         assert!(!runtime.shell_content.contains_key(&key));
         assert!(runtime.shell_retirement_claims(key).next().is_none());
@@ -183,6 +186,9 @@ fn pending_unplug_claim_survives_rollback_and_releases_only_on_exact_retirement(
         assert_eq!(runtime.shell_content[&key].frame.candidate_generation, 1);
     }
     runtime.retain_shell_content_outputs(&[right]).unwrap();
+    runtime.begin_output_bar_retirement(grant(), output);
+    runtime.retain_shell_content_outputs(&outputs).unwrap();
+    assert!(!runtime.shell_content.contains_key(&key));
     runtime.retire_shell_bar(
         ContentGrant {
             connection_epoch: 8,

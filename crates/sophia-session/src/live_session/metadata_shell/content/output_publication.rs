@@ -85,14 +85,8 @@ impl LiveContentSession {
         // or a held reader. A new publication is not required to make progress.
         let mut retiring = Vec::new();
         for row in &snapshot.rows {
-            if let OutputBindingRow::Bound(key) = row {
-                let descriptor = outputs
-                    .iter()
-                    .find(|o| o.id.raw() == key.output.id)
-                    .ok_or("bound bar has no current output")?;
-                runtime.register_output_bar(key.grant, key.output, *descriptor)?;
-            }
             if let OutputBindingRow::Retiring(key) = row {
+                runtime.begin_output_bar_retirement(key.grant, key.output);
                 self.presented.remove(&key.output);
                 self.actions.retire_dismissals(key.output);
                 retiring.push(*key);
@@ -125,6 +119,20 @@ impl LiveContentSession {
                 Ok(_) => {}
                 Err(ShellTransportError::ContentQueueSaturated) => return Ok(false),
                 Err(error) => return Err(error.into()),
+            }
+        }
+        // Successful settlement may already have assigned a new generation
+        // to a resized output. Register the actual owners before admission.
+        let current = transport
+            .content_output_bindings()
+            .ok_or(ShellTransportError::WrongContentGrant)?;
+        for row in &current.rows {
+            if let OutputBindingRow::Bound(key) = row {
+                let descriptor = outputs
+                    .iter()
+                    .find(|o| o.id.raw() == key.output.id)
+                    .ok_or("bound bar has no current output")?;
+                runtime.register_output_bar(key.grant, key.output, *descriptor)?;
             }
         }
         Ok(true)

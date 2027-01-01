@@ -10,6 +10,7 @@ pub(super) struct OutputBar {
     held: Option<HeldBar>,
     previous: Option<PresentedContentBinding>,
     resuming: bool,
+    retiring: bool,
 }
 
 struct HeldBar {
@@ -20,6 +21,10 @@ struct HeldBar {
 impl OutputBar {
     pub(super) fn matches(&self, grant: ContentGrant, output: ContentOutputId) -> bool {
         self.grant == grant && self.output == output
+    }
+
+    pub(super) fn incompatible(&self, owned: &AdmittedShellContent, next: HeadlessOutput) -> bool {
+        self.matches(owned.frame.grant, owned.frame.content_output) && self.descriptor != next
     }
 
     pub(super) fn awaits_first_frame(&self, binding: &PresentedContentBinding) -> bool {
@@ -66,7 +71,7 @@ impl LiveProductionVisualRuntime {
             return Err("bar output identity does not match its descriptor");
         }
         if let Some(bar) = self.output_bars.get(&descriptor.id) {
-            return if bar.matches(grant, output) && bar.descriptor == descriptor {
+            return if !bar.retiring && bar.matches(grant, output) && bar.descriptor == descriptor {
                 Ok(())
             } else {
                 Err("old bar binding still owns this output")
@@ -81,9 +86,21 @@ impl LiveProductionVisualRuntime {
                 held: None,
                 previous: None,
                 resuming: false,
+                retiring: false,
             },
         );
         Ok(())
+    }
+
+    /// The retiring row is published. A full journal can still delay the
+    /// candidate's terminal and the release of its exact presentation claim.
+    pub fn begin_output_bar_retirement(&mut self, grant: ContentGrant, output: ContentOutputId) {
+        if let Some(bar) = self.output_bars.get_mut(&OutputId::from_raw(output.id))
+            && bar.matches(grant, output)
+        {
+            bar.retiring = true;
+            bar.previous = None;
+        }
     }
 
     pub(super) fn can_hold_output_bar(&self, key: ShellContentKey, grant: ContentGrant) -> bool {
@@ -106,7 +123,7 @@ impl LiveProductionVisualRuntime {
     pub(super) fn hold_changed_output_bars(&mut self, outputs: &[HeadlessOutput]) {
         for (&id, bar) in &mut self.output_bars {
             let key = (id, LiveShellContentLayer::Shell);
-            if outputs.contains(&bar.descriptor) {
+            if !bar.retiring && outputs.contains(&bar.descriptor) {
                 // A topology rollback before Session committed a retirement.
                 if let Some(held) = bar.held.take() {
                     self.shell_content.insert(key, held.content);
@@ -135,6 +152,7 @@ impl LiveProductionVisualRuntime {
         }
         for projection in &self.input_projections {
             if let Some(bar) = self.output_bars.get_mut(&projection.output)
+                && !bar.retiring
                 && let Some(binding) = projection.content.iter().find(|binding| {
                     bar.matches(binding.grant, binding.output) && binding.authority_current
                 })
