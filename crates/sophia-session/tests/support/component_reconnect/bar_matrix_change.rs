@@ -55,7 +55,7 @@ impl Steps {
     }
 }
 
-fn bound(row: &OutputBindingRow) -> Option<OutputBindingKey> {
+pub(super) fn bound(row: &OutputBindingRow) -> Option<OutputBindingKey> {
     match row {
         OutputBindingRow::Bound(key) => Some(*key),
         _ => None,
@@ -79,7 +79,7 @@ impl Bars {
 
     /// Session's order for a rebuild: pause the bar, settle what is over, put
     /// the outputs to the runtime, resume.
-    fn rearrange(&mut self, heads: Vec<HeadlessOutput>, bounds: Vec<(OutputId, Rect)>) {
+    pub(super) fn rearrange(&mut self, heads: Vec<HeadlessOutput>, bounds: Vec<(OutputId, Rect)>) {
         for output in [LEFT, RIGHT] {
             let find = |heads: &[HeadlessOutput]| heads.iter().find(|h| h.id == output).copied();
             if find(&heads) != find(&self.desktop.heads) {
