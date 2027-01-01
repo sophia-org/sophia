@@ -134,8 +134,31 @@ impl ShellComponentLaunch {
             self.panel_thickness,
             self.selection.config.as_deref(),
         )?;
+        #[cfg(target_os = "linux")]
+        let base = if self.selection.role == ShellComponentRole::Bar
+            && let Ok(path) = std::fs::canonicalize("/etc/localtime")
+            && let Some(zone) = zoneinfo_name(&path)
+        {
+            // The bar has its own zone data. Do not grant access to the host file.
+            base.env("SOPHIA_SHELL_TIME_ZONE", zone)
+        } else {
+            base
+        };
         self.gpu.prepare_observed(&base, key.grant.connection_epoch)
     }
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn zoneinfo_name(resolved: &Path) -> Option<&str> {
+    let name = resolved
+        .strip_prefix("/usr/share/zoneinfo")
+        .ok()?
+        .to_str()?;
+    (name.as_bytes().first()?.is_ascii_alphabetic()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_+-/".contains(&b)))
+    .then_some(name)
 }
 
 pub(super) fn base_launch_spec<'a>(

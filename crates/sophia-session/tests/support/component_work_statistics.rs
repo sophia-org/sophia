@@ -2,6 +2,24 @@ use super::*;
 use std::ffi::OsStr;
 
 #[test]
+fn bar_time_zone_only_uses_a_name_in_the_system_zone_database() {
+    for zone in ["America/New_York", "Etc/GMT+5", "UTC"] {
+        let path = Path::new("/usr/share/zoneinfo").join(zone);
+        assert_eq!(zoneinfo_name(&path), Some(zone));
+    }
+    for other in [
+        "/etc/localtime",
+        "/usr/share/zoneinfo",
+        "/usr/share/zoneinfo-old/UTC",
+        "/usr/share/zoneinfo/../UTC",
+        "/usr/share/zoneinfo/zone.tab",
+        "/usr/share/zoneinfo/bad name",
+    ] {
+        assert_eq!(zoneinfo_name(Path::new(other)), None);
+    }
+}
+
+#[test]
 fn shell_work_statistics_forward_only_the_exact_opt_in() {
     let spec = ProcessLaunchSpec::new("/usr/bin/true")
         .arg("--serve")

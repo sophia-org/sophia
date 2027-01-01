@@ -490,6 +490,12 @@ panel deeper than the configured allowance, including every nonzero panel when
 the allowance is absent or zero. [The admission investigation](notes/investigations/gl2ooa99-shell-reservation-admission-ignores-the-configured-panel-depth.md)
 records the repaired boundary.
 
+On Linux, if `/etc/localtime` resolves to a name under
+`/usr/share/zoneinfo`, Session gives the bar that name in
+`SOPHIA_SHELL_TIME_ZONE`. For example, the value can be `America/New_York`.
+The bar uses its own time zone data. A copied `/etc/localtime` file gives
+no name, so the bar uses its own fallback.
+
 The [GPU permission decision](notes/decisions/mn4mzcnf-separate-shell-presentation-from-gpu-execution-permission.md)
 separates the shell's permission to show content from a component's
 permission to use a GPU. Use `content #true` in `shell` and, when
@@ -956,7 +962,11 @@ those with `enabled #false`, and mirror members are never lit this way.
 `enable-unnamed` defaults to false, requires adaptive availability and refuses a
 `fallback-policy-key`, because no connector remains for a fallback. Changing it
 requires a new session. Admission of a GPU or connector stays with the host
-inventory; this setting does not add devices to it.
+inventory; this setting does not add devices to it. With `enable-unnamed`
+on, the Linux host checks the admitted card for a matching render node
+at startup, reload and each display change. It skips a card without one
+and reports `reason=no_render_sibling`. A connected monitor on such a card
+can therefore remain dark even when other monitors work.
 
 With no eligible output, adaptive startup waits before launching the WM and
 applications. Host-admin control can still request logout. Probe retries after
