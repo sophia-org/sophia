@@ -23,17 +23,21 @@ def launch(part, name, first, frames, charged):
     own = "\n".join(own) + "\n"
     drew = [[int(n) for n in row] for row in re.findall(
         r"^COLOUR frame frame=(\d+) configure=\d+ width=(\d+) height=(\d+) colour=(\d+)$", own, re.M)]
-    if drew != [[i + 1, *size, min(i, 1)] for i, size in enumerate(frames)]:
+    expected = [[i + 1, *size, min(i, 1)] for i, size in enumerate(frames)]
+    if drew != expected or own.count("COLOUR frame ") != len(drew):
         raise ValueError(f"{name} reports the frames {drew}")
     told = [[int(n) for n in row] for row in re.findall(
         r"^COLOUR configure serial=\d+ width=(\d+) height=(\d+) scale=120$", own, re.M)]
     if told != ([frames[0], frames[-1]] if frames else []) or own.count("COLOUR configure ") != len(told):
         raise ValueError(f"{name} was given the sizes {told}")
     # 4 is Budget, and 1 is the answer to the client's own Retire.
-    ends = re.findall(r"^COLOUR close serial=\d+ reason=End cause=(\d+)$", own, re.M)
-    retired = re.findall(r"^COLOUR retired window=\d+ cause=(\d+)$", own, re.M)
-    if (ends, retired) != (([], ["1"]) if frames else (["4"], ["4"])) or "COLOUR failed" in own:
-        raise ValueError(f"{name} ended with {ends}, {retired}")
+    terminal = [line for line in own.splitlines()
+                if line.startswith(("COLOUR close", "COLOUR retired"))]
+    reason, cause = ("CloseRequested", 1) if frames else ("End cause=4", 4)
+    if (len(terminal) != 2 or "COLOUR failed" in own
+            or not re.fullmatch(rf"COLOUR close serial=\d+ reason={reason}", terminal[0])
+            or not re.fullmatch(rf"COLOUR retired window=\d+ cause={cause}", terminal[1])):
+        raise ValueError(f"{name} ended with {terminal!r}")
 
 
 def windows(log):

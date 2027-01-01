@@ -95,6 +95,30 @@ either probe fails. Each probe has 180 seconds. The temporary kit is
 removed afterwards. To keep a [private kit](sophia-operator-security.md#disposable-desktop-check)
 for several experiments, use `agent-kit --build NEW_DIR`.
 
+### Testing bar placement and native windows
+
+Use the default inspection for window-manager state. The WM grant cannot
+read shell bindings, drive a native client's image grant or report guest
+cleanup. For those checks, use the [disposable role guests](../tools/probes/t461/README.md#agent-kit-guests)
+on Linux x86-64 with KVM. Select trusted client binaries by absolute path.
+
+```sh
+cargo-slot sophia cargo xtask agent-kit --bar "$slider_rs" 640x360 800x600 horizontal
+cargo-slot sophia cargo xtask agent-kit --bar "$slider_rs" 640x360 800x600 vertical
+cargo-slot sophia cargo xtask agent-kit --native-windows "$colour_c" "$colour_rs"
+```
+
+Each command builds a Session test from the checkout, boots a separate
+guest and returns one JSON object on stdout after teardown. Require exit 0,
+`stopped=true` and `groups_empty=true`. Keep the checkout revision, client
+hashes and result together. Diagnostics go to stderr. The two guest modes
+are independent of `--compare` and never attach to a running desktop.
+
+The bar check uses separate revision 20 launches. A result with
+`output_bindings="unavailable"` cannot establish simultaneous bars on one
+connection. The native check supplies window sizes and observes client
+frames and end events. Neither guest proves physical display behavior.
+
 ## Check what exists before building a test tool
 
 Agents have planned a new harness more than once when one was already in

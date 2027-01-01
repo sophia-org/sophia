@@ -1,9 +1,29 @@
 use super::*;
 
 // The input console is not evidence. Only the host checker's final result counts.
-const BAR: &str = r#"SOPHIA_AGENT_RESULT {"op":"bar","desktop":"disposable","stopped":true,"groups_empty":true,"layout":"horizontal","outputs":[{"id":1,"width":640,"height":360},{"id":2,"width":800,"height":600}],"revision":20,"output_bindings":"unavailable","loss":{"output":2,"bar_on_1":"kept","bar_on_2":"disconnected"},"placements":[{"output":2,"width":800,"reserved":24,"other":{"output":1,"reserved":0}},{"output":1,"width":640,"reserved":24,"other":{"output":2,"reserved":0}}]}"#;
+const BAR: &str = concat!(
+    r#"SOPHIA_AGENT_RESULT {"op":"bar","desktop":"disposable","stopped":true,"#,
+    r#""groups_empty":true,"layout":"horizontal","outputs":[{"id":1,"width":640,"#,
+    r#""height":360},{"id":2,"width":800,"height":600}],"revision":20,"#,
+    r#""output_bindings":"unavailable","loss":{"output":2,"bar_on_1":"kept","#,
+    r#""bar_on_2":"disconnected"},"placements":[{"output":2,"width":800,"reserved":24,"#,
+    r#""other":{"output":1,"reserved":0,"work_area":{"x":0,"y":0,"width":640,"height":360}},"#,
+    r#""primary":1,"supplied_flips":1,"work_area":{"x":640,"y":24,"width":800,"#,
+    r#""height":576}},{"output":1,"width":640,"reserved":24,"other":{"output":2,"#,
+    r#""reserved":0,"work_area":{"x":640,"y":0,"width":800,"height":600}},"primary":1,"#,
+    r#""supplied_flips":1,"work_area":{"x":0,"y":24,"width":640,"height":336}}]}"#,
+);
 
-const NATIVE: &str = r#"SOPHIA_AGENT_RESULT {"op":"native-windows","desktop":"disposable","stopped":true,"groups_empty":true,"max_slot_bytes":4194304,"clients":[{"name":"colour-c","initial":"budget","resize":"preserved","shrunk":true},{"name":"colour-rs","initial":"budget","resize":"preserved","shrunk":true}]}"#;
+const NATIVE: &str = concat!(
+    r#"SOPHIA_AGENT_RESULT {"op":"native-windows","desktop":"disposable","stopped":true,"#,
+    r#""groups_empty":true,"max_slot_bytes":4194304,"clients":[{"name":"colour-c","#,
+    r#""initial":"budget","resize":"preserved","shrunk":true,"#,
+    r#""frames":[[540,352],[540,352],[480,300]],"refused_size":[1266,1396],"#,
+    r#""outstanding_bytes":{"initial":0,"resize":765952}},{"name":"colour-rs","#,
+    r#""initial":"budget","resize":"preserved","shrunk":true,"#,
+    r#""frames":[[540,352],[540,352],[480,300]],"refused_size":[1266,1396],"#,
+    r#""outstanding_bytes":{"initial":0,"resize":765952}}]}"#,
+);
 
 fn bar(layout: &str) -> Check<'_> {
     Check::Bar {
@@ -89,6 +109,10 @@ fn exactly_one_terminal_receipt_from_a_stopped_guest_is_required() {
         BAR.replace("\"height\":600", "\"height\":599"),
         BAR.replace("\"output\":2", "\"output\":1"),
         BAR.replace("\"reserved\":24", "\"reserved\":0"),
+        BAR.replace("\"x\":640", "\"x\":0"),
+        BAR.replace("\"height\":336", "\"height\":360"),
+        BAR.replace("\"supplied_flips\":1", "\"supplied_flips\":0"),
+        BAR.replace("\"primary\":1", "\"primary\":2"),
         BAR.replacen("\"width\":800", "\"width\":799", 1),
         BAR.replace("\"output\":2,\"width\":800", "\"output\":2,\"width\":640"),
     ] {
@@ -97,11 +121,12 @@ fn exactly_one_terminal_receipt_from_a_stopped_guest_is_required() {
     assert!(case.receipt(NATIVE.as_bytes()).is_err());
     let stacked = bar("vertical");
     assert!(stacked.receipt(BAR.as_bytes()).is_err());
-    assert!(
-        stacked
-            .receipt(BAR.replace("horizontal", "vertical").as_bytes())
-            .is_ok()
-    );
+    let renamed = BAR.replace("horizontal", "vertical");
+    assert!(stacked.receipt(renamed.as_bytes()).is_err());
+    let vertical = renamed
+        .replace("\"x\":640,\"y\":24", "\"x\":0,\"y\":384")
+        .replace("\"x\":640,\"y\":0", "\"x\":0,\"y\":360");
+    assert!(stacked.receipt(vertical.as_bytes()).is_ok());
 }
 
 #[test]
@@ -113,6 +138,12 @@ fn both_clients_must_observe_the_limit_and_recover() {
         ("4194304", "8388608"),
         ("budget", "timeout"),
         ("preserved", "closed"),
+        ("\"shrunk\":true", "\"shrunk\":false"),
+        ("[540,352]", "[540,353]"),
+        ("[480,300]", "[540,352]"),
+        ("[1266,1396]", "[640,360]"),
+        ("\"initial\":0", "\"initial\":1"),
+        ("765952", "0"),
         ("true", "false"),
     ] {
         assert!(
@@ -128,8 +159,21 @@ fn unsuccessful_or_unbounded_child_output_is_never_a_pass() {
     let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
     let mut child = Command::new("sh");
     child.args(["-c", r#"echo "$1"; exit 1"#, "test", NATIVE]);
-    assert!(capture(&mut child).unwrap_err().contains("failed"));
+    let failed = capture(&mut child).unwrap_err();
+    assert!(failed.contains("failed") && failed.contains("colour-c"));
     let mut child = Command::new("head");
     child.args(["-c", &(MAX_TRANSCRIPT + 1).to_string(), "/dev/zero"]);
     assert!(capture(&mut child).unwrap_err().contains("exceeded"));
+}
+
+#[test]
+fn guest_exit_requires_the_last_writer_to_close_stdout() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let (read, writer) = rustix::pipe::pipe().unwrap();
+    let mut child = Command::new("true").spawn().unwrap();
+    child.wait().unwrap();
+    child.stdout = Some(read.into());
+    let error = read_transcript(&mut child, &mut Vec::new()).unwrap_err();
+    assert!(error.to_string().contains("left stdout open"));
+    drop(writer);
 }

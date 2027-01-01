@@ -92,6 +92,5 @@ EOF
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"
-# T461_KVM_LOCK serializes guests with other agents. Builds stay outside it.
-${T461_KVM_LOCK:+flock "$T461_KVM_LOCK"} bash "$here/../boot.sh" "$root"
+bash "$here/../boot.sh" "$root" serialized
 python3 "$here/applications_check.py" "${mode[@]}" "$root/console"

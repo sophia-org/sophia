@@ -99,6 +99,52 @@ connector names after the primary moves, then exit with success. An absent
 connector falls back to the primary. For an ambiguous one Session has to
 report `service_failed` with `cause=layout`.
 
+### Agent-kit guests
+
+The [agent workflow](../../../docs/agent-context.md#testing-bar-placement-and-native-windows)
+exposes two of these fixtures as explicit Linux x86-64 KVM checks. Use the
+stock kernel above, a non-root account, and absolute paths to trusted,
+host-linked clients built from the pinned SDKs. The guest copies matching
+runtime libraries from the build host. Record client hashes before running.
+Set `T461_KVM_LOCK` to a shared lock file to serialize guests on a busy host.
+When the outer command already holds that lock, leave the variable unset.
+
+```sh
+cargo-slot sophia cargo xtask agent-kit --bar "$slider_rs" 640x360 800x600 vertical
+cargo-slot sophia cargo xtask agent-kit --native-windows "$colour_c" "$colour_rs"
+```
+
+`--bar` takes the same revision 20 client as `--named-bar`. Supply two
+sizes in pixels, each 320–3840 wide and 240–2160 high, and either
+`horizontal` or `vertical`. At scale 1 the second output sits immediately
+to the right of or below the first. The test supplies displays, connectors,
+primary output, authentication fixture and presentation. The bar process,
+role handshake, allocation, pixels and Session's work areas are exercised.
+
+Read `placements` in launch order. The named connector selects output 2.
+An absent connector selects the primary, output 1. Only the selected
+output reserves the top 24 pixels. Removing the second output from the
+supplied rows keeps a bar on output 1 connected. A separate launch on
+output 2 must disconnect on removal and release its reservation. This
+exercises revision 20. Revision 22 bindings, removal during a copy on a
+shared connection and physical hotplug still need separate coverage.
+
+`--native-windows` takes the two native pull Colour clients from the
+three-client guest. Each client starts in its own group. The fixture supplies
+layout sizes directly. A first request for 1266×1396 would need 7,069,344
+bytes, over the 4 MiB slot limit. Expect a budget end and retirement,
+no accepted image and no image charge. For a window already drawing at
+540×352, the oversized request must leave the old size usable. A Space
+key triggers a new picture at that size before the window shrinks to
+480×300. A preserved window receives no oversize configuration.
+
+The host checks the client and Session records together. Only a successful
+test, matching receipts and empty process groups produce a JSON result.
+An empty process group establishes that no tasks remain. Check image bytes
+separately in `outstanding_bytes`. The fixture retains one source charge
+of 765,952 bytes per drawing client in the parent account. The guest does
+not measure memory after an installed desktop logs out.
+
 ### Pressure admission
 
 The Linux pull profile uses separate cgroup v2 leaves for Session and

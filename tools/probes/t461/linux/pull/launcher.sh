@@ -92,9 +92,5 @@ EOF
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"
-if [[ -n ${T461_KVM_LOCK-} ]]; then
-    flock -w 600 "$T461_KVM_LOCK" bash "$here/../boot.sh" "$root"
-else
-    bash "$here/../boot.sh" "$root"
-fi
+bash "$here/../boot.sh" "$root" serialized
 python3 "$here/$check" "$root/console" "${verify[@]}"

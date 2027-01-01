@@ -168,7 +168,11 @@ int main(int argc, char **argv)
     empty("/cg/lab/owner");
     empty("/cg/lab");
     dprintf(1, "pull-intake pids_peak=%lu memory_peak=%lu final=empty\n", tasks, bytes);
-    dprintf(1, "applications guest complete owner=0 p1=empty p2=empty p3=empty parent=empty\n");
+    dprintf(1, "applications guest complete owner=0 p1=empty p2=empty p3=empty "
+#ifdef TEST_AGENT_WINDOWS
+               "p4=empty "
+#endif
+               "parent=empty\n");
     /* Finish the serial transcript before the kernel prints its shutdown line. */
     CHECK(tcdrain(STDOUT_FILENO) == 0);
     reboot(RB_POWER_OFF);

@@ -11,9 +11,15 @@ case "${2-}" in
         machine=(-smp 4 -m 6144 -device virtio-vga,max_outputs=1
                  -device virtio-keyboard-pci -device virtio-mouse-pci -serial mon:stdio)
         ;;
-    "")
-        [[ $# == 1 ]] || exit 2
+    ""|serialized)
+        [[ $# == 1 || ( $# == 2 && $2 == serialized ) ]] || exit 2
         bash "$(dirname "$0")/build-runner.sh" "$root"
+        # The standalone builder takes a Cargo slot. Acquire the guest lock
+        # afterwards, in the same order as a caller already holding a slot.
+        if [[ ${2-} == serialized && -n ${T461_KVM_LOCK-} ]]; then
+            exec 9>>"$T461_KVM_LOCK"
+            flock -w 600 9
+        fi
         limit=120s
         machine=(-smp 3 -m 2048 -serial stdio)
         ;;

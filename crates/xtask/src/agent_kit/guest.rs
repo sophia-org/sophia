@@ -1,8 +1,9 @@
 //! Host-selected, disposable Linux fixtures for role files outside the WM agent's grants.
 //! The client executables and guest builders must come from the trusted operator.
 use super::{USAGE, disposable};
+use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use serde::Deserialize;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -15,6 +16,28 @@ struct Output {
     id: u32,
     width: u32,
     height: u32,
+}
+
+#[derive(Deserialize, PartialEq)]
+struct WorkArea {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+fn work_area(outputs: &[Output; 2], index: usize, direction: &str, top: u32) -> WorkArea {
+    let (x, y) = match (index, direction) {
+        (1, "horizontal") => (outputs[0].width, 0),
+        (1, "vertical") => (0, outputs[0].height),
+        _ => (0, 0),
+    };
+    WorkArea {
+        x,
+        y: y + top,
+        width: outputs[index].width,
+        height: outputs[index].height - top,
+    }
 }
 
 fn output(id: u32, text: &str) -> Result<Output, String> {
@@ -115,12 +138,17 @@ impl<'a> Check<'a> {
                 {
                     return Err("unexpected revision 20 binding or output loss result".into());
                 }
-                for (placed, target) in placements.iter().zip(outputs.iter().rev()) {
+                for (placed, index) in placements.iter().zip([1, 0]) {
+                    let target = &outputs[index];
                     if placed.output != target.id
                         || placed.width != target.width
                         || placed.reserved != 24
                         || placed.other.output != 3 - target.id
                         || placed.other.reserved != 0
+                        || placed.primary != 1
+                        || placed.supplied_flips != 1
+                        || placed.work_area != work_area(outputs, index, layout, 24)
+                        || placed.other.work_area != work_area(outputs, 1 - index, layout, 0)
                     {
                         return Err(
                             "bar placement or reservation differs from the requested output".into(),
@@ -140,6 +168,10 @@ impl<'a> Check<'a> {
                         || client.initial != "budget"
                         || client.resize != "preserved"
                         || !client.shrunk
+                        || client.frames != [[540, 352], [540, 352], [480, 300]]
+                        || client.refused_size != [1266, 1396]
+                        || client.outstanding_bytes.initial != 0
+                        || client.outstanding_bytes.resize != 765_952
                     {
                         return Err(format!(
                             "{expected} did not confirm refusal and resize recovery"
@@ -184,6 +216,9 @@ struct Placement {
     output: u32,
     width: u32,
     reserved: u32,
+    primary: u32,
+    work_area: WorkArea,
+    supplied_flips: u32,
     other: Other,
 }
 
@@ -191,6 +226,7 @@ struct Placement {
 struct Other {
     output: u32,
     reserved: u32,
+    work_area: WorkArea,
 }
 
 #[derive(Deserialize)]
@@ -206,6 +242,15 @@ struct Client {
     initial: String,
     resize: String,
     shrunk: bool,
+    frames: [[u32; 2]; 3],
+    refused_size: [u32; 2],
+    outstanding_bytes: Charges,
+}
+
+#[derive(Deserialize)]
+struct Charges {
+    initial: u64,
+    resize: u64,
 }
 
 pub(super) fn run(
@@ -235,7 +280,18 @@ pub(super) fn run(
         .env("SOPHIA_AGENT_KIT_SLOT", "1")
         .env("PYTHONDONTWRITEBYTECODE", "1");
     let transcript = capture(&mut command)?;
-    check.receipt(&transcript).map(str::to_owned)
+    check
+        .receipt(&transcript)
+        .map(str::to_owned)
+        .map_err(|error| format!("{error}\n{}", diagnostic_tail(&transcript)))
+}
+
+fn diagnostic_tail(bytes: &[u8]) -> String {
+    let tail = &bytes[bytes.len().saturating_sub(4096)..];
+    String::from_utf8_lossy(tail)
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect()
 }
 
 fn capture(command: &mut Command) -> Result<Vec<u8>, String> {
@@ -245,25 +301,45 @@ fn capture(command: &mut Command) -> Result<Vec<u8>, String> {
         .spawn()
         .map_err(|e| format!("start guest check: {e}"))?;
     let mut bytes = Vec::new();
-    let read = child
-        .stdout
-        .take()
-        .expect("piped stdout")
-        .take((MAX_TRANSCRIPT + 1) as u64)
-        .read_to_end(&mut bytes);
+    let read = read_transcript(&mut child, &mut bytes);
     let status = child
         .wait()
         .map_err(|e| format!("wait for guest check: {e}"))?;
-    if bytes.len() > MAX_TRANSCRIPT {
-        return Err("guest transcript exceeded 4 MiB".into());
-    }
-    read.map_err(|e| format!("read guest check: {e}"))?;
+    read.map_err(|e| format!("read guest check: {e}\n{}", diagnostic_tail(&bytes)))?;
     if !status.success() {
-        return Err(format!("guest check failed ({status})"));
+        return Err(format!(
+            "guest check failed ({status})\n{}",
+            diagnostic_tail(&bytes)
+        ));
     }
     Ok(bytes)
 }
 
+fn read_transcript(child: &mut std::process::Child, bytes: &mut Vec<u8>) -> std::io::Result<()> {
+    // A descendant may inherit stdout and outlive the timed command. Drain
+    // what was written before exit and require EOF without waiting on it.
+    let mut pipe = child.stdout.take().expect("piped stdout");
+    fcntl_setfl(&pipe, fcntl_getfl(&pipe)? | OFlags::NONBLOCK)?;
+    let mut block = [0; 16384];
+    loop {
+        let exited = child.try_wait()?.is_some();
+        match pipe.read(&mut block) {
+            Ok(0) => return Ok(()),
+            Ok(n) if bytes.len() + n > MAX_TRANSCRIPT => {
+                return Err(std::io::Error::other("guest transcript exceeded 4 MiB"));
+            }
+            Ok(n) => bytes.extend_from_slice(&block[..n]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if exited {
+                    return Err(std::io::Error::other("guest left stdout open"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
 #[cfg(test)]
 #[path = "../../tests/support/agent_kit_guest.rs"]
 mod tests;
