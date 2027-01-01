@@ -122,7 +122,7 @@ fn bindings_are_disclosed_only_for_the_two_exact_selections() {
             panic!()
         };
         assert_eq!(events.len(), 112);
-        let mut rows = events.chunks_exact(56).map(|record| {
+        let mut rows = events.as_chunks::<56>().0.iter().map(|record| {
             decode_shell_file_object_published_at_revision(record, REVISION).unwrap()
         });
         assert_eq!(rows.next().unwrap().object, ShellFileKind::Outputs);
