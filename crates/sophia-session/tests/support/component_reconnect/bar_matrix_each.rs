@@ -12,10 +12,10 @@ mod change;
 #[path = "bar_matrix_layout.rs"]
 mod layout;
 
-#[path = "bar_matrix_move.rs"]
-mod relocate;
 #[path = "bar_matrix_lock.rs"]
 mod lock;
+#[path = "bar_matrix_move.rs"]
+mod relocate;
 
 /// The popout that the trial client opens.
 const POPOUT: (i32, i32) = (200, 120);
