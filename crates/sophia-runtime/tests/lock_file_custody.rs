@@ -603,7 +603,7 @@ fn permits_expire_and_answer_only_the_standing_demand() {
     provider.now += Duration::from_millis(60);
     provider.candidate(1, permit.pacing_permit, 1).unwrap();
     assert_eq!(outcome(&provider.events()).reason, reason::PERMIT);
-    // A demand for an allocation Session did not grant is stale.
+    // An ungranted allocation refuses just the submission.
     let body = LockFrameDemand {
         transaction: 9,
         lock_epoch: LOCK,
@@ -615,8 +615,74 @@ fn permits_expire_and_answer_only_the_standing_demand() {
     .unwrap();
     assert_eq!(
         provider.submit(LockFileKind::FrameDemand, &body),
+        Err(Errno::EINVAL)
+    );
+}
+
+#[test]
+fn a_lapsed_demand_takes_no_custody_or_credit_and_preserves_the_current_demand() {
+    let mut provider = Provider::ready(locked(LOCK, 1));
+    provider
+        .custody
+        .publish_lock(locked(LOCK, 2), QID + 1)
+        .unwrap();
+    provider.events();
+    let current = LockFrameDemand {
+        transaction: 10,
+        lock_epoch: LOCK,
+        allocation_id: 11,
+        allocation_generation: 2,
+        demand_id: 1,
+    };
+    let kind = LockFileKind::FrameDemand;
+    provider.submit(kind, &current.encode().unwrap()).unwrap();
+    assert!(
+        matches!(provider.custody.take_inbound(), Some(LockInbound::Demand(d)) if d == current)
+    );
+    provider.events();
+
+    let before = provider.custody.position();
+    let late = LockFrameDemand {
+        transaction: 11,
+        demand_id: 2,
+        allocation_generation: 1,
+        ..current
+    };
+    let old_lock = LockFrameDemand {
+        lock_epoch: LOCK - 1,
+        ..current
+    };
+    assert_eq!(
+        provider.submit(kind, &old_lock.encode().unwrap()),
         Err(Errno::ESTALE)
     );
+    assert_eq!(
+        provider.submit(kind, &late.encode().unwrap()),
+        Err(Errno::EINVAL)
+    );
+    assert_eq!(provider.custody.position(), before);
+    assert!(provider.custody.take_inbound().is_none());
+    let expiry = Duration::from_millis(50);
+    assert_eq!(
+        provider.custody.permit(11, 2, expiry, provider.now),
+        Err(Errno::EINVAL)
+    );
+
+    // Only the current permit and the image channel's eventual close are owed.
+    let entry = LockEntry {
+        lock_epoch: LOCK,
+        entry: LockEntryKind::Insert,
+        empty_after: false,
+    };
+    for _ in 2..limits().journal_records {
+        provider.custody.entry(entry).unwrap();
+    }
+    assert_eq!(provider.custody.entry(entry), Err(Errno::EAGAIN));
+    let permit = provider
+        .custody
+        .permit(11, 1, expiry, provider.now)
+        .unwrap();
+    assert_eq!(permit.allocation_generation, 2);
 }
 
 #[test]
