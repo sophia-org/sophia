@@ -358,7 +358,9 @@ impl WindowExport {
             .get_mut(&name)
             .ok_or(ConfigureRefusal::NoWindow)?;
         if let Some(channel) = &client.channel
-            && !channel.grant.fits((width, height), scale)
+            && !channel
+                .grant
+                .fits((width, height), scale, window.queue.configures.first_pixels)
         {
             return Err(if window.queue.sized {
                 ConfigureRefusal::ResizeBudget

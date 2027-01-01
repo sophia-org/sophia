@@ -844,3 +844,10 @@ fn an_initial_budget_end_reaches_open_events_and_retires_once() {
         AppReply::Retired { window, cause: WindowEnd::Budget, .. } if window == name
     ));
 }
+
+#[test]
+fn a_ring_window_can_grow_beyond_its_first_configure() {
+    let mut app = App::ready();
+    app.configure((SIZE.0 + 1, SIZE.1));
+    assert_eq!(app.configure, 2);
+}
