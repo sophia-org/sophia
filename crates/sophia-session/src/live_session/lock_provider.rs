@@ -105,6 +105,12 @@ impl LockProvider {
         transport.enable_isb_images(crate::session_lock_object::session_lock_image_policy(
             &limits,
         ))?;
+        let config = match &selection.config {
+            Some(path) if sophia_config::is_home_relative(path) => {
+                sophia_config::resolve_component_config(path)?
+            }
+            absolute => absolute.clone(),
+        };
         let mut base = ProcessLaunchSpec::new(&selection.executable).process_group();
         let domain = match launcher {
             Launcher::Namespace => {
@@ -115,7 +121,7 @@ impl LockProvider {
                     sophia_runtime::SOPHIA_LOCK_9P_SOCKET_ENV,
                     transport.socket_path(),
                 );
-                if let Some(config) = &selection.config {
+                if let Some(config) = &config {
                     domain = domain.path(ProtectionPath::read_only(config))?;
                     base = base.env(SOPHIA_LOCK_CONFIG_ENV, config);
                 }
@@ -126,7 +132,7 @@ impl LockProvider {
                 if selection.gpu != ShellGpuMode::Denied {
                     return Err("the direct lock provider requires CPU rendering".into());
                 }
-                ProtectionDomainSpec::linux_lock(&transport, selection.config.as_deref())?
+                ProtectionDomainSpec::linux_lock(&transport, config.as_deref())?
             }
         };
         Self::with_service(

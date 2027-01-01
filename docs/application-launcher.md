@@ -30,7 +30,9 @@ session {
 }
 ```
 
-Use your own absolute home directory. `application` adds a registered Sophia
+A source may start with `~/` for the home directory of the user running Session,
+so one file can serve several users. A folder that does not exist is skipped.
+`application` adds a registered Sophia
 application by name. `terminal` selects a registered terminal and the explicit
 argv prefix used to run a `Terminal=true` entry. For Kitty, `--` separates its
 options from the application command. Both names must exist in the session's

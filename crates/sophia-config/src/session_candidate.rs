@@ -175,6 +175,26 @@ pub(crate) fn component_arguments(
     node: &KdlNode,
     maximum: usize,
 ) -> Result<Vec<String>, DesktopProfileError> {
+    let arguments = component_strings(node, maximum)?;
+    if !std::path::Path::new(&arguments[0]).is_absolute() {
+        return Err(schema_error("component path must be absolute"));
+    }
+    Ok(arguments)
+}
+
+/// A private settings file, which unlike a program may lie below the home
+/// directory of whoever logs in.
+pub(crate) fn component_config(node: &KdlNode) -> Result<std::path::PathBuf, DesktopProfileError> {
+    let path = std::path::PathBuf::from(component_strings(node, 1)?.remove(0));
+    if !crate::home_path::absolute_or_home(&path) {
+        return Err(schema_error(
+            "component config must be an absolute path or start with ~/",
+        ));
+    }
+    Ok(path)
+}
+
+fn component_strings(node: &KdlNode, maximum: usize) -> Result<Vec<String>, DesktopProfileError> {
     if node.entries().is_empty()
         || node.entries().len() > maximum
         || node.children().is_some()
@@ -202,9 +222,6 @@ pub(crate) fn component_arguments(
             ));
         }
         arguments.push(value.to_owned());
-    }
-    if !std::path::Path::new(&arguments[0]).is_absolute() {
-        return Err(schema_error("component path must be absolute"));
     }
     Ok(arguments)
 }

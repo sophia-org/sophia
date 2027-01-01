@@ -162,7 +162,11 @@ fn malformed_component_never_becomes_a_selection() {
         r#"shell-component "menu" "bar" { executable "relative"; };"#,
         r#"shell-component "menu" "bar" { executable "/opt/lom" "argument"; };"#,
         r#"shell-component "menu" "bar" { executable "/opt/lom"; executable "/bin/true"; };"#,
-        r#"shell-component "menu" "bar" { executable "/opt/lom"; config "~/menu"; };"#,
+        r#"shell-component "menu" "bar" { executable "~/lom"; };"#,
+        r#"shell-component "menu" "bar" { executable "/opt/lom"; config "menu"; };"#,
+        r#"shell-component "menu" "bar" { executable "/opt/lom"; config "~"; };"#,
+        r#"shell-component "menu" "bar" { executable "/opt/lom"; config "~ada/menu"; };"#,
+        r#"shell-component "menu" "bar" { executable "/opt/lom"; config "~/../menu"; };"#,
         r#"shell-component "menu" "bar" { executable "/opt/lom"; gpu #true; };"#,
         r#"shell-component "menu" "bar" { executable "/opt/lom"; gpu mode="direct"; };"#,
         r#"shell-component "menu" "bar" { executable "/opt/lom"; gpu "direct"; gpu "denied"; };"#,
@@ -432,4 +436,21 @@ fn only_a_bar_may_prefer_one_output_connector() {
     ] {
         assert!(load("bar", invalid).is_err(), "{invalid}");
     }
+}
+
+#[test]
+fn a_shared_profile_names_settings_below_any_home() {
+    let fixture = Profile::new();
+    let path = fixture.write(
+        &BAR.replace("/home/user/lom.kdl", "~/.config/lom.kdl"),
+        true,
+    );
+    let profile = load_prepared_desktop_profile(Some(&path), ConfigGeneration::INITIAL).unwrap();
+    // Kept as written: the profile is the same whoever reads it.
+    assert_eq!(
+        profile.candidates.session.components.shell_components[0]
+            .config
+            .as_deref(),
+        Some(Path::new("~/.config/lom.kdl"))
+    );
 }

@@ -1320,7 +1320,7 @@ fn desktop_components_are_private_to_session_and_validate_paths() {
         "window-manager \"/bin/wm\" { arg \"oops\"; }",
         "shell-component \"metadata\" \"descriptor\" { executable \"relative\"; }",
         "shell-component \"metadata\" \"descriptor\" { executable \"/bin/shell\" \"extra\"; }",
-        "shell-component \"metadata\" \"descriptor\" { executable \"/bin/shell\"; config \"~/shell.kdl\"; }",
+        "shell-component \"metadata\" \"descriptor\" { executable \"/bin/shell\"; config \"~/../shell.kdl\"; }",
         "shell-component \"metadata\" \"descriptor\" { executable \"/bin/a\"; executable \"/bin/b\"; }",
         "shell-client \"/bin/shell\" \"extra\"",
         "shell-config \"~/shell.kdl\"",

@@ -67,11 +67,14 @@ impl ShellComponentLaunch {
         {
             return Err("edge providers require CPU images".into());
         }
-        selection.config = selection
-            .config
-            .as_deref()
-            .map(sophia_config::resolve_component_config)
-            .transpose()?;
+        if let Some(config) = selection.config.as_mut() {
+            let resolved = sophia_config::resolve_component_config(config)?;
+            // A user may add or remove their own file before a later attempt,
+            // so each one looks again.
+            if let Some(path) = resolved.filter(|_| !sophia_config::is_home_relative(config)) {
+                *config = path;
+            }
+        }
         let gpu = ShellGpuLaunchPolicy::new(selection.gpu, device)?;
         let panel_thickness = match selection.role {
             ShellComponentRole::Descriptor => {
@@ -150,7 +153,8 @@ pub(super) fn base_launch_spec<'a>(
         .path(ProtectionPath::read_only(parent))?;
     let private_config: Option<PathBuf> = selected_config
         .map(sophia_config::resolve_component_config)
-        .transpose()?;
+        .transpose()?
+        .flatten();
     if let Some(path) = private_config.as_ref() {
         domain = domain.path(ProtectionPath::read_only(path))?;
     }

@@ -1292,6 +1292,24 @@ its colour and can retry when the profile or output layout changes.
 Wallpaper sits below windows, takes no input and reserves no space.
 The lock cover hides it. Configuring it requires no extra shell grant.
 
+### Settings below the home directory
+
+A profile shared by several users can name a private settings file with `~/`:
+
+```kdl
+shell-component "panel" "bar" {
+    executable "/opt/desktop/bar"
+    config "~/.config/bar/settings"
+}
+```
+
+This works for `config` in `shell-component` and `lock-provider`. `~/` is the
+absolute `HOME` of the user running Session. `~name` and `..` are refused, and
+`executable` still requires an absolute path. The file is optional: when
+nothing is there, the component starts without a `config`. A directory, a broken
+symbolic link or an unreadable path is still an error. An absolute `config` must
+exist.
+
 ### Independent shell components
 
 An Engine-rendered descriptor client is selected explicitly:
