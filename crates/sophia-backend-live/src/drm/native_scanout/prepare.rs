@@ -142,6 +142,8 @@ pub struct LibdrmNativePrimaryPlaneScanoutPrepareResult {
     pub resources: Option<LibdrmNativePrimaryPlaneResourceCreateStatus>,
     pub framebuffer: Option<LibdrmNativePrimaryPlaneFramebufferCreateDetail>,
     pub framebuffer_rejection: Option<LibdrmNativeFramebufferRejection>,
+    /// From the call that failed, when it gave a number.
+    pub errno: Option<i32>,
     pub request: Option<LibdrmNativeAtomicRequestBuildStatus>,
     pub request_scope: Option<LibdrmNativeAtomicCommitRequestScope>,
     pub commit_flags: Option<LibdrmNativeAtomicCommitFlagsReport>,
@@ -184,6 +186,7 @@ impl LibdrmNativePrimaryPlaneScanoutPrepareResult {
             resources: None,
             framebuffer: None,
             framebuffer_rejection: None,
+            errno: None,
             request: None,
             request_scope: None,
             commit_flags: None,
@@ -284,6 +287,7 @@ where
             descriptor,
         );
         result.properties = Some(properties.status);
+        result.errno = properties.errno;
         return result;
     };
     let format_table =
@@ -298,6 +302,7 @@ where
             framebuffer: None,
             resources: Some(bundle),
             cleanup: None,
+            errno: None,
         }
     });
     let create_resources = || match (policy.allow_modeset, plane_fds) {
@@ -337,6 +342,7 @@ where
         result.format_table = Some(format_table);
         result.resources = Some(resources.status);
         result.framebuffer = resources.framebuffer;
+        result.errno = resources.errno;
         if imported_dma_bufs
             && resources.status
                 == LibdrmNativePrimaryPlaneResourceCreateStatus::FramebufferCreateFailed
@@ -425,6 +431,7 @@ where
         resources: Some(resources.status),
         framebuffer: resources.framebuffer,
         framebuffer_rejection: None,
+        errno: None,
         request: Some(LibdrmNativeAtomicRequestBuildStatus::Built),
         request_scope: Some(request_scope),
         commit_flags: Some(commit_flags),

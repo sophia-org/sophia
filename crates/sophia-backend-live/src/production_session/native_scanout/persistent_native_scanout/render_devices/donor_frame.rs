@@ -9,7 +9,7 @@ use ::drm::buffer::{DrmFourcc, DrmModifier};
 use sophia_protocol::{DRM_FORMAT_XRGB8888, Size};
 use sophia_renderer_live::{
     LiveRendererScanoutBufferDescriptor, LiveRendererScanoutBufferExportDetail,
-    LiveRendererScanoutBufferExportStatus,
+    LiveRendererScanoutBufferExportStatus, LiveScanoutRefusalReason,
 };
 
 const LINEAR: u64 = 0;
@@ -33,6 +33,20 @@ pub(crate) enum DonorFrameRefusal {
     NotLinear,
     /// Not a frame that the donor drew.
     NotRendered,
+}
+
+impl From<DonorFrameRefusal> for LiveScanoutRefusalReason {
+    fn from(refusal: DonorFrameRefusal) -> Self {
+        match refusal {
+            DonorFrameRefusal::LinearUnsupported => Self::DonorLinearUnsupported,
+            DonorFrameRefusal::LayoutUnknown => Self::DonorLayoutUnknown,
+            DonorFrameRefusal::InvalidFrame => Self::DonorInvalidFrame,
+            DonorFrameRefusal::SizeMismatch => Self::DonorSizeMismatch,
+            DonorFrameRefusal::FormatMismatch => Self::DonorFormatMismatch,
+            DonorFrameRefusal::NotLinear => Self::DonorNotLinear,
+            DonorFrameRefusal::NotRendered => Self::DonorNotRendered,
+        }
+    }
 }
 
 impl DonorFramePlan {
@@ -130,12 +144,14 @@ impl DonorFramePlan {
             .with_correlation(export.correlation),
             Err(reason) => {
                 tracing::warn!(?reason, ?frame, "donor frame refused before import");
-                LiveRenderedScanoutBufferExport::new(
+                let mut refused = LiveRenderedScanoutBufferExport::new(
                     LiveRendererScanoutBufferExportStatus::Degraded,
                     LiveRendererScanoutBufferExportDetail::InvalidBufferDescriptor,
                     None,
                     None,
-                )
+                );
+                refused.donor_refusal = Some(reason.into());
+                refused
             }
         }
     }

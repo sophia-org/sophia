@@ -18,6 +18,7 @@ use crate::{
     submit_prepared_rendered_primary_plane_scanout as submit,
 };
 use DonorFrameRefusal as Refusal;
+use LiveScanoutRefusalReason as Reason;
 use sophia_protocol::DRM_FORMAT_ARGB8888;
 
 /// IN_FORMATS with XRGB8888 in bit 0 and ARGB8888 in bit 1 of each row.
@@ -242,6 +243,24 @@ impl Donor {
         )
     }
 
+    /// As at startup, where the screen's mode is set too.
+    fn prepare_start(
+        &mut self,
+        card: &Device,
+    ) -> LiveRenderedPrimaryPlaneScanoutPrepareResult<Slot> {
+        crate::prepare_rendered_primary_plane_topology_head_from_target_and_selection_with(
+            LiveKmsScanoutTargetStatus::Ready,
+            Some(crate::LiveGbmEglFrameTargetRecord::new(SIZE)),
+            crate::LibdrmNativePrimaryPlaneSelectionResult {
+                status: crate::LibdrmNativePrimaryPlaneSelectionStatus::Selected,
+                selection: Some(selection()),
+            },
+            None,
+            card,
+            self,
+        )
+    }
+
     fn submit(&mut self, card: &Device) -> LiveRenderedPrimaryPlaneScanoutSubmission<Slot> {
         let prepared = self.prepare(card).prepared.expect("an importable frame");
         submit(card, prepared)
@@ -312,6 +331,7 @@ fn a_tiled_donor_frame_is_never_imported() {
         refused.export_detail,
         Some(LiveRendererScanoutBufferExportDetail::InvalidBufferDescriptor)
     );
+    assert_eq!(refusal(&refused), (Reason::DonorNotLinear, None, None));
     assert_eq!((card.imports.get(), card.addfb_calls.get()), (0, 0));
     assert_eq!(donor.released.get(), 1);
 }
@@ -326,6 +346,10 @@ fn a_refused_import_gives_the_slot_back_and_leaves_nothing_on_the_card() {
     assert_eq!(
         refused.resources,
         Some(crate::LibdrmNativePrimaryPlaneResourceCreateStatus::BufferImportFailed)
+    );
+    assert_eq!(
+        refusal(&refused),
+        (Reason::BufferImportFailed, None, Some(22))
     );
     assert_eq!(card.addfb_calls.get(), 0);
     assert!(card.closed.borrow().is_empty() && card.destroyed.borrow().is_empty());
@@ -358,4 +382,84 @@ fn a_slot_outlives_a_cleanup_that_fails() {
     assert!(retry(&card, owed).cleanup.is_none());
     assert_eq!(*card.closed.borrow(), [200]);
     assert_eq!(donor.released.get(), 1);
+}
+
+fn refusal(
+    result: &LiveRenderedPrimaryPlaneScanoutPrepareResult<Slot>,
+) -> (
+    Reason,
+    Option<LiveRendererScanoutBufferExportDetail>,
+    Option<i32>,
+) {
+    let refusal = result.refusal().expect("a refused preparation");
+    (refusal.reason, refusal.detail, refusal.errno)
+}
+
+#[test]
+fn each_refusing_call_names_its_step_and_its_error_number() {
+    let card = Device::new();
+    assert!(Donor::new(LINEAR).prepare_start(&card).refusal().is_none());
+
+    let card = Device::new();
+    card.property_errno.set(Some(13));
+    assert_eq!(
+        refusal(&Donor::new(LINEAR).prepare_start(&card)),
+        (Reason::PropertyReadFailed, None, Some(13))
+    );
+
+    // The kernel's "invalid argument" has the same kind as a missing mode.
+    for (errno, reason) in [
+        (22, Reason::ModeRefused),
+        (12, Reason::ModeBlobCreateFailed),
+    ] {
+        let card = Device::new();
+        card.mode_blob_errno.set(Some(errno));
+        assert_eq!(
+            refusal(&Donor::new(LINEAR).prepare_start(&card)),
+            (reason, None, Some(errno))
+        );
+        assert_eq!(*card.closed.borrow(), [200]);
+    }
+
+    let card = Device::new();
+    card.modifiers_supported.set(Some(false));
+    card.framebuffer_calls.replace(Some(Vec::new()));
+    card.implicit_errno.set(Some(2));
+    card.legacy_errno.set(Some(12));
+    // The first refusal is kept, and the same calls are still made.
+    assert_eq!(
+        refusal(&Donor::new(LINEAR).prepare_start(&card)),
+        (Reason::FramebufferCreateFailed, None, Some(2))
+    );
+    assert_eq!(
+        *card.framebuffer_calls.borrow(),
+        Some(vec!["implicit", "legacy"])
+    );
+}
+
+#[test]
+fn a_frame_without_files_or_from_a_failed_renderer_names_that_step() {
+    use crate::LiveRenderedPrimaryPlaneScanoutPrepareStatus as Status;
+    let card = Device::new();
+    card.import_failure.set(Some(1));
+    let mut result = Donor::new(LINEAR).prepare(&card);
+    result.status = Status::ScanoutExportFailed;
+    result.export_detail = Some(LiveRendererScanoutBufferExportDetail::InvalidBufferDescriptor);
+    result.errno = Some(24);
+    assert_eq!(
+        refusal(&result),
+        (Reason::BufferExportFailed, None, Some(24))
+    );
+    result.export = Some(LiveRendererScanoutBufferExportStatus::Degraded);
+    result.export_detail = Some(LiveRendererScanoutBufferExportDetail::EglSwapBuffersFailed);
+    assert_eq!(
+        refusal(&result),
+        (
+            Reason::RendererExportFailed,
+            Some(LiveRendererScanoutBufferExportDetail::EglSwapBuffersFailed),
+            None
+        )
+    );
+    result.status = Status::ScanoutExportPending;
+    assert!(result.refusal().is_none());
 }

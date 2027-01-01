@@ -152,7 +152,7 @@ impl LiveProductionNativeScanout {
                     Err("native renderer worker was not established".into())
                 }
             });
-            self.blame_borrowed_picture(index, started)?;
+            self.blame_renderer_start(index, started)?;
             enabled = enabled.saturating_add(1);
         }
         Ok(enabled)

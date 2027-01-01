@@ -267,6 +267,9 @@ impl LiveProductionNativeScanout {
                 }
             }
             status => {
+                if let Some(refusal) = prepared.refusal() {
+                    self.report_scanout_refusal(index, refusal);
+                }
                 if let Some(cleanup) = prepared.cleanup.take() {
                     self.output_topology_cleanup.push((
                         head,

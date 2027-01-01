@@ -32,6 +32,12 @@ pub(crate) fn descriptor(modifier: u64) -> LiveRendererScanoutBufferDescriptor {
     )
 }
 
+fn refuse(errno: &Cell<Option<i32>>) -> io::Result<()> {
+    errno
+        .get()
+        .map_or(Ok(()), |errno| Err(io::Error::from_raw_os_error(errno)))
+}
+
 pub(crate) struct Device {
     pub(crate) rejected_descriptor: Cell<LiveRendererScanoutBufferDescriptor>,
     pub(crate) errno: Cell<Option<i32>>,
@@ -45,6 +51,9 @@ pub(crate) struct Device {
     pub(crate) framebuffer_calls: RefCell<Option<Vec<&'static str>>>,
     pub(crate) implicit_errno: Cell<Option<i32>>,
     pub(crate) test_errno: Cell<Option<i32>>,
+    pub(crate) legacy_errno: Cell<Option<i32>>,
+    pub(crate) mode_blob_errno: Cell<Option<i32>>,
+    pub(crate) property_errno: Cell<Option<i32>>,
     pub(crate) tests: RefCell<Vec<(drm::control::AtomicCommitFlags, String)>>,
     pub(crate) closed: RefCell<Vec<u32>>,
     pub(crate) destroyed: RefCell<Vec<u32>>,
@@ -65,6 +74,9 @@ impl Device {
             framebuffer_calls: RefCell::new(None),
             implicit_errno: Cell::new(None),
             test_errno: Cell::new(None),
+            legacy_errno: Cell::new(None),
+            mode_blob_errno: Cell::new(None),
+            property_errno: Cell::new(None),
             tests: RefCell::new(Vec::new()),
             closed: RefCell::new(Vec::new()),
             destroyed: RefCell::new(Vec::new()),
@@ -77,6 +89,7 @@ impl LibdrmNativePropertyLookupDevice for Device {
         &self,
         _: drm::control::connector::Handle,
     ) -> io::Result<LibdrmNativePropertyHandleSet> {
+        refuse(&self.property_errno)?;
         Ok(LibdrmNativePropertyHandleSet::new([(
             "CRTC_ID",
             property(101),
@@ -123,6 +136,7 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
         &self,
         _: LibdrmNativePrimaryPlaneSelection,
     ) -> io::Result<u64> {
+        refuse(&self.mode_blob_errno)?;
         Ok(300)
     }
     fn create_mode_blob(&self, _: drm::control::Mode) -> io::Result<u64> {
@@ -182,6 +196,7 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
             .as_mut()
             .expect("explicit layout must not become legacy")
             .push("legacy");
+        refuse(&self.legacy_errno)?;
         Ok(drm::control::from_u32(100).unwrap())
     }
     fn import_scanout_dma_buf(&self, _: BorrowedFd<'_>) -> io::Result<drm::buffer::Handle> {

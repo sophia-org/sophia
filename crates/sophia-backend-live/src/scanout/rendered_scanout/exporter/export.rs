@@ -17,6 +17,8 @@ pub struct LiveRenderedScanoutBufferExport<Owner> {
     pub descriptor: Option<LiveRendererScanoutBufferDescriptor>,
     pub owner: Option<Owner>,
     pub correlation: Option<super::LiveRendererFrameCorrelation>,
+    /// Why a frame that another card drew was not handed over.
+    pub donor_refusal: Option<sophia_renderer_live::LiveScanoutRefusalReason>,
 }
 
 #[cfg(feature = "libdrm-events")]
@@ -34,6 +36,7 @@ impl<Owner> LiveRenderedScanoutBufferExport<Owner> {
                 descriptor,
                 owner,
                 correlation: None,
+                donor_refusal: None,
             },
             (LiveRendererScanoutBufferExportStatus::Exported, false) => Self {
                 status: LiveRendererScanoutBufferExportStatus::Degraded,
@@ -45,6 +48,7 @@ impl<Owner> LiveRenderedScanoutBufferExport<Owner> {
                 descriptor: None,
                 owner: None,
                 correlation: None,
+                donor_refusal: None,
             },
             (status, _) => Self {
                 status,
@@ -52,14 +56,18 @@ impl<Owner> LiveRenderedScanoutBufferExport<Owner> {
                 descriptor: None,
                 owner: None,
                 correlation: None,
+                donor_refusal: None,
             },
         }
     }
 
     pub fn normalized(self) -> Self {
         let correlation = self.correlation;
-        Self::new(self.status, self.detail, self.descriptor, self.owner)
-            .with_correlation(correlation)
+        let donor_refusal = self.donor_refusal;
+        let mut export = Self::new(self.status, self.detail, self.descriptor, self.owner)
+            .with_correlation(correlation);
+        export.donor_refusal = donor_refusal;
+        export
     }
 
     /// Only an owned successful export can identify a rendered frame.

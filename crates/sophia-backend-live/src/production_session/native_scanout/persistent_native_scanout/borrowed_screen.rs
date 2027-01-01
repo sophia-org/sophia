@@ -86,6 +86,39 @@ fn blame_first_picture<T>(
 }
 
 impl LiveProductionNativeScanout {
+    /// One record for each failed preparation, in the ordinary log.
+    pub(super) fn report_scanout_refusal(
+        &self,
+        index: usize,
+        refusal: sophia_renderer_live::LiveScanoutRefusal,
+    ) {
+        let head = &self.heads[index];
+        let record = refusal.record(head.output.id.raw(), head.head.raw());
+        tracing::warn!(target: "sophia_scanout_evidence", "{record}");
+    }
+
+    /// Records that a head's renderer did not start, and names the head if it
+    /// borrows that renderer.
+    pub(super) fn blame_renderer_start(
+        &self,
+        index: usize,
+        started: Result<(), Box<dyn std::error::Error>>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if let Err(error) = &started {
+            let errno = error
+                .downcast_ref::<std::io::Error>()
+                .and_then(std::io::Error::raw_os_error);
+            self.report_scanout_refusal(
+                index,
+                sophia_renderer_live::LiveScanoutRefusal::new(
+                    sophia_renderer_live::LiveScanoutRefusalReason::RendererStartFailed,
+                    errno,
+                ),
+            );
+        }
+        self.blame_borrowed_picture(index, started)
+    }
+
     pub(super) fn blame_borrowed_picture<T>(
         &self,
         index: usize,

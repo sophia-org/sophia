@@ -121,6 +121,7 @@ impl<D: LibdrmNativePropertyLookupDevice> LibdrmNativePropertyLookupDevice
             return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
                 status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::Discovered,
                 properties: Some(properties),
+                errno: None,
             };
         }
         // Never let a failed replacement leave an older target reusable.

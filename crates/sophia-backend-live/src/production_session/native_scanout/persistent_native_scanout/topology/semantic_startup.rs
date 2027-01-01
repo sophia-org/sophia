@@ -75,7 +75,7 @@ impl LiveProductionNativeScanout {
                     Err("semantic startup renderer worker was not established".into())
                 }
             });
-            self.blame_borrowed_picture(index, started)?;
+            self.blame_renderer_start(index, started)?;
             // `workers` counts renderer threads this head can reach, which is
             // one whether it owns the thread or shares its group's. How many
             // threads the session actually runs is a session-wide fact and is

@@ -9,6 +9,9 @@ pub struct LibdrmNativePrimaryPlaneResourceCreateResult {
     pub framebuffer: Option<LibdrmNativePrimaryPlaneFramebufferCreateDetail>,
     pub resources: Option<LibdrmNativePrimaryPlaneResourceBundle>,
     pub cleanup: Option<LibdrmNativePrimaryPlaneResourceCleanup>,
+    /// From the call that failed. A framebuffer is tried in several ways; this
+    /// is the first refusal.
+    pub errno: Option<i32>,
 }
 
 #[cfg(feature = "libdrm-events")]
@@ -56,6 +59,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     }
 
@@ -65,6 +69,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     }
 
@@ -76,14 +81,16 @@ where
                 framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
                 resources: None,
                 cleanup: None,
+                errno: error.raw_os_error(),
             };
         }
-        Err(_) => {
+        Err(error) => {
             return LibdrmNativePrimaryPlaneResourceCreateResult {
                 status: LibdrmNativePrimaryPlaneResourceCreateStatus::ModeBlobCreateFailed,
                 framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
                 resources: None,
                 cleanup: None,
+                errno: error.raw_os_error(),
             };
         }
     };
@@ -93,6 +100,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     }
     let framebuffer_create = create_scanout_framebuffer(device, buffer);
@@ -108,6 +116,7 @@ where
             framebuffer: Some(framebuffer_create.detail),
             resources: None,
             cleanup,
+            errno: framebuffer_create.errno,
         };
     };
 
@@ -120,6 +129,7 @@ where
             selection.size,
         )),
         cleanup: None,
+        errno: None,
     }
 }
 
@@ -139,6 +149,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     }
 
@@ -148,6 +159,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     }
 
@@ -158,6 +170,7 @@ where
             framebuffer: Some(framebuffer_create.detail),
             resources: None,
             cleanup: None,
+            errno: framebuffer_create.errno,
         };
     };
 
@@ -170,6 +183,7 @@ where
             selection.size,
         )),
         cleanup: None,
+        errno: None,
     }
 }
 
@@ -220,6 +234,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     }
 
@@ -229,6 +244,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     };
 
@@ -240,6 +256,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: None,
+            errno: None,
         };
     }
 
@@ -250,6 +267,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup: imported.cleanup,
+            errno: imported.errno,
         };
     };
 
@@ -267,6 +285,7 @@ where
             framebuffer: Some(LibdrmNativePrimaryPlaneFramebufferCreateDetail::NotAttempted),
             resources: None,
             cleanup,
+            errno: None,
         };
     };
 
@@ -286,9 +305,10 @@ where
                     ),
                     resources: None,
                     cleanup,
+                    errno: error.raw_os_error(),
                 };
             }
-            Err(_) | Ok(_) => {
+            failed => {
                 let cleanup = cleanup_imported_buffers_after_failure(
                     device,
                     imported.cleanup_handles,
@@ -301,6 +321,7 @@ where
                     ),
                     resources: None,
                     cleanup,
+                    errno: failed.err().and_then(|error| error.raw_os_error()),
                 };
             }
         }
@@ -321,6 +342,7 @@ where
             framebuffer: Some(framebuffer_create.detail),
             resources: None,
             cleanup,
+            errno: framebuffer_create.errno,
         };
     };
 
@@ -336,6 +358,7 @@ where
             ),
         ),
         cleanup: None,
+        errno: None,
     }
 }
 
@@ -349,6 +372,7 @@ struct LibdrmNativePrimaryPlaneImportedBuffer {
 struct LibdrmNativePrimaryPlaneImportResult {
     imported: Option<LibdrmNativePrimaryPlaneImportedBuffer>,
     cleanup: Option<LibdrmNativePrimaryPlaneResourceCleanup>,
+    errno: Option<i32>,
 }
 
 #[cfg(feature = "libdrm-events")]
@@ -370,6 +394,7 @@ where
             return LibdrmNativePrimaryPlaneImportResult {
                 imported: None,
                 cleanup,
+                errno: None,
             };
         };
         match device.import_scanout_dma_buf(fd.as_fd()) {
@@ -377,7 +402,7 @@ where
                 plane_handles[index] = Some(handle);
                 add_unique_imported_buffer_for_cleanup(&mut cleanup_handles, handle);
             }
-            Err(_) => {
+            Err(error) => {
                 let cleanup = cleanup_imported_buffers_after_failure(
                     device,
                     cleanup_handles,
@@ -386,6 +411,7 @@ where
                 return LibdrmNativePrimaryPlaneImportResult {
                     imported: None,
                     cleanup,
+                    errno: error.raw_os_error(),
                 };
             }
         }
@@ -398,6 +424,7 @@ where
             cleanup_handles,
         }),
         cleanup: None,
+        errno: None,
     }
 }
 
@@ -459,6 +486,7 @@ where
 struct LibdrmNativePrimaryPlaneFramebufferCreateResult {
     detail: LibdrmNativePrimaryPlaneFramebufferCreateDetail,
     framebuffer: Option<drm::control::framebuffer::Handle>,
+    errno: Option<i32>,
 }
 
 #[cfg(feature = "libdrm-events")]
@@ -477,6 +505,7 @@ where
             Ok(framebuffer) => LibdrmNativePrimaryPlaneFramebufferCreateResult {
                 detail: LibdrmNativePrimaryPlaneFramebufferCreateDetail::CreatedWithAddFb2Modifiers,
                 framebuffer: Some(framebuffer),
+                errno: None,
             },
             Err(error) if has_non_linear_modifier(buffer) => {
                 LibdrmNativePrimaryPlaneFramebufferCreateResult {
@@ -485,12 +514,14 @@ where
                         raw_os_error: error.raw_os_error(),
                     },
                     framebuffer: None,
+                    errno: error.raw_os_error(),
                 }
             }
-            Err(_) => create_implicit_or_legacy_scanout_framebuffer(
+            Err(error) => create_implicit_or_legacy_scanout_framebuffer(
                 device,
                 buffer,
                 LibdrmNativePrimaryPlaneFramebufferCreateDetail::AddFb2ModifiersThenAddFb2ThenLegacyAddFbFailed,
+                error.raw_os_error(),
             ),
         }
     } else {
@@ -498,6 +529,7 @@ where
             device,
             buffer,
             LibdrmNativePrimaryPlaneFramebufferCreateDetail::AddFb2ThenLegacyAddFbFailed,
+            None,
         )
     }
 }
@@ -507,27 +539,36 @@ fn create_implicit_or_legacy_scanout_framebuffer<D, B>(
     device: &D,
     buffer: &B,
     failed_detail: LibdrmNativePrimaryPlaneFramebufferCreateDetail,
+    first_errno: Option<i32>,
 ) -> LibdrmNativePrimaryPlaneFramebufferCreateResult
 where
     D: LibdrmNativePrimaryPlaneResourceDevice,
     B: drm::buffer::Buffer + drm::buffer::PlanarBuffer + ?Sized,
 {
     let implicit_buffer = LibdrmImplicitPlanarBuffer(buffer);
-    if let Ok(framebuffer) = device.add_scanout_framebuffer_without_modifiers(&implicit_buffer) {
-        return LibdrmNativePrimaryPlaneFramebufferCreateResult {
-            detail: LibdrmNativePrimaryPlaneFramebufferCreateDetail::CreatedWithAddFb2,
-            framebuffer: Some(framebuffer),
-        };
-    }
+    let refused = match device.add_scanout_framebuffer_without_modifiers(&implicit_buffer) {
+        Ok(framebuffer) => {
+            return LibdrmNativePrimaryPlaneFramebufferCreateResult {
+                detail: LibdrmNativePrimaryPlaneFramebufferCreateDetail::CreatedWithAddFb2,
+                framebuffer: Some(framebuffer),
+                errno: None,
+            };
+        }
+        Err(error) => error,
+    };
 
     match device.add_legacy_scanout_framebuffer(buffer, 24, 32) {
         Ok(framebuffer) => LibdrmNativePrimaryPlaneFramebufferCreateResult {
             detail: LibdrmNativePrimaryPlaneFramebufferCreateDetail::CreatedWithLegacyAddFb,
             framebuffer: Some(framebuffer),
+            errno: None,
         },
-        Err(_) => LibdrmNativePrimaryPlaneFramebufferCreateResult {
+        Err(error) => LibdrmNativePrimaryPlaneFramebufferCreateResult {
             detail: failed_detail,
             framebuffer: None,
+            errno: first_errno
+                .or(refused.raw_os_error())
+                .or(error.raw_os_error()),
         },
     }
 }

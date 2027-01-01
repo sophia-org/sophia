@@ -37,6 +37,9 @@ pub fn reduced_record(line: &str) -> Option<String> {
     if super::renderer_worker::record(name) {
         return super::renderer_worker::reduce(name, fields);
     }
+    if super::scanout_prepare::record(name) {
+        return super::scanout_prepare::reduce(fields);
+    }
     if super::output_resolution::record(name) {
         return super::output_resolution::reduce(name, fields);
     }

@@ -20,6 +20,7 @@ mod output_resolution;
 mod recovery;
 mod renderer_handoff;
 mod renderer_worker;
+mod scanout_prepare;
 mod selection;
 mod session_lock;
 mod shell_action;

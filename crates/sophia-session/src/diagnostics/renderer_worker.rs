@@ -190,6 +190,6 @@ names!(
 );
 
 /// Whether `value` is exactly the Debug name of a detail variant.
-fn detail_name(value: &str) -> bool {
+pub(super) fn detail_name(value: &str) -> bool {
     DETAIL_NAMES.contains(&value)
 }

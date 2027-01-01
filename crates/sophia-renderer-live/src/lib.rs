@@ -38,6 +38,7 @@ mod production_cpu_scene;
 mod renderer_image;
 mod scanout_attempt;
 mod scanout_buffer;
+mod scanout_refusal;
 mod text_raster;
 
 #[cfg(feature = "egl-probe")]
@@ -70,6 +71,7 @@ pub use renderer_image::LiveRendererImageCustody;
 pub use renderer_image::LiveRendererImageId;
 pub use scanout_attempt::*;
 pub use scanout_buffer::*;
+pub use scanout_refusal::*;
 pub use text_raster::*;
 
 #[cfg(feature = "egl-probe")]
