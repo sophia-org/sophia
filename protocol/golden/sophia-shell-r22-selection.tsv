@@ -11,6 +11,9 @@ refuse	select-bar-only-base	launch selects several outputs	required 0x410040781	
 refuse	welcome-drops-bit	client required 0x470040781	welcome 0x430040783	client refuses the selection and closes
 case	limits-three	selected	Limits max_bar_sources 3, bar_source_bytes 4194304	accepted
 case	limits-one	host funds one source	Limits max_bar_sources 1	accepted; one bar at most
+case	limits-framed	revision 22	Limits with matching epochs and max_panels_per_output 1	accept 328 body bytes and 360 file bytes including the envelope
+refuse	limits-zero-panels	revision 22	Limits max_panels_per_output 0	client refuses the object and closes
+refuse	limits-epoch-mismatch	revision 22	Limits header connection_epoch 4 and grant_connection_epoch 5	client refuses the object and closes
 refuse	limits-zero-sources	selected	Limits max_bar_sources 0	client refuses the object and closes
 refuse	limits-four-sources	selected	Limits max_bar_sources 4	client refuses the object and closes
 refuse	limits-source-bytes	selected	Limits bar_source_bytes 8388608	client refuses the object and closes

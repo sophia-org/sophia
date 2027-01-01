@@ -179,8 +179,12 @@ on one source leaves the others running.
 
 ## Limits
 
-At revision 22 the `limits` object is 328 bytes. Its first 312 bytes are
-revision 21's, with the same rules. The last 16 are *proposed*:
+The revision 22 `limits` file has a 32-byte envelope and a 328-byte
+body, 360 bytes in all. The first 312 body bytes inherit the revision
+21 layout. Revision 22 requires exactly one panel per output in the
+prefix limit (`max_panels_per_output`, body offset 120). Zero is invalid.
+The envelope's `connection_epoch` must equal `grant_connection_epoch`
+at body offset 0. The last 16 body bytes describe the source limits.
 
 | Field | Offset | Value |
 | --- | --- | --- |
@@ -189,7 +193,7 @@ revision 21's, with the same rules. The last 16 are *proposed*:
 | `bar_source_bytes` | 316 | 4194304 |
 | reserved | 320 | 0 |
 
-Neither value changes during a connection. `max_panels_per_output` stays 1.
+Neither source limit changes during a connection.
 A client refuses an object that breaks a rule above and closes the
 connection.
 

@@ -34,7 +34,11 @@ launch "sophia-shell-r22" proposed=#true {
     }
 }
 
-// The first 312 bytes are the revision 21 Limits with its rules.
+// The 360-byte Limits file uses a 32-byte header and a 328-byte body.
+// Inherit the first 312 body bytes and rules from revision 21.
+// Normative at revision 22 only: max_panels_per_output (u32, body offset
+// 120) must equal 1. Header connection_epoch (u64 at 8) must equal
+// grant_connection_epoch (u64 at body offset 0).
 body "Limits" revision=22 size=328 prefix="sophia-shell-r21 Limits" prefix-size=312 proposed=#true {
     field "max_bar_sources" type="u16" offset=312 min=1 max=3
     field "reserved" type="u16" offset=314 value=0
