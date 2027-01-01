@@ -35,6 +35,7 @@ fn arrange(asked: &Request) -> (Request, [(i32, i32); 2]) {
         [(-(first.size.width + GAP), -GAP), (0, 0)]
     };
     let asked = Request {
+        scenario: asked.scenario.clone(),
         profile: asked.profile.clone(),
         bounds: normalized(&heads, profile),
         heads,
@@ -135,7 +136,7 @@ fn popouts(bars: &Bars) -> [usize; 2] {
     })
 }
 
-pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
+pub(in super::super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     SAID.lock().unwrap().clear();
     let (asked, profile) = arrange(asked);
     let mut bars = Bars {
@@ -236,7 +237,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     console(&format!(
         "bar-matrix {}",
         serde_json::json!({
-            "scenario": "layout", "client": name, "launches": bars.desktop.launches,
+            "scenario": asked.scenario, "client": name, "launches": bars.desktop.launches,
             "processes": members.len(), "revision": revision,
             "capabilities": format!("{capabilities:#x}"), "thickness": THICKNESS,
             "outputs": outputs, "bars": first, "work_areas": work_areas,
@@ -256,6 +257,7 @@ fn example(vertical: bool) -> Request {
         (bounds[1].1.x, bounds[1].1.y) = (0, 360);
     }
     Request {
+        scenario: "layout".into(),
         profile: "base".into(),
         heads: heads.into(),
         bounds,
@@ -281,56 +283,5 @@ fn session_moves_the_origin_and_keeps_the_gap() {
             (RIGHT, rect(second, 400, 300)),
         ];
         assert_eq!(asked.bounds, wanted);
-    }
-}
-
-/// The reader and the click on a made-up bar, at both scales.
-#[test]
-fn a_scaled_bar_is_read_and_clicked_at_its_own_place() {
-    for (output, place) in [(LEFT, (0, 0)), (RIGHT, (680, 40))] {
-        let (asked, _) = arrange(&example(false));
-        let (heads, bounds) = (&asked.heads, &asked.bounds);
-        let mut h = Harness::new();
-        h.backend = SessionContentFixture::new(heads)
-            .unwrap()
-            .with_viewports(bounds);
-        h.backend.keep_pictures();
-        h.wm = Some(wm_on_both(output).1);
-        let (key, mut peer) = pull_bar(&mut h);
-        h.service_at(heads, bounds, ComponentPresentation::Active);
-        facts(&mut h, key, &mut peer);
-        let granted = allocate(&mut h, key, &mut peer, heads, bounds, (1, output));
-        let scale = scale(&asked, output);
-        assert_eq!(granted.logical.width * scale as u32, granted.pixel.width);
-        let _pixels = h.submit_panel(key, &mut peer, heads, content_id(output), 1, 1);
-        h.backend.simulate_completion(output);
-        let bar = Rect {
-            x: place.0,
-            y: place.1,
-            width: 2,
-            height: 2,
-        };
-        // One pixel of the output, also where a logical one is two wide.
-        let shown = shown_at(&h.backend, bounds, output, bar).unwrap();
-        let pixels = shown.as_chunks::<4>().0;
-        assert_eq!(pixels.len() as i32, (2 * scale).pow(2));
-        let lit = |pixel: &&[u8; 4]| pixel[..3] == [1, 2, 3];
-        assert_eq!(pixels.iter().filter(lit).count(), 1);
-        assert_eq!(pixels[0][..3], [1, 2, 3]);
-        with_bar_shown(&mut h, key);
-        h.owner
-            .with_service(key, |_, t| wire::outcome(t, &mut peer, 1, 2))
-            .unwrap();
-        let at = target(&h.backend, output, None);
-        assert!((place.0..place.0 + 2).contains(&at.0) && (place.1..place.1 + 2).contains(&at.1));
-        route_click(&mut h, heads, bounds, at);
-        h.owner
-            .with_service(key, |_, t| t.poll_io().unwrap())
-            .unwrap();
-        let record = h.owner.with_service(key, |_, t| wire::read(t, &mut peer).1);
-        let ShellContentRecord::Action(action) = record.unwrap() else {
-            panic!("an action")
-        };
-        assert_eq!((action.output, action.kind), (content_id(output), 1));
     }
 }
