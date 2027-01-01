@@ -18,6 +18,13 @@ mod isb;
 #[cfg(feature = "experimental-output-bindings")]
 #[path = "metadata_shell_output_geometry.rs"]
 mod output_geometry;
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "metadata_shell_output_rollback.rs"]
+mod output_rollback;
 #[path = "metadata_shell_popout.rs"]
 mod popout;
 

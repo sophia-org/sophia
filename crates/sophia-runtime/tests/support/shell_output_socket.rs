@@ -134,6 +134,7 @@ impl Wire {
         bar: &ContentAllocationSnapshot,
         old: ShellFrameStreamKey,
         binding_generation: u64,
+        now_msec: u64,
     ) {
         use sophia_protocol::{
             ContentCandidate, ContentPlacement, ContentResourceId, ContentSurface,
@@ -184,7 +185,10 @@ impl Wire {
             .submit(&mut self.host.state, ShellFileKind::FrameCommit, |h| {
                 wire::frame::encode_commit(h, &limits, &late).unwrap()
             });
-        assert_eq!(self.host.service_content_candidates(&[], 1).unwrap(), 1);
+        assert_eq!(
+            self.host.service_content_candidates(&[], now_msec).unwrap(),
+            1
+        );
         let result = decode_panel_frame_record(
             &self.event(),
             ShellFileClass::Event,
@@ -283,7 +287,12 @@ impl Wire {
         }
     }
 
-    fn open(&mut self, snapshot: &ContentAllocationSnapshot, binding: u64) -> ShellFrameStreamKey {
+    fn open(
+        &mut self,
+        snapshot: &ContentAllocationSnapshot,
+        binding: u64,
+        now_msec: u64,
+    ) -> ShellFrameStreamKey {
         let key = ShellFrameStreamKey {
             grant: GRANT,
             output: snapshot.output,
@@ -303,7 +312,10 @@ impl Wire {
             .submit(&mut self.host.state, ShellFileKind::FrameStreamOpen, |h| {
                 wire::frame::encode(h, &open).unwrap()
             });
-        assert_eq!(self.host.service_content_candidates(&[], 2).unwrap(), 1);
+        assert_eq!(
+            self.host.service_content_candidates(&[], now_msec).unwrap(),
+            1
+        );
         let opened = wire::frame::decode(&self.event(), ShellFileClass::Event).unwrap();
         assert_eq!(opened.binding_generation, binding);
         assert!(
@@ -324,8 +336,8 @@ fn two_grants_and_streams_cross_the_socket_then_only_the_departing_bar_ends() {
     w.acquire(2, &first, 1, false);
     w.acquire(3, &second, 2, false);
     w.discovery(&[1, 2]);
-    w.open(&first, 1);
-    let old = w.open(&second, 2);
+    w.open(&first, 1, 1);
+    let old = w.open(&second, 2, 2);
     w.publish(8, 1);
     let key = w
         .host
@@ -379,9 +391,9 @@ fn two_grants_and_streams_cross_the_socket_then_only_the_departing_bar_ends() {
     let mut replacement = second.clone();
     replacement.allocation.id = 3;
     w.acquire(4, &replacement, 3, false);
-    let live = w.open(&replacement, 3);
+    let live = w.open(&replacement, 3, 5);
     w.discovery(&[1, 3]);
-    w.refuse_retired_commit(&second, old, key.binding_generation);
+    w.refuse_retired_commit(&second, old, key.binding_generation, 6);
     w.discovery(&[1, 3]);
 
     // A request on the new stream must still work after the refusal.
@@ -396,9 +408,12 @@ fn two_grants_and_streams_cross_the_socket_then_only_the_departing_bar_ends() {
         .submit(&mut w.host.state, ShellFileKind::FrameStreamClose, |h| {
             wire::frame::encode(h, &close).unwrap()
         });
-    assert_eq!(w.host.service_content_candidates(&[], 1).unwrap(), 1);
+    assert_eq!(w.host.service_content_candidates(&[], 7).unwrap(), 1);
     let closed = wire::frame::decode(&w.event(), ShellFileClass::Event).unwrap();
     assert_eq!(closed.binding_generation, 3);
     assert!(matches!(closed.record, ShellFrameRecord::Closed{key, ..} if key == live));
     w.peer.quiet(&mut w.host.state);
 }
+
+#[path = "shell_output_rollback.rs"]
+mod rollback;
