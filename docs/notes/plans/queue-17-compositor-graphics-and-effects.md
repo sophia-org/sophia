@@ -160,7 +160,7 @@ Two costs need an answer before a role is designed:
 
 ### Static image budget for Linux 0.1
 
-Use this proposed budget to test the first provider. Session chooses the
+Use the [Session wallpaper budget](../../configuration.md#static-wallpaper) for the Linux desktop. Session chooses the
 source for each logical output and owns one pixel account across reloads
 and changes of layout. Keep that account separate from the shell. Charge
 the full, tightly packed image before allocating it. An output and its
@@ -171,7 +171,7 @@ mirrors share the same immutable CPU pixels.
 | 2560 × 1440 at four bytes a pixel | 14,745,600 |
 | 1920 × 1080 at four bytes a pixel | 8,294,400 |
 | Both images plus both replacements | 46,080,000 |
-| Proposed wallpaper pixel limit of 44 MiB | 46,137,344 |
+| Wallpaper pixel limit of 44 MiB | 46,137,344 |
 | Two paired bar sources and a launcher, including destinations | 54,579,200 |
 | Both wallpaper generations and that shell reservation | 100,659,200 |
 
@@ -207,6 +207,11 @@ DMA-BUF against ARGB at full layer opacity, an ambiguous source and a
 retained renderer image. The latter three must keep the background.
 Cover the transition back to composition and verify that the pixels
 reappear after a resize.
+
+The [live-save check](../investigations/8tjtezjh-how-session-keeps-a-static-wallpaper-through-reload-and-output-replacement.md#saving-the-personal-desktop-file)
+covers a packaged profile that opts in to personal changes. Repeat it on
+the selected package. Keep image file replacement at a fixed path separate
+from saving the desktop settings.
 
 **Linux 0.1 exit.** Demonstrate separate static images on two outputs.
 Set explicit memory and update limits before choosing the image transfer

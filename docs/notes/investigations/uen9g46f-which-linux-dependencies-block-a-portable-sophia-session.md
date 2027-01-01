@@ -2370,8 +2370,41 @@ Crunch. The SHA-256 digests identify each directory's `SHA256SUMS` file.
 | `t547-guest-teardown` | `d53f4e6a1dfba981b94483c1a01fac3a439a01aa919f3991ccadb5e64ee4933f` |
 | `t547-denied-launch-guest` | `8d7b2e894efd26f120dc270023a72515a9c28a085c9e621dc48015bcbf4b8647` |
 
+## Grant refusal and a subsequent isolated launch
+
+A disposable guest ran Sophia
+`eb88b786f4aa66c20f136ab6e28c0d0c9454ddbe` in place of the Sophia
+programs in `niltempus-b629c4c2a77c0b78cbf5`. The installed
+`sophia-colour-c` had a window recipe without the developer launch
+grant. A request through `sophia launch` returned `denied` with a null
+process and exit status 1. Session recorded `DeveloperLaunchDenied`.
+No window appeared. All 64 native groups had zero tasks and bytes,
+including peak counters, before the request and two seconds later.
+
+The normal Super+F10 shortcut then launched the same program. It drew
+a window in its own seven namespaces with no effective capabilities,
+no new privileges and seccomp filtering. Logout with that window open
+returned zero. The login group was empty and Session reported
+`app_groups=0`. The application group still showed 110,592 bytes
+charged after the successful launch at the logout observation. One
+process reported by the sampler was already gone when inspected.
+Outside native groups the sampling interval was 100 ms. The cause
+and final lifetime of the charge remain open.
+
+A separate guest on the same preview used seatd 0.9.3, the shipped
+lock provider and a virtual keyboard. The operator sequence switched
+from tty1 to tty2 and back while locked, rejected a wrong password,
+switched away and back again and unlocked with the correct password.
+The terminal then received keys and logout returned zero. No sampled
+frame exposed the desktop under lock. There was no run against the
+old failure and no elogind test in this guest.
+
+| Crunch evidence directory | SHA-256 of `SHA256SUMS` |
+| --- | --- |
+| `t547-policy-refusal-eb88b786f` | `1100e820e4ea33171f7e25d9276e399b5a9e5d08f27570254bb90d8401d592e8` |
+| `t297-vt-guest-eb88b786f` | `8f9113d794694dd1cfce9567150fee9aa626502a1b75b45cc06bca3f29daf230` |
+
 [t547](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
-remains open. Verify a policy denial followed by an isolated launch,
-and collect the installed login's teardown counters. Repeat the affected
-checks on the signed candidate with Konche in both roles. Keep the guest
-evidence separate from the hardware results.
+and [t297](../plans/8jcykhdc-secure-session-lock-authority-and-lock-provider-role.md#t297-attended-acceptance)
+still require the installed release on hardware. Repeat the affected
+checks with that release, including the final resource counts.

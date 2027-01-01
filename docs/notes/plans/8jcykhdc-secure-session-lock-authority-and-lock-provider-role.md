@@ -448,6 +448,10 @@ record can enter or leave it) remains covered by the code controls.
 
 ### t297 Attended acceptance
 
+The [December 31 virtual terminal guest](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#grant-refusal-and-a-subsequent-isolated-launch)
+exercised two locked switches and both password outcomes with seatd.
+The installed check still needs the real seat, provider loss and hotplug.
+
 On an exact installed release with a lock provider: two outputs, hotplug while
 locked, a VT round trip, a provider kill, a wrong and a right password. Physical
 evidence stays separate from the deterministic checks.

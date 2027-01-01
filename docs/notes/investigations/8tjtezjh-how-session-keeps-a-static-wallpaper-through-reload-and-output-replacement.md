@@ -242,6 +242,57 @@ GLX or EGL pixel checks and no direct scanout archive. The full log
 has SHA-256
 `02f78ea7f9ecb988c95c8e2fcf0a4678b20e2bc8fbaca2c401c91940659f67f5`.
 
+### Saving the personal desktop file
+
+The earlier P6 and exact-size checks above describe the first reader.
+The [current reader](../../../crates/sophia-wallpaper/src/lib.rs) uses
+`image` for PNG, JPEG and WebP, a restricted `resvg` renderer for plain
+SVG, and a P6 reader. It scales off the owner thread. The new
+[configuration file specification](../../config-files.md#packaged-desktops)
+describes opt-in and per-output precedence.
+
+On Crunch, three disposable Linux guests used Sophia
+`eb88b786f4aa66c20f136ab6e28c0d0c9454ddbe` in place of the Sophia
+programs in `niltempus-b629c4c2a77c0b78cbf5`. The first three attempts
+stopped before Sophia started. The fixture called three file utilities
+absent from the guest. The runner fixed that step, froze the same
+acceptance rules again and kept all six attempts.
+
+On one 1280 × 800 virtual output all nine combinations of PNG, JPEG
+and SVG with fit, fill and stretch passed. The judge checked interior
+pixels below the bar, excluding a 16-pixel boundary around colour
+changes. The tolerance was one level per channel for PNG and SVG and
+six for JPEG. No sampled pixel exceeded it. Omitting the mode selected
+fill. The guests locked and unlocked, logged out successfully and
+powered down.
+
+Saving the personal `desktop.kdl` by rename changed the picture without
+a reload action. Removing it brought back the packaged colour. One run
+used no reload key and the bar started once. The personal shell setting
+did not turn the packaged bar off. A bad mode and a truncated document
+kept the preceding picture, including across an explicit reload in the
+second run. The next valid save applied. Changing only the image at the
+same path took effect on an explicit reload.
+
+The 125 files in `t049-live-save-eb88b786f` under
+`~/.local/state/sophia/development-evidence/` on Crunch have a
+`SHA256SUMS` digest of
+`9598a87c3445a73541448e6f6b5cedf4a0442ba0e845e370355ff2fb90b6b86b`.
+These runs used a temporary home. They did not exercise a physical
+display, the final package or a second monitor.
+
+### Reload and control requests
+
+The subsequent join at `4cfc1cb9b` preserves a pending control request
+when a save is deferred. It settles the previous WM replacement before
+starting another. Focused Linux runs passed 24 background tests, the
+include watcher test, 179 desktop launch and reload tests with five
+ignored, and six CLI tests. The first background run used a connector
+the parser rejected. The first combined reload run lacked the helper
+build environment for two tests. The counts above come from the
+corrected runs. The earlier pixel guests did not test the later control
+request changes.
+
 ## Finding and resolution
 
 The current and replacement images share one account separate from
