@@ -129,7 +129,11 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
-experimental-output-bindings = ["sophia-config/experimental-output-bindings"]
+experimental-output-bindings = [
+    "experimental-target-pointer",
+    "sophia-config/experimental-output-bindings",
+    "sophia-runtime/experimental-output-bindings",
+]
 experimental-linux-services = ["sophia-runtime/experimental-linux-services"]
 experimental-linux-shell = ["experimental-linux-lock", "native-pixel-pull", "sophia-runtime/experimental-linux-shell"]
 experimental-linux-lock = ["experimental-linux-output", "sophia-runtime/experimental-linux-lock"]

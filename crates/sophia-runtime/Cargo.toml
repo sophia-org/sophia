@@ -7,8 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-# Private two-source ownership reducer. No revision is offered.
-experimental-output-bindings = []
+# Two-source trial with optional pointer input.
+experimental-output-bindings = ["experimental-target-pointer", "sophia-protocol/experimental-output-bindings"]
 experimental-linux-services = ["sophia-linux-peer/experimental-linux-direct", "dep:sha2"]
 experimental-linux-shell = ["experimental-linux-lock", "native-pixel-pull"]
 experimental-linux-lock = ["experimental-linux-output"]

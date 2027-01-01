@@ -10,6 +10,7 @@ rust-version.workspace = true
 path = "src/lib.rs"
 
 [features]
+experimental-output-bindings = ["sophia-shell-protocol/experimental-shell-r22"]
 experimental-target-pointer = ["sophia-shell-protocol/experimental-shell-r20"]
 
 [dependencies]
