@@ -3,6 +3,7 @@
 The guest prints what it measured. This works out what each value must be, and
 names every row of the matrix that the run did not cover.
 """
+from collections import Counter
 from pathlib import Path
 import json
 import re
@@ -24,13 +25,18 @@ CLIENTS = ("c", "rust")
 # Both revision 20 clients are sliders. Their target gets a press and its end inside, and no
 # Action. Each client says so itself, once.
 SAYS = ["r20 press A", "r20 end 1"]
+# What a revision 22 client says, and how often. Each bar is clicked once alone. During the
+# held copy bar 1 is clicked once and bar 2 twice. Last, bar 1 opens the popout and a press
+# on bar 2 closes it.
+SAYS_22 = {"action 1 1": 2, "action 2 1": 3, "action 1 2": 1, "popout 1": 1, "dismiss 1": 1}
 MIB = 1 << 20
 # One image may take less than its source or destination holds. The older
 # revisions keep what a lone bar is granted today.
 LIMITS = {
-    20: {"resource": 4 * MIB, "resident": 12 * MIB, "retiring": 8 * MIB, "places": None,
-         "bar_sources": None, "bar_source_bytes": None},
-    22: {"resource": 2 * MIB, "resident": 16 * MIB, "retiring": 16 * MIB, "places": 6,
+    20: {"resource": 4 * MIB, "staging": 4 * MIB, "resident": 12 * MIB, "retiring": 8 * MIB,
+         "places": None, "bar_sources": None, "bar_source_bytes": None},
+    22: {"resource": 2 * MIB, "staging": 4 * MIB, "resident": 12 * MIB, "retiring": 12 * MIB,
+         "places": 6,
          "bar_sources": 2, "bar_source_bytes": 4 * MIB},
 }
 MATRIX = [f"m{n:02}" for n in range(1, 34)]
@@ -70,12 +76,17 @@ def judge(text, client, profile, sizes, layout):
     for bar in bars:
         if not re.fullmatch("[0-9a-f]{64}", bar["picture"]):
             raise ValueError(f"{client}: no picture digest")
+    if len({bar["picture"] for bar in bars}) != len(bars):
+        raise ValueError(f"{client}: both bars have one picture, so a swap would not show")
     for click, n in zip(row["clicks"], served):
         x, y = click["at"]
         left, top, width, _ = full[n]
         if not (whole(x, left) and whole(y, top)
                 and x < left + width and y < top + THICKNESS):
             raise ValueError(f"{client}: a click missed the bar on output {n}")
+    popout = row["popout"]
+    if popout is not None and not re.fullmatch("[0-9a-f]{64}", popout["picture"]):
+        raise ValueError(f"{client}: no popout digest")
     discovery = row["discovery"]
     if discovery is not None and not whole(discovery["grant"], 1):
         raise ValueError(f"{client}: discovery names no grant")
@@ -100,10 +111,12 @@ def judge(text, client, profile, sizes, layout):
         "discovery": None, "popout": None, "held": None}
     if not legacy(profile):
         # A read of the longest SP2D before any bar is granted: the prefix and no rows.
-        expected["discovery"] = {"asked": 360, "bytes": 40, "rows": 0, "bars_granted": 0,
+        expected["discovery"] = {"asked": 360, "bytes": 40, "rows": 0,
                                  "grant": discovery["grant"], "channel": discovery["grant"]}
         # A press on the other bar closes the popout and does nothing else.
-        expected["popout"] = {"parent": 1, "pressed": 2, "dismissed": 1, "actions": 0}
+        expected["popout"] = {"parent": 1, "pressed": 2, "dismissed": 1, "actions": 0,
+                              "width": 200, "height": 120, "picture": popout["picture"],
+                              "presented": popout["picture"]}
         # One copy request for output 1 waits while output 2 goes on.
         other = row["held"]["other_shown"]
         if not whole(other, 2):
@@ -125,13 +138,20 @@ def check(log, profile, sizes, layout):
                    for row, client in zip(rows, CLIENTS)]
     except (KeyError, TypeError, AttributeError) as error:
         raise ValueError(f"malformed receipt: {error!r}") from error
-    if legacy(profile):
-        # What each client wrote before its own receipt.
-        parts = re.split(r"(?m)^bar-matrix .*$", log)
-        for client, part in zip(CLIENTS, parts):
+    # What each client wrote before its own receipt.
+    parts = re.split(r"(?m)^bar-matrix .*$", log)
+    for client, part, row in zip(CLIENTS, parts, clients):
+        if legacy(profile):
             said = [part.count(line) for line in SAYS]
             if said != [1] * len(SAYS):
                 raise ValueError(f"{client}: the client did not answer one click: {said}")
+            continue
+        said = Counter(re.findall(r"(?m)^r22 (.*?)\s*$", part))
+        wanted = Counter(SAYS_22)
+        wanted.update(f"ready {bar['output']} {bar['binding']} {bar['source']}"
+                      for bar in row["bars"])
+        if said != wanted:
+            raise ValueError(f"{client}: said {dict(said)}, expected {dict(wanted)}")
     verify(log, TEST, [
         "launcher guest=6.18.71_1 uid=1000 lock=67108864",
         "running 1 test",

@@ -134,10 +134,9 @@ shared connection and physical hotplug still need separate coverage.
 #### One bar connection on two outputs
 
 `--bar-matrix` is the harness for [revision 22](../../../docs/sophia-shell-r22.md).
-**It measures nothing yet.** The command, its checker and the checker's
-controls exist. The launcher asks the build it made whether the host is
-ready, and until the host and the fixture can hold two bars the command stops
-there with status 3. It makes no guest and does not open KVM.
+The launcher asks the build it made whether the host serves the request. If
+it does not, the command stops with status 3 before it makes a guest or opens
+KVM. No guest has run `base` or `pointer` yet.
 
 ```sh
 cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
@@ -147,12 +146,18 @@ cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
 `fixed` is the only scenario. The sizes and layouts are those of `--bar`. The
 two clients come from the C and Rust SDKs and run in turn, one launch each.
 
-| Profile | Client | Build |
+| Profile | Revision and mask that the client negotiates | What the build contains |
 | --- | --- | --- |
-| `base` | revision 22 without `TARGET_POINTER` | output bindings, no target pointer |
-| `pointer` | revision 22 with `TARGET_POINTER` | both |
-| `legacy` | revision 20, one output | both, and the profile does not ask for every output |
-| `legacy-off` | the same | target pointer, no output bindings |
+| `base` | 22, `0x430040783`, without `TARGET_POINTER` | the two-output host, which brings the pointer code |
+| `pointer` | 22, `0x470040783`, with `TARGET_POINTER` | the same |
+| `legacy` | 20, `0x70040783` | the output bindings and the pointer code |
+| `legacy-off` | 20, `0x70040783` | the pointer code, no output bindings |
+
+Pointer code in a build is not a grant. In `base` the client does not ask for
+`TARGET_POINTER` and the profile grants no pointer input. In `pointer` the
+profile grants press and drag. The checker compares the mask that the guest
+negotiated. In both legacy profiles the bar's entry does not ask for every
+output.
 
 A result names the rows of the
 [test matrix](../../../docs/notes/decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
@@ -171,8 +176,18 @@ with `experimental-target-pointer`. `sophia-panel-c` offers revision 19 in
 either build, and Session refuses it here. Both clients are sliders, so a click
 gives a press and no `Action`. A bar's `presented` is the digest of what its output
 shows in the bar's place after the last completed flip. The fixture composes
-that picture in software, so it is not evidence of scanout. `base` and
-`pointer` still stop before a guest.
+that picture in software, so it is not evidence of scanout.
+
+The revision 22 clients are the two SDKs' trial bars, one program for each
+profile. Each paints a different pattern on each output and has two targets on
+each bar. Target 1, the left half, repaints that bar once. Target 2 opens a
+popout of 200x120. The guest clicks target 1 on each bar alone. It then holds
+the copy for output 1 and clicks output 2 twice, and output 2 must show both
+new pictures before the held copy is let go. Last, output 1 opens its popout
+and a press on output 2 must close it and do nothing else. Session's own
+content pass does all of this. `bar_sources` and `bar_source_bytes` are read
+from the reserved sources, not from the `limits` file, whose decoding the
+clients check.
 
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies

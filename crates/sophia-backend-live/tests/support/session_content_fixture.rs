@@ -29,6 +29,33 @@ impl SessionContentFixture {
         &mut self.runtime
     }
 
+    /// What Session's own content pass borrows, with this target as its native.
+    #[cfg(not(feature = "experimental-combined-frame-job"))]
+    pub fn content_parts(
+        &mut self,
+    ) -> (
+        &mut LiveProductionVisualRuntime,
+        &LiveProductionCpuScene,
+        &mut impl ShellContentNative,
+    ) {
+        (&mut self.runtime, &self.scene, &mut self.target)
+    }
+
+    /// The pictures the bar's newest accepted frame holds on an output, in
+    /// surface order, each with its place in the output's own pixels.
+    pub fn bar_pictures(
+        &self,
+        output: OutputId,
+    ) -> Vec<(sophia_protocol::Rect, sophia_runtime::ContentResourceLease)> {
+        let key = (output, LiveShellContentLayer::Shell);
+        let images = self.runtime.shell_content.get(&key);
+        images
+            .into_iter()
+            .flat_map(|owned| &owned.frame.images)
+            .filter_map(|image| Some((image.geometry_px, image.resource.shell()?.clone())))
+            .collect()
+    }
+
     /// Supply the committed viewports before submitting the first frame.
     pub fn with_viewports(mut self, viewports: &[(OutputId, sophia_protocol::Rect)]) -> Self {
         self.runtime

@@ -21,6 +21,14 @@ use crate::shell_component_processes::ComponentProcessEvent;
 use sha2::{Digest, Sha256};
 use sophia_protocol::{ContentLimits, DeviceId, InputEventKind, InputEventPacket, Point, SeatId};
 
+/// The bar on every output. Only the trial host can hold it.
+#[cfg(all(
+    feature = "experimental-output-host",
+    not(feature = "experimental-combined-frame-job")
+))]
+#[path = "bar_matrix_each.rs"]
+mod each;
+
 const CLIENTS: [(&str, &str); 2] = [
     ("c", "/usr/bin/sophia-bar-c"),
     ("rust", "/usr/bin/sophia-bar-rust"),
@@ -51,6 +59,16 @@ struct Request {
     profile: String,
     heads: [HeadlessOutput; 2],
     bounds: Vec<(OutputId, Rect)>,
+}
+
+impl Request {
+    fn each_output(&self) -> bool {
+        match self.profile.as_str() {
+            "legacy" | "legacy-off" => false,
+            "base" | "pointer" => true,
+            other => panic!("{other}"),
+        }
+    }
 }
 
 fn request() -> Request {
@@ -85,7 +103,7 @@ fn request() -> Request {
 
 /// Session's own preparation of the launch. Only the profile entry asks for
 /// every output, as on a real desktop.
-fn prepare(h: &mut Harness, client: &str, each_output: bool) {
+fn prepare(h: &mut Harness, client: &str, each_output: bool, pointer: bool) {
     let selection = ShellComponentConfig {
         id: "bar".into(),
         role: ShellComponentRole::Bar,
@@ -96,7 +114,12 @@ fn prepare(h: &mut Harness, client: &str, each_output: bool) {
         transport: sophia_config::ShellTransportSelection::NineP2000L,
         services: Vec::new(),
         service_actions: Vec::new(),
-        pointer: Default::default(),
+        // Only `pointer` offers TARGET_POINTER, and only it is granted anything.
+        pointer: sophia_config::ShellPointerPermissions {
+            hover: false,
+            press: pointer,
+            drag: pointer,
+        },
         preferred_output: None,
         each_output,
     };
@@ -117,20 +140,16 @@ fn prepare(h: &mut Harness, client: &str, each_output: bool) {
 /// Needs no guest, group or client. Legacy takes the one bar of today.
 fn ready() -> Request {
     let request = request();
-    let each_output = match request.profile.as_str() {
-        "legacy" | "legacy-off" => false,
-        "base" | "pointer" => true,
-        other => panic!("{other}"),
-    };
+    let each_output = request.each_output();
     for (_, client) in CLIENTS {
-        prepare(&mut Harness::inventory(1, None), client, each_output);
+        let pointer = request.profile == "pointer";
+        prepare(
+            &mut Harness::inventory(1, None),
+            client,
+            each_output,
+            pointer,
+        );
     }
-    // Until the host has the bindings snapshot, the copy barrier and the
-    // settlement records, a boot could only waste the guest.
-    assert!(
-        !each_output,
-        "bar-matrix has no two-source measurements yet"
-    );
     request
 }
 
@@ -164,16 +183,19 @@ impl<'a> Desktop<'a> {
             .unwrap()
             .with_viewports(&asked.bounds);
         h.backend.keep_pictures();
-        prepare(&mut h, client, false);
+        let each_output = asked.each_output();
+        prepare(&mut h, client, each_output, asked.profile == "pointer");
         // Both older SDK panels are built for revision 20 and take no other.
         #[cfg(feature = "experimental-target-pointer")]
-        h.owner
-            .enable_shell_r20(sophia_runtime::ContentPointerPermissions {
-                hover: false,
-                press: true,
-                drag: true,
-            })
-            .unwrap();
+        if !each_output {
+            h.owner
+                .enable_shell_r20(sophia_runtime::ContentPointerPermissions {
+                    hover: false,
+                    press: true,
+                    drag: true,
+                })
+                .unwrap();
+        }
         h.owner.set_presentation_available(true).unwrap();
         let namespaces = factotum::namespaces();
         let auth = factotum::Fixture::with_namespaces(namespaces.clone());
@@ -366,6 +388,20 @@ impl<'a> Desktop<'a> {
         assert!(left.quiescent(), "{left:?}");
     }
 
+    /// The client, and every process in its group except Session's wrapper.
+    fn client(&self) -> (String, Vec<String>) {
+        let owner = &self.h.owner.processes;
+        let client = owner.authenticated_supervisor(self.key).unwrap();
+        let pid = client.peer_id().unwrap().to_string();
+        // Session starts a wrapper, which starts the client. Both are in the group.
+        let wrapper = parent(&pid);
+        assert_eq!(parent(&wrapper), std::process::id().to_string());
+        let mut members = self.members();
+        assert!(members.contains(&pid) && members.contains(&wrapper));
+        members.retain(|member| *member != wrapper);
+        (pid, members)
+    }
+
     fn members(&self) -> Vec<String> {
         let path = format!("{GROUPS}/p{}/cgroup.procs", self.leaf);
         let members = std::fs::read_to_string(path).unwrap();
@@ -373,15 +409,20 @@ impl<'a> Desktop<'a> {
     }
 }
 
-/// Where the bar's one target is on the desktop, as presented.
-fn target(backend: &SessionContentFixture, output: OutputId) -> (i32, i32) {
+/// Where a target of the bar is on the desktop, as presented. Without a number
+/// the bar must have only one.
+fn target(backend: &SessionContentFixture, output: OutputId, number: Option<u64>) -> (i32, i32) {
     let scenes = backend.runtime().input_projections();
     let scene = scenes.iter().find(|scene| scene.output == output).unwrap();
     let [binding] = scene.content.as_slice() else {
         panic!("one bar expected")
     };
-    let [target] = binding.targets.as_slice() else {
-        panic!("one target expected")
+    let wanted = |target: &&sophia_engine::PresentedContentTarget| {
+        number.is_none_or(|number| target.target_id == number)
+    };
+    let targets: Vec<_> = binding.targets.iter().filter(wanted).collect();
+    let [target] = targets.as_slice() else {
+        panic!("one target expected: {:?}", binding.targets)
     };
     let (view, at, inner) = (
         binding.transform.viewport,
@@ -401,7 +442,7 @@ fn route_click(
     heads: &[HeadlessOutput],
     bounds: &[(OutputId, Rect)],
     (x, y): (i32, i32),
-) {
+) -> usize {
     let point = Point {
         x: f64::from(x),
         y: f64::from(y),
@@ -457,6 +498,13 @@ fn route_click(
             .unwrap()
             .expect("a presented target must issue");
     }
+    let dismissed = report.content_dismissals.len();
+    for popout in report.content_dismissals {
+        component_service::issue_component_dismissal(owner, popout, backend.runtime())
+            .unwrap()
+            .expect("a presented popout must be dismissed");
+    }
+    dismissed
 }
 
 fn parent(pid: &str) -> String {
@@ -550,21 +598,7 @@ fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     for (other, _) in asked.bounds.iter().filter(|(id, _)| *id != output) {
         assert!(desktop.h.backend.shown(*other).is_none());
     }
-    let pid = desktop
-        .h
-        .owner
-        .processes
-        .authenticated_supervisor(desktop.key)
-        .unwrap()
-        .peer_id()
-        .unwrap()
-        .to_string();
-    // Session starts a wrapper, which starts the client. Both are in the group.
-    let wrapper = parent(&pid);
-    assert_eq!(parent(&wrapper), std::process::id().to_string());
-    let mut members = desktop.members();
-    assert!(members.contains(&pid) && members.contains(&wrapper));
-    members.retain(|member| *member != wrapper);
+    let (pid, members) = desktop.client();
     let sources = mapped_pictures(&pid);
     let destinations = mapped_pictures("self");
     let limits: ContentLimits = desktop
@@ -578,7 +612,7 @@ fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         super::super::super::super::content::reconnect_fixture::told_outputs(&bar.content)
     });
 
-    let at = target(&desktop.h.backend, output);
+    let at = target(&desktop.h.backend, output, None);
     desktop.click(at);
     let said = SAID.lock().unwrap().clone();
     let consumed = |here: bool| {
@@ -607,7 +641,8 @@ fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
                 "at": [at.0, at.1], "output": output.raw(),
                 "actions": consumed(true), "other_actions": consumed(false)}],
             "limits": {
-                "resource": limits.max_resource_bytes, "resident": limits.max_resident_bytes,
+                "resource": limits.max_resource_bytes, "staging": limits.max_staging_bytes,
+                "resident": limits.max_resident_bytes,
                 "retiring": limits.max_retiring_bytes, "places": null,
                 "bar_sources": null, "bar_source_bytes": null},
             "extents": {"sources": sources, "destinations": destinations},
@@ -622,7 +657,15 @@ fn guest_one_connection_serves_both_outputs() {
     crate::install_session_output(crate::SessionOutput::new(session_line, session_line)).unwrap();
     let asked = ready();
     for (leaf, (name, client)) in (1..).zip(CLIENTS) {
-        measure(&asked, leaf, name, client);
+        if asked.each_output() {
+            #[cfg(all(
+                feature = "experimental-output-host",
+                not(feature = "experimental-combined-frame-job")
+            ))]
+            each::measure(&asked, leaf, name, client);
+        } else {
+            measure(&asked, leaf, name, client);
+        }
     }
 }
 
@@ -702,7 +745,7 @@ fn a_picture_is_read_and_clicked_at_its_place_after_the_flip() {
             h.owner
                 .with_service(key, |_, t| wire::outcome(t, &mut peer, 1, 2))
                 .unwrap();
-            let (x, y) = target(&h.backend, output);
+            let (x, y) = target(&h.backend, output, None);
             assert!((place.x..place.x + place.width).contains(&x));
             assert!((place.y..place.y + place.height).contains(&y));
             route_click(&mut h, &heads, &bounds, (x, y));

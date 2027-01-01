@@ -338,6 +338,18 @@ macro_rules! shell_content_native {
 impl sealed::Sealed for LiveProductionNativeScanout {}
 shell_content_native!(LiveProductionNativeScanout);
 
+/// The software target has no combined entries, so it serves only without them.
+#[cfg(all(
+    feature = "test-support",
+    not(feature = "experimental-combined-frame-job")
+))]
+impl sealed::Sealed for composition_test_target::Target {}
+#[cfg(all(
+    feature = "test-support",
+    not(feature = "experimental-combined-frame-job")
+))]
+shell_content_native!(composition_test_target::Target);
+
 #[cfg(all(
     any(test, feature = "test-support"),
     feature = "experimental-combined-frame-job"

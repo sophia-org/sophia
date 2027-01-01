@@ -7,8 +7,8 @@ import copy
 import json
 import sys
 
-from bar_matrix_check import (CLIENTS, EXITED, LIMITS, MIB, PROFILES, SAYS, TEST, check,
-                              legacy as is_legacy)
+from bar_matrix_check import (CLIENTS, EXITED, LIMITS, MIB, PROFILES, SAYS, SAYS_22, TEST,
+                              check, legacy as is_legacy)
 
 
 def receipt(client, profile, sizes, layout):
@@ -34,8 +34,10 @@ def receipt(client, profile, sizes, layout):
         "limits": dict(LIMITS[revision]),
         "extents": {"sources": [4 * MIB] * count, "destinations": [4 * MIB] * 4 * count},
         "discovery": None if legacy else {"asked": 360, "bytes": 40, "rows": 0,
-                                          "bars_granted": 0, "grant": 1, "channel": 1},
-        "popout": None if legacy else {"parent": 1, "pressed": 2, "dismissed": 1, "actions": 0},
+                                          "grant": 1, "channel": 1},
+        "popout": None if legacy else {"parent": 1, "pressed": 2, "dismissed": 1, "actions": 0,
+                                       "width": 200, "height": 120, "picture": "c" * 64,
+                                       "presented": "c" * 64},
         "held": None if legacy else {"output": 1, "requests": 1, "shown": 0, "other_shown": 3,
                                      "settled": 1, "shown_after": 1}}
 
@@ -43,7 +45,9 @@ def receipt(client, profile, sizes, layout):
 def transcript(receipts, legacy):
     lines = ["launcher guest=6.18.71_1 uid=1000 lock=67108864", "running 1 test", TEST + " "]
     for row in receipts:
-        lines += SAYS if legacy else []
+        lines += SAYS if legacy else [
+            "r22 ready 1 1 1", "r22 ready 2 2 2",
+        ] + [f"r22 {line}" for line, count in SAYS_22.items() for _ in range(count)]
         lines += ["bar-matrix " + json.dumps(row), EXITED + "success"]
     return "\n".join(lines + [
         "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; "
@@ -116,7 +120,14 @@ def controls():
             single = copy.deepcopy(good)
             for row in single:
                 row["bars"].pop()
-            swapped = [transcript(r, legacy) for r in (shared, crossed, single)]
+            alike = copy.deepcopy(good)
+            for key in ("picture", "presented"):
+                alike[0]["bars"][1][key] = alike[0]["bars"][0][key]
+            swapped = [transcript(r, legacy) for r in (shared, crossed, single, alike)]
+            # A line missing, twice, or for the other bar, for the first client alone.
+            swapped += [log.replace(f"r22 {line}\n", new, 1)
+                        for line in [*SAYS_22, "ready 1 1 1", "ready 2 2 2"]
+                        for new in ("", f"r22 {line}\n" * 2, "r22 action 2 2\n")]
         bad_logs = swapped + [
             "",
             transcript([], legacy),

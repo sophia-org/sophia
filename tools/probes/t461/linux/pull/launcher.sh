@@ -42,8 +42,12 @@ elif [[ ${1-} == --bar-matrix ]]; then
     matrix="$2 $3 $6 $7 $8"
     define=("-DSOPHIA_BAR_MATRIX=\"$matrix\"") verify=("$2" "$3" "$6" "$7" "$8")
     features+=,native-session,native-pixel-popout
-    [[ $3 == base ]] || features+=,experimental-target-pointer
-    [[ $3 == legacy-off ]] || features+=,experimental-output-bindings
+    case $3 in
+        # The output bindings bring the pointer code along. Base only asks for no pointer.
+        base | pointer) features+=,experimental-linux-shell,experimental-output-host ;;
+        legacy) features+=,experimental-target-pointer,experimental-output-bindings ;;
+        legacy-off) features+=,experimental-target-pointer ;;
+    esac
     shift 3
 else
     [[ $# == 2 && $1 == /* && -f $1 && -x $1 && $2 == /*.ttf && -f $2 ]] || exit 2

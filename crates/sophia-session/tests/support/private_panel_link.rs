@@ -2,6 +2,23 @@
 use super::*;
 
 #[cfg(all(
+    feature = "experimental-output-host",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+impl ShellComponentConnections {
+    /// The transport itself, for the two-bar guest's copy hold and probe.
+    pub(crate) fn guest_transport(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> &mut sophia_runtime::ShellComponentTransport {
+        self.require_phase(key, ComponentConnectionPhase::Connected)
+            .unwrap();
+        &mut self.connections[key.slot].transport
+    }
+}
+
+#[cfg(all(
     feature = "experimental-output-bindings",
     target_os = "linux",
     target_arch = "x86_64"

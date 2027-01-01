@@ -45,6 +45,20 @@ impl ShellComponentProcesses {
     }
 }
 
+#[cfg(all(
+    feature = "experimental-output-host",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+impl ShellComponentProcesses {
+    pub(crate) fn guest_transport(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> &mut sophia_runtime::ShellComponentTransport {
+        self.connections.guest_transport(key)
+    }
+}
+
 /// G3-5b's controlled driver and its rows, through the process owner the
 /// harness holds.
 #[cfg(all(
