@@ -475,6 +475,10 @@ incompatible dock must leave a working login and a working panel.
 
 The [first managed guest trial](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md)
 records the second renderer's allocation failure and single-screen recovery.
+On the [first physical dock login](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md#first-physical-dock-login)
+the laptop kept its picture and the external monitor stayed blank.
+The normal release was restored. Identify the refused preparation step
+before another trial.
 
 ## Connections
 

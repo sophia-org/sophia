@@ -47,6 +47,8 @@ the verified checksum lists are
 | `run14/SHA256SUMS` | `11610f81b84527f589f60bd4832dddf996f7dc1f302dd59cfea0ae5a361fb8ba` |
 | `run15/SHA256SUMS` | `5f0c3272d436092308c025b01b6fc83da8135c443f70d911c3888be5c74627dd` |
 | `run16/SHA256SUMS` | `7ae6cd226605341b450e0607a40a64b1aba959c0bbbe5eb944b7fb95e4c3541f` |
+| `run17/SHA256SUMS` | `06e9fd53b784f83af80d5b037011c4d3b8d734b05fb70221f7dd2536f0f94ad9` |
+| `dock-trial1/SHA256SUMS` | `2318beffb157edc2c3fd0c8f87b1384b90cb32807723672d4e6a1545bcca0e68` |
 | `amd-offscreen/SHA256SUMS` | `a7b215432bdd9d969e84746f0f570128104124b8c8d631b0c541ff6d56130096` |
 
 ## Finding and resolution
@@ -186,9 +188,38 @@ with no groups or guard left. Activation ran as root on the guest
 console. These checks used virtual devices and did not exercise a
 physical dock or a stalled driver.
 
+### First physical dock login
+
+Run 17 rehearsed the single-script procedure in a disposable guest.
+The timer stopped a trial login at 180 seconds. On a second pass
+the script survived logout from the prior desktop and restored it
+after the trial login ended early. A concurrent start and an
+out-of-order restore were refused. The guest used a root console.
+It did not exercise sudo or recovery after a power loss.
+
+On January 1 the x13 ran one managed login on
+`niltempus-c2a97397a55adbcab7d9` with the DisplayLink dock attached.
+Mason saw a normal laptop panel and a blank external monitor.
+The dock picture **failed**. The fallback kept the panel usable.
+
+The display records show both heads ready. Session resolved two
+outputs with no adjustments, then reported a hardware refusal
+112 ms later with `failure_code=unclassified`. It committed one
+output with no adjustments. The retained records contain no renderer
+failure or allocation attempt. They do not identify which preparation
+step failed or establish that import or a flip succeeded.
+
+The login ran from 16:01:11 to 16:03:25 and exited with status 0.
+The script restored `niltempus-1e115aa4e0b5202087bd` and verified
+the restored selection and permissions. The receipt contains the
+display records, the operator observation and the rollback log.
+It excludes the rest of the session log.
+
 ## Validation and remaining work
 
 Keep [t552](../../../todo.md) open. AMD export worked off screen.
+Record the failing stage and available error number in the ordinary
+log before another hardware trial.
 The managed session still has to import the buffer on the real dock,
 present a distinct picture on each screen, move the pointer between
 them, cover both on lock and handle unplug and reconnect. Record
