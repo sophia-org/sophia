@@ -19,9 +19,9 @@ Historical candidate identities in the details require revalidation before use.
 ## t020
 
 For [Sophia 0.1](queue-01-critical-path.md#sophia-01), account for all
-15 delivery tasks before closing the review. The required evidence includes
-the physical lock checks and application notifications in the default
-profile. Missing evidence keeps this review open.
+16 delivery tasks before closing the review. The required evidence includes
+text selection on the x13, the physical lock checks and application
+notifications in the default profile. Missing evidence keeps this review open.
 
 Review workflow evidence, recovery, clean teardown, bounded warmed
 resources/no steady-state allocation growth, and relevant refresh-relative
