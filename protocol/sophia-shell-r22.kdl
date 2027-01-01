@@ -90,8 +90,11 @@ rebind "SP1O" field="topology" carries="binding_generation"
 // state 3 None: binding_generation 0, source 0, reason 1 unsupported
 //   scale, 2 every source bound, 3 left out by the profile, 4 a source is
 //   settling, 5 binding generations exhausted. A binding generation rises
-//   within the connection and is never used twice. A source number appears
-//   in at most one row.
+// within the connection and is never used twice. Each nonzero source
+// and each nonzero binding_generation occur at most once per object.
+// At most 16 rows can be outside state 2, with at most 19 rows total.
+// File bytes = 32 envelope + 48 prefix + 40 per row. Maximum body 808,
+// maximum file 840. Only the announcement uses journal space.
 // At earlier revisions ObjectPublished retains its original value set.
 extend "ObjectPublished" field="object_kind" value=9 requires="MULTI_OUTPUT_BAR"
 // Same open pin and EBUSY rules as outputs. Read on each new qid even

@@ -275,11 +275,14 @@ of the same size for terminal responses.
 | Without `POPOUT_KEYS` (both first-host selections) | `AllocationResult`, 208 bytes | 65,536 | 13,312 |
 | With `POPOUT_KEYS` | `KeyLeaseInput`, 352 bytes | 131,072 | 22,528 |
 
-Session publishes `OutputBindings` (*proposed* object) after every
-`Outputs` and whenever a binding changes. No two rows have the same
-`output_id`, and no source number appears in two rows. There is one row for
-each row of `Outputs`, and one for each binding that is still Retiring
-after its output left `Outputs`, in any order: at most 19 rows.
+Session publishes `OutputBindings` after every `Outputs` and whenever
+a binding changes. Include one row for each output in `Outputs` and
+one for each binding still Retiring after its output left `Outputs`.
+Rows may appear in any order. Refuse an object with more than 19 rows
+in total or more than 16 rows outside the Retiring state. Each
+`output_id`, nonzero source number and nonzero `binding_generation`
+must be unique across the rows. Rows in state None can repeat the
+zero source and generation.
 
 The bindings can change while `Outputs` does not, so the object has a
 count of its own. `bindings_revision` (*proposed*) is 1 in the first
@@ -306,11 +309,11 @@ ordinary byte limit. The two objects and the two announcements then commit
 together, `Outputs` first. With room for one only, it publishes neither and
 tries again on a later pass, so a client never reads an `Outputs` whose
 bindings cannot follow. The journal progress timeout covers the owed pair.
-An `OutputBindings` published alone, for a binding that changed under
-unchanged facts, needs room for its one announcement and waits in the same
-way. The largest `OutputBindings` is 808 bytes, 48 and 19 rows of 40, within
-the 1024 bytes of the object. That is the size of the object and takes no
-journal bytes.
+When only a binding changes under the same facts, Session waits for
+room for one announcement. The journal holds the announcement. The
+file contains a 32-byte envelope, a 48-byte body prefix and 40 bytes
+per row. With 19 rows the body is 808 bytes and the file is 840 bytes,
+within the 1,024-byte limit. With zero rows the file still contains 80 bytes.
 
 A kind 9 announcement can repeat the previous `ObjectPublished.generation`.
 The client must still refresh the file. It uses the new qid and

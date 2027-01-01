@@ -56,6 +56,10 @@ refuse	request-other-binding	rows A and B Bound with generations 3 and 4	Allocat
 refuse	request-unissued-binding	highest generation issued is 6	AllocationRequest with binding_generation 9	AllocationResult status 2 reason 3 with request id and submitted generation, connection kept
 case	replug-during-drain	row A Retiring with generation 5 and output_generation 1	A returns with output_generation 2 before the retirement is complete	Outputs lists A with generation 2; OutputBindings keeps one row for A, Retiring, with output_generation 1 and generation 5; a request naming 5 is status 2 reason 1; when the retirement is complete the row is Bound with output_generation 2 and a fresh generation
 refuse	bindings-duplicate-output	attached at 22	an OutputBindings with two rows for one output_id, or one source in two rows	the client refuses the object and closes
+refuse	bindings-duplicate-generation	two distinct outputs and sources	one Bound and one Retiring with the same nonzero binding_generation	client refuses object and closes
+refuse	bindings-too-many-current	at most 16 outputs	17 distinct None rows and no Retiring rows	client refuses object and closes
+case	bindings-full-file	16 current outputs and three retiring sources	16 distinct None rows and three distinct Retiring rows for departed outputs	accept 808 body bytes and 840 file bytes including the envelope
+case	bindings-empty-file	no outputs or retiring bindings	row_count 0	accept 48 body bytes and 80 file bytes including the envelope
 case	resize-keeps-source	three sources bound on A, B and C, D waiting with reason 2	A is resized	row A Bound again on its own source; row D stays None with reason 2
 refuse	work-while-retiring	row A published as Retiring, not yet removed	SP1O, FrameStreamOpen, FrameCommit or AllocationRequest naming generation 5	ESTALE; FrameRefused reason 1; FrameRefused reason 1; status 2 reason 1
 case	retire-children-first	bar, popout and overlay on A	A is removed	AllocationResult status 4 reason 7 for the overlay, then the popout, then the bar
