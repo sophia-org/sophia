@@ -628,3 +628,37 @@ above. They leave cancellation of a popout removal frame unresolved.
 The [two-output exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
 remains open. The remaining guest matrix and physical monitor checks
 are separate.
+
+### Private integration with the shared login profile
+
+The first merge failed to compile the layout fixture. Its two named
+outputs now explicitly disable automatic addition of unnamed connectors.
+The merged host at `9e1aab07f5d2a36ec6a934a830f3422098f475ed` includes
+that correction and the shell retirement change. It lives on a separate
+branch from the shared desktop package. No installed profile changed.
+
+Both shell configuration suites passed on the Mini, 13 tests in the
+ordinary build and 14 with `experimental-output-bindings`. On Bean the
+Linux run passed 12 launch limit tests, 30 Session library tests and
+one diagnostic test. Two launcher-only helpers were ignored. The
+library selection included `one_output::matrix::`. The filename
+`bar_matrix` alone selects zero tests. Strict workspace Clippy passed
+with all targets and features. The SHA256 digest of the Linux log is
+`391af559c5a366c9dbc3a65ebebeec28f4f42a977b4d65a9c9d8a541559e9fa9`.
+
+The later example panels at C
+`32c46a47efabada9458ce1eb92f4c54f3d4fa100` and Rust
+`885e401e4dad0678625a16c749632705ae07b81b` implement a cancelled
+popout removal. The affected bar waits 1,000 ms after outcome 3/11
+before retrying. A new click on that bar can bring one attempt forward.
+In the scripted checks the other bar continued to repaint. A cancelled
+bar-only frame still waits for input. These revisions use the public
+SDK interfaces. The earlier guest receipts above apply only to the
+listed builds.
+
+The Quickshell adapter at `653cbb852bf4ac15ba75691e33274a13ef45d950`
+and Konche widget at `3ef8bf3bd4590fd0e7a033c80d24690f39193560`
+are separate private changes. Quickshell's scripted peer checked the
+first cancelled hide and a later successful cleanup. The widget check
+used a mixed workspace list with two screens and stubbed UI dependencies.
+Neither observation proves the packaged shell on multiple displays.
