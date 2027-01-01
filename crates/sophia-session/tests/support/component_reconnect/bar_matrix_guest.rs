@@ -319,90 +319,9 @@ impl<'a> Desktop<'a> {
             .collect()
     }
 
-    /// Where the bar's one target is on the desktop, as presented.
-    fn target(&self, output: OutputId) -> (i32, i32) {
-        let scenes = self.h.backend.runtime().input_projections();
-        let scene = scenes.iter().find(|scene| scene.output == output).unwrap();
-        let [binding] = scene.content.as_slice() else {
-            panic!("one bar expected")
-        };
-        let [target] = binding.targets.as_slice() else {
-            panic!("one target expected")
-        };
-        let (view, at, inner) = (
-            binding.transform.viewport,
-            target.allocation_logical,
-            target.bounds_px,
-        );
-        (
-            view.x + at.x + inner.x + inner.width as i32 / 2,
-            view.y + at.y + inner.y + inner.height as i32 / 2,
-        )
-    }
-
-    /// A press and its release at a desktop position, through Session's own
-    /// router, and then the client's answer.
-    fn click(&mut self, (x, y): (i32, i32)) {
-        let point = Point {
-            x: f64::from(x),
-            y: f64::from(y),
-        };
-        let button = |pressed| InputEventKind::PointerButton {
-            button: 272,
-            pressed,
-        };
-        let events = [InputEventKind::PointerMotion, button(true), button(false)];
-        let events = (1..)
-            .zip(events)
-            .map(|(serial, kind)| InputEventPacket {
-                serial,
-                seat: SeatId::from_raw(1),
-                device: DeviceId::from_raw(1),
-                time_msec: serial,
-                kind,
-                global_position: Some(point),
-                target_surface: None,
-                local_position: None,
-            })
-            .collect();
-        let mut pointer = SessionPointerPlacement::default();
-        pointer.set_output_bounds(self.asked.bounds.iter().map(|(_, rect)| *rect).collect());
-        let mut captures = sophia_engine::ContentCaptureState::default();
-        let Harness {
-            owner,
-            backend,
-            catalog,
-            ..
-        } = &mut self.h;
-        let content = ContentRouting {
-            captures: Some(&mut captures),
-            #[cfg(feature = "experimental-target-pointer")]
-            bar_input: component_service::pointer::BarInput::new(
-                Some(&mut *owner),
-                Some(backend.runtime()),
-            )
-            .unwrap(),
-        };
-        let (report, delivered, _) = route_presented_outputs(
-            events,
-            &mut ApplicationRouteLeaseState::default(),
-            &mut pointer,
-            &PersistentLiveLayout::default(),
-            (&self.asked.heads, backend.runtime().input_projections()),
-            PhysicalInputRoutingMode::Full,
-            content,
-        );
-        assert!(delivered.is_empty(), "an application got the click");
-        for target in report.content_activations {
-            component_service::issue_component_activation(
-                owner,
-                target,
-                backend.runtime(),
-                catalog,
-            )
-            .unwrap()
-            .expect("a presented target must issue");
-        }
+    /// One click, and then the client's answer.
+    fn click(&mut self, at: (i32, i32)) {
+        route_click(&mut self.h, &self.asked.heads, &self.asked.bounds, at);
         // No content pass: the client may now ask for its popout, whose frame
         // this fixture does not show.
         let until = Instant::now() + Duration::from_millis(300);
@@ -451,6 +370,92 @@ impl<'a> Desktop<'a> {
         let path = format!("{GROUPS}/p{}/cgroup.procs", self.leaf);
         let members = std::fs::read_to_string(path).unwrap();
         members.lines().map(Into::into).collect()
+    }
+}
+
+/// Where the bar's one target is on the desktop, as presented.
+fn target(backend: &SessionContentFixture, output: OutputId) -> (i32, i32) {
+    let scenes = backend.runtime().input_projections();
+    let scene = scenes.iter().find(|scene| scene.output == output).unwrap();
+    let [binding] = scene.content.as_slice() else {
+        panic!("one bar expected")
+    };
+    let [target] = binding.targets.as_slice() else {
+        panic!("one target expected")
+    };
+    let (view, at, inner) = (
+        binding.transform.viewport,
+        target.allocation_logical,
+        target.bounds_px,
+    );
+    (
+        view.x + at.x + inner.x + inner.width as i32 / 2,
+        view.y + at.y + inner.y + inner.height as i32 / 2,
+    )
+}
+
+/// A press and its release at a desktop position, through Session's own
+/// router.
+fn route_click(
+    h: &mut Harness,
+    heads: &[HeadlessOutput],
+    bounds: &[(OutputId, Rect)],
+    (x, y): (i32, i32),
+) {
+    let point = Point {
+        x: f64::from(x),
+        y: f64::from(y),
+    };
+    let button = |pressed| InputEventKind::PointerButton {
+        button: 272,
+        pressed,
+    };
+    let events = [InputEventKind::PointerMotion, button(true), button(false)];
+    let events = (1..)
+        .zip(events)
+        .map(|(serial, kind)| InputEventPacket {
+            serial,
+            seat: SeatId::from_raw(1),
+            device: DeviceId::from_raw(1),
+            time_msec: serial,
+            kind,
+            global_position: Some(point),
+            target_surface: None,
+            local_position: None,
+        })
+        .collect();
+    let mut pointer = SessionPointerPlacement::default();
+    pointer.set_output_bounds(bounds.iter().map(|(_, rect)| *rect).collect());
+    let mut captures = sophia_engine::ContentCaptureState::default();
+    let Harness {
+        owner,
+        backend,
+        catalog,
+        ..
+    } = h;
+    let content = ContentRouting {
+        captures: Some(&mut captures),
+        #[cfg(feature = "experimental-target-pointer")]
+        bar_input: component_service::pointer::BarInput::new(
+            Some(&mut *owner),
+            Some(backend.runtime()),
+        )
+        .unwrap(),
+    };
+    let (report, delivered, _) = route_presented_outputs(
+        events,
+        &mut ApplicationRouteLeaseState::default(),
+        &mut pointer,
+        &PersistentLiveLayout::default(),
+        (heads, backend.runtime().input_projections()),
+        PhysicalInputRoutingMode::Full,
+        content,
+    );
+    assert!(delivered.is_empty(), "an application got the click");
+    for target in report.content_activations {
+        component_service::issue_component_activation(owner, target, backend.runtime(), catalog)
+            .unwrap()
+            .expect("a presented target must issue");
     }
 }
 
@@ -563,7 +568,7 @@ fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         super::super::super::super::content::reconnect_fixture::told_outputs(&bar.content)
     });
 
-    let at = desktop.target(output);
+    let at = target(&desktop.h.backend, output);
     desktop.click(at);
     let said = SAID.lock().unwrap().clone();
     let consumed = |here: bool| {
@@ -611,10 +616,26 @@ fn guest_one_connection_serves_both_outputs() {
     }
 }
 
-/// The reader itself: the right output, only after its flip, and the right
-/// place for an output that does not start at zero.
 #[test]
-fn a_picture_is_read_at_its_place_after_the_flip() {
+fn a_mapped_picture_is_counted_once_at_its_size() {
+    // No other test maps one of this size.
+    let size = (4 << 20) - 8192;
+    let source = sophia_linux_peer::PixelSource::create(size).unwrap();
+    let count = || {
+        let all = mapped_pictures("self");
+        all.iter().filter(|bytes| **bytes == size as u64).count()
+    };
+    assert_eq!(count(), 0);
+    let view = source.secure().unwrap();
+    assert_eq!(count(), 1);
+    drop(view);
+    assert_eq!(count(), 0);
+}
+
+/// The reader and the click: the right output, only after its flip, and the
+/// right place for an output that does not start at zero.
+#[test]
+fn a_picture_is_read_and_clicked_at_its_place_after_the_flip() {
     let heads = [LEFT, RIGHT].map(head);
     for places in [
         [at(0, 0), at(64, 0)],
@@ -653,6 +674,24 @@ fn a_picture_is_read_at_its_place_after_the_flip() {
                 (1, &[1, 2, 3][..]),
                 "{output:?} {places:?}"
             );
+
+            // The guest's own click, here as an Action for a made-up client.
+            with_bar_shown(&mut h, key);
+            h.owner
+                .with_service(key, |_, t| wire::outcome(t, &mut peer, 1, 2))
+                .unwrap();
+            let (x, y) = target(&h.backend, output);
+            assert!((place.x..place.x + place.width).contains(&x));
+            assert!((place.y..place.y + place.height).contains(&y));
+            route_click(&mut h, &heads, &bounds, (x, y));
+            h.owner
+                .with_service(key, |_, t| t.poll_io().unwrap())
+                .unwrap();
+            let record = h.owner.with_service(key, |_, t| wire::read(t, &mut peer).1);
+            let ShellContentRecord::Action(action) = record.unwrap() else {
+                panic!("an action")
+            };
+            assert_eq!((action.output, action.kind), (content_id(output), 1));
         }
     }
 }

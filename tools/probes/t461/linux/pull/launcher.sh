@@ -66,6 +66,8 @@ sdk=("usr/bin/$client")
 if [[ $client == sophia-bar-c ]]; then
     install -m 755 "$2" "$image/usr/bin/sophia-bar-rust"
     sdk+=(usr/bin/sophia-bar-rust)
+    # Session's input router compiles a keymap.
+    cp -rL /usr/share/xkeyboard-config-2 "$image/usr/share/"
 fi
 if [[ $client == bemenu-sophia ]]; then
     install -m 644 "$2" "$image/usr/share/fonts/"
@@ -128,5 +130,18 @@ EOF
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"
+if [[ $client == sophia-bar-c ]]; then
+    # The same routed click with a made-up client, on the image's own files alone.
+    name=${name%::*}::a_picture_is_read_and_clicked_at_its_place_after_the_flip
+    # shellcheck disable=SC2016
+    answer=$(env -i TMPDIR=/tmp XDG_RUNTIME_DIR=/tmp unshare -rmn --propagation private sh -ec '
+        mount -t tmpfs none "$1/tmp"; mount --rbind /proc "$1/proc"; mount --rbind /dev "$1/dev"
+        exec chroot "$1" /owner --exact "$2" --test-threads=1' sh "$image" "$name" 2>&1 </dev/null) &&
+        grep -q '^test result: ok\. 1 passed;' <<<"$answer" || {
+        printf '%s\n' "$answer" >&2
+        echo 'bar-matrix: refused before boot' >&2
+        exit 3
+    }
+fi
 bash "$here/../boot.sh" "$root" serialized
 python3 -B "$here/$check" "$root/console" "${verify[@]}"
