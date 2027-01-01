@@ -507,7 +507,11 @@
                     policy_required = admission != LiveWmRequestAdmission::Duplicate
                         || wm.has_current_relayout_request(&layout);
                     output_topology_policy_commit_baseline =
-                        wm.topology_policy_commit_serial();
+                        LiveOutputTopologyOwner::policy_answer_baseline(
+                            policy_required,
+                            output_topology_policy_commit_baseline,
+                            wm.topology_policy_commit_serial(),
+                        );
                 }
                 let presentation_baseline = replacement.retirements;
                 output_topology_owner

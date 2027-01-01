@@ -64,6 +64,9 @@ mod output_reload_settlement;
 #[path = "output_realization_policy.rs"]
 mod output_realization_policy;
 
+#[path = "output_answer_wait.rs"]
+mod output_answer_wait;
+
 #[path = "output_loss_policy.rs"]
 mod output_loss_policy;
 

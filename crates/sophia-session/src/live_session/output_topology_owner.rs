@@ -360,6 +360,13 @@ impl LiveOutputTopologyOwner {
         Ok(())
     }
 
+    /// The commit serial which the window manager's answer must pass. Only a
+    /// new question moves it. A notice can rebuild the same outputs while the
+    /// answer arrives; that answer still counts, since no other will follow.
+    const fn policy_answer_baseline(policy_required: bool, baseline: u64, serial: u64) -> u64 {
+        if policy_required { serial } else { baseline }
+    }
+
     /// Whether the wait for the window manager's layout ends now. The first
     /// look at a published topology starts its time; a `serial` at or below
     /// the `baseline` answers an earlier one.
