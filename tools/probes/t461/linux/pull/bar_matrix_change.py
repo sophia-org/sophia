@@ -101,7 +101,9 @@ def judge(text, client, profile, sizes, layout):
     return row
 
 
-def check(log, profile, sizes, layout):
+def check(log, profile, sizes, layout, scenario="change", judge=judge, says=SAYS, cases=CASES,
+          unordered=0):
+    """The rules for any run with steps. The first `unordered` lines may come in any order."""
     rows = [line.rstrip() for line in log.splitlines() if line.startswith("bar-matrix ")]
     if len(rows) != len(CLIENTS):
         raise ValueError(f"expected one receipt from each client, got {len(rows)}")
@@ -116,8 +118,9 @@ def check(log, profile, sizes, layout):
         raise ValueError("client output after the final receipt")
     for client, part in zip(CLIENTS, parts):
         said = re.findall(r"(?m)^r22 (.*?)\s*$", part)
-        if said != SAYS:
-            raise ValueError(f"{client}: said {said}, expected {SAYS}")
+        said[:unordered] = sorted(said[:unordered])
+        if said != says:
+            raise ValueError(f"{client}: said {said}, expected {says}")
     verify(log, TEST, [
         "launcher guest=6.18.71_1 uid=1000 lock=67108864",
         "running 1 test",
@@ -131,10 +134,10 @@ def check(log, profile, sizes, layout):
     ])
     return {
         "op": "bar-matrix", "desktop": "disposable", "stopped": True, "groups_empty": True,
-        "scenario": "change", "profile": profile, "layout": layout,
+        "scenario": scenario, "profile": profile, "layout": layout,
         "outputs": [{"id": n, "width": w, "height": h} for n, (w, h) in enumerate(sizes, 1)],
-        "clients": clients, "cases": CASES, "held_request": True,
-        "not_run": [case for case in MATRIX if case not in CASES]}
+        "clients": clients, "cases": cases, "held_request": scenario == "change",
+        "not_run": [case for case in MATRIX if case not in cases]}
 
 
 if __name__ == "__main__":

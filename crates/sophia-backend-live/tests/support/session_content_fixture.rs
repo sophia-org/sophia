@@ -152,6 +152,11 @@ impl SessionContentFixture {
         );
     }
 
+    /// The runtime's own proof that every head shows the cover.
+    pub fn lock_coverage(&self) -> Option<LiveSessionLockCoverage> {
+        self.runtime.session_lock_coverage_on(&self.target)
+    }
+
     pub fn queue_notice(&mut self, notice: Option<LiveSessionNotice>) {
         self.runtime
             .set_session_notice_on(notice, &self.scene, &mut self.target)

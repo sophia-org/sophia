@@ -3,14 +3,14 @@
 //! new outputs, which reach the runtime in the order of Session's own rebuild.
 use super::*;
 
-struct Steps {
-    done: Vec<serde_json::Value>,
+pub(super) struct Steps {
+    pub(super) done: Vec<serde_json::Value>,
     /// Clicks that the client had taken on each output when the last step ended.
-    taken: [usize; 2],
+    pub(super) taken: [usize; 2],
 }
 
 impl Steps {
-    fn end(&mut self, bars: &mut Bars, name: &str) {
+    pub(super) fn end(&mut self, bars: &mut Bars, name: &str) {
         bars.quiet();
         let taken = [LEFT, RIGHT].map(|output| bars.taken_on(output));
         let heads = bars.desktop.heads.clone();
@@ -97,7 +97,7 @@ impl Bars {
     }
 
     /// Every output that is there has its bar, and no other does.
-    fn whole(&mut self) -> bool {
+    pub(super) fn whole(&mut self) -> bool {
         let heads = self.desktop.heads.clone();
         let rows = self.rows();
         rows.len() == heads.len()
