@@ -146,8 +146,8 @@ impl LivePolicyPresentation {
 
     /// This output's tier: the stamp naming the publication, then regions
     /// and instances in their one z order. Regions are Engine chrome in its
-    /// own palette: Backdrop the frame colour fully opaque, Frame the frame
-    /// stroke, Emphasis the focus-ring stroke, all within the region's
+    /// own palette. A replacement covers the desktop and an overlay dims
+    /// it. Frames and focus rings draw their strokes within the region's
     /// clipped allocation. An instance's source generation is left for
     /// [`resolve_surface_instance_sources`], so a value the WM could
     /// influence never reaches a frame. Nothing when this output has no
@@ -156,6 +156,7 @@ impl LivePolicyPresentation {
         &self,
         output: OutputId,
         style: SurfaceChromeStyle,
+        background: Option<&sophia_engine::CompositorContentImage>,
     ) -> Vec<CompositorDisplayCommand> {
         let Some(record) = self
             .presentation
@@ -192,7 +193,19 @@ impl LivePolicyPresentation {
             .iter()
             .filter(|region| region.output == output)
         {
-            if let Some(command) = region_command(self.owner_epoch, region, style) {
+            if let Some(command) = region_command(self.owner_epoch, region, style, record.mode) {
+                if record.mode == PolicyPresentationMode::ReplaceApplications
+                    && region.role == PolicyPresentationRegionRole::Frame
+                    && let Some(base) = background
+                    && let Some(image) =
+                        frame_background(self.owner_epoch, record.coverage, region, base)
+                {
+                    // The stable z sort keeps the stroke above its background.
+                    layered.push((
+                        region.z_index,
+                        CompositorDisplayCommand::ContentImage(image),
+                    ));
+                }
                 layered.push((region.z_index, command));
             }
         }
@@ -227,11 +240,44 @@ impl LivePolicyPresentation {
     }
 }
 
+/// Project the whole wallpaper into the whole workspace. The output crops
+/// a row at the screen edge. Resizing it to the visible fragment would
+/// stretch the wallpaper when the selection moves. A narrower policy clip
+/// gets the stroke alone, never wallpaper outside the published region.
+fn frame_background(
+    owner_epoch: u64,
+    coverage: Rect,
+    region: &PolicyPresentationRegion,
+    base: &sophia_engine::CompositorContentImage,
+) -> Option<sophia_engine::CompositorContentImage> {
+    let visible = clipped(region.geometry, coverage)?;
+    if clipped(visible, region.clip) != Some(visible) {
+        return None;
+    }
+    let transform = sophia_engine::HeadLogicalTransform {
+        source: Size {
+            width: coverage.width,
+            height: coverage.height,
+        },
+        projected_scene: base.geometry_px,
+    };
+    Some(sophia_engine::CompositorContentImage {
+        node: CompositorNodeId::BackgroundPreview {
+            output: region.output,
+            owner_epoch,
+            id: region.id,
+        },
+        geometry_px: transform.project_root_rect_outward(coverage, region.geometry),
+        ..base.clone()
+    })
+}
+
 /// One region as Engine chrome within its clipped allocation.
 fn region_command(
     owner_epoch: u64,
     region: &PolicyPresentationRegion,
     style: SurfaceChromeStyle,
+    mode: PolicyPresentationMode,
 ) -> Option<CompositorDisplayCommand> {
     let allocation = clipped(region.geometry, region.clip)?;
     let node = CompositorNodeId::PolicyRegion {
@@ -260,13 +306,23 @@ fn region_command(
         })
     };
     Some(match region.role {
-        PolicyPresentationRegionRole::Backdrop => CompositorDisplayCommand::Rect(CompositorRect {
-            opacity: u8::MAX,
-            node,
-            generation: region.generation,
-            geometry: allocation,
-            color: style.frame.unfocused_color,
-        }),
+        PolicyPresentationRegionRole::Backdrop => {
+            let (shade, opacity) = match mode {
+                PolicyPresentationMode::ReplaceApplications => (38, 255),
+                PolicyPresentationMode::Overlay => (0, 204),
+            };
+            CompositorDisplayCommand::Rect(CompositorRect {
+                opacity,
+                node,
+                generation: region.generation,
+                geometry: allocation,
+                color: CompositorRgb8 {
+                    red: shade,
+                    green: shade,
+                    blue: shade,
+                },
+            })
+        }
         PolicyPresentationRegionRole::Frame => {
             stroke(style.frame.width, style.frame.unfocused_color)
         }
@@ -359,7 +415,7 @@ impl LiveProductionVisualRuntime {
             let Some(viewport) = viewport.filter(|_| !covering.is_empty()) else {
                 return Err(LivePolicyPresentationRefusal::MissingHeads { output });
             };
-            for command in candidate.tier_commands(output, self.surface_chrome_style) {
+            for command in candidate.tier_commands(output, self.surface_chrome_style, None) {
                 let id = match &command {
                     CompositorDisplayCommand::SurfaceInstance(instance) => instance.id,
                     CompositorDisplayCommand::Rect(CompositorRect {

@@ -42,10 +42,11 @@ impl OutputComposition<'_> {
         // presentation whose source has no committed content and removal
         // revokes it, so a missing source here is a view that moved on, and
         // no instance is dropped from a presentation that is drawn.
+        let background = self.backgrounds.image(output)?;
         let tier = self.policy_presentation.and_then(|presentation| {
             let mut tier = CompositorDisplayList {
                 output,
-                commands: presentation.tier_commands(output, self.surface_chrome_style),
+                commands: presentation.tier_commands(output, self.surface_chrome_style, background.as_ref()),
             };
             match sophia_engine::resolve_surface_instance_sources(&mut tier, committed_surfaces) {
                 Ok(()) => Some(tier.commands),
@@ -76,7 +77,14 @@ impl OutputComposition<'_> {
             self.focused_surface,
             self.surface_chrome_style,
         )?;
-        self.backgrounds.place(&mut display_list)?;
+        if let Some(image) = background {
+            if display_list.commands.len() >= MAX_COMPOSITOR_DISPLAY_COMMANDS {
+                return Err(CompositorDisplayListError::CapacityExceeded);
+            }
+            display_list
+                .commands
+                .insert(0, CompositorDisplayCommand::ContentImage(image));
+        }
         if let Some(publication) = self.indicator_publication.filter(|_| !replaces) {
             sophia_engine::append_tab_bars(
                 &mut display_list.commands,

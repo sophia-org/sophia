@@ -54,6 +54,13 @@ pub enum CompositorNodeId {
     Background {
         output: OutputId,
     },
+    /// A scaled placement of the output's base image behind a preview.
+    /// It has no surface, input target or independent pixel ownership.
+    BackgroundPreview {
+        output: OutputId,
+        owner_epoch: u64,
+        id: u64,
+    },
     ShellContent {
         grant: sophia_protocol::ContentGrant,
         output: OutputId,
@@ -403,13 +410,13 @@ pub(crate) fn compositor_display_list_structure_is_valid<C: CompositorContentMet
         return false;
     }
     let mut nodes = BTreeSet::new();
-    let mut stamped = false;
+    let mut stamp_owner = None;
     let mut commands = display_list.commands.iter().enumerate();
     commands.all(|(index, command)| match command {
         CompositorDisplayCommand::Surface { .. } => true,
         // At most one, for this list's output.
         CompositorDisplayCommand::PresentationStamp(stamp) => {
-            !std::mem::replace(&mut stamped, true)
+            stamp_owner.replace(stamp.owner_epoch).is_none()
                 && stamp.owner_epoch != 0
                 && stamp.publication_generation != 0
                 && stamp.output_generation != 0
@@ -434,29 +441,7 @@ pub(crate) fn compositor_display_list_structure_is_valid<C: CompositorContentMet
         CompositorDisplayCommand::IndicatorStrip(strip) => nodes.insert(strip.node),
         CompositorDisplayCommand::ContentImage(image) => {
             let image = image.content_identity();
-            image.valid_background(display_list.output, index)
-                && image.generation != 0
-                && image.output_size_px.width > 0
-                && image.output_size_px.height > 0
-                && !image.geometry_px.is_empty()
-                && image.size_px.width > 0
-                && image.size_px.height > 0
-                && image.stride
-                    == u32::try_from(image.size_px.width)
-                        .ok()
-                        .and_then(|width| width.checked_mul(4))
-                        .unwrap_or(0)
-                && image.format == sophia_renderer_live_format_argb8888()
-                && image.source_bytes
-                    == usize::try_from(image.stride)
-                        .ok()
-                        .and_then(|stride| {
-                            usize::try_from(image.size_px.height)
-                                .ok()
-                                .and_then(|height| stride.checked_mul(height))
-                        })
-                        .unwrap_or(usize::MAX)
-                && nodes.insert(image.node)
+            image.valid_for(display_list, index, stamp_owner) && nodes.insert(image.node)
         }
     })
 }
