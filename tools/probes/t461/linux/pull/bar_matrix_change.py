@@ -60,6 +60,8 @@ def judge(text, client, profile, sizes, layout):
     steps = []
     for (name, second, scale, actions), step in zip(STEPS, row["steps"]):
         present = outputs(sizes, layout, second, scale)
+        if len(step["bars"]) != len(present):
+            raise ValueError(f"{client}: expected one bar per output in {name}")
         for bar in step["bars"]:
             if not re.fullmatch("[0-9a-f]{64}", bar["picture"]):
                 raise ValueError(f"{client}: no picture digest in {name}")
@@ -109,7 +111,10 @@ def check(log, profile, sizes, layout):
     except (KeyError, TypeError, AttributeError, IndexError) as error:
         raise ValueError(f"malformed receipt: {error!r}") from error
     # What each client wrote before its own receipt.
-    for client, part in zip(CLIENTS, re.split(r"(?m)^bar-matrix .*$", log)):
+    parts = re.split(r"(?m)^bar-matrix .*$", log)
+    if re.search(r"(?m)^r22 ", parts[-1]):
+        raise ValueError("client output after the final receipt")
+    for client, part in zip(CLIENTS, parts):
         said = re.findall(r"(?m)^r22 (.*?)\s*$", part)
         if said != SAYS:
             raise ValueError(f"{client}: said {said}, expected {SAYS}")

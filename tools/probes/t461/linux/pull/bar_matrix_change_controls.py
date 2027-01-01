@@ -74,6 +74,9 @@ def controls():
             del fewer[0]["steps"][n]
             twice[0]["steps"].insert(n, twice[0]["steps"][n])
             bad_logs += [transcript(fewer), transcript(twice)]
+        missing = copy.deepcopy(good)
+        missing[0]["steps"][1]["bars"].pop()
+        bad_logs += [transcript(missing), log + "r22 action 1 1\n"]
         # Bar 1 repainted without a click, and not repainted by one.
         for n in range(1, len(STEPS)):
             other = copy.deepcopy(good)
