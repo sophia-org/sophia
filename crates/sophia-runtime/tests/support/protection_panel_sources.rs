@@ -43,6 +43,14 @@ fn both_sources_must_be_distinct_fixed_writable_files() {
         assert!(channel.check_panel_sources([&good, &bad]).is_err());
         assert!(channel.check_panel_sources([&bad, &good]).is_err());
     }
+    // F_SEAL_EXEC on a non-executable file does not imply a write seal.
+    // Older kernels refuse the flag itself.
+    let extra = file(BYTES, SealFlags::empty());
+    rustix::fs::fchmod(&extra, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR).unwrap();
+    match fcntl_add_seals(&extra, SEALS | SealFlags::EXEC) {
+        Ok(()) => assert!(channel.check_panel_sources([&good, &extra]).is_err()),
+        Err(errno) => assert_eq!(errno, rustix::io::Errno::INVAL),
+    }
     // A malformed internal handoff still fails at the command boundary.
     let mut channel = channel;
     channel.panel_sources = Some([good.try_clone().unwrap().into(), good.into()]);
@@ -110,7 +118,16 @@ fn exec_preserves_the_launch_channel_and_source_order() {
         let list = std::env::var(&key).unwrap();
         assert_eq!(list.split(',').count(), if key == PAIR { 2 } else { 1 });
         for (number, raw) in (1u8..).zip(list.split(',')) {
-            let fd = sophia_linux_peer::duplicate_inherited_fd(raw.parse().unwrap()).unwrap();
+            assert!(raw.bytes().all(|b| b.is_ascii_digit()));
+            let raw = raw.parse().unwrap();
+            assert!(raw >= 3);
+            let fd = sophia_linux_peer::duplicate_inherited_fd(raw).unwrap();
+            assert_eq!(rustix::fs::fcntl_get_seals(&fd).unwrap(), SEALS);
+            assert_eq!(rustix::fs::fstat(&fd).unwrap().st_size, BYTES as i64);
+            assert_eq!(
+                rustix::fs::fcntl_getfl(&fd).unwrap() & rustix::fs::OFlags::ACCMODE,
+                rustix::fs::OFlags::RDWR
+            );
             File::from(fd).write_all_at(&[number], 0).unwrap();
         }
         return;

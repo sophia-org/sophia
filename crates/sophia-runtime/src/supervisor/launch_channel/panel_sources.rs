@@ -14,8 +14,7 @@ fn validate([first, second]: [&impl AsFd; 2]) -> io::Result<()> {
         if file.as_raw_fd() < 3
             || !fcntl_getfd(file)?.contains(FdFlags::CLOEXEC)
             || fcntl_getfl(file)? & OFlags::ACCMODE != OFlags::RDWR
-            || !seals.contains(required)
-            || seals.intersects(SealFlags::WRITE | SealFlags::FUTURE_WRITE)
+            || seals != required
             || stat.st_size != 4 << 20
         {
             return Err(io::ErrorKind::InvalidInput.into());

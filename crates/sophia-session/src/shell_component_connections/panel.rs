@@ -306,6 +306,22 @@ impl ShellComponentConnections {
         // Every source on this connection is reserved before exec. Its later
         // allocations must fit the same bound in both axes and bytes.
         let capacity = 4 << 20;
+        let axes = (3840, 2160);
+        #[cfg(feature = "experimental-output-bindings")]
+        let axes = if connection.output_bar.is_some() {
+            // A wide, shallow bar can fit the byte limit even on a 5K head.
+            let limits = connection
+                .limits
+                .as_ref()
+                .filter(|limits| limits.grant == key.grant)
+                .ok_or("missing output bar limits")?;
+            (
+                i32::try_from(limits.max_width_px).map_err(|_| "invalid bar width")?,
+                i32::try_from(limits.max_height_px).map_err(|_| "invalid bar height")?,
+            )
+        } else {
+            axes
+        };
         let grant = Grant {
             scope: Scope {
                 connection: key.grant.connection_epoch,
@@ -313,8 +329,8 @@ impl ShellComponentConnections {
                 channel: key.grant.content_grant_epoch,
                 target: Target::Component(sophia_protocol::SurfaceId::new(0, 1)),
             },
-            max_width: 3840,
-            max_height: 2160,
+            max_width: axes.0,
+            max_height: axes.1,
             capacity,
             queue_bytes: Receiver::<Pull>::source_charge(capacity)
                 .map_err(|e| format!("source size: {e:?}"))?,
@@ -626,7 +642,28 @@ impl Connection {
             .transport
             .connection(epochs)
             .service_panel_under_pressure(now, content_now_msec(), critical);
+        self.observe_trial_step(key, now, step)
+    }
+
+    fn observe_trial_step(
+        &mut self,
+        key: ComponentConnectionKey,
+        now: Instant,
+        step: Result<Option<Step>, sophia_runtime::PanelStop>,
+    ) -> Result<(), ShellTransportError> {
+        let trial = self
+            .trial
+            .as_mut()
+            .ok_or(ShellTransportError::WrongContentGrant)?;
         match step {
+            // Runtime tracks both loans independently. An aggregate step
+            // has no single request number or issue time.
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Ok(_) if self.output_bar.is_some() => {}
             Ok(Some(Step::Progress)) if trial.request.is_none() => {
                 // Access to this identity means a matched protected stream
                 // and the actual registry were both checked before issue.

@@ -202,6 +202,7 @@ fn paired_requests_select_only_their_reserved_byte_stream_and_leave_the_grant_un
         let (grant, _, profile) = pair.owner.connections.native_pull_plan(key).unwrap();
         assert_eq!(grant.scope.connection, key.grant.connection_epoch);
         assert_eq!(grant.scope.channel, key.grant.content_grant_epoch);
+        assert_eq!((grant.max_width, grant.max_height), (3840, 2160));
         let expected = if key == bar && cfg!(feature = "native-pixel-popout") {
             PullProfile::BarWithPopout
         } else {
