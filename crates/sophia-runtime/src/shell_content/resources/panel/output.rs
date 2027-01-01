@@ -21,7 +21,7 @@ pub struct OutputPanelTarget {
 #[derive(Default)]
 pub(in crate::shell_content::resources) struct Admissions {
     // One permanent target per resource name, bounded by max_resource_ids.
-    pub(in crate::shell_content::resources) targets: BTreeMap<u64, (u16, OutputPanelRole)>,
+    pub(in crate::shell_content::resources) targets: BTreeMap<u64, OutputPanelTarget>,
     pub(in crate::shell_content::resources) waiting: [Option<OutputPanelReservation>; SOURCES],
     // Names still owed to each source. None keeps the shared store policy.
     pub(in crate::shell_content::resources) bar_names: Option<[usize; SOURCES]>,
@@ -69,8 +69,27 @@ impl ContentResourceStore {
         Ok(store)
     }
 
-    pub(in crate::shell_content) fn funds_popout(&self) -> bool {
+    pub(crate) fn funds_popout(&self) -> bool {
         self.output.popout_names.is_some() && !self.revoked
+    }
+
+    /// Query before settling a source. A different or already replaced
+    /// occupant cannot prove that this binding is ready for reuse.
+    pub fn output_drained(&self, bindings: &OutputBindings, key: OutputBindingKey) -> bool {
+        self.grant() == key.grant
+            && bindings.loan_free(key)
+            && !self
+                .output
+                .waiting
+                .iter()
+                .flatten()
+                .any(|w| w.0.target.binding == key)
+            && !self.transfers.keys().chain(self.accepted.keys()).any(|id| {
+                self.output
+                    .targets
+                    .get(&id.id)
+                    .is_none_or(|t| t.binding == key)
+            })
     }
 
     /// Includes the gap between cancelling a waiting copy and settling
@@ -90,7 +109,7 @@ impl ContentResourceStore {
                 .transfers
                 .keys()
                 .chain(self.accepted.keys())
-                .any(|key| self.output.targets[&key.id].1 == OutputPanelRole::Popout)
+                .any(|key| self.output.targets[&key.id].role == OutputPanelRole::Popout)
     }
 
     fn check_places(
@@ -119,7 +138,7 @@ impl ContentResourceStore {
         if self
             .transfers
             .keys()
-            .any(|key| self.output.targets[&key.id].0 == source)
+            .any(|key| self.output.targets[&key.id].binding.source == source)
         {
             return Err(Failure::Busy);
         }
@@ -128,7 +147,10 @@ impl ContentResourceStore {
         let used = self
             .accepted
             .keys()
-            .filter(|key| self.output.targets[&key.id] == (source, target.role))
+            .filter(|key| {
+                let prior = self.output.targets[&key.id];
+                prior.binding.source == source && prior.role == target.role
+            })
             .count();
         if used >= PLACES_PER_TARGET {
             return Err(Failure::Budget);
@@ -193,12 +215,13 @@ impl<I: Input> PanelReceiver<I> {
         self.input
             .validate_offer(upload.offer.layout, upload.offer.damage, upload.transfer)?;
         let index = usize::from(binding.source - 1);
-        let owner = (binding.source, target.role);
         if upload.transfer <= store.output.last_offer || !store.next_generation(key) {
             return Err(Failure::Stale);
         }
         if let Some(&generation) = store.high_water.get(&key.id) {
-            if store.output.targets.get(&key.id) != Some(&owner) {
+            if store.output.targets.get(&key.id).is_none_or(|prior| {
+                prior.binding.source != binding.source || prior.role != target.role
+            }) {
                 return Err(Failure::Stale);
             }
             let previous = ContentResourceId {
@@ -234,7 +257,7 @@ impl<I: Input> PanelReceiver<I> {
             }
         }
         store.record_generation(key);
-        store.output.targets.insert(key.id, owner);
+        store.output.targets.insert(key.id, target);
         store.output.last_offer = upload.transfer;
         let reservation = OutputPanelReservation(Arc::new(Waiting {
             target,

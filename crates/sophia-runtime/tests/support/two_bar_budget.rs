@@ -479,3 +479,63 @@ fn popout_staging_and_permanent_names_are_reserved_before_admission() {
     b.complete(&mut s, &mut t, pb, 3, k(3, 1));
     a.complete(&mut s, &mut t, ka, 4, k(4, 1));
 }
+
+#[test]
+fn drain_follows_an_exact_retiring_binding_through_both_roles_and_confirmation() {
+    for child in [false, true] {
+        let (mut a, mut b, _) = setup();
+        let (mut t, ka, kb) = bindings();
+        let mut s = Store::new_two_bars_with_popout(with_popout()).unwrap();
+        let site = if child { popout(ka, 3) } else { ka };
+        let key = ka.binding;
+        assert!(s.output_drained(&t, key));
+        b.complete(&mut s, &mut t, kb, 1, k(1, 1));
+        let ticket = a.admit(&mut s, &mut t, site, 2, k(2, 1)).unwrap();
+        assert!(!s.output_drained(&t, key));
+        let (request, loan) = a.issue(&mut s, &t, site, &ticket).unwrap();
+        assert!(!s.output_drained(&t, key));
+        a.finish(&mut s, 2, k(2, 1), request);
+        t.settle_loan(loan).unwrap();
+        let held = s.lease(G, k(2, 1)).unwrap();
+        let facts = ContentOutputFacts {
+            grant: G,
+            facts_generation: 2,
+            outputs: vec![],
+        };
+        t.publish(&facts, |_| OutputEligibility::Eligible, |_| true)
+            .unwrap();
+        assert!(!s.output_drained(&t, key));
+        retire(&mut s, k(2, 1));
+        assert!(!s.output_drained(&t, key));
+        drop(held);
+        drain(&mut s, k(2, 1));
+        assert!(!s.output_drained(&t, key));
+        s.confirm_isb_release(k(2, 1)).unwrap();
+        assert!(s.output_drained(&t, key));
+        assert!(!s.output_drained(&t, kb.binding));
+        t.settle_retirement(key, |_| true).unwrap();
+        assert!(!s.output_drained(&t, key));
+    }
+}
+
+#[test]
+fn cancellation_keeps_a_retiring_source_busy_until_the_loan_settles() {
+    let (mut a, _, _) = setup();
+    let (mut t, ka, _) = bindings();
+    let mut s = Store::new_two_bars_with_popout(with_popout()).unwrap();
+    let ticket = a.admit(&mut s, &mut t, ka, 1, k(1, 1)).unwrap();
+    let loan = a.rx.cancel_output(&mut s, &ticket).unwrap();
+    t.publish(
+        &ContentOutputFacts {
+            grant: G,
+            facts_generation: 2,
+            outputs: vec![],
+        },
+        |_| OutputEligibility::Eligible,
+        |_| true,
+    )
+    .unwrap();
+    assert!(!s.output_drained(&t, ka.binding));
+    t.settle_loan(loan).unwrap();
+    assert!(s.output_drained(&t, ka.binding));
+}
