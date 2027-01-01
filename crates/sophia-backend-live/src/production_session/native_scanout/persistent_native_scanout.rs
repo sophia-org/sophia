@@ -15,11 +15,15 @@ pub struct LiveNativeOutputRequest {
     pub mirror_of: Option<String>,
 }
 
+mod borrowed_screen;
+pub use borrowed_screen::LiveBorrowedScreenRefusal;
+use borrowed_screen::blame_borrowed;
 #[cfg(feature = "seat-control")]
 mod discovery;
 #[cfg(feature = "seat-control")]
 pub use discovery::{
-    LiveNativeOutputDiscovery, LiveNativeOutputProbe, LiveResolvedOutputReplacement,
+    LiveNativeOutputDiscovery, LiveNativeOutputProbe, LiveRendererBorrowing,
+    LiveResolvedOutputReplacement,
 };
 
 mod completion_wait;

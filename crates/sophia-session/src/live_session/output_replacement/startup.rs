@@ -66,58 +66,65 @@ pub(in crate::live_session) fn wait_for_startup_output(
             && recovery != OutputRecovery::Exhausted
             && retry_at.is_some_and(|at| Instant::now() >= at)
         {
-            let resolution = probe_outputs(controller, &[], profile)
-                .map_err(|error| Box::new(error) as Box<dyn Error>)
-                .and_then(|discovery| {
-                    resolve_output_replacement(discovery, profile, None, recovery)
-                });
+            let attempt = without_refused_borrowing(
+                renderer_borrowing(display_only_scanout_enabled(), recovery),
+                profile,
+                |borrowing| {
+                    attempt_startup_output(
+                        controller, profile, recovery, borrowing, mapping, cursor,
+                    )
+                },
+                |refusal| refusal.construction && is_borrowed_refusal(refusal.error.as_ref()),
+            );
             let mut hardware_refused = false;
-            match resolution {
-                Ok(OutputReplacementDecision::Active(prepared)) => {
-                    // Construction starts neither workers nor scanout. A
-                    // refused TEST/layout may drop this unstarted owner here;
-                    // once rendering starts, NativeRetirement owns disposal.
-                    match sophia_backend_live::LiveProductionNativeScanout::from_resolved_replacement(
-                        prepared.native, mapping, cursor.clone(), &Default::default(),
-                    ).and_then(|native| {
-                        crate::live_session::output_startup_activation::prepare(&native, &prepared.realization)
-                            .and_then(|activation| {
-                                crate::live_session::output_realization::OutputPolicyLayout::prepare(
-                                    &prepared.realization, &activation.capabilities, &native.outputs(), mapping,
-                                )?;
-                                Ok((native, activation))
-                            })
-                    }) {
-                        Ok((native, activation)) => {
-                            if !activation.refused {
-                                crate::live_session::output_startup_activation::record_ready_heads(&activation.capabilities)?;
-                                return Ok(Some(StartupOutput { native, realization: prepared.realization, activation, recovery }));
-                            }
-                            if profile.availability == sophia_config::DesktopOutputAvailability::Strict {
-                                return Err("strict startup output activation was refused by hardware".into());
-                            }
-                            hardware_refused = true;
-                            tracing::warn!(target: "sophia_scanout_evidence", "sophia_live_output_resolution schema=1 phase=startup status=refused reason=hardware attempt={}", attempts + 1);
-                        }
-                        Err(error) if profile.availability == sophia_config::DesktopOutputAvailability::Adaptive => {
-                            tracing::warn!(target: "sophia_scanout_evidence", "sophia_live_output_resolution schema=1 phase=startup status=construction_refused reason=hardware attempt={}", attempts + 1);
-                            tracing::warn!(%error, "startup output construction refused");
-                            hardware_refused = true;
-                        }
-                        Err(error) => return Err(error),
+            match attempt {
+                Ok(StartupAttempt::Built {
+                    native,
+                    realization,
+                    activation,
+                }) => {
+                    if !activation.refused {
+                        crate::live_session::output_startup_activation::record_ready_heads(
+                            &activation.capabilities,
+                        )?;
+                        return Ok(Some(StartupOutput {
+                            native: *native,
+                            realization: *realization,
+                            activation: *activation,
+                            recovery,
+                        }));
                     }
+                    if profile.availability == sophia_config::DesktopOutputAvailability::Strict {
+                        return Err(
+                            "strict startup output activation was refused by hardware".into()
+                        );
+                    }
+                    hardware_refused = true;
+                    tracing::warn!(target: "sophia_scanout_evidence", "sophia_live_output_resolution schema=1 phase=startup status=refused reason=hardware attempt={}", attempts + 1);
                 }
-                Ok(OutputReplacementDecision::Waiting) => {}
-                Err(error)
-                    if profile.availability
-                        == sophia_config::DesktopOutputAvailability::Adaptive
-                        && error.downcast_ref::<io::Error>().is_some() =>
+                Err(StartupRefusal {
+                    construction: true,
+                    error,
+                }) if profile.availability
+                    == sophia_config::DesktopOutputAvailability::Adaptive =>
+                {
+                    tracing::warn!(target: "sophia_scanout_evidence", "sophia_live_output_resolution schema=1 phase=startup status=construction_refused reason=hardware attempt={}", attempts + 1);
+                    tracing::warn!(%error, "startup output construction refused");
+                    hardware_refused = true;
+                }
+                Ok(StartupAttempt::Waiting) => {}
+                Err(StartupRefusal {
+                    construction: false,
+                    error,
+                }) if profile.availability
+                    == sophia_config::DesktopOutputAvailability::Adaptive
+                    && error.downcast_ref::<io::Error>().is_some() =>
                 {
                     tracing::warn!(target: "sophia_scanout_evidence", "sophia_live_output_resolution schema=1 phase=startup status=refused reason=hardware attempt={}", attempts + 1);
                     tracing::warn!(%error, "startup output probe refused");
                     hardware_refused = true;
                 }
-                Err(error) => return Err(error),
+                Err(refusal) => return Err(refusal.error),
             }
             if !waiting_reported {
                 crate::session_println!(
@@ -138,6 +145,80 @@ pub(in crate::live_session) fn wait_for_startup_output(
         // and serves control; it does not rescan or open devices every tick.
         wake.wait_for_service(Duration::from_millis(100), Vec::new(), None)?;
     }
+}
+
+enum StartupAttempt {
+    Waiting,
+    Built {
+        native: Box<sophia_backend_live::LiveProductionNativeScanout>,
+        realization: Box<DesktopOutputReconciliation>,
+        activation: Box<crate::live_session::output_startup_activation::StartupOutputActivation>,
+    },
+}
+
+/// Construction is refused by hardware, resolution by policy or a probe.
+struct StartupRefusal {
+    construction: bool,
+    error: Box<dyn Error>,
+}
+
+impl std::fmt::Display for StartupRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(formatter)
+    }
+}
+
+/// Construction starts neither workers nor scanout. A refused TEST/layout may
+/// drop this unstarted owner here; once rendering starts, NativeRetirement
+/// owns disposal.
+fn attempt_startup_output(
+    controller: &LiveSeatController,
+    profile: &DesktopOutputCandidate,
+    recovery: OutputRecovery,
+    borrowing: LiveRendererBorrowing,
+    mapping: sophia_protocol::OutputHeadMapping,
+    cursor: &sophia_engine::CursorAsset,
+) -> Result<StartupAttempt, StartupRefusal> {
+    let refused = |construction| {
+        move |error| StartupRefusal {
+            construction,
+            error,
+        }
+    };
+    let decision = probe_outputs_borrowing(controller, &[], profile, borrowing)
+        .map_err(|error| Box::new(error) as Box<dyn Error>)
+        .and_then(|discovery| {
+            resolve_output_replacement(discovery, profile, None, recovery, borrowing)
+        })
+        .map_err(refused(false))?;
+    let OutputReplacementDecision::Active(prepared) = decision else {
+        return Ok(StartupAttempt::Waiting);
+    };
+    let PreparedOutputReplacement {
+        native,
+        realization,
+    } = *prepared;
+    let native = sophia_backend_live::LiveProductionNativeScanout::from_resolved_replacement(
+        native,
+        mapping,
+        cursor.clone(),
+        &Default::default(),
+    )
+    .map_err(refused(true))?;
+    let activation = crate::live_session::output_startup_activation::prepare(&native, &realization)
+        .map_err(refused(true))?;
+    crate::live_session::output_realization::OutputPolicyLayout::prepare(
+        &realization,
+        &activation.capabilities,
+        &native.outputs(),
+        mapping,
+    )
+    .map_err(refused(true))?;
+    Ok(StartupAttempt::Built {
+        native: Box::new(native),
+        realization: Box::new(realization),
+        activation: Box::new(activation),
+    })
 }
 
 fn startup_retry_delay(attempt: usize) -> Option<Duration> {

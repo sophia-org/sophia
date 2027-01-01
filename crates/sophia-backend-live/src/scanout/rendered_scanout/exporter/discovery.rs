@@ -762,8 +762,8 @@ where
             );
         }
 
-        if self.direct_cpu_bootstrap_armed {
-            self.direct_cpu_bootstrap_armed = false;
+        // Its frame may state no layout, which another card could not read.
+        if std::mem::take(&mut self.direct_cpu_bootstrap_armed) && self.donor_frame.is_none() {
             self.direct_cpu_bootstrap_attempts =
                 self.direct_cpu_bootstrap_attempts.saturating_add(1);
             let correlation = self

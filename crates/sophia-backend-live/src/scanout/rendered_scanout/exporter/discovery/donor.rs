@@ -10,7 +10,9 @@ pub struct DonorScanoutFrame(Box<NativeGbmRenderedScanoutOwner>);
 
 impl DonorScanoutFrame {
     /// Only a frame that the renderer drew. A client's buffer never was.
-    fn import_only(owner: NativeGbmRenderedScanoutOwner) -> Option<NativeGbmRenderedScanoutOwner> {
+    pub(in crate::scanout::rendered_scanout) fn import_only(
+        owner: NativeGbmRenderedScanoutOwner,
+    ) -> Option<NativeGbmRenderedScanoutOwner> {
         matches!(
             owner,
             NativeGbmRenderedScanoutOwner::Inline(_) | NativeGbmRenderedScanoutOwner::Worker(_)
@@ -20,6 +22,17 @@ impl DonorScanoutFrame {
 
     pub(in super::super) fn rendered(&self) -> &NativeGbmRenderedScanoutOwner {
         &self.0
+    }
+}
+
+impl NativeGbmRenderedScanoutOwner {
+    /// The worker frame behind this owner, whichever card displays it.
+    pub(crate) fn worker_lease(&self) -> Option<&NativeGbmRendererWorkerScanoutLease> {
+        match self {
+            Self::Worker(lease) => Some(lease),
+            Self::Donor(frame) => frame.rendered().worker_lease(),
+            _ => None,
+        }
     }
 }
 

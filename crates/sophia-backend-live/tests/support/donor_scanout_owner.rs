@@ -54,3 +54,23 @@ fn a_donor_frame_keeps_its_renderer_owner_and_never_claims_the_cards_file() {
     // A donor frame is not drawn twice.
     assert!(DonorScanoutFrame::import_only(donor).is_none());
 }
+
+#[test]
+fn a_donor_exporter_never_takes_the_direct_cpu_bootstrap() {
+    let attempts = |donor: bool| {
+        let mut exporter = NativeGbmRenderedScanoutBufferDiscoveryExporter::new(NoDevice);
+        exporter.arm_direct_cpu_bootstrap().unwrap();
+        if donor {
+            exporter = exporter.with_donor_frame_plan(plan());
+        }
+        let size = sophia_protocol::Size {
+            width: 64,
+            height: 48,
+        };
+        let export = exporter
+            .export_rendered_scanout_buffer_measured(LiveGbmEglFrameTargetRecord::new(size));
+        assert!(export.owner.is_none());
+        exporter.direct_cpu_bootstrap_attempts()
+    };
+    assert_eq!((attempts(false), attempts(true)), (1, 0));
+}

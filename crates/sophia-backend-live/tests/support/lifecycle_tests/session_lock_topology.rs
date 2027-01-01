@@ -392,3 +392,30 @@ fn a_locked_session_that_goes_on_without_a_silent_monitor_shows_only_covered_fra
     }
     target.teardown();
 }
+
+#[test]
+fn a_dock_left_out_while_locked_leaves_the_panel_to_prove_its_own_cover() {
+    let (outputs, mut runtime, scene, mut target) = desktop();
+    let (panel, dock) = (&outputs[..1], outputs[1].id);
+    runtime
+        .set_session_lock_on::<MirroredTarget>(Some(cover(7)), &scene, None)
+        .unwrap();
+    // The dock takes its covered picture and never shows it.
+    queue_all(&runtime, &scene, &mut target, &outputs);
+    retire_all(&mut target, panel);
+    target.flip(dock, 0);
+    assert_eq!(runtime.presented_session_lock_on(&target), None);
+    // The panel's picture belonged to the owner that was given up with it.
+    rebind(&mut runtime, &mut target, panel);
+    assert_eq!(runtime.presented_session_lock_on(&target), None);
+    assert_first_frames_covered(&runtime, &scene, &target, 7);
+    queue_all(&runtime, &scene, &mut target, panel);
+    retire_all(&mut target, panel);
+    let locked = sophia_engine::SessionLockEpoch::from_raw(7);
+    assert_eq!(runtime.presented_session_lock_on(&target), locked);
+    // It comes back covered, and the session owes its proof again.
+    rebind(&mut runtime, &mut target, &outputs);
+    assert_first_frames_covered(&runtime, &scene, &target, 7);
+    assert_eq!(runtime.presented_session_lock_on(&target), None);
+    target.teardown();
+}

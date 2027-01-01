@@ -169,7 +169,7 @@ impl LiveProductionNativeScanout {
         numbers: &BTreeMap<String, OutputId>,
         mut choose_renderer: impl FnMut(
             &mut crate::RealAtomicScanoutPageFlipSession,
-        ) -> std::io::Result<()>,
+        ) -> Result<(), Box<dyn std::error::Error>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let authority = crate::RealAtomicScanoutSmokeConfig::default_primary_output()
             .ok_or("persistent native scanout config is invalid")?
@@ -297,20 +297,23 @@ impl LiveProductionNativeScanout {
                 // formats. The group-wide modifier intersection went with the
                 // shared buffer that needed it: a head scanning out its own
                 // buffer is constrained only by its own plane.
-                let discovery = session.render_device_discovery()?;
+                let borrowed = session.render_donor().is_some();
+                let discovery = blame_borrowed(borrowed, session.render_device_discovery())?;
                 let formats = session.scanout_format_capabilities_for_selection(selection);
                 let modifiers = formats.preferred_xrgb8888_modifiers.clone();
                 let snapshot = formats.snapshot.clone();
                 let exporter =
                     crate::NativeGbmRenderedScanoutBufferDiscoveryExporter::new(discovery);
-                exporters.push(if session.render_donor().is_some() {
+                exporters.push(if borrowed {
                     use crate::LibdrmNativePrimaryPlaneResourceDevice as _;
                     let plan = crate::DonorFramePlan::new(
                         &snapshot,
                         session.card().addfb2_modifiers_supported(),
                     )
                     .map_err(|reason| {
-                        format!("display card cannot take a donor frame: {reason:?}")
+                        LiveBorrowedScreenRefusal::new(format!(
+                            "display card cannot take a donor frame: {reason:?}"
+                        ))
                     })?;
                     exporter.with_donor_frame_plan(plan)
                 } else {

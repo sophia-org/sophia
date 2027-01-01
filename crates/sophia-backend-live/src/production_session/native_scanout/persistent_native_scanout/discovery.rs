@@ -39,10 +39,27 @@ pub struct LiveResolvedOutputReplacement {
     borrow_renderers: bool,
 }
 
+/// Whether a card without a render node may draw on another admitted GPU.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LiveRendererBorrowing {
+    Never,
+    Allowed,
+    /// Only while no connected monitor can do without.
+    LastResort,
+}
+
+#[cfg(feature = "drm-hotplug")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CardRendering {
+    Own,
+    Borrowed,
+    None,
+}
+
 #[cfg(feature = "drm-hotplug")]
 impl LiveResolvedOutputReplacement {
     /// Lets a card without a render node draw on the one admitted GPU. Off
-    /// unless asked for, and nothing in Session asks for it yet (t552).
+    /// unless asked for (t552).
     pub fn borrow_renderers(mut self) -> Self {
         self.borrow_renderers = true;
         self
@@ -157,9 +174,26 @@ impl LiveNativeOutputDiscovery {
     /// Keep the physical connection visible for reconciliation and reporting.
     #[cfg(feature = "drm-hotplug")]
     pub fn require_render_siblings(&mut self, unavailable: impl FnMut(&str)) -> io::Result<()> {
+        self.require_renderers(LiveRendererBorrowing::Never, unavailable)
+    }
+
+    /// The same, with cards that could draw on the one other admitted GPU
+    /// kept as `borrowing` says.
+    #[cfg(feature = "drm-hotplug")]
+    pub fn require_renderers(
+        &mut self,
+        borrowing: LiveRendererBorrowing,
+        unavailable: impl FnMut(&str),
+    ) -> io::Result<()> {
+        let admitted = self
+            .cards
+            .iter()
+            .map(|card| card.admitted.clone())
+            .collect::<Vec<_>>();
         filter_render_cards(
             &mut self.probes,
             &self.probe_cards,
+            borrowing,
             |index| {
                 let card = self
                     .cards
@@ -167,7 +201,23 @@ impl LiveNativeOutputDiscovery {
                     .ok_or_else(|| io::Error::other("unknown probe card"))?;
                 card.admitted
                     .validate_opened(&rustix::fs::fstat(&card.card)?)?;
-                card.admitted.has_render_sibling().map_err(io::Error::other)
+                if card
+                    .admitted
+                    .has_render_sibling()
+                    .map_err(io::Error::other)?
+                {
+                    return Ok(CardRendering::Own);
+                }
+                if borrowing == LiveRendererBorrowing::Never {
+                    return Ok(CardRendering::None);
+                }
+                match crate::drm::admit_render_donor(&card.admitted, &admitted) {
+                    Ok(Some(_)) => Ok(CardRendering::Borrowed),
+                    // It gained a render node since the check above.
+                    Ok(None) => Ok(CardRendering::Own),
+                    Err(error) if no_single_donor(&error) => Ok(CardRendering::None),
+                    Err(error) => Err(io::Error::other(error)),
+                }
             },
             unavailable,
         )
@@ -316,23 +366,37 @@ impl LiveNativeOutputDiscovery {
 fn borrow_renderer(
     session: &mut crate::RealAtomicScanoutPageFlipSession,
     admitted: &[SeatDrmCard],
-) -> io::Result<()> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let opened = rustix::fs::fstat(session.card())?;
     let card = admitted
         .iter()
         .find(|card| card.validate_opened(&opened).is_ok())
         .ok_or_else(|| io::Error::other("display card is not admitted"))?;
-    if let Some(donor) = crate::drm::admit_render_donor(card, admitted).map_err(io::Error::other)? {
-        session.borrow_renderer(donor);
+    match crate::drm::admit_render_donor(card, admitted) {
+        Ok(Some(donor)) => session.borrow_renderer(donor),
+        Ok(None) => {}
+        Err(error) if no_single_donor(&error) => {
+            return Err(LiveBorrowedScreenRefusal::new(error).into());
+        }
+        Err(error) => return Err(error.into()),
     }
     Ok(())
+}
+
+/// No admitted GPU can lend, or several could. Any other error is about the
+/// inventory itself and is no reason to go on without the one screen.
+#[cfg(feature = "drm-hotplug")]
+fn no_single_donor(error: &crate::LiveRenderDeviceInventoryError) -> bool {
+    use crate::LiveRenderDeviceInventoryError as E;
+    matches!(error, E::DiscoveryUnavailable | E::AmbiguousRenderNode)
 }
 
 #[cfg(feature = "drm-hotplug")]
 fn filter_render_cards(
     probes: &mut [LiveNativeOutputProbe],
     cards: &BTreeMap<String, usize>,
-    mut eligible: impl FnMut(usize) -> io::Result<bool>,
+    borrowing: LiveRendererBorrowing,
+    mut rendering: impl FnMut(usize) -> io::Result<CardRendering>,
     mut unavailable: impl FnMut(&str),
 ) -> io::Result<()> {
     // Resolve once per card, before publishing any change. Connector IDs are
@@ -343,11 +407,23 @@ fn filter_render_cards(
             .get(&probe.connector)
             .ok_or_else(|| io::Error::other("unmapped output probe"))?;
         if let std::collections::btree_map::Entry::Vacant(entry) = checked.entry(card) {
-            entry.insert(eligible(card)?);
+            entry.insert(rendering(card)?);
         }
     }
+    let another = probes.iter().any(|probe| {
+        probe.usable && probe.connected && checked[&cards[&probe.connector]] == CardRendering::Own
+    });
     for probe in probes.iter_mut().filter(|probe| probe.usable) {
-        if !checked[&cards[&probe.connector]] {
+        let keep = match checked[&cards[&probe.connector]] {
+            CardRendering::Own => true,
+            CardRendering::None => false,
+            CardRendering::Borrowed => match borrowing {
+                LiveRendererBorrowing::Never => false,
+                LiveRendererBorrowing::Allowed => true,
+                LiveRendererBorrowing::LastResort => !another,
+            },
+        };
+        if !keep {
             probe.usable = false;
             probe.vrr_capable = false;
             unavailable(&probe.connector);
@@ -430,7 +506,11 @@ impl LiveProductionNativeScanout {
             },
         )?;
         for group in &mut native.groups {
-            group.session.set_hardware_cursor_asset(cursor.clone())?;
+            let borrowed = group.session.render_donor().is_some();
+            blame_borrowed(
+                borrowed,
+                group.session.set_hardware_cursor_asset(cursor.clone()),
+            )?;
         }
         #[cfg(feature = "drm-hotplug")]
         {
