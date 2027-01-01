@@ -440,3 +440,6 @@ fn refusal_at_the_name_limit_leaves_the_offer_available_to_the_sibling() {
     b.complete(&mut s, &mut t, kb, 3, k(2, 2));
     a.complete(&mut s, &mut t, ka, 4, k(1, 2));
 }
+
+#[path = "support/two_bar_budget.rs"]
+mod two_bar_budget;

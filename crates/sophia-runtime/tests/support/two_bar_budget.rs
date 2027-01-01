@@ -1,0 +1,334 @@
+use super::*;
+
+fn minimum() -> ContentLimits {
+    let mut limits = ContentLimits::prototype(G);
+    limits.max_resource_ids = 4;
+    limits.max_live_resources = 4;
+    limits.max_open_transfers = 2;
+    limits.max_resource_bytes = 8;
+    limits.max_staging_bytes = 16;
+    limits.max_resident_bytes = 32;
+    limits.max_retiring_bytes = 32;
+    limits.max_control_records = 6;
+    limits
+}
+
+fn release(store: &mut Store, id: Key) {
+    retire(store, id);
+    drain(store, id);
+    store.confirm_isb_release(id).unwrap();
+}
+
+#[test]
+fn a_third_name_cannot_displace_the_siblings_second_name() {
+    for protected in [false, true] {
+        let mut s = if protected {
+            Store::new_two_bars(minimum()).unwrap()
+        } else {
+            Store::new(minimum()).unwrap()
+        };
+        let (mut a, mut b, _) = setup();
+        let (mut t, ka, kb) = bindings();
+        a.complete(&mut s, &mut t, ka, 1, k(1, 1));
+        b.complete(&mut s, &mut t, kb, 2, k(2, 1));
+        a.complete(&mut s, &mut t, ka, 3, k(3, 1));
+        release(&mut s, k(1, 1));
+        if protected {
+            let before = s.usage();
+            assert_eq!(
+                a.admit(&mut s, &mut t, ka, 4, k(4, 1)).err(),
+                Some(Failure::Budget)
+            );
+            assert_eq!(s.usage(), before);
+            assert!(s.take_event().is_none());
+            b.complete(&mut s, &mut t, kb, 4, k(4, 1));
+            a.complete(&mut s, &mut t, ka, 5, k(1, 2));
+        } else {
+            // Shared store control: two live places are free, but B is stuck.
+            a.complete(&mut s, &mut t, ka, 4, k(4, 1));
+            release(&mut s, k(3, 1));
+            assert_eq!(s.usage().backing, 16);
+            assert_eq!(
+                b.admit(&mut s, &mut t, kb, 5, k(5, 1)).err(),
+                Some(Failure::Budget)
+            );
+        }
+    }
+}
+
+#[test]
+fn live_places_survive_retirement_until_confirmed_even_with_spare_names() {
+    let mut limits = minimum();
+    limits.max_resource_ids = 5;
+    let mut s = Store::new_two_bars(limits).unwrap();
+    let (mut a, mut b, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    a.complete(&mut s, &mut t, ka, 1, k(1, 1));
+    b.complete(&mut s, &mut t, kb, 2, k(2, 1));
+    a.complete(&mut s, &mut t, ka, 3, k(3, 1));
+    assert_eq!(
+        a.admit(&mut s, &mut t, ka, 4, k(4, 1)).err(),
+        Some(Failure::Budget)
+    );
+    let held = s.lease(G, k(1, 1)).unwrap();
+    retire(&mut s, k(1, 1));
+    assert_eq!(
+        a.admit(&mut s, &mut t, ka, 4, k(4, 1)).err(),
+        Some(Failure::Budget)
+    );
+    drop(held);
+    drain(&mut s, k(1, 1));
+    assert_eq!(
+        a.admit(&mut s, &mut t, ka, 4, k(4, 1)).err(),
+        Some(Failure::Budget)
+    );
+    b.complete(&mut s, &mut t, kb, 4, k(4, 1));
+    s.confirm_isb_release(k(1, 1)).unwrap();
+    a.complete(&mut s, &mut t, ka, 5, k(5, 1));
+}
+
+#[test]
+fn preflight_refuses_short_budgets_before_any_source_is_needed() {
+    for (name, limits) in [
+        (
+            "live",
+            ContentLimits {
+                max_live_resources: 3,
+                ..minimum()
+            },
+        ),
+        (
+            "live and names",
+            ContentLimits {
+                max_live_resources: 3,
+                max_resource_ids: 3,
+                ..minimum()
+            },
+        ),
+        (
+            "transfers",
+            ContentLimits {
+                max_open_transfers: 1,
+                ..minimum()
+            },
+        ),
+        (
+            "staging",
+            ContentLimits {
+                max_staging_bytes: 15,
+                ..minimum()
+            },
+        ),
+        (
+            "resident",
+            ContentLimits {
+                max_resident_bytes: 31,
+                ..minimum()
+            },
+        ),
+        (
+            "retiring",
+            ContentLimits {
+                max_retiring_bytes: 31,
+                ..minimum()
+            },
+        ),
+        (
+            "responses",
+            ContentLimits {
+                max_control_records: 5,
+                ..minimum()
+            },
+        ),
+    ] {
+        assert!(Store::new(limits.clone()).is_ok(), "{name}");
+        assert_eq!(
+            Store::new_two_bars(limits).err(),
+            Some(ContentStoreError::Budget),
+            "{name}"
+        );
+    }
+    // Three names with four live places also violates the base profile.
+    assert_eq!(
+        Store::new_two_bars(ContentLimits {
+            max_resource_ids: 3,
+            ..minimum()
+        })
+        .err(),
+        Some(ContentStoreError::Malformed)
+    );
+    let s = Store::new_two_bars(minimum()).unwrap();
+    assert!(s.quiescent());
+    assert_eq!(s.usage(), ContentMemoryUsage::default());
+}
+
+#[test]
+fn both_sources_reach_the_exact_copy_and_retirement_bounds() {
+    let (mut a, mut b, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    let mut s = Store::new_two_bars(minimum()).unwrap();
+    a.complete(&mut s, &mut t, ka, 1, k(1, 1));
+    b.complete(&mut s, &mut t, kb, 2, k(2, 1));
+    let left = a.admit(&mut s, &mut t, ka, 3, k(3, 1)).unwrap();
+    let right = b.admit(&mut s, &mut t, kb, 4, k(4, 1)).unwrap();
+    assert_eq!(s.usage().backing, 16);
+    let (ra, la) = a.issue(&mut s, &t, ka, &left).unwrap();
+    let (rb, lb) = b.issue(&mut s, &t, kb, &right).unwrap();
+    assert_eq!(
+        (
+            s.usage().staging,
+            s.usage().reserved_resident,
+            s.usage().backing
+        ),
+        (16, 16, 32)
+    );
+    b.finish(&mut s, 4, k(4, 1), rb);
+    t.settle_loan(lb).unwrap();
+    a.finish(&mut s, 3, k(3, 1), ra);
+    t.settle_loan(la).unwrap();
+    assert_eq!((s.usage().staging, s.usage().resident), (0, 32));
+    let held = [1, 2, 3, 4].map(|id| s.lease(G, k(id, 1)).unwrap());
+    for id in 1..=4 {
+        retire(&mut s, k(id, 1));
+    }
+    assert!(s.take_event().is_none());
+    assert_eq!((s.usage().retiring, s.usage().backing), (32, 32));
+    for (id, lease) in (1..=4).zip(held) {
+        drop(lease);
+        drain(&mut s, k(id, 1));
+        s.confirm_isb_release(k(id, 1)).unwrap();
+    }
+    assert!(s.quiescent());
+    assert_eq!(s.usage(), ContentMemoryUsage::default());
+}
+
+#[test]
+fn either_sibling_can_cycle_while_the_other_waits_copies_and_holds_a_reader() {
+    for reverse in [false, true] {
+        let (mut a, mut b, _) = setup();
+        let (mut t, mut ka, mut kb) = bindings();
+        if reverse {
+            std::mem::swap(&mut a, &mut b);
+            std::mem::swap(&mut ka, &mut kb);
+        }
+        let mut s = Store::new_two_bars(minimum()).unwrap();
+        a.complete(&mut s, &mut t, ka, 1, k(1, 1));
+        b.complete(&mut s, &mut t, kb, 2, k(2, 1));
+        let held = s.lease(G, k(1, 1)).unwrap().into_cpu().ok().unwrap();
+        let ticket = a.admit(&mut s, &mut t, ka, 3, k(3, 1)).unwrap();
+        let mut previous = k(2, 1);
+        let mut copy = None;
+        for i in 0..64 {
+            if i == 16 {
+                copy = Some(a.issue(&mut s, &t, ka, &ticket).unwrap());
+            }
+            if i == 32 {
+                let (request, loan) = copy.take().unwrap();
+                a.finish(&mut s, 3, k(3, 1), request);
+                t.settle_loan(loan).unwrap();
+                retire(&mut s, k(1, 1));
+            }
+            let next = if i % 2 == 0 {
+                k(4, 1 + i / 2)
+            } else {
+                k(2, 2 + i / 2)
+            };
+            b.complete(&mut s, &mut t, kb, 4 + i, next);
+            release(&mut s, previous);
+            previous = next;
+            assert_eq!(held.bytes(), [1; 8]);
+        }
+        drop(held);
+        drain(&mut s, k(1, 1));
+        assert_eq!(
+            a.admit(&mut s, &mut t, ka, 68, k(1, 2)).err(),
+            Some(Failure::Busy)
+        );
+        // No release confirmation passes the outstanding one.
+        b.complete(&mut s, &mut t, kb, 68, k(4, 33));
+        s.confirm_isb_release(k(1, 1)).unwrap();
+        release(&mut s, previous);
+        a.complete(&mut s, &mut t, ka, 69, k(1, 2));
+    }
+}
+
+#[test]
+fn refusal_before_custody_preserves_both_shares_and_cancellation_keeps_the_name() {
+    let (mut a, mut b, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    let mut s = Store::new_two_bars(minimum()).unwrap();
+    for role in [OutputPanelRole::Popout, OutputPanelRole::Overlay] {
+        let child = OutputPanelTarget { role, ..ka };
+        assert_eq!(
+            a.admit(&mut s, &mut t, child, 1, k(1, 1)).err(),
+            Some(Failure::Invalid)
+        );
+    }
+    assert_eq!(
+        s.begin_isb(tx(1), Lane::upload(1, k(1, 1)).description, 99),
+        Err(ContentStoreError::Stale)
+    );
+    let held = t.begin_loan(ka.binding).unwrap();
+    assert_eq!(
+        a.admit(&mut s, &mut t, ka, 1, k(1, 1)).err(),
+        Some(Failure::Busy)
+    );
+    assert_eq!(s.usage(), ContentMemoryUsage::default());
+    assert!(s.quiescent());
+    t.settle_loan(held).unwrap();
+
+    let ticket = a.admit(&mut s, &mut t, ka, 1, k(1, 1)).unwrap();
+    t.settle_loan(a.rx.cancel_output(&mut s, &ticket).unwrap())
+        .unwrap();
+    assert!(s.quiescent());
+    b.complete(&mut s, &mut t, kb, 2, k(2, 1));
+    b.complete(&mut s, &mut t, kb, 3, k(3, 1));
+    release(&mut s, k(2, 1));
+    assert_eq!(
+        b.admit(&mut s, &mut t, kb, 4, k(4, 1)).err(),
+        Some(Failure::Budget)
+    );
+    a.complete(&mut s, &mut t, ka, 4, k(4, 1));
+    a.complete(&mut s, &mut t, ka, 5, k(1, 2));
+}
+
+#[test]
+fn sparse_ids_cannot_skip_the_remaining_names() {
+    let (mut a, mut b, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    let mut s = Store::new_two_bars(minimum()).unwrap();
+    let last = u64::MAX;
+    assert_eq!(
+        a.admit(&mut s, &mut t, ka, 1, k(last - 2, 1)).err(),
+        Some(Failure::Budget)
+    );
+    a.complete(&mut s, &mut t, ka, 1, k(last - 3, 1));
+    a.complete(&mut s, &mut t, ka, 2, k(last - 2, 1));
+    b.complete(&mut s, &mut t, kb, 3, k(last - 1, 1));
+    b.complete(&mut s, &mut t, kb, 4, k(last, 1));
+}
+
+#[test]
+fn three_shared_places_block_issue_until_the_other_release_is_confirmed() {
+    let (mut a, mut b, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    let mut s = Store::new(ContentLimits {
+        max_live_resources: 3,
+        ..minimum()
+    })
+    .unwrap();
+    a.complete(&mut s, &mut t, ka, 1, k(1, 1));
+    b.complete(&mut s, &mut t, kb, 2, k(2, 1));
+    a.complete(&mut s, &mut t, ka, 3, k(3, 1));
+    let held = s.lease(G, k(1, 1)).unwrap();
+    retire(&mut s, k(1, 1));
+    let next = b.admit(&mut s, &mut t, kb, 4, k(4, 1)).unwrap();
+    assert_eq!(b.issue(&mut s, &t, kb, &next), Err(Failure::Budget));
+    drop(held);
+    drain(&mut s, k(1, 1));
+    assert_eq!(b.issue(&mut s, &t, kb, &next), Err(Failure::Budget));
+    s.confirm_isb_release(k(1, 1)).unwrap();
+    let (request, loan) = b.issue(&mut s, &t, kb, &next).unwrap();
+    b.finish(&mut s, 4, k(4, 1), request);
+    t.settle_loan(loan).unwrap();
+}

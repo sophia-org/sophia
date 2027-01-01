@@ -365,6 +365,18 @@ impl ContentResourceStore {
         now: u64,
     ) -> Result<(), ContentStoreError> {
         self.check(description.grant, transaction)?;
+        // An unrelated producer cannot advance the dedicated store's clock.
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            any(
+                test,
+                feature = "test-support",
+                feature = "experimental-panel-transfer"
+            )
+        ))]
+        if self.output.bar_names.is_some() {
+            return Err(ContentStoreError::Stale);
+        }
         self.time(now)?;
         let key = description.resource;
         if key.id == 0 || key.generation == 0 {

@@ -327,6 +327,10 @@ impl ContentResourceStore {
         )
     ))]
     pub(crate) fn skip_panel_generation(&mut self, key: ContentResourceId) {
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.output.bar_names.is_some() {
+            return;
+        }
         if self.is_next_generation(key) {
             self.record_generation(key);
         }
