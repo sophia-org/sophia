@@ -284,3 +284,42 @@ fn a_hung_up_connection_reports_failure_instead_of_spinning() {
     broker.worker.join().unwrap();
     assert_eq!(broker.steps.try_iter().count(), 0);
 }
+
+#[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+#[test]
+fn retiring_a_card_during_reprobe_keeps_its_broker_entry_until_the_probe_ends() {
+    use std::sync::Arc;
+
+    let (commands, receiver, _wake) = command_channel();
+    let (fd, mut peer) = UnixStream::pair().unwrap();
+    let card = super::LiveSeatDevice {
+        fd: fd.into(),
+        lease: Arc::new(LiveSeatLease {
+            token: 12,
+            aside: false,
+            commands,
+        }),
+    };
+    let hold = card.hold_for_reprobe();
+    drop(card);
+    // No copy of the owner's file survives. The broker is still able
+    // to share its own handle whether the next probe succeeds or fails.
+    peer.set_nonblocking(true).unwrap();
+    assert_eq!(std::io::Read::read(&mut peer, &mut [0]).unwrap(), 0);
+    assert!(matches!(
+        receiver.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
+    drop(hold);
+    assert!(matches!(
+        receiver.try_recv(),
+        Ok(LiveSeatCommand::Close {
+            token: 12,
+            aside: false
+        })
+    ));
+    assert!(matches!(
+        receiver.try_recv(),
+        Err(mpsc::TryRecvError::Disconnected)
+    ));
+}

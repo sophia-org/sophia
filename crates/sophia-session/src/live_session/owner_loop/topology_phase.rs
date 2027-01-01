@@ -269,6 +269,13 @@
                 }
             }
         }
+        // A fresh DRM file can lose the right to modeset while the kernel
+        // still holds the old one. Let the active seat share its admitted
+        // card file through this probe only. Never carry a revoked owner.
+        let reprobe_cards = match (retirement_mode, native_scanout.as_ref()) {
+            (RetirementMode::Drained, Some(native)) => Some(native.hold_seat_cards_for_reprobe()),
+            _ => None,
+        };
         close_native_owner!("topology_rebuild", retirement_mode);
 
         if !native_recovery_allowed!() { continue; }
@@ -300,6 +307,7 @@
                     "DRM topology rescan lost its seat controller")),
             ),
         };
+        drop(reprobe_cards);
         match replacement {
             output_replacement::RuntimeOutputReplacement::Waiting
             | output_replacement::RuntimeOutputReplacement::Refused(_) => {
