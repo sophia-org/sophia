@@ -215,27 +215,32 @@ fn open(h: &mut Harness, key: ComponentConnectionKey, peer: &mut ShellConnection
     }
 }
 
-/// Give this picker an allocation and one uploaded image, not yet shown.
-fn draw(
+/// Ask for a place 64 wide, or for a new size of `prior`, through the real
+/// service pass.
+fn place(
     h: &mut Harness,
     key: ComponentConnectionKey,
     peer: &mut ShellConnection,
     opening: u64,
-) -> ContentResourceLease {
+    request_id: u64,
+    prior: ContentAllocationId,
+    desired_height: u32,
+) -> sophia_protocol::ContentAllocationResult {
     use sophia_protocol::shell_files::ShellFileNativeLauncherRecord;
     use sophia_shell_client::NativeLauncherObservation;
+    let first = prior == ContentAllocationId::default();
     peer.enqueue_native_launcher_tracked(&ShellFileNativeLauncherRecord {
-        transaction: TransactionId::from_raw(80),
+        transaction: TransactionId::from_raw(79 + request_id),
         record: ShellNativeLauncherRecord::AllocationRequest(NativeLauncherAllocationRequest {
             grant: key.grant,
             output: OUTPUT,
             opening,
-            request_id: 1,
-            prior: ContentAllocationId::default(),
-            operation: 1,
+            request_id,
+            prior,
+            operation: if first { 1 } else { 2 },
             edge: 1,
             desired_width: 64,
-            desired_height: 16,
+            desired_height,
             margins: ContentMargins::default(),
         }),
     })
@@ -243,19 +248,65 @@ fn draw(
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         turn(h, ComponentPresentation::Active);
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Connected,
+            "the picker must outlive its request"
+        );
         peer.poll_io().unwrap();
         if let Some(NativeLauncherObservation::Content(
             _,
             ShellContentRecord::AllocationResult(result),
         )) = peer.take_native_launcher_observation().unwrap()
         {
-            assert_eq!(result.status, 1, "{result:?}");
-            break;
+            assert_eq!(result.allocation_request_id, request_id);
+            return result;
         }
-        assert!(Instant::now() < deadline, "native allocation not granted");
+        assert!(Instant::now() < deadline, "native allocation not answered");
         std::thread::yield_now();
     }
+}
+
+/// Give this picker an allocation and one uploaded image, not yet shown.
+fn draw(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    opening: u64,
+) -> ContentResourceLease {
+    let result = place(h, key, peer, opening, 1, ContentAllocationId::default(), 16);
+    assert_eq!(result.status, 1, "{result:?}");
     wire::upload(&mut wire::Component(&mut h.owner, key), peer)
+}
+
+/// A picker may cover half of this output, 64x16 of 64x32.
+#[test]
+fn a_picker_over_the_coverage_limit_is_refused_and_may_ask_again() {
+    let mut h = picker();
+    let (key, mut peer) = wire::connect(&mut h.owner, 1);
+    assert!(h.catalog.queue_open(output().id));
+    let id = open(&mut h, key, &mut peer);
+    let held = |h: &mut Harness| {
+        h.owner
+            .with_service(key, |_, t| t.content_allocation_snapshots())
+            .unwrap()
+    };
+    let refused = (2, ContentReason::Budget as u16);
+    let none = ContentAllocationId::default();
+
+    let over = place(&mut h, key, &mut peer, id, 1, none, 17);
+    assert_eq!((over.status, over.reason), refused);
+    assert!(held(&mut h).is_empty());
+
+    let fits = place(&mut h, key, &mut peer, id, 2, none, 16);
+    assert_eq!(fits.status, 1, "{fits:?}");
+    let before = held(&mut h);
+    assert_eq!(before.len(), 1);
+
+    let over = place(&mut h, key, &mut peer, id, 3, fits.allocation, 17);
+    assert_eq!((over.status, over.reason), refused);
+    assert_eq!(held(&mut h), before);
+    assert_eq!(opening(&mut h, key), Some(id));
 }
 
 /// Put this picker's pixels on the simulated screen without another visit.
