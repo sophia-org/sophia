@@ -453,6 +453,10 @@ reserves only its own bar, a click reaches only its intended target, and no
 stale target survives removal. Repeat with the supported single-output
 profile. Keep guest evidence separate from the physical release checks.
 
+The [packaged Konche guest](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md)
+checks independent clicks and lock coverage on two virtual cards. Its
+teardown still needs investigation.
+
 ### t544
 
 Parallel design work for independently released desktops. The first
