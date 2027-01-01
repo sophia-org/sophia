@@ -29,6 +29,57 @@ Keep the release focused on the Linux acceptance checks below. Take on a
 new experiment only when it answers a specific open release question.
 Other work can wait without holding up the release.
 
+### First two-output candidate
+
+The next software checkpoint is **one bar process on two unequal outputs**.
+Use one connection and two independent bar sources. Start on A, add B,
+then remove B during a copy with its popout open. A must still take a click
+and present the result. Reconnect B with the same name and verify that a
+late copy and an old click cannot reach its replacement. Each bar must
+reserve space only on its own output. Repeat with the outputs stacked,
+offset and at different scales, then return to one output.
+
+Run the [binding tests](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
+with independent C and Rust programs against Session. Repeat on the
+selected desktop with both Konche roles. Record the connection, sources,
+grants, visible effects and retirement counts. A preferred output for a
+single bar, two wallpapers, or agreement on object bytes alone cannot
+establish this result.
+
+### Candidate rehearsal
+
+Freeze one signed package after the software checks below. Record its
+component hashes and profile, run the offline workspace check on the exact
+Sophia revision, and repeat the guest matrix on that package. Include
+saving a valid and a broken desktop profile, an isolated application after
+a policy refusal, replacement of each shell role while the other stays
+usable, lock and unlock, and logout. Account for both processes and
+remaining memory charges. Keep a failed-login recovery path available.
+
+At the operator's chosen [release visit](queue-16-portals-and-confined-applications.md#one-release-visit),
+verify both the candidate and the actual rollback target before changing
+the installed release. Capture four logins in order.
+
+1. Run the Linux acceptance checks on the candidate with two monitors.
+   Record the observed effects and the final group and memory counters.
+2. Start the same candidate again and verify fresh grants, a working
+   launcher and clean logout.
+3. Roll back one release. Check launch, lock, unlock and logout there.
+4. Return to the candidate. Capture the release identity and both screens
+   and repeat the short login check. Use a separate login for the Narthex
+   reference profile when the existing evidence does not cover that build.
+
+For [t081](1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081)
+the proposed first workload is a five-minute warm-up and six five-minute
+rounds. In each round, switch workspaces on both monitors, type in a
+terminal, navigate a browser, open the calendar and launcher, then idle.
+Replace the bar after round two and the launcher after round four. Before
+the run, agree on the workload and record latency and resource budgets for
+the actual display modes. Compare equivalent points in each round for
+retained bytes, outstanding work and idle wakeups. Check timing coverage
+in every phase before reporting percentiles. Preserve any misses and mark
+missing observations separately.
+
 ### Linux acceptance
 
 The [packaged login](x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547)
