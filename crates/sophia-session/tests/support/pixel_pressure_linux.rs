@@ -193,3 +193,83 @@ fn local_pressure_is_scoped_and_an_ancestor_stops_both_roles() {
     assert_eq!(allowed(), [false, false]);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn only_an_unbounded_login_defers_to_child_headroom_and_keeps_local_events() {
+    let root = std::env::temp_dir().join(format!("login-pressure-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let owner = root.join("owner");
+    fs::create_dir(&owner).unwrap();
+    for path in [&root, &owner] {
+        fs::write(path.join("memory.max"), "100000000").unwrap();
+        fs::write(path.join("memory.high"), "max").unwrap();
+        fs::write(path.join("memory.current"), "24000000").unwrap();
+        fs::write(
+            path.join("memory.events.local"),
+            "high 0\nmax 0\noom 0\noom_kill 0",
+        )
+        .unwrap();
+    }
+    let monitor = Arc::new(Monitor::new(Instant::now(), &root));
+    let mut observer = Observer {
+        monitor: monitor.clone(),
+        groups: vec![
+            Group::new("login", root.clone(), None),
+            Group::new("owner", owner.clone(), None),
+        ],
+        previous: [None; 2],
+        last_sample: Duration::ZERO,
+    };
+    let check = |observer: &mut Observer, admit, paused| {
+        observer.refresh(true);
+        let now = monitor.started.elapsed();
+        for i in 0..2 {
+            assert_eq!(monitor.views[i].accepts(now, NEW_LANE), admit);
+            // The finite owner has at most 61 MB to spare.
+            assert!(!monitor.views[i].accepts(now, 62_000_000));
+            assert_eq!(monitor.critical[i].accepts(now, 0), paused);
+        }
+    };
+    let usage = root.join("memory.current");
+    fs::write(&usage, "96000000").unwrap();
+    check(&mut observer, false, true);
+    fs::write(&usage, "75000000").unwrap();
+    for _ in 0..HEALTHY {
+        check(&mut observer, false, false);
+    }
+    fs::write(root.join("memory.max"), "max\n").unwrap();
+    fs::write(&usage, u64::MAX.to_string()).unwrap();
+    for _ in 1..HEALTHY {
+        check(&mut observer, false, false);
+    }
+    check(&mut observer, true, false);
+    fs::write(root.join("memory.high"), "100000000").unwrap();
+    check(&mut observer, false, true);
+    fs::write(root.join("memory.high"), "max").unwrap();
+    check(&mut observer, false, false);
+    for counters in ["max 1\noom 0", "max 1\noom 1"] {
+        fs::write(
+            root.join("memory.events.local"),
+            format!("high 0\n{counters}\noom_kill 0"),
+        )
+        .unwrap();
+        check(&mut observer, false, true);
+        check(&mut observer, false, false);
+    }
+    for name in ["owner", "session", "intake", "native", "shell"] {
+        assert!(Group::new(name, root.clone(), None).sample().is_err());
+    }
+    for file in [
+        "memory.current",
+        "memory.high",
+        "memory.max",
+        "memory.events.local",
+    ] {
+        let path = root.join(file);
+        let old = fs::read(&path).unwrap();
+        fs::write(&path, "bad").unwrap();
+        assert!(observer.groups[0].sample().is_err());
+        fs::write(path, old).unwrap();
+    }
+    fs::remove_dir_all(root).unwrap();
+}

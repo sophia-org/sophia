@@ -70,13 +70,19 @@ impl Files {
         })
     }
 
-    fn sample(&self) -> io::Result<Sample> {
+    fn sample(&self, login: bool) -> io::Result<Sample> {
         let mut buf = [0; 1024];
         let current = number(read(&self.usage, &mut buf)?)?;
-        let max = number(read(&self.max, &mut buf)?)?;
-        let limit = match read(&self.high, &mut buf)? {
-            "max" => max,
-            s => number(s)?.min(max),
+        let max = match read(&self.max, &mut buf)? {
+            "max" if login => None,
+            s => Some(number(s)?),
+        };
+        let (current, limit) = match (max, read(&self.high, &mut buf)?) {
+            // With neither ceiling, login usage includes ordinary apps but
+            // cannot spend a child's headroom. Keep observing local events.
+            (None, "max") => (0, u64::MAX),
+            (Some(max), "max") => (current, max),
+            (max, s) => (current, number(s)?.min(max.unwrap_or(u64::MAX))),
         };
         let [high, hits, oom, killed] = counters(read(&self.events, &mut buf)?)?;
         Ok(Sample {
@@ -103,7 +109,11 @@ impl Group {
         if self.files.is_none() {
             self.files = Some(Files::open(&self.path)?);
         }
-        let sample = self.files.as_ref().ok_or_else(invalid)?.sample();
+        let sample = self
+            .files
+            .as_ref()
+            .ok_or_else(invalid)?
+            .sample(self.name == "login");
         if sample.is_err() {
             self.files = None;
         }
