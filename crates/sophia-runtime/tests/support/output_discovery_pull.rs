@@ -154,6 +154,9 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         assert_eq!(probe.first_discovery, Some(record));
         assert_eq!(probe.grant, GRANT);
         assert_eq!(probe.settled, [0, 0]);
+        assert!(files.cancel_next_waiting_output(0).is_err());
+        files.cancel_next_waiting_output(2).unwrap();
+        assert!(files.cancel_next_waiting_output(1).is_err());
     }
     let first = offer(a, 1, 1, 1);
     let second = offer(b, 2, 2, 1);
@@ -186,11 +189,22 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         wake.clear().unwrap();
     }
     assert_eq!(files.journal().records(), 0);
+    // The ordinary build takes real pressure. The guest probe cancels
+    // only the next eligible offer on source two, with no pressure set.
+    let restricted = !cfg!(feature = "test-support");
     assert_eq!(
-        files.visit_output(1, &mut store, Instant::now(), 0, true),
+        files.visit_output(1, &mut store, Instant::now(), 0, restricted),
         Ok(None)
     );
     terminal(&files, 0, 1, second, true);
+    #[cfg(feature = "test-support")]
+    {
+        let probe = files.output_pull_probe().unwrap();
+        assert_eq!(probe.cancelled, [0, 1]);
+        assert_eq!(probe.issued, [None, None]);
+        assert_eq!(probe.settled, [0, 1]);
+        assert!(files.cancel_next_waiting_output(1).is_err());
+    }
     assert!(store.output_drained(files.output_owner().unwrap(), b));
     assert!(!store.output_drained(files.output_owner().unwrap(), a));
     std::mem::swap(&mut store, files.output_visit_store.as_deref_mut().unwrap());
@@ -246,6 +260,7 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         let probe = files.output_pull_probe().unwrap();
         assert_eq!(probe.issued, [Some(1), None]);
         assert_eq!(probe.settled, [0, 2]);
+        assert_eq!(probe.cancelled, [0, 1]);
         assert_eq!(probe.held, [true, false]);
         work[0].clear().unwrap();
         files.hold_output_pull(1, false).unwrap();
