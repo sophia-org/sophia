@@ -154,6 +154,9 @@
         sophia-intake = intake;
         sophia-pull = pull;
         sophia-pull-popout = popout;
+        # The two-output trial requires a matching bar and profile. Keep the
+        # default package available for the single-output clients.
+        sophia-pull-output-bar = pullWith "experimental-output-host";
         sophia-review = buildSophia " --features sophia-cli/experimental-native-frame-readback,sophia-session/experimental-panel-loan";
         sophia-readback = buildSophia " --features sophia-cli/experimental-native-frame-readback";
         # Sophia's scoped GPU stack, exported for inspection and host checks.
