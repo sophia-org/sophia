@@ -97,6 +97,10 @@ fn preparation_wait_escalates_once_before_it_rejects() {
 }
 
 fn fixture() -> (Vec<LibdrmNativeOutputCapability>, OutputAuthoritySnapshot) {
+    mirror_at(7)
+}
+
+fn mirror_at(epoch: u64) -> (Vec<LibdrmNativeOutputCapability>, OutputAuthoritySnapshot) {
     let capabilities = vec![
         capability(11, "DP-1", (2_560, 1_440)),
         capability(12, "DP-2", (1_920, 1_080)),
@@ -111,7 +115,7 @@ fn fixture() -> (Vec<LibdrmNativeOutputCapability>, OutputAuthoritySnapshot) {
             },
             scale: 1,
         }],
-        7,
+        epoch,
     )
     .unwrap();
     (capabilities, snapshot)
@@ -328,6 +332,59 @@ fn live_output_owner_publishes_split_outputs_only_after_every_first_presentation
         Some(mode(&snapshot, 12, 1_920))
     );
     assert_eq!(owner.published(), &published);
+}
+
+#[test]
+fn splitting_again_after_a_hardware_mirror_rescan_cannot_reissue_the_old_group_identity() {
+    fn split(
+        owner: &mut LiveOutputAuthorityOwner,
+        capabilities: &[LibdrmNativeOutputCapability],
+        transaction: u64,
+    ) -> OutputAuthoritySnapshot {
+        let proposal = split_candidate(
+            owner.published(),
+            owner.connection_epoch(),
+            OutputTopologyIntent::Apply,
+        );
+        let retained_generation = owner.published().groups[0].generation;
+        owner
+            .admit(
+                TransactionId::from_raw(transaction),
+                &proposal,
+                capabilities,
+            )
+            .unwrap();
+        let heads = [RenderHeadId::from_raw(11), RenderHeadId::from_raw(12)];
+        owner.mark_prepared_batch(&heads).unwrap();
+        owner.begin_apply().unwrap();
+        owner.mark_applied_batch(&heads).unwrap();
+        owner
+            .mark_first_presented_batch(&[OutputId::from_raw(1), OutputId::from_raw(2)])
+            .unwrap();
+        let settlement = owner.settle_terminal().unwrap();
+        assert_eq!(settlement.outcome.kind, OutputV1OutcomeKind::Committed);
+        let published = settlement.published_snapshot.unwrap();
+        assert_eq!(owner.published(), &published);
+        assert_eq!(published.groups[0].generation, retained_generation + 1);
+        published
+    }
+
+    let (capabilities, mirror) = fixture();
+    let mut owner = LiveOutputAuthorityOwner::new(3, mirror).unwrap();
+    let first = split(&mut owner, &capabilities, 5);
+    let (rescanned, mirror) = mirror_at(first.topology_epoch + 1);
+    assert_eq!(mirror.groups.len(), 1);
+    assert_eq!(mirror.groups[0].members.len(), 2);
+    owner.replace_published_snapshot(mirror).unwrap();
+    let second = split(&mut owner, &rescanned, 6);
+
+    let old = &first.groups[1];
+    let new = &second.groups[1];
+    assert_eq!(old.output, OutputId::from_raw(2));
+    assert_eq!(new.output, old.output);
+    assert_ne!(new.generation, old.generation);
+    assert_eq!(old.generation, first.topology_epoch);
+    assert_eq!(new.generation, second.topology_epoch);
 }
 
 #[test]

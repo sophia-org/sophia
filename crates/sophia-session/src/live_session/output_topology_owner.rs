@@ -299,10 +299,13 @@ impl LiveOutputTopologyOwner {
         heads: Vec<(sophia_protocol::OutputId, usize)>,
         realization_changed: bool,
         publication: &mut output_realization::PendingOutputPublication,
-        published: Option<&sophia_protocol::OutputAuthoritySnapshot>,
+        published: Option<output_realization::PublishedOutputs<'_>>,
     ) -> Result<LiveOutputTopologyRebuild, &'static str> {
         publication.snapshot.topology_epoch = self.topology_epoch;
-        let authority_changed = published != Some(&publication.snapshot);
+        if let Some(published) = published {
+            publication.reconcile_group_generations(published)?;
+        }
+        let authority_changed = published.map(|(snapshot, _)| snapshot) != Some(&publication.snapshot);
         let rebuild = self.observe_resolved_rebuild(
             outputs,
             heads,
@@ -358,6 +361,13 @@ impl LiveOutputTopologyOwner {
             LiveOutputTopologyPhase::Published
         };
         Ok(())
+    }
+
+    /// The commit serial which the window manager's answer must pass. Only a
+    /// new question moves it. A notice can rebuild the same outputs while the
+    /// answer arrives; that answer still counts, since no other will follow.
+    const fn policy_answer_baseline(policy_required: bool, baseline: u64, serial: u64) -> u64 {
+        if policy_required { serial } else { baseline }
     }
 
     /// Whether the wait for the window manager's layout ends now. The first

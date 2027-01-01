@@ -405,10 +405,10 @@
                     capabilities: replacement_capabilities,
                     already_published: false,
                 };
-                let published = wm_session.as_ref().and_then(|wm| wm.published_output_snapshot());
+                let published = wm_session.as_ref().and_then(|wm| wm.published_outputs());
                 let rebuild = replacement_owner.observe_publication_rebuild(
                     replacement_outputs.clone(), replacement.head_fingerprint(), realization_changed,
-                    &mut replacement_publication, published.as_ref(),
+                    &mut replacement_publication, published,
                 )?;
                 let topology_changed = rebuild == LiveOutputTopologyRebuild::TopologyChanged;
                 let replacement_primary = replacement_outputs.iter()
@@ -507,7 +507,11 @@
                     policy_required = admission != LiveWmRequestAdmission::Duplicate
                         || wm.has_current_relayout_request(&layout);
                     output_topology_policy_commit_baseline =
-                        wm.topology_policy_commit_serial();
+                        LiveOutputTopologyOwner::policy_answer_baseline(
+                            policy_required,
+                            output_topology_policy_commit_baseline,
+                            wm.topology_policy_commit_serial(),
+                        );
                 }
                 let presentation_baseline = replacement.retirements;
                 output_topology_owner
