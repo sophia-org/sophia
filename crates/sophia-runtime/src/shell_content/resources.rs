@@ -69,6 +69,15 @@ mod panel;
     feature = "experimental-native-frame-transaction"
 ))]
 pub use panel::frames::PanelFrameLane;
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    any(
+        test,
+        feature = "test-support",
+        feature = "experimental-panel-transfer"
+    )
+))]
+pub use panel::output::{OutputPanelReservation, OutputPanelRole, OutputPanelTarget};
 #[cfg(any(
     test,
     feature = "test-support",
@@ -127,6 +136,15 @@ pub struct ContentResourceStore {
     accepted: BTreeMap<ContentResourceId, Accepted>,
     high_water: BTreeMap<u64, u64>,
     greatest_id: u64,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        any(
+            test,
+            feature = "test-support",
+            feature = "experimental-panel-transfer"
+        )
+    ))]
+    output: panel::output::Admissions,
     usage: ContentMemoryUsage,
     events: VecDeque<ContentResourceEvent>,
     /// Terminal transfer and resource-release credits, excluding queued events.
@@ -206,6 +224,15 @@ impl ContentResourceStore {
             accepted: BTreeMap::new(),
             high_water: BTreeMap::new(),
             greatest_id: 0,
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                any(
+                    test,
+                    feature = "test-support",
+                    feature = "experimental-panel-transfer"
+                )
+            ))]
+            output: Default::default(),
             usage: ContentMemoryUsage::default(),
             events: VecDeque::new(),
             response_credits: 0,
@@ -231,6 +258,17 @@ impl ContentResourceStore {
         self.revoked
     }
     pub fn quiescent(&self) -> bool {
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            any(
+                test,
+                feature = "test-support",
+                feature = "experimental-panel-transfer"
+            )
+        ))]
+        if self.output.waiting.iter().any(Option::is_some) {
+            return false;
+        }
         self.transfers.is_empty() && self.accepted.is_empty()
     }
     pub fn take_event(&mut self) -> Option<ContentResourceEvent> {
@@ -295,6 +333,22 @@ impl ContentResourceStore {
     }
 
     fn is_next_generation(&self, key: ContentResourceId) -> bool {
+        // Legacy starts and skips cannot take a name assigned to an output.
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            any(
+                test,
+                feature = "test-support",
+                feature = "experimental-panel-transfer"
+            )
+        ))]
+        if self.output.targets.contains_key(&key.id) {
+            return false;
+        }
+        self.next_generation(key)
+    }
+
+    fn next_generation(&self, key: ContentResourceId) -> bool {
         match self.high_water.get(&key.id) {
             Some(generation) => generation.checked_add(1) == Some(key.generation),
             None => key.id > self.greatest_id && key.generation == 1,
@@ -324,6 +378,25 @@ impl ContentResourceStore {
         {
             return Err(ContentStoreError::Budget);
         }
+        self.start_copy(transaction, description, now)?;
+        self.record_generation(key);
+        Ok(())
+    }
+
+    fn record_generation(&mut self, key: ContentResourceId) {
+        self.greatest_id = self.greatest_id.max(key.id);
+        self.high_water.insert(key.id, key.generation);
+    }
+
+    // The caller has checked an ordinary next generation or an exact
+    // single-use admission. Destination and byte charges start here.
+    fn start_copy(
+        &mut self,
+        transaction: TransactionId,
+        description: ContentResourceBegin,
+        now: u64,
+    ) -> Result<(), ContentStoreError> {
+        let key = description.resource;
         let layout = description
             .layout(&self.limits)
             .map_err(|_| ContentStoreError::Malformed)?;
@@ -343,9 +416,6 @@ impl ContentResourceStore {
         let deadline = now
             .checked_add(u64::from(self.limits.transfer_timeout_ms))
             .ok_or(ContentStoreError::Malformed)?;
-        // Refused capacity/layout checks do not consume the generation.
-        self.greatest_id = self.greatest_id.max(key.id);
-        self.high_water.insert(key.id, key.generation);
         self.usage.staging += bytes;
         self.usage.reserved_resident += bytes;
         self.usage.backing += bytes;

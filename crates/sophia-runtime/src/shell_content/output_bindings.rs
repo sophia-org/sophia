@@ -6,7 +6,7 @@ use sophia_protocol::{
     ContentGrant, ContentLimits, ContentOutputFacts, ContentOutputFactsEntry, ContentOutputId,
 };
 
-const SOURCES: usize = 2;
+pub(super) const SOURCES: usize = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputEligibility {
@@ -338,6 +338,17 @@ impl OutputBindings {
         };
         slot.loan = Some(loan);
         Ok(loan)
+    }
+
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        feature = "experimental-panel-transfer"
+    ))]
+    pub(super) fn current_loan(&self, loan: OutputBindingLoan) -> bool {
+        self.current(loan.key)
+            && self.table.sources[usize::from(loan.key.source - 1)]
+                .is_some_and(|s| s.loan == Some(loan))
     }
 
     /// Only after confirmed completion or cancellation before the copy began.
