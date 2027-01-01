@@ -323,7 +323,7 @@ fn resolve_offer(
             _ => Errno::ESTALE,
         })?;
     let (target, size, scale) = discovery
-        .lookup(binding, offer.allocation)
+        .lookup_offer(binding, offer.allocation)
         .ok_or(Errno::ESTALE)?;
     if (offer.width, offer.height) != (size.width, size.height) {
         return Err(Errno::EINVAL);

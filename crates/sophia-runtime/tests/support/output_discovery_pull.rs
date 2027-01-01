@@ -283,6 +283,62 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
     assert!(!store.output_drained(files.output_owner().unwrap(), b));
     store.confirm_isb_release(retry.resource).unwrap();
     assert!(store.output_drained(files.output_owner().unwrap(), b));
+
+    // An SP1O crossing the last forced dismissal spends its numbers, but
+    // never gets SP1Q. The child is absent from discovery throughout.
+    let mut child = bar(b, 71);
+    child.role = 2;
+    child.parent = second.allocation;
+    child.pixel.width = 2;
+    child.pixel.height = 1;
+    let discovery = files.discovery.as_mut().unwrap();
+    let bars = discovery.bytes().to_vec();
+    let bindings = files.bindings.as_ref().unwrap();
+    discovery.upsert(bindings, b, &child).unwrap();
+    discovery.dismiss(b, child.allocation).unwrap();
+    assert_eq!(discovery.bytes(), bars);
+    let crossing = loans::Offer {
+        allocation: child.allocation,
+        ..offer(b, 4, 3, 1)
+    };
+    let other = loans::Offer {
+        allocation: child.allocation,
+        ..offer(a, 4, 3, 1)
+    };
+    std::mem::swap(&mut store, files.output_visit_store.as_deref_mut().unwrap());
+    assert_eq!(write(&mut files, &mut handle, other), Err(Errno::ESTALE));
+    assert_eq!(write(&mut files, &mut handle, crossing), Ok(128));
+    std::mem::swap(&mut store, files.output_visit_store.as_deref_mut().unwrap());
+    assert_eq!(
+        files.visit_output(1, &mut store, Instant::now(), 0, false),
+        Ok(None)
+    );
+    terminal(&files, 744, 9, crossing, true);
+    assert!(store.popout_drained(files.output_owner().unwrap()));
+
+    child.allocation.id += 1;
+    let discovery = files.discovery.as_mut().unwrap();
+    discovery
+        .upsert(files.bindings.as_ref().unwrap(), b, &child)
+        .unwrap();
+    let older = loans::Offer {
+        allocation: crossing.allocation,
+        ..offer(b, 5, 3, 2)
+    };
+    let newer = loans::Offer {
+        allocation: child.allocation,
+        ..older
+    };
+    std::mem::swap(&mut store, files.output_visit_store.as_deref_mut().unwrap());
+    assert_eq!(write(&mut files, &mut handle, older), Err(Errno::ESTALE));
+    files
+        .discovery
+        .as_mut()
+        .unwrap()
+        .remove(b, child.allocation)
+        .unwrap();
+    assert_eq!(write(&mut files, &mut handle, newer), Err(Errno::ESTALE));
+    std::mem::swap(&mut store, files.output_visit_store.as_deref_mut().unwrap());
     files.release(Node::Trial, Some(handle));
     assert!(files.output_transfer.is_none());
 }

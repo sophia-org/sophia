@@ -200,6 +200,12 @@ impl ShellFiles {
                     .ok_or(Errno::ESTALE)?;
                 discovery.upsert(owner, key, &snapshot)
             }
+            4 if owner.current(key)
+                && result.parent != Default::default()
+                && result.reason == sophia_protocol::ContentReason::AllocationLost as u16 =>
+            {
+                discovery.dismiss(key, result.allocation)
+            }
             3 | 4 => discovery.remove(key, result.allocation),
             _ => Err(Errno::EINVAL),
         }

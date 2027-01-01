@@ -25,6 +25,7 @@ struct Row {
 pub(in crate::shell_transport) struct OutputDiscovery {
     grant: ContentGrant,
     rows: [Option<Row>; BARS + 1],
+    dismissed: Option<Row>,
     record: Vec<u8>,
     pub(super) opened: bool,
     #[cfg(all(feature = "test-support", target_os = "linux", target_arch = "x86_64"))]
@@ -36,6 +37,7 @@ impl OutputDiscovery {
         let mut discovery = Self {
             grant,
             rows: [None; BARS + 1],
+            dismissed: None,
             record: Vec::with_capacity(HEADER + ROW * (BARS + 1)),
             opened: false,
             #[cfg(all(feature = "test-support", target_os = "linux", target_arch = "x86_64"))]
@@ -63,12 +65,35 @@ impl OutputDiscovery {
         binding: OutputBindingKey,
         allocation: ContentAllocationId,
     ) -> Option<(crate::OutputPanelTarget, sophia_protocol::Size, [u32; 2])> {
-        use crate::{OutputPanelRole, OutputPanelTarget};
         let index = self
             .rows
             .iter()
             .position(|r| r.is_some_and(|r| r.binding == binding && r.allocation == allocation))?;
-        let row = self.rows[index]?;
+        Self::target(index, self.rows[index]?)
+    }
+
+    /// Only offer admission may use a dismissed row. Both copy issuance
+    /// and completion recheck the live rows with lookup.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn lookup_offer(
+        &self,
+        binding: OutputBindingKey,
+        allocation: ContentAllocationId,
+    ) -> Option<(crate::OutputPanelTarget, sophia_protocol::Size, [u32; 2])> {
+        self.lookup(binding, allocation).or_else(|| {
+            let row = self
+                .dismissed
+                .filter(|r| r.binding == binding && r.allocation == allocation)?;
+            Self::target(POPOUT, row)
+        })
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn target(
+        index: usize,
+        row: Row,
+    ) -> Option<(crate::OutputPanelTarget, sophia_protocol::Size, [u32; 2])> {
+        use crate::{OutputPanelRole, OutputPanelTarget};
         let role = if index == POPOUT {
             OutputPanelRole::Popout
         } else {
@@ -80,8 +105,8 @@ impl OutputDiscovery {
         };
         Some((
             OutputPanelTarget {
-                binding,
-                allocation,
+                binding: row.binding,
+                allocation: row.allocation,
                 role,
             },
             size,
@@ -161,8 +186,26 @@ impl OutputDiscovery {
         {
             return Err(Errno::EINVAL);
         }
+        if index == POPOUT || self.dismissed.is_some_and(|r| r.binding == binding) {
+            self.dismissed = None;
+        }
         self.rows[index] = Some(row);
         self.encode();
+        Ok(())
+    }
+
+    /// Retain one site for offers crossing forced dismissal. A new child
+    /// grant or the loss of this child's parent ends that crossing.
+    pub(in crate::shell_transport) fn dismiss(
+        &mut self,
+        binding: OutputBindingKey,
+        allocation: ContentAllocationId,
+    ) -> Result<(), Errno> {
+        let child = self.rows[POPOUT]
+            .filter(|r| r.binding == binding && r.allocation == allocation)
+            .ok_or(Errno::ESTALE)?;
+        self.remove(binding, allocation)?;
+        self.dismissed = Some(child);
         Ok(())
     }
 
@@ -178,6 +221,9 @@ impl OutputDiscovery {
             .position(|r| r.is_some_and(|r| r.binding == binding && r.allocation == allocation))
             .ok_or(Errno::ESTALE)?;
         self.check_child(index, binding)?;
+        if self.dismissed.is_some_and(|r| r.binding == binding) {
+            self.dismissed = None;
+        }
         self.rows[index] = None;
         self.encode();
         Ok(())
