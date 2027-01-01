@@ -444,7 +444,7 @@ pub(crate) fn presented_cursor_target(
             // its owner and the scope.
             let evidence = presented_lease_evidence(
                 lease,
-                facts.device,
+                &event,
                 facts.client_routes,
                 scope,
                 facts.output?,

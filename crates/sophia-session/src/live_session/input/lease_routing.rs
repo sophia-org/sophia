@@ -232,6 +232,28 @@ pub(super) fn reconcile_lease_presentation(
     Ok(())
 }
 
+/// The device whose button authorizes the drag. Libinput can report a
+/// ThinkPad's top button on the TrackPoint and its motion on the pad. Only
+/// motion from the same seat's libinput devices can share that press. The
+/// packet keeps its own device throughout delivery. Session's synthetic
+/// sources have reserved IDs outside the libinput roster.
+pub(super) fn lease_boundary_device(
+    lease: sophia_engine::ApplicationRouteLease,
+    event: &sophia_protocol::InputEventPacket,
+) -> Option<sophia_protocol::DeviceId> {
+    use sophia_backend_live::NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW as FIRST;
+    if event.seat != lease.identity.seat {
+        return None;
+    }
+    let owner = lease.initiating_device.unwrap_or(event.device);
+    let seat_motion = lease.origin == sophia_engine::ApplicationRouteLeaseOrigin::PointerBoundary
+        && lease.initiating_button.is_some()
+        && matches!(event.kind, sophia_protocol::InputEventKind::PointerMotion)
+        && owner.raw() >= FIRST
+        && event.device.raw() >= FIRST;
+    (owner == event.device || seat_motion).then_some(owner)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn authorize_presented_lease(
     state: &mut ApplicationRouteLeaseState,
@@ -244,7 +266,7 @@ pub(super) fn authorize_presented_lease(
     layers: &[LayerSnapshot],
 ) -> Result<sophia_engine::ApplicationRouteLease, sophia_engine::ApplicationRouteLeaseError> {
     let evidence =
-        presented_lease_evidence(lease, event.device, client_routes, scope, output, revision, layers)?;
+        presented_lease_evidence(lease, event, client_routes, scope, output, revision, layers)?;
     state.authorize(lease.identity, evidence)
 }
 
@@ -252,7 +274,7 @@ pub(super) fn authorize_presented_lease(
 /// and for the read-only `would_authorize` alike.
 pub(super) fn presented_lease_evidence(
     lease: sophia_engine::ApplicationRouteLease,
-    device: sophia_protocol::DeviceId,
+    event: &sophia_protocol::InputEventPacket,
     client_routes: &AuthorityClientSurfaceRoutes,
     scope: ApplicationRouteScope,
     output: sophia_protocol::OutputId,
@@ -270,7 +292,8 @@ pub(super) fn presented_lease_evidence(
         target_eligible: sophia_engine::scene_contains_input_surface(layers, lease.target_surface),
         presentation_revision: revision,
         output,
-        device,
+        device: lease_boundary_device(lease, event)
+            .ok_or(sophia_engine::ApplicationRouteLeaseError::WrongDevice)?,
         authority_session_epoch: owner.auth_provenance.session_generation,
     })
 }

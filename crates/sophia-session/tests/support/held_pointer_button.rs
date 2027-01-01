@@ -173,6 +173,15 @@ fn route_with_engine_focus(
 /// same application too, and over a stranger's it ends and nobody is asked.
 #[test]
 fn a_drag_in_a_native_window_needs_no_frontend_and_ends_at_a_strangers() {
+    check_native_drag(false);
+}
+
+#[test]
+fn a_split_pointer_drag_in_a_native_window_still_ends_at_a_strangers() {
+    check_native_drag(true);
+}
+
+fn check_native_drag(split: bool) {
     let [window, sibling, stranger] = [201, 202, 203].map(|index| SurfaceId::new(index, 1));
     let own = admission(1 << 62, 4);
     let mut layout = PersistentLiveLayout::default();
@@ -200,6 +209,10 @@ fn a_drag_in_a_native_window_needs_no_frontend_and_ends_at_a_strangers() {
     // `x` counts from the middle, which is over the sibling.
     let mut route = |serial, kind, x, state: &mut ApplicationRouteLeaseState| {
         let moved = InputEventPacket {
+            device: sophia_protocol::DeviceId::from_raw(
+                sophia_backend_live::NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW
+                    + u64::from(split && kind == InputEventKind::PointerMotion),
+            ),
             global_position: Some(Point { x, y: 0.0 }),
             ..event(serial, kind, 0.0)
         };
