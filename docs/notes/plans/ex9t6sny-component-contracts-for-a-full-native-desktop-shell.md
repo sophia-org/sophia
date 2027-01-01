@@ -259,6 +259,15 @@ taken and returned to the previous target, revocation while a key is held, and
 refusal for a surface that is not presented. A client in each SDK edits a line
 of text in a popout.
 
+Run the lease cases in the [two-output matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
+with independent C and Rust clients against a live Session in a guest.
+For m22, moving focus from A to B clears any pending key claim and ends
+an active lease with reason 6. For m24, acknowledge a key-requested
+opening on A as consumed, then request a popout on B with its event id.
+The popout opens without keys and the claim cannot be used again. Also
+start with a lease on A and verify that Session closes and settles A's
+popout before granting B's. Record both cases alongside [t540](#t540).
+
 ### t537
 
 **More and larger component surfaces.** Owner: Session admission and Engine
@@ -370,6 +379,14 @@ existing control path. An opening carries no arguments beyond its name. Tests
 cover an unknown name, a component that is not running, and a caller without
 the grant.
 
+Run m22 and m23 of the [two-output matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
+with independent C and Rust clients against a live Session in a guest.
+Dispatch an opening to A, then move focus to B. The opening stays
+pending on A and loses its key claim. In a separate run remove A while
+the opening is pending. Session must cancel it once with the same event
+id, invalidate its claim and send nothing to B. [t536](#t536) covers
+the active lease and the attempt to use A's claim on B.
+
 ### t541
 
 Phase 6 of [Sophia 0.1](queue-01-critical-path.md#sophia-01). Verify the
@@ -425,9 +442,8 @@ applies to revision 19, including the paired Nix build. The second surface
 in that build is a popout.
 
 On 2026-12-31 niltempus accepted [one bar connection for every logical output](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#acceptance).
-The design still needs a contract and implementation. It calls for a bar
-on every eligible output by default. A mirror group counts once. The
-connection may have one popout open at a time. If the
+The default is one bar per eligible logical output. A mirror group
+counts once. The connection may have one popout open at a time. If the
 first bar cannot be funded, the launch fails. If a further bar cannot be
 funded, Session reports which output it skipped and leaves the others
 alone. A legacy client gets the output named in the profile or the
@@ -448,15 +464,44 @@ stream remains valid and a late frame cannot reach a replacement bar.
 Keep the surface counts in [t537](#t537) separate. The per-output cases
 in t101 and t081 and the retirement check in t492 need this evidence.
 
-**Exit.** Deliver the contract, layout, fixtures and both SDKs. Run the
-[test matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
-with independent C and Rust clients against a live Session. Start with
-two unequal outputs, then add and remove one while a popout is open.
-Cover vertical and horizontal arrangements, offset edges, a negative
-desktop origin and different scales. Check that each output
-reserves only its own bar, a click reaches only its intended target, and no
-stale target survives removal. Repeat with the supported single-output
-profile. Keep guest evidence separate from the physical release checks.
+**Exit.** Publish the contract, wire layout, fixtures, both SDKs and
+Sophia. Publish matching Quickshell and Konche revisions and pin them
+in Niltempus so the default profile requests a bar on each eligible
+output. Verify the nested Quickshell and SDK revisions in the build.
+
+Account for all 33 rows of the [test matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix).
+For each result name the check, kind of evidence, exact revisions,
+log digest and limits. [t540](#t540) and [t536](#t536) own m22–m24
+for 0.1. Keep those rows open until their own guest runs pass.
+
+For every other row run independent C and Rust clients against a live
+Session in a guest, with only the following exceptions. Each exception
+needs a named test of the behaviour it claims.
+
+| Rows | Required evidence |
+| --- | --- |
+| m16 | Both real clients read a reordered bindings file from a scripted peer. Pair this with the Session check that binding identity follows the output when its position changes. |
+| m18 | Exercise rollback on both sides of publication through Session and Runtime, including the wire record order and one settlement. |
+| m26 | Exhaust the launch budget before the first source. Check refusal before launch and release of the reservation. |
+| m27, m28, m30 | Offer the incompatible masks over 9P. Check refusal without fallback and the applicable source accounting through teardown. |
+
+Run the [combined unplug sequence](queue-01-critical-path.md#first-two-output-candidate)
+side by side, then stacked with offset edges and different scales.
+Include a negative origin in the layout tests. Supplement guest results
+with named tests for outcomes the clients cannot force, including an
+unconfirmed copy in m13 and stale commits, credits and acknowledgements
+in m14. A stale click alone does not establish these outcomes.
+For m10, distinguish the two funded sources on the Linux host from
+the three in the golden example. Record both the exhaustion result and
+the difference in counts.
+
+Repeat the visible sequence on the selected desktop with Konche as bar
+and launcher. Exercise the supported single-output profile on the final
+revision, including an absent preference with a known primary (m31).
+Compare the public pins with the tested sources and rerun affected
+checks. If Session, Runtime or either SDK differs, repeat the combined
+unplug runs and the single-output checks. Keep physical acceptance on
+the [release checklist](queue-01-critical-path.md#first-two-output-candidate).
 
 The [packaged Konche guests](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md)
 confirmed independent clicks and lock coverage on one and two virtual

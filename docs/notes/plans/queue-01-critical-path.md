@@ -72,12 +72,18 @@ late copy and an old click cannot reach its replacement. Each bar must
 reserve space only on its own output. Repeat with the outputs stacked,
 offset and at different scales, then return to one output.
 
-Run the [binding tests](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
-with independent C and Rust programs against Session. Repeat on the
-selected desktop with both Konche roles. Record the connection, sources,
-grants, visible effects and retirement counts. A preferred output for a
-single bar, two wallpapers, or agreement on object bytes alone cannot
-establish this result.
+In the [C and Rust guest runs](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543),
+measure the open popout, accepted actions and outstanding copy together
+just before removal. Capture the old target after the popout appears.
+Return B before releasing the copy. B must have no bar or reservation
+while retiring. Record one settlement, no stale picture or activation,
+and a fresh generation on the same source. Prove that the new bar works.
+
+On the selected desktop repeat the visible sequence with both Konche
+roles. Verify the connector mapping, bar placement, work areas, clicks
+and launcher while B is absent, then B's new bar after its return.
+Finish on one output with lock, unlock and logout. Keep the package
+unchanged. Its pictures cannot establish when the copy settled.
 
 ### Candidate rehearsal
 

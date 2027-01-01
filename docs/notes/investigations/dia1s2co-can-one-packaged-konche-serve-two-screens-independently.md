@@ -118,6 +118,14 @@ Init collected only WirePlumber and pipewire-pulse, both with exit 0.
 All 103 groups were empty and the guest powered down. The unchanged
 `desktop_check.py` still refused the two orphan records.
 
+The full locked, offline workspace check on Bean passed on public
+Sophia `01abbb17b717b0824499f82353fe85fd821688b4`, which includes the
+provider fix. The Mini receipt at
+`~/.local/state/sophia/t547-p5.qSHhLr49/gate-01abbb17b/gate.log` has
+SHA-256 `6cd383f3b0011c95ae401bed0b91928e6603e712bb13958752050ab4059b3820`.
+This run had no display device. The private two-bar package above has
+a different revision.
+
 ### A detached helper in the managed login
 
 The guest init and the managed login wait for different children.

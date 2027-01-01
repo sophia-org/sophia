@@ -289,7 +289,11 @@ assigned.
 
 ## Test matrix
 
-Each row runs with independent C and Rust clients against a live Session.
+The original test plan called for independent C and Rust clients
+against a live Session on every row. The [2027-01-01 evidence review](../milestones/501job7l-assign-the-two-output-checks-for-sophia-0-1.md)
+keeps the behaviour below and assigns the guest runs and named tests
+in the [0.1 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543).
+The three opening and lease rows remain required for 0.1.
 The legacy rows run with a client that lacks the capability, on the build
 whose mask it offers.
 
