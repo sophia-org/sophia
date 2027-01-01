@@ -11,17 +11,6 @@ enum SessionEntry {
     Remote(Box<crate::operator::RemoteStartup>),
 }
 
-/// The xterm that a proof session starts. An ordinary desktop starts only its
-/// profile's applications, so it must not need one.
-fn resolve_proof_terminal(
-    config: &PersistentXtermSessionConfig,
-) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
-    if config.normal_session || config.client.is_some() {
-        return Ok(None);
-    }
-    crate::support::resolve_external_probe_binary("xterm", &config.terminal).map(Some)
-}
-
 fn run_session(
     args: &[String],
     stage: &mut crate::diagnostics::SessionRunStage,
