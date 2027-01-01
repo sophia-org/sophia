@@ -104,7 +104,7 @@ impl<'a> Check<'a> {
             {
                 let profile = bar_matrix::Profile::parse(profile).ok_or(USAGE)?;
                 let outputs = [output(1, a)?, output(2, b)?];
-                bar_matrix::validate_request(scenario, profile, &outputs[1])?;
+                bar_matrix::validate_request(scenario, profile, &outputs)?;
                 executable(c)?;
                 executable(rust)?;
                 Ok(Self::BarMatrix {

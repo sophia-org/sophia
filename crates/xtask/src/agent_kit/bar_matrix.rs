@@ -3,6 +3,8 @@
 use super::guest::{Output, WorkArea, work_area};
 use serde::Deserialize;
 
+mod movement;
+
 const THICKNESS: u32 = 24;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -46,10 +48,17 @@ impl Profile {
 pub(super) fn validate_request(
     scenario: &str,
     profile: Profile,
-    second: &Output,
+    outputs: &[Output; 2],
 ) -> Result<(), String> {
+    let [first, second] = outputs;
     match scenario {
         "fixed" => return Ok(()),
+        "move" if profile.bars() == 2 => {
+            if (first.width, first.height) == (second.width, second.height) {
+                return Err("move needs outputs of different sizes".into());
+            }
+            return Ok(());
+        }
         "layout" | "change" if profile.bars() == 2 => {}
         _ => return Err(super::USAGE.into()),
     }
@@ -94,6 +103,10 @@ enum Run {
     },
     Change {
         clients: Box<[Client<Change>; 2]>,
+    },
+    Move {
+        clients: Box<[Client<movement::Move>; 2]>,
+        golden_differs: movement::Difference,
     },
 }
 
@@ -196,13 +209,23 @@ impl Matrix {
                 both(clients, profile, |client| client.recovered(outputs, layout))?;
                 vec!["m11", "m12", "m13", "m14", "m17", "m25"]
             }
+            (
+                Run::Move {
+                    clients,
+                    golden_differs,
+                },
+                "move",
+            ) if golden_differs.m16 == "rows are always published by output id" => {
+                both(clients, profile, |client| client.moved(outputs, layout))?;
+                vec!["m15"]
+            }
             _ => return Err("guest did not run the requested bar scenario".into()),
         };
         let left: Vec<_> = (1..=33)
             .map(|n| format!("m{n:02}"))
             .filter(|case| !expected.contains(&case.as_str()))
             .collect();
-        let held = profile.bars() == 2 && scenario != "layout";
+        let held = profile.bars() == 2 && matches!(scenario, "fixed" | "change");
         if self.cases != expected || self.not_run != left || self.held_request != held {
             return Err("guest result claims other matrix rows than this run covers".into());
         }

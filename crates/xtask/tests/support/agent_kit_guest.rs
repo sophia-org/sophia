@@ -297,6 +297,12 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
         Check::parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).is_ok()
     };
     assert!(parses(&good));
+    let mut moved = good;
+    moved[1] = "move";
+    moved[6] = "801x601";
+    assert!(parses(&moved));
+    moved[6] = moved[5];
+    assert!(!parses(&moved));
     for scenario in ["layout", "change"] {
         let mut request = good;
         request[1] = scenario;
@@ -327,6 +333,39 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
         let mut args = good;
         args[at] = wrong;
         assert!(!parses(&args), "{wrong}");
+    }
+}
+
+#[test]
+fn moving_a_bar_preserves_its_publication_and_never_claims_a_reordered_file() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python
+        .current_dir(Path::new(PROBE).parent().unwrap())
+        .args([
+            "-B",
+            "bar_matrix_move_controls.py",
+            "base",
+            "640x360",
+            "800x600",
+            "vertical",
+        ]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let check = Check::BarMatrix {
+        scenario: "move",
+        profile: bar_matrix::Profile::Base,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "vertical",
+    };
+    check.receipt(result.as_bytes()).unwrap();
+    for (was, wrong) in [
+        (r#""rows":[1,2]"#, r#""rows":[2,1]"#),
+        (r#""actions":[0,0]"#, r#""actions":[0,1]"#),
+        (r#""cases":["m15"]"#, r#""cases":["m15","m16"]"#),
+    ] {
+        let changed = result.replacen(was, wrong, 1);
+        assert_ne!(result, changed);
+        assert!(check.receipt(changed.as_bytes()).is_err());
     }
 }
 
