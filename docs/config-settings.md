@@ -520,11 +520,18 @@ pointer {
 | Setting | Default | Range |
 | --- | --- | --- |
 | `natural-scroll BOOLEAN` | the device's | |
+| `touchpad-natural-scroll BOOLEAN` | follows `natural-scroll` | Overrides only pointers with tap support |
 | `accel-profile "TEXT"` | the device's | `"flat"` or `"adaptive"` |
 | `accel-speed NUMBER` | the device's | -1 to 1 |
 | `left-handed BOOLEAN` | the device's | |
 | `middle-emulation BOOLEAN` | the device's | |
 | `scroll-factor NUMBER` | `1` | 0.01 to 10 |
+
+For natural scrolling on a touchpad only, set `touchpad-natural-scroll #true`
+and leave `natural-scroll` unset. This keeps other pointers at their device
+defaults. The Linux backend checks libinput's tap finger count when each
+pointer appears, including after login. A device reporting zero follows
+the general setting even if it is a touchpad.
 
 ### cursor
 
