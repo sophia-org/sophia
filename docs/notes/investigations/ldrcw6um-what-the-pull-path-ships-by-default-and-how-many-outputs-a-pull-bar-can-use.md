@@ -662,3 +662,27 @@ are separate private changes. Quickshell's scripted peer checked the
 first cancelled hide and a later successful cleanup. The widget check
 used a mixed workspace list with two screens and stubbed UI dependencies.
 Neither observation proves the packaged shell on multiple displays.
+
+### Cancelling one repaint while the other output progresses
+
+The m20 guests used host `8ef8be8e17f54d9b7a1357ca42cb7f05214e1a83`
+and the C and Rust example panels at `32c46a47e` and `885e401e4`.
+After the grants check, base horizontal and pointer vertical each ran
+once with 640×360 and 800×600 outputs. Both clients negotiated revision
+22 with masks `0x430040783` and `0x470040783` respectively.
+
+In all four runs the fixture cancelled one waiting offer on source 2.
+One click produced a single retry. While its copy was held, one click on
+bar 1 produced a new picture. Releasing the copy showed the owed picture
+on bar 2. Each bar advanced exactly one tone. The two settlements on
+source 2 account for the cancellation and the retry. The bindings,
+sources and allocations stayed fixed, with one process per client.
+Both desktops stopped and their groups emptied.
+
+The manifest at
+`~/.local/state/sophia/t543-in/pressure-series-1-passed/SHA256SUMS`
+on Crunch has SHA-256
+`2bd0e4eb4c5dbc52e703e5396ae8fe3e3cd9b52f78d28f83e26a5a7e400e8ebe`.
+This checks the response to a supplied cancellation of a plain repaint.
+It leaves real memory pressure, a second cancellation and popout pictures
+unmeasured.
