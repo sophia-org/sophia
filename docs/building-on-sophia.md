@@ -279,7 +279,7 @@ portals, plus ordinary applications:
 | File handoff, URI open, notifications | portals |
 | Screenshot, screen recording | portals |
 | Desktop icons | shell surface launching through opaque actions |
-| Settings and control centre | edit KDL; core config hot-reloads live, the desktop profile applies at session start. A GUI is an optional third-party editor |
+| Settings and control centre | [Edit KDL](config-files.md) by hand or from a GUI. Session watches its selected sources on Linux |
 | File manager | an ordinary application |
 | Session save and restore | session authority, not the shell |
 | Per-app menu bar | menu-export portal (below) |
@@ -312,52 +312,24 @@ the platform itself: the profile for configuration, session-operation slots
 for actions, portals for data, the broker for metadata. Even the WM rung
 inherits it, which is why that rung is complete rather than spartan.
 
-The unified settings system is usually the deepest thing separating the two,
-and Sophia already has the parts that matter. The desktop profile carries
-seven typed authority sections — policy, shell, shortcut, session, input,
-output, broker — with digests, validation, and a full prepare–activate–rollback
-activation machine, model-checked in TLA+. Core configuration is live: the
-session watches its file and reloads on change, waiting for input to fall idle,
-revalidating, and applying atomically or keeping what runs. The desktop
-profile's seven sections currently apply once, at session start. Its activation
-reducer is built to accept a newer generation, so re-running it is not the
-obstacle; the missing pieces are a watcher on the profile path and a live
-re-handoff of the Policy authority to the already-running window manager, since
-that authority is reached over the wire rather than settled inside the session.
-That is a genuine increment, not a toggle — but every hard part, the
-seven-authority prepare–activate–rollback machine, is done.
+The [desktop file](config-files.md) has seven sections. Session watches
+the selected root and accepted includes on Linux. A valid save can
+change commands, bindings, wallpaper and display choices. Policy changes
+go through the selected WM. Startup-only settings wait for another
+login. A rejected change keeps the working desktop.
 
-Either way the interface is the KDL file, not an application. Edit it by hand,
-with `sed`, or with an editor someone writes. A settings GUI is therefore not
-core work — it is an optional third-party application over a file format that
-is already the interface, and it belongs outside this repository the same way
-a shell backend does.
-
-So the honest distance from the WM rung to a full desktop is a short list, in
-rough dependency order: production content admission and input in
-`sophia_shell_v1` (the wire and CPU lifecycle already exist), authorized status
-feeds beyond the current workspace indicators,
-application-session restore in the session authority, and a live
-reload path for the full profile, which needs a profile-file watcher plus a
-re-handoff of the Policy authority to the running window manager over the wire.
-A theming story across applications is the one genuinely unsolved item, since
-applications are protocol clients and their toolkits theme themselves, but
-that is a hard problem every desktop shares rather than a Sophia gap. A
-settings GUI is not on the list at all: the config file is the interface.
-
-Which yields a sentence no other platform gets to write: on Sophia, a desktop
-environment is a superset composition, not a second platform. Moving from
-niri-class to KDE-class changes what you ship — never how it's wired — and
-the climb is also the trust gradient: a complete confined desktop at the
-bottom rung, more expressiveness for more granted trust above it.
+A third-party settings app can use the same sources people edit by hand.
+Keep each component's settings in its own format. The
+[editor interface](config-files.md#checks-and-editor-integration) can
+change individual KDL values while preserving comments and includes.
 
 ## Two Configs, Two Owners
 
 For the user's view of component selection, see
 [Desktop composition](desktop-composition.md). The session-owned desktop
 profile selects the WM, native shell, and login applications. Its preferred
-user path is `sophia/desktop.kdl` under the configuration root; the legacy
-`hagia/config.kdl` remains a fallback. Those selections belong to Session and
+user path is `sophia/desktop.kdl` under the configuration root. A launcher
+can explicitly select a different profile. Those selections belong to Session and
 are excluded from the WM's staged Policy fragment. Installed executable paths
 are launcher defaults, so a desktop profile can replace a component without
 editing the session script.

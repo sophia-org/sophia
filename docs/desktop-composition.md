@@ -4,7 +4,7 @@ Your desktop is a collection of parts you choose. You might use one project's
 window manager, another project's panel, and a small shell for your window
 switcher. Sophia starts those parts and keeps their responsibilities separate.
 
-Put those choices in `~/.config/sophia/desktop.kdl`. If you set
+Start with [one configuration file](config-files.md), `~/.config/sophia/desktop.kdl`. If you set
 `XDG_CONFIG_HOME`, use its `sophia/desktop.kdl` instead. This is the existing
 desktop profile, now with a home that belongs to the whole session.
 
@@ -64,7 +64,8 @@ keeps its own settings:
 | --- | --- |
 | Choose a WM, native shell, or login application | Sophia desktop profile, `session` section |
 | Enable the native shell or set its reservation allowance | Desktop profile, `shell` section |
-| Choose layouts, gaps, and navigation | Your WM's policy configuration |
+| Choose layouts, gaps and navigation actions | Desktop profile, `policy`, interpreted by the selected WM |
+| Choose the global keys for those actions | Desktop profile, `shortcut` |
 | Set a [wallpaper or fallback colour](configuration.md#static-wallpaper) for a monitor | Desktop profile, `session.wallpaper` |
 | Change a panel's widgets or appearance | Your panel's configuration |
 | Change shortcut-help startup behavior | Your native shell's configuration |
@@ -184,10 +185,12 @@ compatibility and your current shell selection remain the development priority.
 
 ## Understand startup and restart
 
-Login applications start once when the session opens. Reloading the WM or
+On Linux, saving the selected profile or one of its includes requests a
+[reload](config-files.md#what-happens-on-save). Login applications start
+once when the session opens. Reloading the WM or
 restarting it does not run that list again. Changing component selections or
 the startup list takes effect at your next login. A live profile reload reports
-non-launch Session changes as deferred while applying commands and bindings
+startup-only changes as deferred while applying commands and bindings
 together. A command-only edit does not restart Hagia. A policy edit waits for
 the replacement WM to accept its configuration, with rollback on failure.
 The running component selections and startup list remain unchanged.
@@ -200,14 +203,15 @@ manager. No particular service manager is required.
 
 ## Move an existing profile
 
-An existing `~/.config/hagia/config.kdl` continues to work. When you are ready,
+A login may explicitly select `~/.config/hagia/config.kdl`. Sophia does
+not search for it automatically. To use the normal Sophia path,
 move the complete desktop profile to `~/.config/sophia/desktop.kdl`, preserving
 the meaning of any relative include paths. There is no automatic merge of the
 two files. Edit the selected file; changes in the other one have no effect.
 
 `config print-effective` can produce a complete profile with includes expanded.
 If the destination does not yet exist, this gives you a copy to review while
-keeping the old file as a fallback:
+keeping the old file for a manual rollback.
 
 ```sh
 (

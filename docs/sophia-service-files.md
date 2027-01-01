@@ -94,7 +94,7 @@ session {
     service-provider "host-facts" "system" {
         executable "/absolute/path/to/provider"
     }
-    service-provider "power" "battery" {
+    service-provider "battery-status" "battery" {
         executable "/absolute/path/to/battery/provider"
     }
     shell-component "panel" "bar" {
@@ -116,10 +116,11 @@ descriptor component may not. These are configuration errors:
 - a grant for `theme` without a `theme` file, or for `settings` without the
   component's own `config`
 
-From revision 3, `service-actions` takes one or more names of services that have
-actions: `volume`, and from revision 5 `session` and `power`. Each must also appear in the same component's
-`services`. Any other name is a configuration error, as is `service-actions` in
-a namespace recipe.
+The current desktop profile accepts `volume` and `session` in
+`service-actions`. Each must also appear in the same component's
+`services`. A namespace recipe cannot grant service actions.
+The first argument of `service-provider` names the provider. Only the
+second names the service.
 
 ```kdl
 shell-component "panel" "bar" {
@@ -129,8 +130,9 @@ shell-component "panel" "bar" {
 }
 ```
 
-The two later services need separate grants, so that the right to lock never
-brings the right to shut down:
+Revision 5 describes separate grants for locking and shutting down. The
+following example illustrates the wire contract only. The current desktop
+parser rejects the `power` service, so leave it out of a working profile.
 
 ```kdl
 service-provider "host-power" "power" {

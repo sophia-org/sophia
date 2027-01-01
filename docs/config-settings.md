@@ -31,7 +31,7 @@ A few take properties, which are written `name=value`.
   are errors everywhere.
 - Length limits count bytes. An accented letter takes more than one.
 - An application name has 1 to 64 letters, digits, hyphens, underscores or dots.
-- Paths must be absolute. Sophia does not expand `~` or variables.
+- Paths in settings must be absolute. Sophia does not expand `~` or variables.
 
 Some combinations can only be checked when the desktop starts, because they
 depend on your hardware, your login or `config.kdl`. This page says so where it
@@ -43,7 +43,8 @@ matters.
 schema 1
 ```
 
-Required, exactly once. The only version is 1.
+Required, exactly once. The desktop schema is 1. The file syntax is KDL 2.
+[Top-level includes](config-files.md#optional-includes) are optional.
 
 ## policy
 
@@ -188,7 +189,10 @@ lower case do not matter in modifiers or keys.
 | `session:restart-wm` | |
 | `session:lock` | A login that can check your password |
 
-The desktop refuses to start if a bind names an action whose need is not met.
+A binding needs the corresponding service to perform its action. In
+particular, a shortcut cannot start a launcher that the profile omitted.
+[Binding validation](configuration.md#application-commands-beside-bindings)
+distinguishes login checks from live reload.
 
 ### pointer-bind
 
@@ -599,8 +603,8 @@ broker {
 }
 ```
 
-Reserved for later. `enabled #true` is an error. The name `capability` is accepted
-but has no effect. Leave this section out.
+Reserved for later. Only `enabled #false` is accepted. Both `enabled #true`
+and `capability` are errors. You can omit the whole section.
 
 ## Names you cannot use
 

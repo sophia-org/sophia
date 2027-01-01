@@ -86,8 +86,11 @@ wins when prose disagrees.
   discipline.
 - [Development Tooling](development-tooling.md) defines production/development
   dependency direction, canonical checks, and presentation ownership.
-- [Configuration](configuration.md) defines the two KDL 2 ownership domains,
-  source precedence, strict validation, and transactional hot reload.
+- [Configuration files](config-files.md) specifies KDL 2 syntax, includes,
+  editor integration and live saves. The [settings reference](config-settings.md)
+  lists desktop arguments, properties, limits and defaults.
+- [Configuration](configuration.md) defines ownership, source precedence,
+  validation and activation.
 - [Scripting Sophia](scripting.md) defines the implemented experimental contract
   for session-owned scripting, generic WM/shell integration, caller authority,
   namespace boundaries, and the `sophia msg` CLI.

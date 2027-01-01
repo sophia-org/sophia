@@ -2,17 +2,16 @@
 
 **Role:** normative ownership, discovery, validation, and reload contract.
 
-Sophia uses KDL 2 for user configuration. KDL 1 compatibility parsing,
-includes, inheritance, and implicit multi-file merging are deliberately
-unsupported.
+Start with the [file specification](config-files.md) and
+[desktop settings reference](config-settings.md). Sophia reads KDL 2.
+Only the full desktop profile supports explicit top-level includes.
+The core and legacy WM files each stand alone.
 
 ## Files and ownership
 
-The default user files are:
-
-- `${XDG_CONFIG_HOME:-$HOME/.config}/sophia/config.kdl`
-- `${XDG_CONFIG_HOME:-$HOME/.config}/sophia/wm.kdl`
-- `${XDG_CONFIG_HOME:-$HOME/.config}/sophia/desktop.kdl`
+Most users need only `${XDG_CONFIG_HOME:-$HOME/.config}/sophia/desktop.kdl`.
+The same directory may contain the advanced `config.kdl` and the legacy
+`wm.kdl`. Neither is a prerequisite for editing a desktop profile.
 
 `desktop.kdl` selects and configures the desktop through seven separate
 authority sections. The [user guide](desktop-composition.md) covers component
@@ -125,15 +124,16 @@ registrations cannot claim that range. A queued launch retains its complete
 immutable command across reloads. Successful commands without placement metadata
 release launch admission after spawning; they need not create a window.
 
-Commands, role selections and bindings reload as one Session publication after
-the physical key ledger becomes idle. Command-only edits reuse the accepted
-policy configuration without restarting the WM or rebuilding output topology.
-Launch generations are separate from policy connection/configuration identities.
-Policy edits stage immutable files and wait for replacement configuration
-acceptance; failed replacement restores the previous launch bundle and policy
-paths. Core reload serializes with this preparation. Startup commands are never
-replayed. Input, Shell, Broker and non-launch Session settings retain their
-existing deferred behavior; Output changes use the topology transaction.
+Session publishes application commands, terminal and browser selections,
+bindings and wallpaper settings together when the input ledger is idle.
+Command-only edits reuse the accepted policy configuration without
+restarting the WM or rebuilding the output topology. A policy edit stages
+immutable files and waits for a replacement WM to accept them. Failure
+restores the previous launch configuration and policy paths.
+
+Core and desktop reloads run in sequence. Session never replays startup
+commands. Desktop input settings, shell grants and startup choices wait for
+a new login. Eligible display changes use the output transaction.
 
 Launch reload validates shell-dependent shortcuts against the provider capability
 resolved at startup, including independent components. It does not infer shell
@@ -490,12 +490,13 @@ panel deeper than the configured allowance, including every nonzero panel when
 the allowance is absent or zero. [The admission investigation](notes/investigations/gl2ooa99-shell-reservation-admission-ignores-the-configured-panel-depth.md)
 records the repaired boundary.
 
-The accepted [replacement design](notes/decisions/mn4mzcnf-separate-shell-presentation-from-gpu-execution-permission.md)
-uses independent `content #true` and `gpu "direct"` choices, with GPU access
-defaulting to `gpu "denied"`. The parser accepts those values and rejects the
-retired `gpu-memory-bytes` form with an actionable migration diagnostic rather
-than silently weakening a requested quota. Content may remain CPU-rendered with
-`gpu "denied"`; direct GPU permission also requires an enabled shell process.
+The [GPU permission decision](notes/decisions/mn4mzcnf-separate-shell-presentation-from-gpu-execution-permission.md)
+separates the shell's permission to show content from a component's
+permission to use a GPU. Use `content #true` in `shell` and, when
+needed, `gpu "direct"` inside the selected `shell-component`. GPU access
+defaults to `"denied"`. A global `shell` grant of `gpu "direct"` passes
+the file parser but fails Session startup. The old `gpu-memory-bytes`
+form is rejected.
 
 `content-input #true` separately admits the bounded discrete-input workflow for
 presented shell targets. It defaults to false and is invalid unless `content
@@ -618,14 +619,18 @@ active while the synchronous batch is settling, but no graphical consumer is
 admitted until every authority has activated the same key; failure rolls all
 participants back before launch. This identity promotion does not itself apply
 an output modeset or install a watched reload source.
-The synchronous startup barrier remains distinct from live reload. An explicit
-`session:reload-profile` action applies the bounded launch/shortcut transaction
-above and existing policy/output mechanisms. It does not reactivate all seven
-authority participants. The startup Session participant retains its original
-payload; a separate exact source snapshot identifies the applied launch slice.
-Core application preparation overlays only that slice's commands and roles.
-There is no automatic desktop-file watcher or general cross-authority live
-visibility barrier.
+On Linux a file-backed public-policy desktop watches the selected root
+and the includes of the last accepted profile. A save requests the same
+transaction as `session:reload-profile`. The owner waits for idle input and
+finishes a pending core or WM change before taking another request. A
+second save during WM replacement cannot take the first request's reply.
+A successful publication updates the set of watched paths. If no watcher
+is available, the explicit action still works.
+
+A reload does not repeat the seven-way startup barrier. Startup components
+keep their grants and initial configuration. Session publishes the approved
+commands, bindings and wallpaper settings together. The
+[save rules](config-files.md#what-happens-on-save) describe what a user sees.
 
 ## Host scripting access
 
@@ -812,6 +817,9 @@ Read [what this protects](sophia-operator-security.md#a-passphrase-prompt) befor
 
 ## Discovery
 
+The following rules cover the core and legacy WM domains. For the full
+desktop profile see [files and selection](config-files.md#files-and-selection).
+
 Each domain resolves exactly one source at startup:
 
 1. an explicit absolute `--config=PATH` or `--wm-config=PATH`;
@@ -829,7 +837,7 @@ group- or world-writable.
 
 ## Validation and transactions
 
-Both files require `schema 2`. Schema 1 chrome syntax is rejected with a
+The core and legacy WM files require `schema 2`. Schema 1 chrome syntax is rejected with a
 targeted migration diagnostic. Parsers reject unknown nodes and properties,
 duplicate singleton nodes and properties, type annotations, invalid IDs,
 unbounded strings or vectors, invalid cross-references, unsafe paths, and the
@@ -1082,7 +1090,9 @@ Engine-owned workspace reducer.
 
 ## Commands
 
-Validate the discovered files without starting a graphical session:
+See [editor integration](config-files.md#checks-and-editor-integration)
+for the source-preserving `sophia config edit` filter. Validate the
+discovered files without starting a graphical session.
 
 ```sh
 cargo run --offline -q -p sophia-cli -- config check
@@ -1187,12 +1197,12 @@ validates the resulting protocol proposals without selecting that policy.
 
 ### Static wallpaper
 
-Use the `session` block of the active desktop profile. A personal
-profile normally lives at `${XDG_CONFIG_HOME:-$HOME/.config}/sophia/desktop.kdl`.
-If your login supplies `--desktop-profile`, Sophia uses that file alone.
-For example, the Niltempus login selects its packaged profile, built
-from `profiles/desktop.kdl` in the Niltempus repository. Reloading that
-session does not merge settings from your home directory.
+Use the `session` block of your desktop profile. A login that selects its
+own profile can enable `user-wallpaper #true`. In that case Session reads
+only direct wallpaper settings in your personal `desktop.kdl`. It ignores
+other personal sections and includes. Each output independently tries
+your rules before the package's rules. With no personal match, the
+package keeps control of that output. See [packaged desktops](config-files.md#packaged-desktops).
 
 Set a default colour and override it for individual connectors.
 This example gives the main monitor an image, the second monitor a
@@ -1201,7 +1211,7 @@ solid colour and every other output the default.
 ```kdl
 session {
     wallpaper "*" color="#182230"
-    wallpaper "DP-2" color="#142030" image="/home/ada/Pictures/coast-2560x1440.ppm"
+    wallpaper "DP-2" color="#142030" image="/home/ada/Pictures/coast.png" mode="fit"
     wallpaper "pci-0000:16:00.0/HDMI-A-2" color="#30241A"
 }
 ```
@@ -1215,12 +1225,26 @@ the usual desktop background.
 
 For an image, use an absolute path without `..` to a readable regular
 file. The file itself cannot be a symbolic link. Parent directories
-may be links. Supply one binary PPM (P6) image at the output's exact
-pixel dimensions, before desktop scaling. Use a maximum sample value
-of 255, a header of at most 4096 bytes and three bytes per pixel in
-RGB order. There can be no bytes after the last pixel. Session does
-not resize the image. Profile validation checks the settings. The
-running desktop checks the file.
+may be links. The loader identifies the format by content. It accepts PNG,
+JPEG, WebP, plain SVG and binary PPM (P6). For P6 use a header of at
+most 4096 bytes, a maximum sample value of 255 and one RGB raster with
+no trailing bytes. The profile validator checks the setting. The running
+desktop opens and decodes the image.
+
+An image defaults to `mode="fill"`. It keeps its aspect ratio and crops
+around the centre. `fit` shows the whole picture, centred, with the chosen
+colour in any margins. Both can enlarge or shrink it. `stretch` fills both
+dimensions independently. `exact` requires the output pixel dimensions
+before desktop scaling. A colour alone takes no mode. Transparent areas
+show the chosen colour.
+
+The file limit is 36 MiB, or 2 MiB for SVG. Raster dimensions are at
+most 16,384 pixels per side and 16,777,216 pixels in total. A decoded
+source can use at most 64 MiB of sample storage. The SVG reader accepts
+static shapes, paths, gradients and simple clipping. Convert text to
+paths. For filters, masks, patterns, embedded pictures or compressed
+SVG, export a PNG first. Fonts, network resources and external files
+are never fetched. The reader also limits document complexity.
 
 The normal native session draws the colour first and loads one image
 at a time in the background. Use a local file. A stalled filesystem
@@ -1234,8 +1258,9 @@ profile leaves the current selection alone. Removing a rule restores
 the next matching rule or clears the wallpaper. A reread of the same
 setting keeps the previous picture on failure if both copies fit.
 
-Session budgets 44 MiB for decoded wallpaper pixels across all outputs
-and their retiring frames. It sets aside 4096 bytes for solid colours.
+Session budgets 44 MiB for installed wallpaper pixels across all outputs
+and their retiring frames. Decoder input, temporary layers and scratch
+storage are separate. It sets aside 4096 bytes for solid colours.
 Each image needs four bytes per pixel. A 2560 × 1440 image and a
 1920 × 1080 image fit with both replacements. A 3840 × 2160 image
 fits alone. On reload its colour shows until the old frame releases
@@ -1409,37 +1434,12 @@ is available. If placement is still unknown after five seconds, the attempt
 ends and the usual restart delay applies. Only a bar accepts the setting.
 It affects the pull path alone.
 
-A bar can be allowed to show the application class of the focused window on
-each output:
-
-```kdl
-shell-component "panel" "bar" {
-    executable "/absolute/path/to/bar-client"
-    focused-label "class"
-}
-```
-
-The default is `"none"`, which gives the bar no label. `"title"` and any other
-value are configuration errors. So is `"class"` on another role or without shell
-`content #true`. The setting is read at startup, and it cannot show more than
-the metadata broker allows. See
-[focused-window labels](sophia-shell-files.md#focused-window-labels-normative)
-for what the bar receives and when a label can be out of date.
-
-A bar can be allowed to turn wheel movement over a workspace indicator into one
-step to the next or previous workspace:
-
-```kdl
-shell-component "panel" "bar" {
-    executable "/absolute/path/to/bar-client"
-    workspace-wheel #true
-}
-```
-
-The default is `#false`. `#true` is a configuration error on another role or
-without shell `content #true` and `content-input #true`. The setting is read at
-startup. It has no effect with a window manager that offers no steps. See
-[workspace wheel](sophia-shell-files.md#workspace-wheel-normative).
+The older wire descriptions of [focused labels](sophia-shell-files.md#focused-window-labels-normative)
+and the [workspace wheel](sophia-shell-files.md#workspace-wheel-normative)
+do not add settings to this profile. The current parser rejects
+`focused-label` and `workspace-wheel`. Use only the
+[component settings](config-settings.md#shell-component) supported by
+the selected desktop.
 
 A bar at the draft shell revision 20 can be allowed to receive more pointer
 events than a click. Each kind has its own setting:
