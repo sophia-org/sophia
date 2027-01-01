@@ -3,6 +3,11 @@ use std::fs::File;
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "t552: no output uses a donor yet")
+)]
+mod donor_frame;
 mod identity;
 
 /// Identity of the retained render node after physical card-to-render mapping.

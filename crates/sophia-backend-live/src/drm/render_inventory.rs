@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{OFlags, fstat, major, minor, stat};
 
 mod admitted_opener;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "t552: no output uses a donor yet")
+)]
+mod donor;
 mod selection;
 use super::seat_inventory::{SeatDrmCard, discover_admitted_seat_cards, policy as seat_policy};
 pub use admitted_opener::LiveAdmittedRenderDeviceOpener;
