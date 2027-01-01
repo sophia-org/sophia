@@ -299,13 +299,29 @@ fi
 rm -f "$GUARD_ARMED_FILE" "$GUARD_TRIGGERED_FILE" "$WATCHDOG_TRIGGERED_FILE"
 lifecycle_current_phase=input_guard
 lifecycle_phase entering input_guard
-"$SOPHIA_BIN" session input-guard \
-    "${input_source_args[@]}" \
-    --arming="$INPUT_GUARD_ARMING" \
-    --armed-file="$GUARD_ARMED_FILE" \
-    --triggered-file="$GUARD_TRIGGERED_FILE" \
-    --owner-pid="$$" >>"$GUARD_LOG" 2>&1 &
-guard_pid=$!
+if [[ -v SOPHIA_INPUT_GUARD_STATUS_FD ]]; then
+    # The login starts just the emergency reader with access to input.
+    # Monitor its status as our child so wait -n and recovery stay the same.
+    if [[ "$SOPHIA_INPUT_GUARD_STATUS_FD" != 9 || "$INSTALLED_SESSION" != true
+        || "$INPUT_GUARD_ARMING" != automatic || -n "$SESSION_WATCHDOG_SECONDS"
+        || "${input_source_args[0]}" != --input-seat=seat0 ]]; then
+        echo "The login input guard requires an installed automatic seat0 session." >&2
+        exit 1
+    fi
+    unset SOPHIA_INPUT_GUARD_STATUS_FD
+    python3 -I -S "$ROOT_DIR/tools/lib/input_guard_status.py" \
+        "$GUARD_ARMED_FILE" "$GUARD_TRIGGERED_FILE" >>"$GUARD_LOG" 2>&1 &
+    guard_pid=$!
+    exec 9<&-
+else
+    "$SOPHIA_BIN" session input-guard \
+        "${input_source_args[@]}" \
+        --arming="$INPUT_GUARD_ARMING" \
+        --armed-file="$GUARD_ARMED_FILE" \
+        --triggered-file="$GUARD_TRIGGERED_FILE" \
+        --owner-pid="$$" >>"$GUARD_LOG" 2>&1 &
+    guard_pid=$!
+fi
 if [[ "$INPUT_GUARD_ARMING" == manual ]]; then
     echo "Safety check: press and release Ctrl-Alt-Backspace once to arm recovery."
     echo "During Sophia, press Ctrl-Alt-Backspace again for emergency recovery."
