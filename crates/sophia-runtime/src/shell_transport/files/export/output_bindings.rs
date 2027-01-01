@@ -213,7 +213,7 @@ impl ShellFiles {
 }
 
 impl ShellFiles {
-    pub(super) fn decode_output_frame(
+    pub(super) fn decode_output_frame_record(
         &self,
         kind: ShellFileKind,
         bytes: &[u8],
@@ -248,7 +248,7 @@ impl ShellFiles {
         Ok(Inbound::Frame(Box::new(frame.record)))
     }
 
-    pub(in crate::shell_transport) fn with_output_frame(
+    pub(in crate::shell_transport) fn admit_output_commit(
         &mut self,
         epochs: &mut crate::ContentEpochRegistry,
         now: u64,

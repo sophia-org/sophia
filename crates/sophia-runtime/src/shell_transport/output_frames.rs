@@ -94,7 +94,7 @@ impl ShellComponentTransport {
                 }
                 ShellFrameRecord::Commit(_) => {
                     let files = self.files_mut().ok_or(Error::NotConnected)?.export_mut();
-                    let consumed = files.with_output_frame(epochs, now, room)?;
+                    let consumed = files.admit_output_commit(epochs, now, room)?;
                     match consumed {
                         Some(ContentFrameAdmission::Deferred) | None => Admission::Deferred,
                         Some(ContentFrameAdmission::Refused(reason)) => Admission::Refused(reason),

@@ -26,7 +26,7 @@ impl ShellFiles {
             | ShellFileKind::FrameCommit
                 if self.bindings.is_some() =>
             {
-                self.decode_output_frame(kind, bytes)?
+                self.decode_output_frame_record(kind, bytes)?
             }
             #[cfg(feature = "experimental-output-bindings")]
             ShellFileKind::FrameDemand
