@@ -55,6 +55,52 @@ With the old rule the answered case waits the full time and reports the window
 manager silent, as in the guest. With a baseline that never moves, an old answer
 settles changed outputs. Each of the two breaks exactly one test.
 
+## Linux checks
+
+On Bean, Sophia `59bf3325a` passed strict workspace Clippy, layout and the
+offline gate. The log contains 12,515 Rust passes across 1,039 groups
+(including helpers), 422 ignored and no failures. The 24 Python runs cover
+306 tests, with 21 skipped. All four tests above passed. Gate log SHA-256
+`1962b59b432029cd0cb56de40bb1e0cc6c28a39eb2c7e4bcfe3ad85d627f249e`.
+
+On Crunch the same 29 panel tests failed on both `39c4d44fd` and
+`59bf3325a`. All 29 passed on Bean. Replaying those binaries on Bean with
+both memory lock limits set to 1 MiB in the child still passed. At 256 KiB
+all 29 failed. This shows sensitivity to the limit, but leaves the difference
+between hosts unexplained.
+
+## First combined guest
+
+Sophia `187534e37` joins this change with the lapsed frame demand fix
+`056906348`. Its 89 focused Linux tests and strict Clippy passed. The
+read-only agent kit started and stopped with one virtual output and two
+surfaces. It cannot exercise a monitor change under lock.
+
+The scratch release `niltempus-f019f9d54a3c76d9cc28` paired that join with
+Kleis `b3de46f53`. Guest one of three **failed** and the series stopped.
+The evidence on Crunch is
+`~/.local/state/sophia/development-evidence/t297-joint-187534e37-failed`.
+Its SHA256SUMS digest is
+`e67d7e79eff52312241fa8aa7ed2964173e0f9008e0179f976be54eb10c1beb0`.
+
+All 16 changes on two virtual heads settled with a layout answer. The
+longest return took 0.762 s. No lock connection ended and no picture
+stood still. Every publication asked for a layout, so this run did not
+repeat the second notice in the original failure.
+
+On the first unplug, head 2 left and Kleis reported a refused record for
+output 1, allocation 1, generation 2. Head 1 changed picture 21 times in
+the next three seconds. The log identifies neither the record kind nor
+the generations Session published. The startup policy advances output
+generations, while a fresh scan projects every group at generation 1.
+
+The guest rejected the wrong password and unlocked with the right one.
+The driver judged the refusal before checking the restored wallpaper or
+asking for logout. It stopped the guest on failure, so the missing clean
+exit does not establish a logout fault.
+
 ## Not settled
 
-No guest has run with the change. Why one return gave two notices is not known.
+Why one return gave two notices is unknown. The combined run leaves
+recovery and logout open. The attended checks for t297 still need the
+installed release and physical monitors.
