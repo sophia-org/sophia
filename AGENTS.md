@@ -15,11 +15,18 @@ edits to `vendor/`. This file adds what an agent needs beyond it.
 
 ## Testing desktop behavior
 
-Start with the [agent development workflow](docs/agent-context.md#disposable-development).
-On crunch, `~/.local/bin/sophia-agent` drives a fresh disposable desktop
-over 9P. Check its grants first. It runs a pinned installation. To verify
-changes to Sophia, test a build from the working tree. Keep synthetic results
-separate from physical acceptance.
+Use **Sophia's own agent interface by default** when developing and testing
+Sophia's desktop behavior. Follow the [agent development workflow](docs/agent-context.md#disposable-development).
+On Linux, set the trusted WM and layout, then run
+`cargo-slot sophia cargo xtask agent-kit` from the checkout. It builds the
+working tree and grants only `inspect` on a fresh disposable 9P desktop.
+The pinned launcher on crunch is a comparison baseline.
+
+Exercise the behavior you changed and check the result. Grant only the
+operations that check needs. Keep personal sessions and grants out of the
+test. Record the build, grants, observation and shutdown. If the interface
+cannot exercise the change, say what is missing and use the closest focused
+test or guest. Keep the usual code checks and physical acceptance separate.
 
 Before writing a harness, driver or probe, read
 [what already exists](docs/agent-context.md#check-what-exists-before-building-a-test-tool).

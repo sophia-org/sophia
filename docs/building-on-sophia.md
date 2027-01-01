@@ -204,11 +204,12 @@ and compares snapshots before and after it.
 [Scripts in other languages](scripting.md#scripts-in-other-languages) explains
 what a reader can ask and why a later snapshot does not prove cause.
 
-For a disposable test without a desktop login, follow the
+For desktop changes, start with Sophia's
 [agent development workflow](agent-context.md#disposable-development).
-It covers WM commands and X11 application input. Use
+With the WM and layout set,
 [`cargo xtask agent-kit`](agent-context.md#comparing-an-installation-with-the-checkout)
-to run a probe against the installed version and the checkout.
+builds the checkout, inspects a fresh disposable desktop over 9P and
+checks shutdown. Add `--compare` with a verified kit to check both builds.
 In a [WM session](sophia-operator-security.md#reusing-the-disposable-desktop)
 you can inspect once and use `wait` to observe the next change without
 opening host sockets.

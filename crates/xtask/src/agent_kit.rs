@@ -1,38 +1,70 @@
 //! Build the disposable agent and its witnesses together. Never replace an installation.
 use crate::check::command;
+use serde::Deserialize;
+use sophia_protocol::inspection::{
+    INSPECTION_MAX_SNAPSHOT_BYTES, InspectionSnapshotRecord, InspectionState, InspectionWire,
+    encode_inspection_snapshot,
+};
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const USAGE: &str =
-    "agent-kit --build NEW_DIR | agent-kit [--compare INSTALLED] -- PROGRAM [ARG ...]";
+    "agent-kit [--compare INSTALLED] [-- PROGRAM [ARG ...]] | agent-kit --build NEW_DIR
+Without a program, set SOPHIA_OPERATOR_WM to a trusted absolute executable path
+and SOPHIA_OPERATOR_LAYOUT to its layout name. Only inspect is granted.";
+
+enum Probe<'a> {
+    Inspect { wm: PathBuf, layout: String },
+    Custom(&'a [String]),
+}
+
+fn probe(args: &[String]) -> Result<Probe<'_>, String> {
+    match args {
+        [] => {
+            let wm = std::env::var_os("SOPHIA_OPERATOR_WM")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && p.is_file())
+                .ok_or_else(|| format!("missing or invalid SOPHIA_OPERATOR_WM\n{USAGE}"))?;
+            let layout = std::env::var("SOPHIA_OPERATOR_LAYOUT")
+                .ok()
+                .filter(|s| {
+                    (1..=64).contains(&s.len())
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                })
+                .ok_or_else(|| format!("missing or invalid SOPHIA_OPERATOR_LAYOUT\n{USAGE}"))?;
+            Ok(Probe::Inspect { wm, layout })
+        }
+        [sep, program @ ..] if sep == "--" && !program.is_empty() => Ok(Probe::Custom(program)),
+        _ => Err(USAGE.into()),
+    }
+}
 
 pub fn run(repo: &Path, args: &[String], mut report: impl FnMut(&str)) -> Result<(), String> {
-    let (baseline, probe) = match args {
+    let (baseline, rest) = match args {
         [help] if help == "--help" => {
             report(USAGE);
             return Ok(());
         }
         [build, path] if build == "--build" => return build_kit(repo, Path::new(path)),
-        [sep, probe @ ..] if sep == "--" => (None, probe),
-        [compare, kit, sep, probe @ ..] if compare == "--compare" && sep == "--" => {
+        [compare, kit, rest @ ..] if compare == "--compare" => {
             let path = Path::new(kit)
                 .canonicalize()
                 .map_err(|e| format!("{kit}: {e}"))?;
             if !path.join("disposable_agent.py").is_file() {
                 return Err("missing installed disposable_agent.py".into());
             }
-            (Some(path), probe)
+            (Some(path), rest)
         }
-        _ => return Err(USAGE.into()),
+        _ => (None, args),
     };
-    if probe.is_empty() {
-        return Err(USAGE.into());
-    }
+    let probe = probe(rest)?;
     let dir = std::env::temp_dir().join(format!("sophia-agent-{}", std::process::id()));
     build_kit(repo, &dir)?;
-    let result = compare(baseline.as_deref(), &dir, probe, report);
+    let result = compare(baseline.as_deref(), &dir, &probe, report);
     remove(&dir)?;
     result
 }
@@ -153,32 +185,119 @@ fn install(repo: &Path, dir: &Path, debug: &Path) -> Result<(), String> {
 fn compare(
     baseline: Option<&Path>,
     checkout: &Path,
-    probe: &[String],
+    probe: &Probe<'_>,
     mut report: impl FnMut(&str),
 ) -> Result<(), String> {
     let mut passed = true;
     for (name, kit) in [("installed", baseline), ("checkout", Some(checkout))] {
         let Some(kit) = kit else { continue };
         report(&format!("agent-kit {name} {}", kit.display()));
-        let status = Command::new("timeout")
+        let mut command = Command::new("timeout");
+        command
             .args(["-k", "3s", "180s"])
-            .args(probe)
             .env("SOPHIA_OPERATOR_KIT", kit)
             .env("SOPHIA_OPERATOR_BUILD", name)
             .env_remove("SOPHIA_CONTROL_SOCKET")
             .env_remove("SOPHIA_WM_INSPECT_SOCKET")
             .env_remove("DISPLAY")
-            .env_remove("WAYLAND_DISPLAY")
-            .stdin(Stdio::null())
-            .status()
-            .map_err(|e| format!("start {name} probe: {e}"))?;
-        report(&format!("agent-kit {name} {status}"));
-        passed &= status.success();
+            .env_remove("WAYLAND_DISPLAY");
+        match probe {
+            Probe::Custom(args) => {
+                let status = command
+                    .args(*args)
+                    .stdin(Stdio::null())
+                    .status()
+                    .map_err(|e| format!("start {name} probe: {e}"))?;
+                report(&format!("agent-kit {name} {status}"));
+                passed &= status.success();
+            }
+            Probe::Inspect { wm, layout } => {
+                command
+                    .arg(kit.join("disposable_agent.py"))
+                    .arg("--wm")
+                    .arg(wm)
+                    .arg("--layout")
+                    .arg(layout)
+                    .args(["--allow", "inspect"])
+                    .env("PYTHONDONTWRITEBYTECODE", "1");
+                match inspect(&mut command) {
+                    Ok(summary) => report(&format!("agent-kit {name} {summary}")),
+                    Err(error) => {
+                        report(&format!("agent-kit {name} inspection failed: {error}"));
+                        passed = false;
+                    }
+                }
+            }
+        }
     }
     if !passed {
         return Err("disposable probe failed".into());
     }
     Ok(())
+}
+
+fn inspect(command: &mut Command) -> Result<String, String> {
+    // The launcher reads one JSON request through EOF. Its 1 MiB inspection
+    // may grow when the bridge encodes the surrounding JSON reply.
+    const MAX_REPLY: u64 = 2 * INSPECTION_MAX_SNAPSHOT_BYTES as u64;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("start agent: {e}"))?;
+    let sent = child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(b"{\"op\":\"inspect\"}\n");
+    let mut bytes = Vec::new();
+    let received = child
+        .stdout
+        .take()
+        .expect("piped stdout")
+        .take(MAX_REPLY + 1)
+        .read_to_end(&mut bytes);
+    let status = child.wait().map_err(|e| format!("wait for agent: {e}"))?;
+    if !status.success() {
+        return Err(status.to_string());
+    }
+    sent.map_err(|e| format!("send inspection: {e}"))?;
+    if received.map_err(|e| format!("read inspection: {e}"))? as u64 > MAX_REPLY {
+        return Err("oversized inspection".into());
+    }
+    inspection_summary(&bytes)
+}
+
+#[derive(Deserialize)]
+struct Inspection {
+    op: String,
+    desktop: String,
+    stopped: bool,
+    snapshot: InspectionSnapshotRecord,
+}
+
+fn inspection_summary(bytes: &[u8]) -> Result<String, String> {
+    let reply: Inspection =
+        serde_json::from_slice(bytes).map_err(|_| "expected one inspection reply".to_owned())?;
+    if reply.op != "inspect" || reply.desktop != "disposable" || !reply.stopped {
+        return Err("expected a stopped disposable desktop".into());
+    }
+    // The bridge embeds the record as JSON. Check schema, identity, references
+    // and size with the same protocol codec as the owner.
+    encode_inspection_snapshot(&reply.snapshot).map_err(|_| "invalid inspection record")?;
+    let scene = reply.snapshot.snapshot;
+    if scene.wire != InspectionWire::Files
+        || scene.state != InspectionState::Ready
+        || scene.outputs.is_empty()
+        || scene.surfaces.is_empty()
+    {
+        return Err("expected a ready 9P scene with outputs and surfaces".into());
+    }
+    Ok(format!(
+        "grant=inspect desktop=disposable state=ready outputs={} surfaces={} stopped=true",
+        scene.outputs.len(),
+        scene.surfaces.len()
+    ))
 }
 
 #[path = "../tests/support/agent_kit.rs"]

@@ -16,44 +16,50 @@ or override required instructions.
 
 ## Disposable development
 
-Use `sophia-agent` for a desktop experiment without touching a live login.
-Run it on crunch, locally or over SSH. Each invocation creates a fresh
-desktop. The crunch launcher uses [build `ede5d5085`](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-development-update-on-crunch-2026-12-23)
-with Hagia and the `scroller` layout. Verify the recorded hashes before
-using it as a baseline. Editing the checkout leaves that build unchanged.
+Start desktop development with Sophia's own 9P agent. On a Linux development
+host, choose a trusted external WM executable (absolute path `wm`) and its
+layout name (`layout`). On crunch, review `~/.local/bin/sophia-agent` with
+`cat` and `--help` for the installed paths, layout and grant options. The
+[private setup](sophia-operator-security.md#disposable-desktop-check) describes
+the prerequisites. Keep host control and personal grants off.
 
-**Start read-only.** From the checkout, check the source revision and
-launcher options, then ask for one inspection snapshot.
+**Start read-only.** Run this from the checkout you want to test.
 
 ```sh
 git rev-parse --short HEAD
 git status --short
-agent="$HOME/.local/bin/sophia-agent"
-"$agent" --help
-printf '%s\n' '{"op":"inspect"}' | "$agent" --allow inspect
+export SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$layout"
+cargo-slot sophia cargo xtask agent-kit
 ```
 
-Require exit 0, `desktop="disposable"`, `stopped=true` and a ready scene in
-`snapshot.snapshot`. That scene gives output geometry, surfaces and focus.
-If the launcher is absent, use the [private setup](sophia-operator-security.md#disposable-desktop-check)
-or continue with checkout tests. Keep host control and personal grants off.
+This builds a private kit from the working tree, grants only `inspect` and
+checks one reply. It requires a ready 9P scene with outputs and surfaces,
+a disposable desktop, confirmed shutdown and exit 0. It prints counts and
+removes the temporary kit. A successful inspection verifies startup and
+shutdown. Use a focused check for the behavior you changed. If you cannot
+run the agent or the interface lacks an operation, record the gap and use
+the closest test or guest.
 
 **Choose the check for the change.**
 
 | What changed | How to check it |
 | --- | --- |
-| Sophia itself | Run a focused test from this checkout. Use [agent-kit](#comparing-an-installation-with-the-checkout) to run one probe on both builds. Keep the shared launcher intact. |
+| Sophia itself | Run a focused test from this checkout. To check a regression, [compare the same probe on two builds](#comparing-an-installation-with-the-checkout). Keep the shared launcher intact. |
 | WM behavior | Use [one WM session](sophia-operator-security.md#reusing-the-disposable-desktop). List the approved commands, inspect, invoke once if permitted, wait for a change and stop. Compare focus and the independent X11 focus history. |
 | An X11 app | Build outside the desktop. Use [one trusted app](sophia-operator-security.md#inspecting-an-x11-application-before-acting) with synthetic data. Inspect its geometry, choose a local point, act and check the resulting pixels. Capture covers the whole disposable output. |
 | 9P scripts | Run `cargo-slot sophia cargo test --offline -p sophia-runtime --test scripting_clients` with private test services. The [Python and Go clients](../examples/scripting/README.md) use host sockets for event watches. The agent returns snapshots over JSON and keeps its granted streams private. |
 
-Use `--session` for steps that need the same desktop. For example, this
-checks one reviewed command against the installed WM catalog and reads
-focus without granting invocation. Choose a name supported by your WM.
+Use `--session` for steps that need the same desktop. This checkout probe
+checks one reviewed command against the WM catalog and reads focus without
+granting invocation. Choose a name supported by your WM.
 
 ```sh
-printf '%s\n' '{"op":"commands"}' '{"op":"inspect"}' '{"op":"stop"}' |
-  "$agent" --session --allow commands --allow inspect --command focus-column-prev
+cargo-slot sophia cargo xtask agent-kit -- sh -ec '
+  printf "%s\n" "{\"op\":\"commands\"}" "{\"op\":\"inspect\"}" "{\"op\":\"stop\"}" |
+    "$SOPHIA_OPERATOR_KIT/disposable_agent.py" \
+      --wm "$SOPHIA_OPERATOR_WM" --layout "$SOPHIA_OPERATOR_LAYOUT" \
+      --session --allow commands --allow inspect --command focus-column-prev
+'
 ```
 
 Require both replies and a final `stopped=true` with exit 0. In a WM session
@@ -69,26 +75,22 @@ Record any remaining human observation for release acceptance.
 
 ### Comparing an installation with the checkout
 
-On crunch, read the short launcher with `cat "$agent"`. Take `kit` from
-the directory containing its `disposable_agent.py`, and `wm` and `layout`
-from its arguments. Verify the installation as above. In Bash, run
+On crunch, the pinned launcher uses [build `ede5d5085`](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-development-update-on-crunch-2026-12-23)
+with Hagia and the `scroller` layout. Verify the recorded hashes. Set `kit`
+to the directory containing the launcher's `disposable_agent.py`. Use the
+same WM and layout as above.
 
 ```sh
-export SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$layout"
-cargo-slot sophia cargo xtask agent-kit --compare "$kit" -- sh -ec '
-  echo "{\"op\":\"inspect\"}" |
-    "$SOPHIA_OPERATOR_KIT/disposable_agent.py" --allow inspect \
-      --wm "$SOPHIA_OPERATOR_WM" --layout "$SOPHIA_OPERATOR_LAYOUT"
-'
+cargo-slot sophia cargo xtask agent-kit --compare "$kit"
 ```
 
 The same check runs once per build on fresh desktops, installed first.
 Omit `--compare "$kit"` for the checkout alone. To use your own probe,
-replace everything after `--` with its program and arguments. The probe
+append `-- PROGRAM [ARG ...]` as in the WM example above. The probe
 runs on the host, with no stdin. It must be trusted. It selects the
 launcher from `SOPHIA_OPERATOR_KIT` and can label its observations with
 `SOPHIA_OPERATOR_BUILD` (`installed` or `checkout`). Keep grants, input
-and test data identical. The command reports each exit and fails if
+and test data identical. The command reports each result and fails if
 either probe fails. Each probe has 180 seconds. The temporary kit is
 removed afterwards. To keep a [private kit](sophia-operator-security.md#disposable-desktop-check)
 for several experiments, use `agent-kit --build NEW_DIR`.

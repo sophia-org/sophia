@@ -294,6 +294,8 @@ fn print_lines(lines: Vec<String>) {
 const USAGE: &str = "\
 usage: cargo xtask <command>
 
+  agent-kit [--compare INSTALLED]
+      Inspect a disposable desktop using SOPHIA_OPERATOR_WM and SOPHIA_OPERATOR_LAYOUT.
   agent-kit [--compare INSTALLED] -- PROGRAM [ARG ...]
       Run one disposable probe against a private checkout build, optionally after an installed baseline.
   agent-kit --build NEW_DIR
