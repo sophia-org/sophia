@@ -227,6 +227,16 @@ keeps it. That gate is not part of this guest. Nor is a popout, a repaint or a
 pointer press that the lock interrupts. The files are `bar_matrix_lock.py` and
 `bar_matrix_lock_controls.py`.
 
+`loss` runs a bar of revision 20, which is told of one output for its whole
+life (`m32`, `m33`). It takes `legacy` and `legacy-off`, and the SDKs' own
+sliders. Output 2 comes, changes to half its size, goes and returns. Each time
+the bar must keep its process, its one row, allocation, reservation and picture,
+and take a click on a picture that was flipped after the change. Then output 1
+goes. Session must end the bar without telling it of an empty set, and its own
+scheduler must start the next launch, which gets output 2. The fixture supplies
+the order of the rebuild, the new outputs, the new primary, flips and clicks. The
+files are `bar_matrix_loss.py` and `bar_matrix_loss_controls.py`.
+
 `mirror` gives output 1 two heads and output 2 one (`m09`). The first size is
 that of both heads. The client must get one bar for the group and one for the
 other output, with two bindings, sources, allocations and work areas in all.
