@@ -346,9 +346,16 @@ impl OutputBindings {
         feature = "experimental-panel-transfer"
     ))]
     pub(super) fn current_loan(&self, loan: OutputBindingLoan) -> bool {
-        self.current(loan.key)
-            && self.table.sources[usize::from(loan.key.source - 1)]
-                .is_some_and(|s| s.loan == Some(loan))
+        self.current(loan.key) && self.holds_loan(loan)
+    }
+
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        feature = "experimental-panel-transfer"
+    ))]
+    pub(super) fn holds_loan(&self, loan: OutputBindingLoan) -> bool {
+        self.table.sources[usize::from(loan.key.source - 1)].is_some_and(|s| s.loan == Some(loan))
     }
 
     /// Only after confirmed completion or cancellation before the copy began.

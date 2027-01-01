@@ -332,3 +332,150 @@ fn three_shared_places_block_issue_until_the_other_release_is_confirmed() {
     b.finish(&mut s, 4, k(4, 1), request);
     t.settle_loan(loan).unwrap();
 }
+
+fn with_popout() -> ContentLimits {
+    ContentLimits {
+        max_resource_ids: 8,
+        max_live_resources: 6,
+        max_resident_bytes: 48,
+        max_retiring_bytes: 48,
+        max_control_records: 8,
+        ..minimum()
+    }
+}
+
+fn popout(parent: OutputPanelTarget, id: u64) -> OutputPanelTarget {
+    OutputPanelTarget {
+        allocation: ContentAllocationId { id, generation: 1 },
+        role: OutputPanelRole::Popout,
+        ..parent
+    }
+}
+
+#[test]
+fn popout_handoff_waits_for_copy_reader_and_release_while_both_bars_progress() {
+    let (mut a, mut b, _) = setup();
+    let (mut p, mut q, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    let mut s = Store::new_two_bars_with_popout(with_popout()).unwrap();
+    let (pa, pb) = (popout(ka, 3), popout(kb, 4));
+    let ticket = p.admit(&mut s, &mut t, pa, 1, k(1, 1)).unwrap();
+    assert_eq!(
+        q.admit(&mut s, &mut t, pb, 2, k(2, 1)).err(),
+        Some(Failure::Busy)
+    );
+    assert_eq!(
+        a.admit(&mut s, &mut t, ka, 2, k(2, 1)).err(),
+        Some(Failure::Busy)
+    );
+    let (request, loan) = p.issue(&mut s, &t, pa, &ticket).unwrap();
+    b.complete(&mut s, &mut t, kb, 2, k(2, 1));
+    assert_eq!(
+        q.admit(&mut s, &mut t, pb, 3, k(3, 1)).err(),
+        Some(Failure::Busy)
+    );
+    p.finish(&mut s, 1, k(1, 1), request);
+    t.settle_loan(loan).unwrap();
+    a.complete(&mut s, &mut t, ka, 3, k(3, 1));
+    p.complete(&mut s, &mut t, pa, 4, k(4, 1));
+    a.complete(&mut s, &mut t, ka, 5, k(5, 1));
+    b.complete(&mut s, &mut t, kb, 6, k(6, 1));
+    assert_eq!(s.usage().backing, 48);
+    let held = s.lease(G, k(1, 1)).unwrap();
+    retire(&mut s, k(1, 1));
+    release(&mut s, k(4, 1));
+    assert_eq!(
+        q.admit(&mut s, &mut t, pb, 7, k(7, 1)).err(),
+        Some(Failure::Busy)
+    );
+    assert_eq!(
+        p.admit(&mut s, &mut t, popout(ka, 5), 7, k(7, 1)).err(),
+        Some(Failure::Busy)
+    );
+    drop(held);
+    drain(&mut s, k(1, 1));
+    assert_eq!(
+        q.admit(&mut s, &mut t, pb, 7, k(7, 1)).err(),
+        Some(Failure::Busy)
+    );
+    s.confirm_isb_release(k(1, 1)).unwrap();
+    assert_eq!(
+        q.admit(&mut s, &mut t, pb, 7, k(1, 2)).err(),
+        Some(Failure::Stale)
+    );
+    q.complete(&mut s, &mut t, pb, 7, k(7, 1));
+    q.complete(&mut s, &mut t, pb, 8, k(8, 1));
+    release(&mut s, k(7, 1));
+    release(&mut s, k(8, 1));
+    p.complete(&mut s, &mut t, popout(ka, 6), 9, k(1, 2));
+}
+
+#[test]
+fn popout_staging_and_permanent_names_are_reserved_before_admission() {
+    for limits in [
+        ContentLimits {
+            max_resource_ids: 7,
+            ..with_popout()
+        },
+        ContentLimits {
+            max_live_resources: 5,
+            ..with_popout()
+        },
+        ContentLimits {
+            max_staging_bytes: 15,
+            ..with_popout()
+        },
+        ContentLimits {
+            max_open_transfers: 1,
+            ..with_popout()
+        },
+        ContentLimits {
+            max_control_records: 7,
+            ..with_popout()
+        },
+        ContentLimits {
+            max_resident_bytes: 47,
+            ..with_popout()
+        },
+        ContentLimits {
+            max_retiring_bytes: 47,
+            ..with_popout()
+        },
+    ] {
+        assert_eq!(
+            Store::new_two_bars_with_popout(limits).err(),
+            Some(ContentStoreError::Budget)
+        );
+    }
+    let (mut a, mut b, _) = setup();
+    let (mut t, ka, kb) = bindings();
+    let mut s = Store::new_two_bars_with_popout(ContentLimits {
+        max_resource_ids: 16,
+        ..with_popout()
+    })
+    .unwrap();
+    let pa = popout(ka, 3);
+    let pb = popout(kb, 4);
+    assert_eq!(
+        a.admit(&mut s, &mut t, pa, 1, k(u64::MAX - 6, 1)).err(),
+        Some(Failure::Budget)
+    );
+    for n in 1..=2 {
+        let ticket = a.admit(&mut s, &mut t, pa, n, k(n, 1)).unwrap();
+        let loan = a.rx.cancel_output(&mut s, &ticket).unwrap();
+        assert!(!s.popout_drained(&t));
+        assert_eq!(
+            b.admit(&mut s, &mut t, pb, n + 1, k(n + 1, 1)).err(),
+            Some(Failure::Busy)
+        );
+        t.settle_loan(loan).unwrap();
+        assert!(s.popout_drained(&t));
+    }
+    assert_eq!(
+        a.admit(&mut s, &mut t, pa, 3, k(3, 1)).err(),
+        Some(Failure::Budget)
+    );
+    assert_eq!(s.usage(), ContentMemoryUsage::default());
+    b.complete(&mut s, &mut t, pb, 3, k(3, 1));
+    a.complete(&mut s, &mut t, ka, 4, k(4, 1));
+}
