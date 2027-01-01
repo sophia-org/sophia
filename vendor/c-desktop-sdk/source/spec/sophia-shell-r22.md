@@ -1,6 +1,11 @@
 # Shell revision 22
 
-**Draft. No host offers this revision and no SDK implements it.**
+**Draft with a private Linux x86-64 trial.** The opt-in Session build
+and both SDKs implement the two selections below. The ordinary build
+keeps its earlier negotiation. See the
+[trial results](notes/investigations/ldrcw6um-what-the-pull-path-ships-by-default-and-how-many-outputs-a-pull-bar-can-use.md#two-source-bar-trial-on-2027-01-01)
+for the exact client and host revisions and the cases still open.
+
 The [allocation ledger](../protocol/sophia-shell-allocations.md) owns its
 numbers. It reserves revision 22, bit 34 and object kind 9 for this draft.
 The other [identifiers and layouts](#proposed-identifiers) remain proposed.
@@ -38,7 +43,7 @@ that the host cannot serve in full ends the attach, neither side falls back
 on the same connection, and a selected bit permits nothing. Bit 34 promises
 no particular number of bars.
 
-The proposed first Linux host serves two selections. It accepts the
+The Linux trial (`experimental-output-host`) serves two selections. It accepts the
 required multi-output mask alone or with `TARGET_POINTER`. It refuses
 every selection containing an unsupported bit. Inherited fields for
 absent extensions keep their prescribed zero values. A client tests the
@@ -100,11 +105,16 @@ No process received a source.
 
 ## Sources and bytes
 
+In the Linux trial, `Limits` allows 2 MiB per picture, 4 MiB for staging,
+12 MiB for resident images and 12 MiB for retiring images. The picture
+must fit its byte limit as well as the granted dimensions. The size of a
+mapped source stays independent of the picture limit.
+
 The wire allows one to three sources, each 4 MiB. Session chooses the
 funded count before launch. A client reads the count from `Limits`. It
 cannot change the count, even if the display configuration changes.
 
-The proposed first Linux host reserves two sources. Each has a separate copy
+The Linux trial reserves two sources. Each has a separate copy
 helper and two pairs of destinations, one pair for the bar and one pair
 for its popout. At most one popout exists across the connection. Reserving
 two pairs lets the helpers work independently without passing destination
@@ -426,6 +436,12 @@ different pixel heights. The component draws the granted pixels and does
 not round for itself.
 
 ### Discovery
+
+The Linux trial uses `content_grant_epoch` from `Limits` as the channel.
+Check the connection, grant and channel independently on every read.
+The trial clients open `pixel-pull-v1` once and request 360 bytes at offset
+zero on that fid. Even before the first grant the host answers with a
+complete record, 40 bytes with zero rows.
 
 At revision 22 the discovery read on `pixel-pull-v1` returns `SP2D`
 (*proposed* record) in place of `SP1D`. Reject a zero connection, grant or

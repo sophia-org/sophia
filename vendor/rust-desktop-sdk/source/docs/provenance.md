@@ -1,28 +1,19 @@
 # Provenance
 
-## Shell revision 22 draft, 2026-12-31
+## Shell revision 22 draft, 2027-01-01
 
-Signed private Sophia commit `b6f6e76470c0154ce241657702956083f928be36`
-supplies the draft for one bar connection on several outputs (t543): the
-Markdown document, the KDL layout and three golden tables. The copies in
-`spec/` match byte for byte and `spec/SHA256SUMS` has their digests. Sophia
-has not landed this commit, so do not publish this import before it does.
+Signed Sophia commit `1e7fe349670c12a28b9e29634cead2ecc2989d7c` supplies the
+draft for a bar on every output (t543). The copies in `spec/` match
+`docs/sophia-shell-r22.md`, `protocol/sophia-shell-r22.kdl` and the three
+`protocol/golden/sophia-shell-r22-*.tsv` tables byte for byte.
+`spec/SHA256SUMS` covers all five files. Publish this import only after
+Sophia publishes that commit.
 
-Signed private Sophia commit `21c23141cb9b2813ccadd4485c8d329b0c4a3664`, its
-child, then states the file sizes and the duplicate checks of `OutputBindings`
-and adds four golden rows.
-
-Its child, signed private `30171ad0b37b6c76f16811d9dc42fcb16a0995fe`, requires
-one panel per output and matching connection epochs in Limits, with three more
-golden rows, 168 in the three tables.
-
-Its child, signed private `698debec50037c33412fe6b8d305368bbedea33c`, orders the
-checks of an `AllocationRequest`, says when its id is used up and how a change
-numbers the allocation, and refuses a zero connection, grant or channel in
-`SP2D`. It adds nine golden rows, 177 in the three tables. The copies now match
-that commit. None of the three has landed, and no layout changed.
-
-This import adds no code. Earlier revisions are unchanged.
+The copies were last taken from `698debec50037c33412fe6b8d305368bbedea33c`.
+The text now describes the private Linux trial: its two selections, its byte
+limits and how its clients read discovery. In the layout only the first comment
+changed. The golden tables are the same. This import adds no code, and earlier
+contract copies are unchanged.
 
 ## Shell revision 21 and admin version 2 drafts, 2026-12-31
 
@@ -39,8 +30,7 @@ current copies of the seven draft files named below, byte for byte. It states
 when hover is cleared and named again under a still pointer, what a press
 captures, which reasons each outcome takes and how an action is cancelled. One
 target may take both the wheel and a drag, so the row that refused this is gone.
-No layout changes. Sophia has not landed this commit
-yet, so do not publish this import before it does.
+No layout changes. Sophia has published this commit.
 
 ## Shell revision 20 draft, 2026-12-31
 

@@ -1,4 +1,4 @@
-// Draft. No host offers revision 22. Not a qualified contract.
+// Draft. The Linux trial implements two selections. See docs/sophia-shell-r22.md.
 // sophia-shell-allocations.md reserves revision 22, bit 34 and object kind 9.
 // The layouts are proposed. All integers are little-endian unless tagged.
 // Text in docs/sophia-shell-r22.md.

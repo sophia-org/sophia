@@ -1,19 +1,21 @@
-tree 6fbd218fa55aa841fd38ef1ed25f94fa60618914
-parent 885e401e4dad0678625a16c749632705ae07b81b
-author Mason Austin Green <mason@greenm01.net> 1798823469 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798823469 -0500
+tree 28f22874ff33284a32ef34d3d10cdb3809d8822a
+parent 34db354cde03a2531cbad5f2d3562b195a453b56
+author Mason Austin Green <mason@greenm01.net> 1798841912 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798841912 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazfeLRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJvRgD/Yz1kpKps5lczXKOGGUM3
- K1OIinefytoWZLyWwrGTNTsA/ilS1wbZktvHsa8/pDWOxW7c5Ok1pyX8NpF66V8R
- sXUA
- =u4YG
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazgmORsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGKOMwD+MOWl5eZjjejPAfgw5abl
+ +iEUikPCrMAn+moGftcRlOQBANoBqd536Z/I1uudTmk5zWKc3R9HJgw6YRDxiMjy
+ bWML
+ =h8st
  -----END PGP SIGNATURE-----
 
-Test the example bars with the two output rows in reverse order (t543)
+Copy the revision 22 draft that describes the Linux trial (t543)
 
-Session sorts its rows, so no client had read a reversed file. A scripted
-Session now lists output 2 first, under the same facts and bindings, while
-it holds a picture of output 2, and later changes the order back. The bar
-asks for nothing new, and each click changes only its own output.
+Sophia commit 1e7fe349670c12a28b9e29634cead2ecc2989d7c supplies both files.
+The text adds the trial's two selections, byte limits and discovery reads.
+In the layout only the first comment changes. The golden tables and all code
+stay the same. Publish this only after Sophia publishes that commit.
+
+The revision 20 note no longer says that its source is unpublished.

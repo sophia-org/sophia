@@ -157,6 +157,20 @@ pub const CONTRACTS: &[(&str, &str)] = &[
         "spec/golden/sophia-shell-r20-overlay.tsv",
         "protocol/golden/sophia-shell-r20-overlay.tsv",
     ),
+    ("spec/sophia-shell-r22.md", "docs/sophia-shell-r22.md"),
+    ("spec/sophia-shell-r22.kdl", "protocol/sophia-shell-r22.kdl"),
+    (
+        "spec/golden/sophia-shell-r22-selection.tsv",
+        "protocol/golden/sophia-shell-r22-selection.tsv",
+    ),
+    (
+        "spec/golden/sophia-shell-r22-openings.tsv",
+        "protocol/golden/sophia-shell-r22-openings.tsv",
+    ),
+    (
+        "spec/golden/sophia-shell-r22-outputs.tsv",
+        "protocol/golden/sophia-shell-r22-outputs.tsv",
+    ),
     (
         "spec/sophia-shared-pixel-memory.md",
         "docs/sophia-shared-pixel-memory.md",
