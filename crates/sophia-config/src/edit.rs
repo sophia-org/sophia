@@ -1,7 +1,8 @@
-//! Changes one value in a KDL 2 text and leaves every other byte alone, so a
+//! Changes or adds one value in a KDL 2 text and leaves every other byte alone, so a
 //! settings utility and a person can share a file.
 use crate::ConfigParseError;
-use kdl::{KdlDocument, KdlEntry, KdlNode, KdlValue};
+use kdl::{KdlDocument, KdlEntry, KdlError, KdlIdentifier, KdlNode, KdlValue};
+use std::ops::Range;
 
 /// Which value of a node to change.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,11 +45,65 @@ pub fn replace_kdl_value(
     *old = value.to_owned();
     entry.set_value(literal);
 
-    let edited = [&text[..start], value, &text[end..]].concat();
-    if parse(&edited)? != document {
-        return Err(refused("the new value would change other settings"));
+    splice(text, start..end, value, &document)
+}
+
+/// Sets a property of an existing node and returns the whole new text.
+///
+/// `path` and `value` are as in [`replace_kdl_value`]. A missing property goes
+/// after the last argument or property, before any comment or nodes inside.
+/// `name` must be a name that KDL 2 allows without quotes.
+pub fn set_kdl_property(
+    text: &str,
+    path: &[(&str, usize)],
+    name: &str,
+    value: &str,
+) -> Result<String, ConfigParseError> {
+    parse_literal(value)?;
+    let added = format!(" {name}={value}");
+    let property = KdlEntry::parse(&added).map_err(syntax)?;
+    if property.name().map(KdlIdentifier::value) != Some(name) {
+        return Err(refused("the property needs a name without quotes"));
+    }
+    let mut document = parse(text)?;
+    let node = find_node(&mut document, path)?;
+    if node.entries().iter().any(|entry| is_named(entry, name)) {
+        return replace_kdl_value(text, path, KdlField::Property(name), value);
+    }
+    let last = node
+        .entries()
+        .last()
+        .map_or(node.name().span(), KdlEntry::span);
+    let end = last.offset() + last.len();
+    node.entries_mut().push(property);
+    splice(text, end..end, &added, &document)
+}
+
+/// Puts `new` in place of `range`. The result must parse as `expected`.
+fn splice(
+    text: &str,
+    range: Range<usize>,
+    new: &str,
+    expected: &KdlDocument,
+) -> Result<String, ConfigParseError> {
+    let (Some(before), Some(after)) = (text.get(..range.start), text.get(range.end..)) else {
+        return Err(refused("the place was not found in the text"));
+    };
+    let edited = [before, new, after].concat();
+    if parse(&edited)? != *expected {
+        return Err(refused("the edit would change other settings"));
     }
     Ok(edited)
+}
+
+fn is_named(entry: &KdlEntry, name: &str) -> bool {
+    entry
+        .name()
+        .is_some_and(|property| property.value() == name)
+}
+
+fn syntax(error: KdlError) -> ConfigParseError {
+    ConfigParseError::Syntax(error.to_string())
 }
 
 fn refused(reason: &str) -> ConfigParseError {
@@ -56,13 +111,12 @@ fn refused(reason: &str) -> ConfigParseError {
 }
 
 fn parse(text: &str) -> Result<KdlDocument, ConfigParseError> {
-    KdlDocument::parse_v2(text).map_err(|error| ConfigParseError::Syntax(error.to_string()))
+    KdlDocument::parse_v2(text).map_err(syntax)
 }
 
 /// Accepts one bare literal, with nothing before or after it.
 fn parse_literal(value: &str) -> Result<KdlValue, ConfigParseError> {
-    let entry =
-        KdlEntry::parse(value).map_err(|error| ConfigParseError::Syntax(error.to_string()))?;
+    let entry = KdlEntry::parse(value).map_err(syntax)?;
     // The kept source text has no name, type annotation, space or comment.
     let alone = entry
         .format()
@@ -113,11 +167,7 @@ fn find_entry<'a>(
             .nth(position)
             .ok_or_else(|| refused(&format!("there is no argument at position {position}"))),
         KdlField::Property(name) => {
-            let mut named = entries.by_ref().filter(|entry| {
-                entry
-                    .name()
-                    .is_some_and(|property| property.value() == name)
-            });
+            let mut named = entries.by_ref().filter(|entry| is_named(entry, name));
             match (named.next(), named.next()) {
                 (Some(entry), None) => Ok(entry),
                 (None, _) => Err(refused(&format!("there is no {name} property"))),

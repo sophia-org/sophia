@@ -30,7 +30,7 @@ pub use desktop_profile_activation::*;
 pub use desktop_profile_participant::*;
 pub use desktop_profile_participant_candidate::*;
 pub use discovery::*;
-pub use edit::{KdlField, replace_kdl_value};
+pub use edit::{KdlField, replace_kdl_value, set_kdl_property};
 pub use input_candidate::*;
 pub use load::*;
 pub use lock_provider::LockProviderConfig;

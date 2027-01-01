@@ -1,4 +1,4 @@
-use sophia_config::{ConfigParseError, KdlField, replace_kdl_value};
+use sophia_config::{ConfigParseError, KdlField, replace_kdl_value, set_kdl_property};
 
 const PROFILE: &str = r##"// My desktop. Schöne Grüße, 日本語 🎨
 schema 1
@@ -308,5 +308,149 @@ fn a_damaged_file_is_not_edited() {
             replace_kdl_value(text, &[("a", 0)], KdlField::Argument(0), "2"),
             Err(ConfigParseError::Syntax(_))
         ));
+    }
+}
+
+/// Adding `mode="fit"` to the node turns the first text into the second.
+#[track_caller]
+fn adds(path: &[(&str, usize)], before: &str, after: &str) {
+    assert_eq!(
+        set_kdl_property(before, path, "mode", "\"fit\"").unwrap(),
+        after
+    );
+}
+
+#[test]
+fn a_missing_property_goes_after_the_last_value() {
+    let a = &[("a", 0)];
+    for (before, after) in [
+        ("a", "a mode=\"fit\""),
+        ("a 1", "a 1 mode=\"fit\""),
+        ("a 1;b 2", "a 1 mode=\"fit\";b 2"),
+        ("a 1  // é", "a 1 mode=\"fit\"  // é"),
+        ("a // note\nb", "a mode=\"fit\" // note\nb"),
+        (
+            "a 1 /* note */ { b; }",
+            "a 1 mode=\"fit\" /* note */ { b; }",
+        ),
+        ("a{b}", "a mode=\"fit\"{b}"),
+        (
+            "a x=(t)\"é\"{\r\n\tb\r\n}\r\n",
+            "a x=(t)\"é\" mode=\"fit\"{\r\n\tb\r\n}\r\n",
+        ),
+        ("(t)\"a\" 1", "(t)\"a\" 1 mode=\"fit\""),
+        ("\u{feff}a\t1\t\n", "\u{feff}a\t1 mode=\"fit\"\t\n"),
+        (
+            "a 1 \\\n  x=2 \\ // more\n  y=3\n",
+            "a 1 \\\n  x=2 \\ // more\n  y=3 mode=\"fit\"\n",
+        ),
+        // A disabled property is not the property.
+        ("a 1 /- mode=\"fill\"", "a 1 mode=\"fit\" /- mode=\"fill\""),
+        ("a /- 1 /- { b; }", "a mode=\"fit\" /- 1 /- { b; }"),
+        ("a /- 1 2 /- 3", "a /- 1 2 mode=\"fit\" /- 3"),
+        // Only the named node gets it.
+        ("/- a 1\na 2\na 3", "/- a 1\na 2 mode=\"fit\"\na 3"),
+    ] {
+        adds(a, before, after);
+    }
+}
+
+#[test]
+fn a_wallpaper_row_gains_a_mode_and_an_image() {
+    let fallback = &[("session", 0), ("wallpaper", 0)];
+    let row = "wallpaper \"*\" color=\"#05102d\"";
+    let with_mode = PROFILE.replace(row, &format!("{row} mode=\"fit\""));
+    adds(fallback, PROFILE, &with_mode);
+    let image = "\"/home/me/Müggelsee 🌊.png\"";
+    assert_eq!(
+        set_kdl_property(&with_mode, fallback, "image", image).unwrap(),
+        PROFILE.replace(row, &format!("{row} mode=\"fit\" image={image}"))
+    );
+    // The next row starts on the same line.
+    let row = "wallpaper \"DP-5\" color=\"#040506\"";
+    adds(
+        &[("session", 0), ("wallpaper", 3)],
+        PROFILE,
+        &PROFILE.replace(row, &format!("{row} mode=\"fit\"")),
+    );
+    let bind = "bind \"Super+e\"";
+    assert_eq!(
+        set_kdl_property(PROFILE, &[("shortcut", 0), ("bind", 1)], "hold-ms", "500").unwrap(),
+        PROFILE.replace(bind, &format!("{bind} hold-ms=500"))
+    );
+}
+
+#[test]
+fn a_present_property_is_replaced_in_place() {
+    let lake = &[("session", 0), ("wallpaper", 1)];
+    adds(lake, PROFILE, &PROFILE.replace("mode=fit", "mode=\"fit\""));
+    assert_eq!(
+        set_kdl_property(PROFILE, lake, "color", "\"#ffffff\"").unwrap(),
+        PROFILE.replace("#203Cff", "#ffffff")
+    );
+    adds(&[("a", 0)], "a \"mode\" = 1 2", "a \"mode\" = \"fit\" 2");
+}
+
+#[test]
+fn a_property_is_not_set_when_anything_is_wrong() {
+    let a = &[("a", 0)];
+    #[track_caller]
+    fn fails(text: &str, path: &[(&str, usize)], name: &str, value: &str) {
+        let result = set_kdl_property(text, path, name, value);
+        assert!(result.is_err(), "{result:?}");
+    }
+    fails("a mode=1 mode=2", a, "mode", "3");
+    for name in [
+        "",
+        " ",
+        "a b",
+        " b",
+        "b ",
+        "b=1 c",
+        "b;c",
+        "1 b",
+        "/- b",
+        "(t)b",
+        "\"b\"",
+        "true",
+        "null",
+        "#true",
+        "1",
+        "b\nc",
+        "b{",
+        "b//",
+        "b\\",
+        "b\"",
+        "é\u{202e}",
+    ] {
+        fails("a 1", a, name, "2");
+        fails("a b=1 true=1", a, name, "2");
+    }
+    for value in [
+        "",
+        " 1",
+        "1 ",
+        "1 2",
+        "1;",
+        "1\nadmin #true",
+        "1 // x",
+        "(t)1",
+        "b=1",
+        "{ b; }",
+        "true",
+        "\"b",
+        "1e999",
+    ] {
+        fails("a 1", a, "mode", value);
+        fails("a mode=1", a, "mode", value);
+    }
+    // No node is added.
+    fails("a 1", &[], "mode", "1");
+    fails("a 1", &[("a", 1)], "mode", "1");
+    fails("a 1", &[("b", 0)], "mode", "1");
+    fails("a 1", &[("a", 0), ("b", 0)], "mode", "1");
+    fails("a {}", &[("a", 0), ("b", 0)], "mode", "1");
+    for text in ["a 1 {", "a 1\nb \"open", "a true"] {
+        fails(text, a, "mode", "1");
     }
 }
