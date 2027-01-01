@@ -21,6 +21,10 @@ mod permit_replacement;
 #[path = "pointer_records.rs"]
 mod pointer_records;
 
+#[cfg(feature = "experimental-target-pointer")]
+#[path = "pointer_flood.rs"]
+mod pointer_flood;
+
 #[path = "shell_credited_wait.rs"]
 mod credited_wait;
 

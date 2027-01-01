@@ -6,6 +6,9 @@ use sophia_protocol::{
     ContentAllocationId, ContentGrant, ContentLogicalRect, ContentOutputId, ContentPixelRect,
 };
 
+#[path = "pointer_interruption.rs"]
+mod pointer_interruption;
+
 #[derive(Default)]
 struct Peer {
     free: usize,
@@ -732,3 +735,6 @@ fn refusing_a_stale_press_still_settles_the_previous_hover_and_count() {
         })
     );
 }
+
+#[path = "pointer_flood_admission.rs"]
+mod pointer_flood_admission;
