@@ -23,7 +23,7 @@ pub(super) fn parse(node: &KdlNode) -> Result<crate::ApplicationCatalogConfig, C
             "source" => {
                 exact_shape(child, 1, &[], false)?;
                 let path = PathBuf::from(string_argument(child, 0, 1, 4096)?);
-                if !path.is_absolute()
+                if !crate::home_path::absolute_or_home(&path)
                     || path
                         .components()
                         .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -31,7 +31,7 @@ pub(super) fn parse(node: &KdlNode) -> Result<crate::ApplicationCatalogConfig, C
                     || catalog.sources.contains(&path)
                 {
                     return schema_error(
-                        "catalog source must be a unique absolute directory without parent traversal; maximum 16",
+                        "catalog source must be a unique directory, absolute or starting with ~/, without parent traversal; maximum 16",
                     );
                 }
                 catalog.sources.push(path);

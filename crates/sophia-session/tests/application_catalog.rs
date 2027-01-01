@@ -575,3 +575,32 @@ fn assigned_recipes_are_automatic_and_worker_verification_keeps_exact_identity()
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
+
+#[test]
+fn a_home_source_is_read_from_the_session_users_home() {
+    // The environment belongs to the whole process, so a child gets this one.
+    const CHILD: &str = "SOPHIA_TEST_HOME_CATALOG";
+    let source = || config(vec!["~/apps".into(), "~/absent".into()]);
+    if std::env::var_os(CHILD).is_some() {
+        let catalog = build_application_catalog(&source(), &[], &environment()).unwrap();
+        let names = catalog.entries.iter().map(|entry| entry.identity.as_str());
+        assert!(names.eq(["desktop:mine.desktop"]));
+        return;
+    }
+    let home = Directory::new();
+    std::fs::create_dir(home.0.join("apps")).unwrap();
+    home.entry(
+        "apps/mine.desktop",
+        "[Desktop Entry]\nType=Application\nName=Mine\nExec=/bin/true\n",
+    );
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "a_home_source_is_read_from_the_session_users_home",
+        ])
+        .env(CHILD, "1")
+        .env("HOME", &home.0)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}

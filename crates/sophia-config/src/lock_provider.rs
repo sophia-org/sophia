@@ -68,7 +68,13 @@ pub(crate) fn parse(node: &KdlNode) -> Result<LockProviderConfig, DesktopProfile
             "executable" if executable.is_none() => {
                 executable = Some(absolute(child, "executable")?);
             }
-            "config" if config.is_none() => config = Some(absolute(child, "config")?),
+            "config" if config.is_none() => {
+                let path = PathBuf::from(one_string(child, "config")?);
+                if !crate::home_path::absolute_or_home(&path) {
+                    return Err(invalid("config must be an absolute path or start with ~/"));
+                }
+                config = Some(path);
+            }
             "gpu" if gpu.is_none() => {
                 gpu = Some(match one_string(child, "gpu")? {
                     "denied" => ShellGpuMode::Denied,

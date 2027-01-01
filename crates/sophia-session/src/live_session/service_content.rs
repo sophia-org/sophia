@@ -43,12 +43,16 @@ impl ServiceContentFiles {
             .filter_map(|component| Some((Some(component.id.clone()), component.config.as_ref()?)));
         let files = theme
             .chain(settings)
-            .map(|(component, path)| ContentFile {
-                component,
-                path: path.clone(),
-                // Watch first, so that no change falls before the first read.
-                watcher: watch(path),
-                problem: None,
+            .map(|(component, path)| {
+                // Without a home the path stays as written, and reading reports it.
+                let path = sophia_config::expand_home(path).unwrap_or_else(|_| path.clone());
+                ContentFile {
+                    component,
+                    // Watch first, so that no change falls before the first read.
+                    watcher: watch(&path),
+                    path,
+                    problem: None,
+                }
             })
             .collect();
         let mut started = Self { host, files };

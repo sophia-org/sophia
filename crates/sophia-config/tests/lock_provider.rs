@@ -86,3 +86,29 @@ fn a_malformed_lock_provider_refuses_the_profile() {
         assert!(session(body, label).is_err(), "{label}");
     }
 }
+
+#[test]
+fn only_the_settings_file_may_lie_below_the_home_directory() {
+    let provider = session(
+        "lock-provider {\n executable \"/opt/locker\"\n config \"~/.config/locker\"\n}",
+        "home",
+    )
+    .unwrap()
+    .components
+    .lock_provider
+    .unwrap();
+    assert_eq!(provider.config, Some(PathBuf::from("~/.config/locker")));
+    for (settings, name) in [
+        ("executable \"~/locker\"", "home-program"),
+        (
+            "executable \"/opt/locker\"\n config \"~/../locker\"",
+            "home-parent",
+        ),
+        ("executable \"/opt/locker\"\n config \"locker\"", "relative"),
+    ] {
+        assert!(
+            session(&format!("lock-provider {{\n {settings}\n}}"), name).is_err(),
+            "{name}"
+        );
+    }
+}

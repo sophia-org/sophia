@@ -116,10 +116,26 @@ pub struct ShellComponentConfig {
 
 /// The real path of a component's private `config`. Only a regular file is
 /// allowed, because a directory would show the component its other files.
-pub fn resolve_component_config(path: &std::path::Path) -> std::io::Result<PathBuf> {
-    let path = path.canonicalize()?;
+/// None is a `~/` path with nothing there: a shared profile cannot know that
+/// each user has the file, so the component starts with its own defaults.
+pub fn resolve_component_config(path: &std::path::Path) -> std::io::Result<Option<PathBuf>> {
+    resolve_from(path, std::env::var_os("HOME").as_deref())
+}
+
+pub(crate) fn resolve_from(
+    path: &std::path::Path,
+    home: Option<&std::ffi::OsStr>,
+) -> std::io::Result<Option<PathBuf>> {
+    let expanded = crate::home_path::expand_from(path, home)?;
+    if crate::is_home_relative(path)
+        && let Err(error) = expanded.symlink_metadata()
+        && error.kind() == std::io::ErrorKind::NotFound
+    {
+        return Ok(None);
+    }
+    let path = expanded.canonicalize()?;
     if path.metadata()?.is_file() {
-        Ok(path)
+        Ok(Some(path))
     } else {
         Err(std::io::Error::other(
             "component config is not a regular file",
@@ -188,11 +204,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
                 );
             }
             "config" if config.is_none() => {
-                config = Some(
-                    crate::session_candidate::component_arguments(child, 1)?
-                        .remove(0)
-                        .into(),
-                );
+                config = Some(crate::session_candidate::component_config(child)?);
             }
             "transport" if transport.is_none() => {
                 if child.ty().is_some()

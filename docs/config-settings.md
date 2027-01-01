@@ -313,7 +313,7 @@ Every role needs `shell { enabled #true }` and a window manager.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `executable "/PATH"` | required | The program |
-| `config "/PATH"` | none | Its private settings file, which Sophia does not interpret |
+| `config "PATH"` | none | Its private settings file, which Sophia does not interpret. An absolute path, or [one below the home directory](configuration.md#settings-below-the-home-directory) |
 | `gpu "denied"` or `gpu "direct"` | `"denied"` | Direct access to the GPU |
 | `reservation "EDGE" PIXELS` | none | Space at `top`, `bottom`, `left` or `right`, 1 to 512 |
 | `services "NAME" "NAME"` | none | [Services](#service-provider) it may read |
@@ -380,7 +380,7 @@ and unlocks in the same way. The provider never sees your password.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `executable "/PATH"` | required | The program |
-| `config "/PATH"` | none | Its private settings file |
+| `config "PATH"` | none | Its private settings file. An absolute path, or [one below the home directory](configuration.md#settings-below-the-home-directory) |
 | `gpu "denied"` or `gpu "direct"` | `"denied"` | Direct access to the GPU |
 
 ### wallpaper

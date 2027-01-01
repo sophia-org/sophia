@@ -53,6 +53,7 @@ fn read_entry(path: &Path) -> Result<Vec<u8>, String> {
 
 /// None is a source that does not exist, which is no error.
 fn source_root(source: &Path) -> Result<Option<PathBuf>, String> {
+    let source = sophia_config::expand_home(source).map_err(|_| "catalog source has no home")?;
     match source.canonicalize() {
         Ok(root) => Ok(Some(root)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
