@@ -199,16 +199,24 @@ impl Backgrounds {
         });
     }
 
-    pub(super) fn place(
+    pub(super) fn image(
         &self,
-        list: &mut CompositorDisplayList,
-    ) -> Result<(), CompositorDisplayListError> {
-        if let Some(entry) = self.entries.get(&list.output)
-            && let Some(image) = &entry.image
-        {
-            list.prepend_background(entry.output.size, image.clone())?;
-        }
-        Ok(())
+        output: OutputId,
+    ) -> Result<Option<sophia_engine::CompositorContentImage>, CompositorDisplayListError> {
+        let Some(entry) = self.entries.get(&output) else {
+            return Ok(None);
+        };
+        entry
+            .image
+            .as_ref()
+            .map(|image| {
+                sophia_engine::CompositorContentImage::background(
+                    output,
+                    entry.output.size,
+                    image.clone(),
+                )
+            })
+            .transpose()
     }
 }
 

@@ -1,3 +1,4 @@
+mod content;
 mod timing;
 mod updates;
 
@@ -338,7 +339,8 @@ impl LiveProductionCpuScene {
             CompositorDisplayCommand::SurfaceInstance(instance) => committed_surfaces.iter()
                 .find(|state| state.surface == instance.source)
                 .is_some_and(|state| matches!(state.buffer(), BufferSource::CpuBuffer { handle } if self.buffers.get(handle).is_some())),
-            CompositorDisplayCommand::PresentationStamp(_) => false,
+            // Wallpaper placements in this list are qualified by the stamp.
+            CompositorDisplayCommand::PresentationStamp(_) => display_list.content_images().any(content::is_preview),
             _ => true,
         });
         // CPU registry generations identify the bytes actually rasterized,
@@ -555,64 +557,9 @@ impl LiveProductionCpuScene {
                     ));
                 }
                 CompositorDisplayCommand::ContentImage(content) => {
-                    if content.output_size_px != output.size {
-                        // A lock image sized for another head of a mirrored
-                        // output is left out here: the fill beneath it still
-                        // covers the head, and the cover never fails closed
-                        // into an error.
-                        if matches!(
-                            content.resource,
-                            sophia_engine::CompositorImageSource::Lock(_)
-                        ) {
-                            continue;
-                        }
-                        return Err("shell content targets a stale output size".into());
+                    if let Some(element) = content::element(content, output)? {
+                        elements.push(element);
                     }
-                    // Ordinary CPU layers copy exact texels. A single opaque
-                    // fallback texel instead fills the complete output.
-                    if let sophia_engine::CompositorImageSource::Background(image) =
-                        &content.resource
-                        && let &[blue, green, red, 255] = image.bytes()
-                    {
-                        elements.push(LiveCpuCompositionElementRef::Solid {
-                            opacity: 255,
-                            geometry: content.geometry_px,
-                            color: sophia_engine::CompositorRgb8 { red, green, blue },
-                        });
-                        continue;
-                    }
-                    elements.push(LiveCpuCompositionElementRef::Layer(
-                        LiveCpuCompositionLayerRef {
-                            geometry: content.geometry_px,
-                            buffer: LiveCpuBufferSourceRef {
-                                pixel_version: None,
-                                handle: match &content.resource {
-                                    sophia_engine::CompositorImageSource::Shell(lease) => {
-                                        lease.description().resource.id
-                                    }
-                                    sophia_engine::CompositorImageSource::Background(image) => {
-                                        image.pixel_version().get()
-                                    }
-                                    sophia_engine::CompositorImageSource::Lock(image) => {
-                                        crate::lock_image_handle(image.identity)
-                                    }
-                                    // Its bytes are None below: refused.
-                                    #[cfg(feature = "experimental-combined-frame-job")]
-                                    sophia_engine::CompositorImageSource::Provisional(begin) => {
-                                        begin.resource.id
-                                    }
-                                },
-                                size: content.size_px,
-                                stride: content.stride,
-                                format: content.format,
-                                generation: content.generation,
-                                bytes: content
-                                    .resource
-                                    .cpu_bytes()
-                                    .ok_or("GPU content is unavailable to the CPU renderer")?,
-                            },
-                        },
-                    ));
                 }
             }
         }

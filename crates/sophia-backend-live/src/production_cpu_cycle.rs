@@ -31,6 +31,8 @@ pub struct LiveProductionCpuCycleSubmission<Tick> {
 pub struct LiveProductionCpuCycleAdapter<'scene, 'layout, Submit> {
     scene: &'scene mut LiveProductionCpuScene,
     presentation_order: &'layout [SurfaceId],
+    /// Includes any sources sampled only by native preview instances.
+    pub(crate) native_source_order: Option<&'layout [SurfaceId]>,
     /// The surfaces the session authorised a frame for. The software frame
     /// must frame the same set the head frames and the chrome observation
     /// frame; framing every surface in the order put borders on popups no
@@ -72,6 +74,7 @@ impl<'scene, 'layout, Submit> LiveProductionCpuCycleAdapter<'scene, 'layout, Sub
         Self {
             scene,
             presentation_order,
+            native_source_order: None,
             chrome_surfaces,
             updates: Some(updates),
             raised_surface,
@@ -155,9 +158,10 @@ where
         } else {
             Some(self.scene.frames_for_outputs(self.output_descriptors)?)
         };
-        let cpu_layers = self
-            .scene
-            .presentation_variant_layers(committed, &presentation_order);
+        let cpu_layers = self.scene.presentation_variant_layers(
+            committed,
+            self.native_source_order.unwrap_or(&presentation_order),
+        );
         Ok(LiveProductionCpuCycleFrame {
             committed_surfaces: committed.to_vec(),
             authority_commits: authority_commits.to_vec(),

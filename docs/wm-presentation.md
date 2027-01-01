@@ -67,15 +67,21 @@ draws and hit targets there; it does not unmap clients or discard their content.
 Withdrawal restores the ordinary presentation. It does not restore old layout
 state over newer, independently committed application state.
 
-Backdrop, Frame and Emphasis are Engine-owned chrome treatments using the
-existing compositor palette and stroke policy. They contain no text, image,
-shader or client-selected colors. A Frame supplies visible allocation for an
-empty selectable region; interaction cannot extend outside its declared clipped
-allocation. Each replacement output has a Backdrop covering its coverage.
+Engine draws Backdrop, Frame and Emphasis. The WM supplies geometry,
+clipping, order and actions. It cannot supply pixel data, colors, shaders
+or text. Input stays within the clipped allocation of each region.
 
-Backdrop uses the frame color at full opacity; Frame uses the frame stroke and
-Emphasis uses the focus-ring stroke. CPU and native rendering apply identical
-source-alpha and instance-opacity composition.
+Each ReplaceApplications output has a Backdrop covering its coverage.
+The backdrop is opaque dark gray (`#262626`). Inside each Frame, Engine
+scales the output's own wallpaper to the full workspace rectangle, then
+crops it at the output edge. If the frame has a narrower clip or no
+wallpaper is installed, only the frame stroke is drawn. The placements
+share the original pixels and carry no independent input targets.
+
+An Overlay backdrop darkens the existing desktop with 80% black. The
+desktop remains visible behind the window previews. Frame uses the frame
+stroke and Emphasis uses the focus-ring stroke in both modes. CPU and
+native rendering apply the same source alpha and instance opacity.
 
 ## Atomic publication and identity
 

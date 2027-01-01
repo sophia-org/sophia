@@ -234,7 +234,7 @@ fn regions_and_instances_share_one_z_order_under_one_stamp() {
     };
     assert!(
         matches!(tier[0], CompositorDisplayCommand::Rect(rect) if rect.node == node(1)
-        && rect.opacity == u8::MAX && rect.color == style.frame.unfocused_color
+        && rect.opacity == 204 && rect.color == CompositorRgb8 { red: 0, green: 0, blue: 0 }
         && rect.geometry == Rect { x: 0, y: 0, width: 64, height: 32 })
     );
     assert!(

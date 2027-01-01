@@ -2512,3 +2512,43 @@ workspace Clippy passed. The corrected login guest used the single-output
 package. Firefox and unlock ran on the previous disk. The installed
 hardware check, bar recovery, second login and rollback to a previous
 release remain open under [t547](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547).
+
+### Overview from an empty workspace on the x13
+
+On 2027-01-01 the first x13 login on `niltempus-b4c6bba0146d7dec0922`
+ran Sophia `984888ddd` with Hagia `eb3697707` and the packaged profile.
+Only the laptop panel was enabled. Super+O was bound to
+`policy:toggle-overview`. Session recorded one surface in the snapshot,
+transaction 28 with zero placed surfaces, the committed policy action and
+`active_output_empty`. At the same tick the owner loop failed. The error
+was `production CPU cycle failed in phase KmsSubmit: MissingSource(DmaBuf { handle: 5 })`.
+Native suspension drained, both shell processes exited successfully during
+cleanup and the login ended with status 1. The trace shows no Hagia exit
+before the failure. The private startup and failure extracts have SHA-256
+`94424f3569ce903a84568df62309aea81d90d6f6c54a8ef091d16c0705d5fc98`
+and `2a3634613f60a1c86c573275b1ea320c6e8286a269072fa4dcd6ed874c6f0d10`.
+
+A hidden source can be sampled by an overview instance even when the
+ordinary presentation order is empty. The CPU cycle selected its renderer
+and collected native sources from that empty order. Linux tests reproduced
+the missing DMA-BUF and missing CPU source for both ReplaceApplications
+and Overlay, the modes Hagia uses for Super+O and held Alt+Tab. All four
+failed on the previous code. `58a0df150` passed all four by using the
+sampled surfaces and retaining repaint work across a quiet publication.
+The application order stays empty. The tests use simulated completions.
+
+`22c94ef2d` follows the background treatment in Niri `e311ceca1`.
+A workspace frame scales the same wallpaper, including when the output
+crops a row. The switcher draws 80% black over the desktop. The tests
+check rendered CPU pixels, native layer placements and opacity on two
+simulated heads, withdrawal and the lock cover. On Linux the Engine,
+renderer and live backend tests passed 1,942 with 15 ignored. After a
+test-only iterator change the two background cases and strict Clippy
+passed. The full graphics log has SHA-256
+`622848f885be91a8d09f37a9a53c1be752a723e2f37a8940587e3e9480e6866a`.
+
+The private follow-up package `niltempus-2355796bfee8cfe4c64f` pairs
+Sophia `22c94ef2d` and Niltempus `7806c26b0` with the same Hagia. Its
+installer and release hashes passed before activation. This build check
+leaves both physical shortcuts open under
+[t081](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081).
