@@ -105,19 +105,24 @@ on Linux x86-64 with KVM. Select trusted client binaries by absolute path.
 ```sh
 cargo-slot sophia cargo xtask agent-kit --bar "$slider_rs" 640x360 800x600 horizontal
 cargo-slot sophia cargo xtask agent-kit --bar "$slider_rs" 640x360 800x600 vertical
+cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base "$bars_c" "$bars_rs" 640x360 800x600 horizontal
 cargo-slot sophia cargo xtask agent-kit --native-windows "$colour_c" "$colour_rs"
 ```
 
 Each command builds a Session test from the checkout, boots a separate
 guest and returns one JSON object on stdout after teardown. Require exit 0,
 `stopped=true` and `groups_empty=true`. Keep the checkout revision, client
-hashes and result together. Diagnostics go to stderr. The two guest modes
-are independent of `--compare` and never attach to a running desktop.
+hashes and result together. Diagnostics go to stderr. The guest modes are
+independent of `--compare` and never attach to a running desktop.
 
-The bar check uses separate revision 20 launches. A result with
-`output_bindings="unavailable"` cannot establish simultaneous bars on one
-connection. The native check supplies window sizes and observes client
-frames and end events. Neither guest proves physical display behavior.
+`--bar` uses separate revision 20 launches. To check simultaneous bars,
+use the [bar matrix](../tools/probes/t461/README.md#one-bar-connection-on-two-outputs)
+with the matching C and Rust clients. Each runs in turn. The revision 22
+guest holds one copy while the other output repaints, then presses the
+other bar while a popout is open. Read `cases` and `not_run` for the
+coverage of that command. The native window check supplies sizes and
+observes client frames and end events. All three use disposable guests.
+Physical display checks remain separate.
 
 ## Check what exists before building a test tool
 
@@ -128,6 +133,7 @@ them.
 
 | To test | Use | Read |
 |---|---|---|
+| Independent bars on two outputs, input and copy progress | `cargo xtask agent-kit --bar-matrix` | [One bar connection on two outputs](../tools/probes/t461/README.md#one-bar-connection-on-two-outputs) |
 | A desktop experiment without a live login | `sophia-agent` | [Disposable development](#disposable-development) |
 | Headless provider login, retirement and replacement on Darwin | `headless_provider` example with `procage-headless` | [Test the headless provider](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-headless-provider) |
 | Protected macOS login to an empty 9P root | `crates/sophia-launch-authentication/tests/support/procage_wm.rs` | [Test the supervisor](notes/plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#test-the-supervisor) |
