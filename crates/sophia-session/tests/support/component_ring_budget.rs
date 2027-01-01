@@ -442,6 +442,89 @@ mod bar_selection {
         }
     }
 
+    #[cfg(feature = "experimental-output-host")]
+    #[test]
+    #[ignore = "requires sophia-intake and 64 MiB pin allowance"]
+    fn launcher_and_two_bar_sources_refuse_unfunded_replacements() {
+        use sophia_runtime::{LaunchChannel, private_transfer::Failure};
+
+        let root = Scratch::new();
+        let mut owner = bar(&root, true);
+        let slot = owner
+            .add(
+                "launcher",
+                ShellComponentRole::ApplicationLauncher,
+                &root.0.join("launcher"),
+                rustix::process::geteuid().as_raw(),
+            )
+            .unwrap();
+        let launcher = owner.reserve_attempt(slot).unwrap();
+        let (grant, budget, profile) = owner.native_pull_plan(launcher).unwrap();
+        assert_eq!(profile, PullProfile::Single);
+        let (panel, launcher_exit) = PullPanel::prepare(grant, &budget).unwrap();
+        owner
+            .bind_native_pull(launcher, NativePull::Single(Box::new(panel)))
+            .unwrap();
+        assert_eq!(
+            (budget.bytes.used(), budget.sources.used()),
+            (12_595_200, 1)
+        );
+
+        let account = |owner: &ShellComponentConnections| {
+            (
+                owner.panel_accounts.bytes.used(),
+                owner.panel_accounts.sources.used(),
+                owner.connections[0].panel_budget.sources.used(),
+                budget.sources.used(),
+            )
+        };
+        let refuse = |owner: &mut ShellComponentConnections| {
+            let before = account(owner);
+            let key = owner.reserve_attempt(0).unwrap();
+            let (grant, funds, profile) = owner.native_pull_plan(key).unwrap();
+            assert_eq!(profile, PullProfile::EachOutput);
+            assert_eq!(
+                OutputPullPanels::prepare(grant, &funds).err(),
+                Some(Failure::Budget)
+            );
+            assert_eq!(account(owner), before);
+            owner.close(key).unwrap();
+            assert_eq!(account(owner), before);
+            assert!(!launcher_exit.reaped());
+        };
+
+        for (lost, remaining) in [(2, 46_116_864), (4, 37_720_064)] {
+            let key = owner.reserve_attempt(0).unwrap();
+            let (grant, funds, profile) = owner.native_pull_plan(key).unwrap();
+            assert_eq!(profile, PullProfile::EachOutput);
+            let (mut pair, exits) = OutputPullPanels::prepare(grant, &funds).unwrap();
+            let (relay, mut channel) = LaunchChannel::reserve(key.grant.connection_epoch).unwrap();
+            pair.attach(&mut channel).unwrap();
+            // Keep the launch worker's prepared set across revocation. Neither
+            // closing the attempt nor dropping the channel proves writer exit.
+            owner.close(key).unwrap();
+            let used = 54_579_200 + (lost - 2) * 4_198_400;
+            assert_eq!(account(&owner), (used, lost + 1, lost, 1));
+            drop(funds.bytes.reserve(64 * MIB - used).unwrap());
+            assert!(funds.bytes.reserve(64 * MIB - used + 1).is_err());
+            refuse(&mut owner);
+            drop((pair, channel, relay));
+
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while exits.iter().any(|exit| !exit.reaped())
+                || funds.bytes.used() > 64 * MIB - remaining
+            {
+                assert!(Instant::now() < deadline, "bar destinations did not settle");
+                funds.bytes.check_disposals();
+                std::thread::yield_now();
+            }
+            assert_eq!(funds.bytes.take_disposal_fault(), None);
+            assert_eq!(account(&owner), (64 * MIB - remaining, lost + 1, lost, 1));
+        }
+        refuse(&mut owner);
+        owner.close(launcher).unwrap();
+    }
+
     fn refused_peer(path: &Path, epoch: u64, hello: ShellV1ClientHello) {
         let mut peer = Peer::connect(path);
         peer.authenticate();
