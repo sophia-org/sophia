@@ -76,6 +76,12 @@ static int initialize(struct sophia_sf_client *c, struct sophia_9p_client *wire,
             return SOPHIA_9P_ARGUMENT;
     } else
 #endif
+#ifdef SOPHIA_OUTPUT_BAR
+    if (profile == SOPHIA_SF_BAR && sf_r22_bar_offer(&offer)) {
+        if (!attached || (v.objects && v.object_capacity < 1024))
+            return SOPHIA_9P_ARGUMENT;
+    } else
+#endif
     if (profile == SOPHIA_SF_BAR &&
         (offer.minimum_revision == 19 || (offer.required_capabilities & SOPHIA_PANEL_BITS))) {
 #if defined(__linux__) && defined(__x86_64__)

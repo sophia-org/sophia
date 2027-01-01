@@ -331,6 +331,8 @@ pub fn all_shell_file_kinds() -> [ShellFileKind; 66] {
 /// updated.
 pub fn kind_name(kind: ShellFileKind) -> &'static str {
     match kind {
+        #[cfg(feature = "experimental-shell-r22")]
+        ShellFileKind::OutputBindings => "OutputBindings",
         ShellFileKind::Limits => "Limits",
         ShellFileKind::Outputs => "Outputs",
         ShellFileKind::Catalog => "Catalog",

@@ -28,6 +28,8 @@ pub const SHELL_FILE_DESCRIPTORS_MAX_BYTES: usize = 4096;
 pub const SHELL_FILE_TABS_MAX_BYTES: usize = 1_048_576;
 pub const SHELL_FILE_SHORTCUTS_MAX_BYTES: usize = 131_072;
 pub const SHELL_FILE_FOCUSED_LABELS_MAX_BYTES: usize = 4096;
+#[cfg(feature = "experimental-shell-r22")]
+pub const SHELL_FILE_OUTPUT_BINDINGS_MAX_BYTES: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -40,6 +42,9 @@ pub enum ShellFileKind {
     Tabs = 6,
     Shortcuts = 7,
     FocusedLabels = 8,
+    /// Draft revision 22 only. No other revision reads it.
+    #[cfg(feature = "experimental-shell-r22")]
+    OutputBindings = 9,
     Negotiated = 16,
     Refused = 17,
     Submitted = 18,

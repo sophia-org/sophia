@@ -116,6 +116,8 @@ pub(crate) enum Inbound {
         feature = "experimental-target-pointer"
     ))]
     Pointer(crate::PointerInput),
+    #[cfg(feature = "experimental-output-bindings")]
+    OutputBindings(sophia_shell_protocol::shell_r22::OutputBindings),
     Catalog(TransactionId, ShellPersistentCatalog),
     CatalogOutcome(TransactionId, CatalogActivationOutcome),
 }

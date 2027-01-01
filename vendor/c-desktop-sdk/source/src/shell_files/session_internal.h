@@ -21,6 +21,25 @@ static inline int sf_session_pointer(const struct sophia_sf_client *c)
            c->welcome.capabilities == (SF_R20_BASE | SF_R20_POINTER | 2);
 }
 #endif
+#ifdef SOPHIA_OUTPUT_BAR
+/* src/r22/session.c. The exact offer, and the hooks of a session that made it. */
+int sf_r22_bar_offer(const struct sophia_sf_negotiate *);
+int sf_r22_bar_limits(struct sophia_sf_client *, size_t bytes);
+int sf_r22_bar_event(const uint8_t *, size_t, struct sophia_sf_record *);
+int sf_r22_bar_event_allowed(const struct sophia_sf_record *);
+int sf_r22_bar_bindings(struct sophia_sf_client *, size_t bytes);
+/* The decoded event at the head of the buffer, the request of an open, and a whole
+ * Outputs file. A negative result ends the session. */
+int sf_r22_bar_heard(struct sophia_sf_client *, const struct sophia_sf_record *);
+void sf_r22_bar_opening(struct sophia_sf_client *, uint16_t kind);
+int sf_r22_bar_outputs(struct sophia_sf_client *, size_t bytes);
+static inline int sf_session_output_bar(const struct sophia_sf_client *c)
+{
+    return c->negotiated && c->profile == SOPHIA_SF_BAR &&
+           c->welcome.selected_revision == SF_R22_REVISION &&
+           c->welcome.capabilities == (SF_R22_BASE | 2);
+}
+#endif
 /* The exact revision 19 bar with one optional popout. */
 static inline int sf_session_panel(const struct sophia_sf_client *c)
 {

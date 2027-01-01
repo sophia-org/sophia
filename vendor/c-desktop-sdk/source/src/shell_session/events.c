@@ -36,7 +36,7 @@ int sophia_ss_consume(struct sophia_ss *s)
     before = s->last_consumed;
     if (e->header.kind == SOPHIA_SF_OBJECT_PUBLISHED &&
         e->value.object_published.object_kind >= SOPHIA_SF_LIMITS &&
-        e->value.object_published.object_kind <= SOPHIA_SF_FOCUSED_LABELS) {
+        e->value.object_published.object_kind <= SOPHIA_SF_OBJECT_KINDS) {
         const struct sophia_sf_object_published *v = &e->value.object_published;
         struct sophia_ss_hold *h = &s->holds[v->object_kind - 1];
         const struct sophia_ss_hold *seen = &s->seen[v->object_kind - 1];
@@ -62,7 +62,7 @@ uint64_t sophia_ss_ack_limit(const struct sophia_ss *s)
     if (!s)
         return 0;
     limit = s->last_consumed;
-    for (i = 0; i < SOPHIA_SF_FOCUSED_LABELS; i++)
+    for (i = 0; i < SOPHIA_SF_OBJECT_KINDS; i++)
         if (s->holds[i].active && s->holds[i].before < limit)
             limit = s->holds[i].before;
     return limit;
@@ -96,8 +96,14 @@ int sophia_ss_object(struct sophia_ss *s, uint16_t kind, uint64_t generation, ui
     s->object_requested = 1;
     return ss_pump(s, 0);
 }
-static uint64_t generation_of(const struct sophia_sf_record *o)
+static uint64_t generation_of(const struct sophia_ss *s, const struct sophia_sf_record *o)
 {
+#ifdef SOPHIA_OUTPUT_BAR
+    if (o->header.kind == SF_R22_OUTPUT_BINDINGS)
+        return s->files.r22.bindings.facts_generation;
+#else
+    (void)s;
+#endif
     switch (o->header.kind) {
     case SOPHIA_SF_LIMITS:
         return o->value.limits.limits_generation;
@@ -136,13 +142,13 @@ int sophia_ss_object_result(struct sophia_ss *s, const struct sophia_sf_record *
         return r;
     /* Reached only after full decode, epoch checks and the EOF probe; a
      * failed fetch returned above and leaves the verified record unchanged. */
-    s->seen[o->header.kind - 1].generation = generation_of(o);
+    s->seen[o->header.kind - 1].generation = generation_of(s, o);
     s->seen[o->header.kind - 1].qid = s->files.object_qid;
     s->seen[o->header.kind - 1].active = 1;
     /* The hold names the latest consumed announcement, so a newer snapshot
      * releases it (and what it superseded) only when it is that one. */
     h = &s->holds[o->header.kind - 1];
-    if (h->active && h->qid == s->files.object_qid && h->generation == generation_of(o))
+    if (h->active && h->qid == s->files.object_qid && h->generation == generation_of(s, o))
         h->active = 0;
     *out = o;
     return 0;

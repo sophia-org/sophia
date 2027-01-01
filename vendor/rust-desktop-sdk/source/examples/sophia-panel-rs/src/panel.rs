@@ -2,6 +2,7 @@
 use crate::{
     launch::{Error, Launch, stopping},
     pictures::{Picture, Pictures, Use},
+    rest::rest,
     scene,
 };
 use sophia_shell_client::{
@@ -143,6 +144,7 @@ pub fn run(launch: Launch) -> Result<(), Error> {
         while panel.event()? {}
         #[cfg(feature = "experimental-target-pointer")]
         panel.acknowledge()?;
+        let checked = Instant::now();
         panel.advance()?;
         if panel
             .asked
@@ -151,7 +153,8 @@ pub fn run(launch: Launch) -> Result<(), Error> {
         {
             return Err("Session did not answer an allocation request".into());
         }
-        panel.connection.wait_for_io(Duration::from_secs(1))?;
+        let sleep = panel.pictures.sleep(checked, Instant::now());
+        rest(&mut panel.connection, panel.facts.facts_generation, sleep)?;
     }
     Ok(())
 }
@@ -235,7 +238,7 @@ impl Panel {
                 let record = record.clone();
                 self.frame_event(record)?;
             }
-            // Workspace indicators, which this panel does not draw.
+            // `rest` takes the object itself.
             JournalRecord::ObjectPublished(_) | JournalRecord::IndicatorOutcome(..) => {}
             #[cfg(feature = "experimental-target-pointer")]
             JournalRecord::Pointer(input) => {
@@ -245,7 +248,6 @@ impl Panel {
         }
         self.connection.consume_journal_event()?;
         self.connection.poll_io()?;
-        while self.connection.take_indicators()?.is_some() {}
         Ok(true)
     }
 
@@ -268,9 +270,6 @@ impl Panel {
                 self.pictures.released(released.resource)?;
             }
             ShellContentRecord::AllocationResult(result) => self.allocation(result)?,
-            ShellContentRecord::OutputFacts(_) => {
-                return Err("the outputs changed, so the panel must start again".into());
-            }
             ShellContentRecord::Action(action)
                 if seen.action != Some(ContentActionDispatch::Cancelled) =>
             {
@@ -313,7 +312,7 @@ impl Panel {
             eprintln!("dismissal asks popout closed");
         }
         if accepted {
-            self.pictures.retry_at = None;
+            self.pictures.resume(!popout, Instant::now());
             self.show(!popout && !self.open);
             eprintln!(
                 "click {} wants popout {}",
@@ -333,7 +332,7 @@ impl Panel {
     }
 
     fn allocation(&mut self, result: ContentAllocationResult) -> Result<(), Error> {
-        self.pictures.retry_at = None;
+        self.pictures.resume(false, Instant::now());
         if result.status == INVALIDATED {
             let popout = self
                 .popout
@@ -398,9 +397,16 @@ impl Panel {
                 if kind != PRESENTED {
                     // Pictures accepted for it are still ours to use or give up.
                     eprintln!("frame not shown reason {reason}");
-                    self.pictures.turned_down(Instant::now());
+                    let cleanup = popout.is_none() && self.pictures.list[bar].state == Use::Shown;
+                    if cleanup && (kind, reason) == (REJECTED, 11) {
+                        self.pictures.cleanup_cancelled(Instant::now());
+                    } else {
+                        self.pictures.attempt_ended();
+                        self.pictures.turned_down(Instant::now());
+                    }
                     return Ok(());
                 }
+                self.pictures.attempt_ended();
                 self.epoch = epoch;
                 for (i, picture) in self.pictures.list.iter_mut().enumerate() {
                     if i == bar || Some(i) == popout {
@@ -442,6 +448,7 @@ impl Panel {
                     .dispatch(transaction, ShellContentRecord::CandidateOutcome(outcome))
                     .map_err(|e| format!("frame order: {e:?}"))?;
                 self.frame = None;
+                self.pictures.attempt_ended();
                 self.pictures.turned_down(Instant::now());
                 eprintln!("frame refused reason {reason}");
             }

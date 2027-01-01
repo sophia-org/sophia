@@ -35,6 +35,8 @@ use crate::wire::Outbound;
 use crate::{ShellClientError, ShellClientOptions, client_record};
 
 mod batch;
+#[cfg(feature = "experimental-output-bindings")]
+mod bindings;
 mod budget;
 mod connect;
 mod connecting;
@@ -72,6 +74,10 @@ use opening::Opening;
 
 impl ShellClientOptions {
     fn validate_role(&self, role: &str) -> Result<(), ShellClientError> {
+        #[cfg(feature = "experimental-output-bindings")]
+        if bindings::offered(self) {
+            return bindings::validate_offer(self, role);
+        }
         #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]
         if self.required_capabilities & (3 << 28) != 0
             && (role
@@ -105,6 +111,10 @@ impl ShellClientOptions {
         native: bool,
         negotiated: &ShellFileNegotiated,
     ) -> Result<(), ShellClientError> {
+        #[cfg(feature = "experimental-output-bindings")]
+        if bindings::offered(self) {
+            return bindings::validate_negotiated(self, negotiated);
+        }
         let welcome = &negotiated.welcome;
         if !(self.minimum_revision..=self.maximum_revision).contains(&welcome.selected_revision) {
             return Err(ShellClientError::UnsupportedRevision);
@@ -263,7 +273,7 @@ struct ObjectFetch {
 
 /// Snapshot feeds the file wire fetches, and each one's encoded cap
 /// (docs/sophia-shell-files.md, snapshot objects).
-const FEEDS: [(ShellFileKind, usize); 7] = [
+const FEEDS: &[(ShellFileKind, usize)] = &[
     (ShellFileKind::Outputs, SHELL_FILE_OUTPUTS_MAX_BYTES),
     (ShellFileKind::Catalog, SHELL_FILE_MAX_OBJECT_BYTES),
     (ShellFileKind::Indicators, SHELL_FILE_INDICATORS_MAX_BYTES),
@@ -273,6 +283,11 @@ const FEEDS: [(ShellFileKind, usize); 7] = [
     (
         ShellFileKind::FocusedLabels,
         SHELL_FILE_FOCUSED_LABELS_MAX_BYTES,
+    ),
+    #[cfg(feature = "experimental-output-bindings")]
+    (
+        ShellFileKind::OutputBindings,
+        SHELL_FILE_OUTPUT_BINDINGS_MAX_BYTES,
     ),
 ];
 
@@ -299,6 +314,8 @@ pub(crate) struct FileWire {
         feature = "experimental-target-pointer"
     ))]
     pointer: Option<Box<pointer::Pointer>>,
+    #[cfg(feature = "experimental-output-bindings")]
+    bindings: Option<bindings::Bindings>,
     pipeline: Pipeline,
     epoch: u64,
     /// The negotiated capabilities: which snapshot feeds may be announced.
@@ -541,6 +558,8 @@ impl FileWire {
     }
 
     fn encode_unit(&mut self, outbound: Outbound) -> Result<Vec<Vec<u8>>, ShellClientError> {
+        #[cfg(feature = "experimental-output-bindings")]
+        self.refuse_submission()?;
         if self.capabilities == ShellClientOptions::EDGE_CAPABILITIES
             && !matches!(outbound, Outbound::Content(..) | Outbound::ContentGroup(..))
         {

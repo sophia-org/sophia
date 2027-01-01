@@ -8,6 +8,8 @@
 #define sophia_ss_panel_ready fake_ready
 #define sophia_ss_panel_has_credit fake_credit
 #define sophia_ss_frame_drained fake_drained
+#define sophia_ss_object fake_object
+#define sophia_ss_object_result fake_result
 #include "../../examples/panel/main.c"
 #undef main
 #include <assert.h>
@@ -46,6 +48,17 @@ int fake_credit(const struct sophia_ss_panel *p) {
   (void)p;
   return 1;
 }
+static struct sophia_sf_record object;
+int fake_object(struct sophia_ss *s, uint16_t kind, uint64_t generation, uint64_t qid) {
+  (void)s, (void)qid;
+  assert(kind == SOPHIA_SF_OUTPUTS && generation == object.value.outputs.facts_generation);
+  return 0;
+}
+int fake_result(struct sophia_ss *s, const struct sophia_sf_record **r) {
+  (void)s;
+  *r = &object;
+  return 0;
+}
 int fake_drained(const struct sophia_ss_frame_stream *s) {
   (void)s;
   return drained;
@@ -57,6 +70,8 @@ static void reset(int popout, enum use use) {
   frame[0] = frame[1] = NULL;
   bar_dirty = open_popout = 0;
   retry_at = 0;
+  pause_kind = OWN;
+  hurried = 0;
 }
 static struct sophia_sf_record loan(uint16_t status) {
   struct sophia_sf_record r = {0};
@@ -68,10 +83,10 @@ static struct sophia_sf_record loan(uint16_t status) {
 }
 static void cancelled_loans(void) {
   struct sophia_sf_record cancel = loan(4), accept = loan(2);
-  uint64_t before = now_ms();
+  uint64_t before = now_ns();
   reset(0, LENT);
   assert(!event(&cancel) && pictures[0][0].use == FREE && bar_dirty);
-  assert(retry_at >= before + RETRY_MS && draw(0) == 1 && pictures[0][0].generation == 1);
+  assert(retry_at >= before + RETRY_NS && draw(0) == 1 && pictures[0][0].generation == 1);
   /* A popout waits as well, and the bar needs no repaint. */
   reset(1, LENT);
   assert(!event(&cancel) && pictures[1][0].use == FREE && !bar_dirty && draw(1) == 1);
@@ -85,7 +100,7 @@ static void refused_frame(void) {
   frame[0] = &pictures[0][0];
   r.header.kind = SOPHIA_SFT_REFUSED;
   r.value.frame.refused.request_kind = SOPHIA_SFT_COMMIT;
-  assert(!event(&r) && !frame[0] && pictures[0][0].use == READY && retry_at > now_ms());
+  assert(!event(&r) && !frame[0] && pictures[0][0].use == READY && retry_at > now_ns());
   /* The next try waits instead of reaching the stream. */
   assert(!commit(&pictures[0][0], NULL) && !frame[0]);
   r.value.frame.refused.request_kind = SOPHIA_SFT_OPEN;
@@ -154,11 +169,92 @@ static void ticket_answers(void) {
     }
   }
 }
+/* The same steps as the Rust panel's
+ * a_cancelled_cleanup_waits_in_full_and_one_click_brings_it_forward_once. */
+static void cleanup_pause(void) {
+  const uint64_t MS = 1000000;
+  struct sophia_sft_outcome o = {0};
+  reset(0, SHOWN);
+  /* Taking the popout away was cancelled. A frame with a new picture is not that. */
+  o.candidate.kind = REJECTED;
+  o.candidate.reason = 11;
+  frame[0] = &pictures[0][0];
+  assert(!frame_outcome(&o) && pause_kind == CLEANUP && retry_at > now_ns());
+  reset(0, READY);
+  frame[0] = &pictures[0][0];
+  assert(!frame_outcome(&o) && pause_kind == OWN && retry_at > now_ns());
+
+  /* An attempt that ended in any other way does not make the next wait full. */
+  hurried = 1;
+  frame[0] = &pictures[0][0];
+  assert(!frame_outcome(&o) && !hurried);
+
+  reset(0, FREE);
+  assert(sleep_ms(-1, 1000 * MS, 1000 * MS) == 1000 && sleep_ms(20, 1000 * MS, 1000 * MS) == 20);
+  cleanup_cancelled(1000 * MS);
+  /* The panel wakes when the pause ends, whatever woke it before. */
+  assert(sleep_ms(-1, 1999 * MS, 1999 * MS) == 1);
+  /* The pause keeps its last fraction of a millisecond, and the sleep covers it. */
+  cleanup_cancelled(1000 * MS + 999999);
+  assert(retry_at == 2000 * MS + 999999);
+  assert(sleep_ms(-1, 2000 * MS, 2000 * MS) == 1 && sleep_ms(-1, 2000 * MS, retry_at - 1) == 1);
+  assert(sleep_ms(-1, 1001 * MS, 1001 * MS) == 1000 && !sleep_ms(-1, 2000 * MS, retry_at));
+  hurried = 0;
+  cleanup_cancelled(1000 * MS);
+  /* It ended after the panel last looked, so the panel looks again at once. */
+  assert(!sleep_ms(-1, 1999 * MS, 2000 * MS) && !sleep_ms(-1, 1999 * MS, 2001 * MS));
+  assert(sleep_ms(-1, 2000 * MS, 2000 * MS) == 1000);
+  /* No allocation answer, popout click or cancelled picture moves the end. */
+  resume(0, 1000 * MS);
+  turned_down(1500 * MS);
+  assert(retry_at == 2000 * MS);
+  /* One click on the bar does. If that attempt fails, nothing does. */
+  resume(1, 1000 * MS);
+  assert(!retry_at);
+  cleanup_cancelled(1000 * MS);
+  resume(1, 1000 * MS);
+  assert(retry_at == 2000 * MS);
+  /* A click after the pause does not count. The timed attempt ends the rule. */
+  resume(1, 2000 * MS);
+  cleanup_cancelled(2000 * MS);
+  resume(1, 2000 * MS);
+  assert(!retry_at);
+  hurried = 0;
+  /* The panel's own pause ends as before. */
+  turned_down(2000 * MS);
+  assert(retry_at == 3000 * MS);
+  resume(0, 2000 * MS);
+  assert(!retry_at);
+}
+
+/* The same two cases as the Rust panel's
+ * unchanged_outputs_are_read_and_changed_outputs_end_the_panel. */
+static void changed_outputs(void) {
+  struct sophia_sf_record news = {0};
+  uint64_t generation;
+  outputs.output_count = 1;
+  outputs.facts_generation = 9;
+  object.header.kind = SOPHIA_SF_OUTPUTS;
+  object.value.outputs.output_count = 1;
+  news.header.kind = SOPHIA_SF_OBJECT_PUBLISHED;
+  news.value.object_published.object_kind = SOPHIA_SF_OUTPUTS;
+  for (generation = 9; generation <= 10; generation++) {
+    object.value.outputs.facts_generation = generation;
+    news.value.object_published.generation = generation;
+    news.value.object_published.qid = generation;
+    assert(!event(&news) && !fetch() && fetching);
+    assert(fetch() == (generation == 9 ? 0 : -1) && !fetching);
+  }
+}
+
 int main(void) {
   cancelled_loans();
   refused_frame();
   crossed_release();
   ticket_answers();
-  puts("panel client: cancelled loans, refused frames, a crossed release and tickets: ok");
+  cleanup_pause();
+  changed_outputs();
+  puts("panel client: cancelled loans, refused frames, a crossed release, tickets, cleanup pause and "
+       "changed outputs: ok");
   return 0;
 }

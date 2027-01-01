@@ -101,6 +101,8 @@ impl ShellConnection {
                 feature = "experimental-target-pointer"
             ))]
             Inbound::Pointer(_) => unreachable!("a panel has no catalog"),
+            #[cfg(feature = "experimental-output-bindings")]
+            Inbound::OutputBindings(_) => unreachable!("a panel has no catalog"),
             Inbound::NativePublication(_)
             | Inbound::Native(_)
             | Inbound::Frame(_)

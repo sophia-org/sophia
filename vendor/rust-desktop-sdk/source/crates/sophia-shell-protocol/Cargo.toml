@@ -21,3 +21,5 @@ workspace = true
 experimental-pixel-records = []
 # Draft shell revision 20: selection, Limits, FrameCommit and pointer codecs. No client offers it.
 experimental-shell-r20 = []
+# Draft shell revision 22: selection, Limits and the OutputBindings object. No client offers it.
+experimental-shell-r22 = ["experimental-shell-r20"]

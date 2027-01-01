@@ -350,6 +350,10 @@ impl FileWire {
         ) {
             return self.require_descriptor_kind(feed).is_ok();
         }
+        #[cfg(feature = "experimental-output-bindings")]
+        if feed == ShellFileKind::OutputBindings {
+            return self.bindings.is_some();
+        }
         let needed = match feed {
             ShellFileKind::Outputs => SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE,
             // Descriptor and launcher catalogs omit the r8 identity extension.
@@ -394,15 +398,24 @@ impl FileWire {
         }
     }
 
+    /// The revision whose snapshot kinds this connection may be told of.
+    fn object_revision(&self) -> u16 {
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.bindings.is_some() {
+            return super::bindings::REVISION;
+        }
+        self.metadata_revision()
+    }
+
     /// Whether a later same-feed announcement is already buffered.
-    fn superseded(&self, feed: ShellFileKind) -> bool {
+    pub(super) fn superseded(&self, feed: ShellFileKind) -> bool {
         let mut rest = &self.event_buf[..];
         while let Some(size) = complete_record(rest) {
             let record = &rest[..size];
             if let Ok(parsed) = decode_shell_file_record(record, ShellFileClass::Event)
                 && parsed.header.kind == ShellFileKind::ObjectPublished
                 && let Ok(published) =
-                    decode_shell_file_object_published_at_revision(record, self.metadata_revision())
+                    decode_shell_file_object_published_at_revision(record, self.object_revision())
                 && published.object == feed
             {
                 return true;
@@ -552,6 +565,8 @@ impl FileWire {
         let revision = self.metadata_revision();
         let header =
             decode_shell_file_record_at_revision(record, ShellFileClass::Event, revision)?.header;
+        #[cfg(feature = "experimental-output-bindings")]
+        self.check_bindings_event(header.kind)?;
         if matches!(
             header.kind,
             ShellFileKind::FrameStreamOpened
@@ -604,7 +619,8 @@ impl FileWire {
                 Event::Submitted(value.submission_id, value.candidate_kind as u16)
             }
             ShellFileKind::ObjectPublished => {
-                let published = decode_shell_file_object_published_at_revision(record, revision)?;
+                let published =
+                    decode_shell_file_object_published_at_revision(record, self.object_revision())?;
                 let index = feed_index(published.object)
                     .filter(|_| self.feed_disclosed(published.object))
                     .ok_or(ShellClientError::Protocol("announced object kind"))?;
@@ -695,8 +711,18 @@ impl FileWire {
         {
             return Err(ShellClientError::Protocol("panel journal gap"));
         }
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.bindings.is_some() && self.ack_ready.checked_add(1) != Some(sequence) {
+            return Err(ShellClientError::Protocol("panel journal gap"));
+        }
         if sequence <= self.ack_ready {
             return Err(ShellClientError::Protocol("event sequence did not rise"));
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if let Some(bindings) = &mut self.bindings
+            && matches!(event, Event::Published(..))
+        {
+            bindings.announced(&record)?;
         }
         #[cfg(feature = "experimental-panel-sheet")]
         if let Some(sheet) = &mut self.sheet {
@@ -903,6 +929,8 @@ impl FileWire {
             ShellFileKind::Descriptors => b"descriptors",
             ShellFileKind::Tabs => b"tabs",
             ShellFileKind::Shortcuts => b"shortcuts",
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::OutputBindings => b"output-bindings",
             _ => return Err(ShellClientError::Protocol("announced object kind")),
         };
         fetch.buf.clear();
@@ -976,6 +1004,10 @@ impl FileWire {
         }
         match (fetch.phase, reply) {
             (FetchPhase::Walk { .. }, Reply::Walk(qids)) if qids.len() == 1 => {
+                #[cfg(feature = "experimental-output-bindings")]
+                if let Some(bindings) = &mut self.bindings {
+                    bindings.opening(fetch.feed, fetch.qid);
+                }
                 let open = self.pipeline.lopen(fid, O_RDONLY)?;
                 self.object_fetch.as_mut().unwrap().phase = FetchPhase::Open { tag: open, fid };
             }
@@ -1068,6 +1100,11 @@ impl FileWire {
         let fetch = self.object_fetch.take().expect("a fetch is in flight");
         let result = self.decode_fetch(&fetch, inbox);
         if let Err(error) = result {
+            // What the state refused has ended it, whoever asked for the file.
+            #[cfg(feature = "experimental-output-bindings")]
+            if self.bindings.as_ref().is_some_and(|b| b.ended()) {
+                return Err(error);
+            }
             return self.record_fetch_failure(fetch, error);
         }
         Ok(())
@@ -1115,18 +1152,33 @@ impl FileWire {
                     Inbound::Content(_, ShellContentRecord::OutputFacts(_))
                 )
             }),
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::OutputBindings => {
+                inbox.retain(|queued| !matches!(queued, Inbound::OutputBindings(_)))
+            }
             kind => inbox.retain(|queued| !matches!(queued, Inbound::Descriptor(value) if shell_file_descriptor_kind(&value.record) == kind)),
         }
-        let header = decode_shell_file_record_at_revision(
-            &fetch.buf,
-            ShellFileClass::Object,
-            self.metadata_revision(),
-        )?
-        .header;
-        if header.kind != fetch.feed || header.connection_epoch != self.epoch {
-            return Err(ShellClientError::Protocol(
-                "snapshot object from another feed or connection epoch",
-            ));
+        // The draft object checks its own envelope against the grant.
+        #[cfg(feature = "experimental-output-bindings")]
+        let own_envelope = fetch.feed == ShellFileKind::OutputBindings;
+        #[cfg(not(feature = "experimental-output-bindings"))]
+        let own_envelope = false;
+        if !own_envelope {
+            let header = decode_shell_file_record_at_revision(
+                &fetch.buf,
+                ShellFileClass::Object,
+                self.metadata_revision(),
+            )?
+            .header;
+            if header.kind != fetch.feed || header.connection_epoch != self.epoch {
+                return Err(ShellClientError::Protocol(
+                    "snapshot object from another feed or connection epoch",
+                ));
+            }
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if let Some(bindings) = &mut self.bindings {
+            bindings.read(fetch.feed, &fetch.buf)?;
         }
         let (generation, item) = match fetch.feed {
             ShellFileKind::Outputs => {
@@ -1173,6 +1225,18 @@ impl FileWire {
                     value.snapshot.generation,
                     Inbound::Indicators(value.transaction, value.snapshot),
                 )
+            }
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::OutputBindings => {
+                let bindings = self
+                    .bindings
+                    .as_ref()
+                    .ok_or(ShellClientError::MissingCapability)?;
+                let value = sophia_shell_protocol::shell_r22::OutputBindings::decode(
+                    &fetch.buf,
+                    bindings.max_bar_sources,
+                )?;
+                (value.facts_generation, Inbound::OutputBindings(value))
             }
             // The encoded cap and row limit already bound the decoded size.
             ShellFileKind::FocusedLabels => {

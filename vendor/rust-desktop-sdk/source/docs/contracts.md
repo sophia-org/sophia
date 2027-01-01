@@ -164,6 +164,92 @@ describes requests for a named opening. Their layouts and golden tables
 are included for review. This SDK implements neither draft. It does not
 offer shell revision 21 or issue admin version 2 commands.
 
+## Shell revision 22, selection, Limits and reading the bindings
+
+The [revision 22 draft](../spec/sophia-shell-r22.md) lets one bar connection
+serve several outputs. This SDK implements three parts of it, as hidden codecs
+behind the `experimental-shell-r22` feature of `sophia-shell-protocol`, which is
+off by default and turns on the revision 20 codecs:
+
+- Selection and Limits, with the choices of the first Linux host: the base
+  `0x430040781` alone or with `TARGET_POINTER`. The other three extensions
+  cannot be offered, and their fields in Limits must be 0. `max_bar_sources` is
+  1 to 3, as on the wire, and `max_panels_per_output` is exactly 1.
+- The whole `OutputBindings` file, object kind 9.
+- `AllocationRequest` and `AllocationResult` with their binding generation, 176
+  and 208 bytes with the envelope. A zero generation is refused. One never
+  issued still decodes, because Session judges it. Role 4 and a nonzero
+  `opening_event_id` are refused, since neither extension can be offered.
+
+The feature also has state without a connection for pull discovery, frame records
+and pixel loans. `record::Record` judges a whole `SP2D` record. It refuses all
+rows if the record is malformed or foreign, if one row contradicts what the
+client has read, or if a source is above `max_bar_sources`. A row that is only
+newer, not granted yet, older or retiring refuses nothing and cannot be used. A
+loan starts only from an accepted record. Judge it again after each change of
+what the client knows. The draft does not say what follows a refusal. Both SDKs
+run the same 106 records.
+
+`client::Client` is trial policy on top of it, for one connection. It takes the
+bytes of announcements, both files, `AllocationResult` and `SP2D`, and judges
+them together:
+
+- A malformed or foreign input, a publication that goes back, or a contradiction
+  ends the connection for good. Both files under the same facts must name the
+  same outputs, apart from Retiring rows. `Outputs` with the same facts may
+  change its row order and its transaction, and nothing else.
+- Files of different facts are a race. The client reads again, without a time
+  limit. Until both files are fresh and agree, it asks for no new allocation and
+  changes none. Held rows can still be offered, and releases and loans go on.
+- A binding generation keeps its source, output and output generation for good,
+  also without a grant. A Retiring row keeps them while `Outputs` moves ahead. It
+  is never Bound again, and a retired generation never returns. Files and
+  generations may be skipped. Only files tell which generations have retired.
+  The client compares with the last file, the held grants and the newest binding
+  of each source, and forgets older ones.
+- At most one bar for each output and source, one popout and one overlay are held,
+  so four, or five when `max_overlays` is 1. Lower totals in Limits hold too, and
+  the overlay counts in them. One grant more ends the connection. A change counts
+  once. Only an end that names the current generation makes room.
+- After the end a source with an open loan stays taken. `Client` does not know
+  the loans, so the caller has to keep to that.
+
+It opens and sends nothing. The trial connection below gives it its two files.
+Grants, `SP2D` and loans do not reach it from any connection. Both SDKs run the same
+123 joined rows and the same 177 cases of real bytes. One of them,
+`a-sixth-live-allocation`, is older than the rule of one popout and now ends at its
+fourth grant.
+
+The C SDK runs the same two selection and bindings tables: 86 selection and Limits rows, 12 of them
+accepted, and 56 bindings files, 12 accepted and 44 refused.
+
+The `experimental-output-bindings` feature of `sophia-shell-client`, also off by
+default, can negotiate the base and read `output-bindings`. Offer exactly
+`ShellClientOptions::panel_outputs` on a blocking attach, then call
+`take_output_bindings`:
+
+- Each announced qid is read again, even when `facts_generation` is unchanged.
+  The old fid is closed before the next open.
+- A wrong epoch, grant, generation or source ends the connection. So does a
+  new publication whose `bindings_revision` does not rise, or whose facts go
+  back. Revisions may skip, because a superseded publication is not read.
+- `Outputs` and the bindings arrive separately. Compare `facts_generation`
+  before using them together.
+- Both files and their announcements go through `client::Client` before they are
+  delivered, so a contradiction ends the connection, also in a file that the
+  caller asked for. `may_ask_for_bar` says whether the newest announced files are
+  read and agree, and the binding is Bound.
+- Neither file names the pixel channel. The state has none here, so it would
+  refuse every `SP2D`.
+- At every other revision, an announcement of kind 9 ends the connection and the
+  file is never opened.
+
+The connection is read-only: every submission fails with `UnsupportedOnWire`.
+The client cannot offer `TARGET_POINTER` here. It cannot send an
+allocation request yet, and no connection uses the discovery, frame and loan
+code. No Sophia host offers the revision, so the only tests use a scripted host. Both SDKs replay the same 27
+object records and 114 allocation records.
+
 ## Shell revision 20, selection, Limits, scenes and pointer records
 
 The [revision 20 draft](../spec/sophia-shell-r20.md), its

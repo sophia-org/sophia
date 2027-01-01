@@ -758,6 +758,205 @@ headers and ordinary libraries with the golden records and a socket pair.
 [Ownership and test limits](../src/st1/README.md#private-bar-and-popout-control)
 describe what still needs a live Session.
 
+## Shell revision 22 draft, selection, Limits and output bindings
+
+Draft only. The [shell draft](../spec/sophia-shell-r22.md) gives one bar
+connection a bar on every output. Two private codecs in `src/r22/` cover the
+offer, the answer and the 360-byte Limits file, and the `OutputBindings`
+object, kind 9. Only their tests and the private `OUTPUT_BAR=1` build contain
+them. The ordinary libraries do not, and no ordinary client can select revision
+22.
+
+Selection covers the first Linux host's two choices: the base, alone or with
+`TARGET_POINTER`. Limits accepts one to three sources, and exactly one panel
+per output. Its envelope and body must name the same connection. An overlay, named
+openings and popout keys cannot be offered, and their Limits fields must be 0.
+`src/tests/shell_r22_selection.tsv` holds the cases, shared byte for byte with
+the Rust SDK and written without either codec.
+
+`src/tests/shell_r22_bindings.tsv` holds whole files, written from the layout
+without the codec. Each row names the golden row it comes from, or `-`.
+
+`make OUTPUT_BAR=1 check-output-bar` builds a private session that attaches at
+revision 22 without extensions, accepts `ObjectPublished` of kind 9 and reads
+`output-bindings`. It tells publications apart by qid, because the facts
+generation can repeat, and requires a higher `bindings_revision` for each new
+qid. A repeated qid with other facts or another revision is refused. A file with a broken layout, another connection or content epoch, other
+facts than announced or an old revision ends the session. Bindings newer than
+the caller's `Outputs` are delivered; the caller waits until the two agree.
+`src/tests/shell_r22_objects.tsv` holds the shared records. The test host is
+scripted: no Sophia host offers revision 22 yet. This build cannot be installed
+and cannot be joined with `TARGET_POINTER=1`.
+
+The session tells `src/r22/client.c` of both feeds: each `ObjectPublished` once it is
+decoded, each open when it is requested, and each whole `Outputs` and
+`output-bindings` file before the caller gets it. A new bar may be asked for only
+while both files are read, agree and are the last announced. A contradiction ends the
+session and the file is not delivered, also when no event announced it. A file that
+was opened before a newer one was published is still valid. The tests send these
+bytes over a 9P socket pair, and the Rust SDK runs the same sequences.
+
+No feed names the pixel channel, so the client has none and judges no `SP2D` record.
+Who gives the channel is not decided. An `ObjectPublished` behind one that the caller
+has not taken is not decoded yet, so take every event before asking.
+
+The session only reads. It refuses every submission and ends on an event of a
+later slice. Input has no code yet, pixels only the codecs of their frame records,
+and discovery only a decoder.
+
+`src/r22/allocation.c` holds the codecs of `AllocationRequest` and
+`AllocationResult` with `binding_generation`, 176 and 208 bytes with the
+envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. No
+session uses these codecs, so no allocation can be submitted. Each layer has its
+own faults:
+
+- The codec refuses a wrong size, a zero binding generation, a nonzero
+  `opening_event_id`, role 4 and everything the older layout refuses.
+- A foreign grant and a generation that was never issued decode. Session judges
+  them, with the grant first. The test holds this SDK's reading of the draft's
+  six lines.
+
+The draft settles three points of a request. No wire value changes:
+
+- Lines 3 and 4 look up the output by id alone. Line 5 compares its generation.
+- Session checks that the request id rises after the grant and before line 1. A
+  rising id is used up, whatever is decided then.
+- Operation 2 keeps the allocation id and raises its generation by one. If that
+  cannot rise, the change is refused with Budget. Matching a result to its
+  request waits for the slice that submits requests.
+
+- Reasons 7, 8 and 12 are the only ones named for status 4. The codec accepts
+  any reason up to 12 there, as it does at earlier revisions.
+
+`src/r22/discovery.c` decodes `SP2D`, the record that a read of
+`pixel-pull-v1` returns at revision 22: 40 bytes and 64 for each bar, popout or
+overlay. `src/tests/shell_r22_discovery.tsv` is shared with the Rust SDK. No
+session reads the record yet. The decoder refuses:
+
+- a wrong size, count or reserved word, and a zero identity,
+  generation, width or height
+- a source outside 1 to 3, role 3, and role 4 or a fifth row without
+  `CONTENT_OVERLAY`
+- an allocation id twice, two bars with one output, source or binding, a second
+  popout or overlay, and either of these without the row of its parent bar
+
+A zero connection, grant or channel is refused, also when there are no rows.
+
+`src/r22/matching.c` compares a decoded `SP2D` with `Outputs`, `OutputBindings`
+and the grants a client holds. It changes nothing and decides nothing. Each row
+is held, not granted to us yet, of a newer binding, stale, retiring or a
+mismatch. Only a held row may be used. Three reports stand beside the rows:
+
+- whether `Outputs` and `OutputBindings` have the same facts and agree
+- held grants that have no row
+- Bound bindings that have no bar yet, which is no mismatch
+
+`src/tests/shell_r22_matching.tsv` is shared with the Rust SDK. The draft does
+not say what a client does with a held grant that has no row.
+
+`src/r22/record.c` accepts or refuses one `SP2D` record as a whole, and only an
+accepted record gives rows to use. It keeps what the matching said of each row.
+`src/tests/shell_r22_records.tsv` is shared with the Rust SDK.
+
+- A record that does not decode, is of another connection, grant or channel, has
+  one mismatched row of any role, or names a source above `max_bar_sources` is
+  refused. Its good rows cannot be used either. A newer row with such a source
+  counts too.
+- Newer, ungranted, stale and retiring rows come from reads at different times.
+  They refuse nothing and cannot be used. Held rows beside them can.
+- The caller judges the record again after each new `Outputs`, `OutputBindings`,
+  grant and end. A refused record stays refused. Another read replaces it, and a
+  read that fails leaves nothing of the record before.
+- A pixel loan starts only from a row of a judged record, for the same connection
+  and number of sources. A refusal uses no loan number and no resource id.
+
+`src/r22/client.c` joins `Outputs`, `OutputBindings`, the grants and the last
+`SP2D` record of one connection, from the bytes that were read. It follows the
+rulings for the private trial, which the draft does not contain yet. Five tables
+are shared with the Rust SDK: `shell_r22_joined.tsv`, `shell_r22_client.tsv`,
+`shell_r22_identity.tsv`, `shell_r22_identity_more.tsv` and `shell_r22_held.tsv`
+in `src/tests/`.
+
+- A proven contradiction ends the client for good: a refused `SP2D` record, two
+  files that disagree under the same facts, a file or grant that is malformed or of
+  another connection or grant, a publication that goes back, or a grant that breaks
+  the draft's rules for ids, generations and bindings.
+- `Outputs` with the same facts must list the same outputs with the same generation,
+  size and scale. Their order and the transaction number do not count.
+- Different facts are a race. While they differ, or while an announcement is newer
+  than the file that was read, no new bar and no change of an allocation may be
+  asked for. Offers on held bars, their settlement and releases go on. A file that
+  was opened before the newer announcement is still valid.
+- A binding generation has one source, one output and one output generation for
+  life, also when no grant is held. A Retiring row keeps them while `Outputs` moves
+  ahead. A generation that has retired never returns. It has retired when it is not
+  above the highest in an earlier file and the last file does not list it, even if
+  the client never saw it. Files and generations can be skipped.
+- It keeps the last file, the highest generation and the newest binding seen on each
+  source. An older identity is forgotten, and so is one that only an ended grant
+  named. `SP2D` has no revision, so an older generation in it proves nothing.
+- It holds one bar on an output, at most `max_bar_sources` bars, one popout, and one
+  overlay if `CONTENT_OVERLAY` was selected and `max_overlays` is 1. That is four
+  allocations, or five with an overlay. A lower `max_allocations_total` or
+  `max_allocations_per_output` counts too, and both include the overlay. A grant
+  beyond any of these ends the client.
+- A change counts once. Only a release or an invalidation that names the held
+  generation makes room. One that names another generation ends the client.
+- `a-sixth-live-allocation` in `shell_r22_identity_more.tsv` is older than this bound.
+  It held two popouts and ended only at the sixth allocation. The bytes are kept. The
+  test checks its answers up to the third grant, and that the fourth, the second
+  popout, now ends the client for good.
+- It sets no time limit, sends nothing and closes nothing. After the end the caller
+  closes the connection, and does not reuse a source whose loan had not ended.
+
+No session calls it. Writing `SP1O` and choosing which bar goes first are not
+decided here.
+
+`src/r22/frame.c` holds the codecs of `FrameStreamOpen`, `FrameStreamClose`,
+`FrameStreamOpened`, `FrameStreamClosed`, `FrameCommit` and `FrameOutcome`. Their
+layouts do not change. The field named `facts_generation` now carries the binding
+generation, which the codecs take and return on its own. In the record that field
+stays 0, and encoding refuses any other value, so the generation of `Outputs`
+cannot be sent by mistake. `src/tests/shell_r22_frames.tsv` is shared with the
+Rust SDK.
+
+- A zero binding is refused. A retired generation and one that was never issued
+  decode, because Session judges them. The test holds this SDK's reading of that.
+- When an output is bound again to the same source, only the binding generation
+  need differ. The table has such a pair for each record.
+- A commit is a bar, or a bar and its popout. An overlay or an embedded image is
+  refused. `FrameRefused` names no binding and keeps the older codec.
+
+No session submits or accepts these records. Nothing compares an outcome with its
+stream's binding yet.
+
+`src/r22/loans.c` holds the codecs of `SP1O`, `SP1Q` and `SP1R` and the state of
+one pixel loan for each of up to three bars. `SP1O` keeps its layout, but its
+topology field carries the binding generation. The replies name neither binding
+nor source, so they are matched by loan number, resource and generation. The
+records are in `src/tests/shell_r22_loan_records.tsv` and the scripted loans in
+`src/tests/shell_r22_loans.tsv`, both shared with the Rust SDK.
+
+- A source can be bound to another output while the last replies for the old one
+  are still unread. Each loan keeps the row it was offered with, and that is what
+  its result names. The source can be painted again only after `SP1R` and the
+  write reply.
+- A source takes another binding only after `ResourceReleased` for every picture
+  that Session accepted from it. Other sources go on.
+- A resource id belongs to the source that first had it accepted. Each accepted
+  offer uses the next generation. A refused write uses none, but its loan number
+  is not used again.
+- After `ESTALE` the same allocation generation is not offered again.
+- `max_resource_ids` counts each id once, when Session first accepts it.
+  `max_live_resources` counts live pictures and open loans together. A refused
+  write counts for neither.
+- One `SP1O` write waits for its reply at a time. Every offer is for the whole
+  image, and so is every `SP1Q`.
+- Any reply that does not fit changes nothing and must end the connection.
+
+Popout and overlay loans are refused: the draft does not say how their resource
+ids follow a move to another output. No session calls this code.
+
 ## Shell revision 21 and admin version 2 drafts
 
 The [shell draft](../spec/sophia-shell-r21.md) describes named openings

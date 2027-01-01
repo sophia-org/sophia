@@ -32,6 +32,9 @@ mod focused_labels;
 mod frames;
 #[path = "support/file_wire_journal.rs"]
 mod journal;
+#[cfg(feature = "experimental-output-bindings")]
+#[path = "support/file_wire_output_bindings.rs"]
+mod output_bindings;
 #[path = "support/file_wire_status.rs"]
 mod status;
 #[path = "support/transaction_reuse.rs"]

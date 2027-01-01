@@ -1,5 +1,29 @@
 # Provenance
 
+## Shell revision 22 draft, 2026-12-31
+
+Signed private Sophia commit `b6f6e76470c0154ce241657702956083f928be36`
+supplies the draft for one bar connection on several outputs (t543): the
+Markdown document, the KDL layout and three golden tables. The copies in
+`spec/` match byte for byte and `spec/SHA256SUMS` has their digests. Sophia
+has not landed this commit, so do not publish this import before it does.
+
+Signed private Sophia commit `21c23141cb9b2813ccadd4485c8d329b0c4a3664`, its
+child, then states the file sizes and the duplicate checks of `OutputBindings`
+and adds four golden rows.
+
+Its child, signed private `30171ad0b37b6c76f16811d9dc42fcb16a0995fe`, requires
+one panel per output and matching connection epochs in Limits, with three more
+golden rows, 168 in the three tables.
+
+Its child, signed private `698debec50037c33412fe6b8d305368bbedea33c`, orders the
+checks of an `AllocationRequest`, says when its id is used up and how a change
+numbers the allocation, and refuses a zero connection, grant or channel in
+`SP2D`. It adds nine golden rows, 177 in the three tables. The copies now match
+that commit. None of the three has landed, and no layout changed.
+
+This import adds no code. Earlier revisions are unchanged.
+
 ## Shell revision 21 and admin version 2 drafts, 2026-12-31
 
 Signed Sophia merge `96e7473d7959bc4d8a76eae2d900ab0457aab4c3` supplies the
