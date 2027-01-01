@@ -215,7 +215,12 @@ fn a_click_where_an_output_has_no_bar_reaches_nobody() {
         facts(&mut h, key, &mut peer);
         allocate(&mut h, key, &mut peer, &heads, &bounds, (1, LEFT));
         show(&mut h, key, &mut peer, &heads, LEFT);
+        // The first bar repaints every output, and each must complete its flip.
         for head in &heads[1..] {
+            assert!(h.backend.queued(head.id));
+            h.backend.simulate_submit(head.id);
+            h.backend.simulate_completion(head.id);
+            assert_eq!(h.backend.shown(head.id).unwrap().size, head.size);
             assert!(h.backend.bar_pictures(head.id).is_empty());
         }
         let mut heard = |h: &mut Harness| {

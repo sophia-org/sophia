@@ -24,7 +24,6 @@ pub(super) struct Target {
     pub custody: BTreeMap<OutputId, crate::PersistentScanoutCustody>,
     serial: u64,
     device: Device,
-    history: crate::LiveRendererSlotDamageHistory,
     pub backing_owners: Rc<Cell<usize>>,
     /// Composed pictures, kept only for a test that asks to read them.
     pub compose: bool,
@@ -78,7 +77,6 @@ impl Target {
                 destroyed: Cell::new(0),
                 failing: Cell::new(None),
             },
-            history: crate::LiveRendererSlotDamageHistory::new(),
             backing_owners: Rc::new(Cell::new(0)),
             compose: false,
             composed: BTreeMap::new(),
@@ -243,16 +241,11 @@ impl Target {
         if let Some(picture) = self.composed.remove(&output) {
             self.shown.insert(output, picture);
         }
-        let presented = self
-            .frames
+        self.frames
             .get_mut(&output)
             .unwrap()
             .mark_presented()
             .unwrap();
-        self.history.record(
-            crate::LiveRendererFrameSlotId::from_index((output.raw() - 1) as usize).unwrap(),
-            presented.snapshot,
-        );
         self.newest.insert(output, content);
         true
     }
