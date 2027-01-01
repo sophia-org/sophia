@@ -35,12 +35,14 @@ the review in Niltempus `da06920ec`.
 
 The Mini holds the receipts under
 `~/.local/state/sophia/x13-guest-20270101/`. The SHA-256 digests of
-the two verified checksum lists are
+the verified checksum lists are
 
 | File | Digest |
 | --- | --- |
 | `run9/SHA256SUMS` | `3357cea039fe33e0be0b888c212139b108967d80b5f6c8e753f33b63d34a0409` |
 | `run10/SHA256SUMS` | `9d4f50a8f91e29a897d08c4ec25ed3465b64acee37ebcd596853cded978f5360` |
+| `run11/SHA256SUMS` | `c8d8ad40d94cbb4c7bfcea61a0cab499209ef2c4254779d1b463e6f7322c1374` |
+| `t1/SHA256SUMS` | `7b6c592adca116f09424da0b8df13cefa59a7a8bc7684f76ff2e9d449b600542` |
 
 ## Finding and resolution
 
@@ -59,11 +61,66 @@ buffer layout failed last. In the native EGL renderer,
 modifier list. In `candidates.rs`, `preferred_scanout_failure_detail`
 can retain an earlier error across later attempts.
 
+### Which attempts failed
+
+Run 11 used `niltempus-8fbaede0e06f39d859d8`. Only the Sophia pin
+changed, to `18e7aeee8` on `private/t552-surface-detail`. The new
+diagnostics captured six attempts at the second output's first mixed
+frame in `run11/101-decoded.txt`, records 31 through 36.
+
+| Attempt | Format | Modifier list | GBM usage | Failure |
+| --- | --- | --- | --- | --- |
+| 1 | XR24 | Linear | 21 | Surface creation, errno 22 |
+| 2 | XR24 | Linear | 5 | EGL buffer swap |
+| 3 | XR24 | None | 21 | EGL buffer swap |
+| 4 | XR24 | None | 5 | EGL buffer swap |
+| 5 | AR24 | Linear | 21 | Surface creation, errno 22 |
+| 6 | AR24 | None | 5 | EGL buffer swap |
+
+Usage 5 requests scanout and rendering. Usage 21 adds linear storage.
+Four attempts created a surface but failed at `eglSwapBuffers`. The
+record does not include the EGL error. Record 45 reports
+`no_render_sibling` during recovery. Record 49 adjusts the mode, and
+record 79 commits one output. The login group drained on logout.
+
+When Session gets an unnamed hardware failure it tries an advertised
+mode near 60 Hz. That explains the 3840×2160 fallback. The control
+login used 1280×800. The trial did not establish that the panel had
+already shown a frame at the control's mode.
+
+Private change `5c4a99bdb` names the head if the borrowed renderer
+cannot produce its first picture. Adaptive recovery can then leave
+out that connector and keep the other output's settings. On Bean,
+4 backend and 46 Session cases passed in the first filter, followed
+by 6 first-picture cases and strict Clippy. The receipt is
+`~/.local/state/sophia/t547-p5.qSHhLr49/gate-5c4a99bdb/gate.log` on
+the Mini, SHA-256
+`f2f27c265eea348d75a92e3d807adc45b2954ff967427595976065a209be3f25`.
+Run 11 predates this change.
+
+### The same surface on the primary and render nodes
+
+The isolated `t1` probe used the guest's Linux 6.18.71 kernel and the
+package's Mesa 26.2.3. Both nodes reported `kms_swrast` and llvmpipe.
+Each process tried the same six layouts at 1024×768 without a mode
+change. Sophia was not running.
+
+On both nodes, attempts 1 and 5 failed at surface creation with
+`EINVAL`. Those requests combined the linear usage flag with a
+modifier list. Each of the four remaining attempts on `card0` swapped
+and locked a linear buffer with one plane. Each on `renderD128`
+failed at swap with `EGL_BAD_ALLOC`. Mesa reported that the kernel
+refused `DRM_IOCTL_MODE_CREATE_DUMB`. The direct buffer creation
+test in the same guest also succeeded on the primary node and returned
+`EACCES` on the render node.
+
+This explains all six refusals for this software guest. It leaves open
+whether a different renderer can export a usable buffer to the dock.
+
 ## Validation and remaining work
 
-Keep [t552](../../../todo.md) open. Capture the failed allocation stage,
-requested layout and available error number for each attempt before
-changing the allocator. Verify a borrowed frame on the virtual card.
-This run established single-screen recovery. It did not exercise import,
-the first flip or its retry. The real AMD and DisplayLink pair, lock
+Keep [t552](../../../todo.md) open. Verify that the new recovery
+preserves the surviving panel's mode. Exercise import, the first flip
+and its retry with a renderer that can export the frame.
+The real AMD and DisplayLink pair, lock
 coverage, unplug and reconnect still need the installed-session test.
