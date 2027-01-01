@@ -386,7 +386,8 @@ impl<I: Input> PanelReceiver<I> {
 
     /// Recheck the owner's current allocation, including both generations.
     /// On Busy no request was issued. Retry with the same reservation or
-    /// cancel it. No error consumes a waiting reservation.
+    /// cancel it. No error consumes a waiting reservation. Only a successful
+    /// issue starts the copy's own two seconds, measured from `now`.
     pub fn issue_output(
         &mut self,
         store: &mut ContentResourceStore,
@@ -400,9 +401,16 @@ impl<I: Input> PanelReceiver<I> {
         if current != ticket.0.target || !bindings.current_loan(ticket.0.loan) || store.revoked {
             return Err(Failure::Stale);
         }
+        if now >= ticket.0.upload.offer.deadline {
+            return Err(Failure::Deadline);
+        }
+        let mut upload = ticket.0.upload.clone();
+        upload.offer.deadline = now
+            .checked_add(std::time::Duration::from_secs(2))
+            .ok_or(Failure::Deadline)?;
         let request = self.start_validated(
             store,
-            ticket.0.upload.clone(),
+            upload,
             now,
             now_msec,
             |store, transaction, description, at| {
