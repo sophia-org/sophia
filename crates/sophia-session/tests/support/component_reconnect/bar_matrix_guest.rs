@@ -222,6 +222,7 @@ impl Desktop {
             .unwrap()
             .with_viewports(&asked.bounds);
         h.backend.keep_pictures();
+        #[cfg(feature = "experimental-target-pointer")]
         let each_output = asked.each_output();
         prepare(&mut h, client, asked);
         // Both older SDK panels are built for revision 20 and take no other.
