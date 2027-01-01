@@ -30,7 +30,8 @@ fn rect((width, height): (u32, u32)) -> Rect {
 /// of the accepted frames, and how many there were when the window ended.
 fn run(child: &str, first: (u32, u32), resizes: &[(u32, u32)]) -> (Vec<(i32, i32)>, usize) {
     let mut f = Fixture::new();
-    let (_bootstrap, launch) = window_child("recipe-sizes", child);
+    // Each parallel test compiles a different child into its bootstrap.
+    let (_bootstrap, launch) = window_child(&format!("recipe-sizes-{child}"), child);
     let deadline = Instant::now() + LIMIT;
     let (mut running, reference) = start(&mut f, launch, deadline);
     let (links, linked) = std::sync::mpsc::channel();
