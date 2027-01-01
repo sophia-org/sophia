@@ -342,12 +342,35 @@ copy can retire before retrying. A failed read then leaves the colour.
 A single slow read can hold up all following file loads. The worker
 does not interrupt a stalled filesystem operation.
 
+## Fallback on one of two unequal outputs
+
+On 2027-01-01 the Crunch guest ran the desktop from
+`niltempus-8f8563a5b13458386d53` with Sophia `3e5a9e649`. One virtual
+card drove Virtual-1 at 1280×800 and Virtual-2 at 1920×1080. The guest
+user's settings selected a different PNG for each. Only the path on
+Virtual-2 changed, to a missing absolute path with fill `#142E50`.
+The first settings file was then restored in the same login.
+
+Below the 26 bar rows, output 1 stayed byte-identical across 48
+samples and five saved stages. Two samples three seconds apart on
+output 2 showed exactly the configured fill. Session logged one
+`sophia_wallpaper schema=1 output=2 status=unavailable reason=ppm-open`.
+After restoration two samples matched the original picture on output
+2 byte for byte. The bar was present only on output 1. The test
+excluded the top 26 rows on both outputs.
+
+The guest exited normally, drained the application groups and left no
+child. The 31 files listed by `w3p7-t049-two/SHA256SUMS` on Crunch
+verified. The manifest's SHA-256 is
+`3d48110f97bd6b6f5ff58934ffdf8b5a515c3f04f964c30a0436a045be6e6d31`.
+This tests a change of path. A file that becomes unreadable in place
+uses the separate retention rule above.
+
 ## Validation and remaining work
 
 The [Linux wallpaper exit](../plans/queue-17-compositor-graphics-and-effects.md#t049)
-still needs checks on the selected package. Test different sizes on
-two outputs together, two heads on one card, file reload, removal,
-return, resize, scale, lock and unlock. Verify that an opaque
+still needs removal, return, resize, scale, lock and unlock checks
+on the selected package. Verify that an opaque
 fullscreen client remains eligible for direct scanout and that the
 image returns below a smaller window. An ARGB buffer at full layer
 opacity does not establish that every pixel is opaque. Measure GPU
