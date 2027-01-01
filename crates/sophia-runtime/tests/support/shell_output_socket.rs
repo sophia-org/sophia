@@ -284,3 +284,6 @@ fn two_grants_and_streams_cross_the_socket_then_only_the_departing_bar_ends() {
     w.discovery(1);
     w.peer.quiet(&mut w.host.state);
 }
+
+#[path = "shell_output_rollback.rs"]
+mod rollback;
