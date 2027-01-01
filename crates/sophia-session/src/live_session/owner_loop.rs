@@ -661,6 +661,7 @@ fn run_session_loop_inner(
     let mut logout_requested = false;
     // Set by a committed session action and serviced at the top of the next
     // pass, where the policy launch and the authority slots are reachable.
+    let mut profile_watch = profile_watch::ProfileWatch::default();
     let mut profile_reload_requested = false;
     let mut wm_restart_requested = false;
     let mut post_input_deadline: Option<Instant> = None;

@@ -1,6 +1,7 @@
 //! Static backgrounds belong to Session. Selection changes only at a committed
 //! profile or topology. A worker reads one selected image at a time.
 mod loader;
+mod personal;
 
 use super::{DesktopProfileReloadOutcome, LiveOutputTopologyOwner, PersistentXtermSessionConfig};
 use sophia_backend_live::{
@@ -52,6 +53,8 @@ struct Reading {
 }
 
 pub(super) struct Backgrounds {
+    personal: personal::Personal,
+    configured: Option<sophia_config::ConfigGeneration>,
     budget: ImageBudget,
     files: ImageBudget,
     revision: u64,
@@ -67,6 +70,8 @@ impl Backgrounds {
     pub(super) fn new() -> Self {
         let budget = ImageBudget::new(PIXEL_LIMIT);
         Self {
+            personal: personal::Personal::default(),
+            configured: None,
             files: budget.within(PIXEL_LIMIT - SOLID_ROOM),
             budget,
             revision: 0,
@@ -87,6 +92,7 @@ impl Backgrounds {
                 | DesktopProfileReloadOutcome::RestartRequired
         ) {
             self.selection = None;
+            self.personal.refresh();
         }
     }
 
@@ -100,12 +106,25 @@ impl Backgrounds {
         runtime: &mut LiveProductionVisualRuntime,
         wake: &super::OwnerWake,
     ) {
-        let settings = &config
+        let profile = config
             .active_launch_profile
             .as_ref()
-            .unwrap_or_else(|| config.session_profile.candidate())
-            .wallpapers;
-        if settings.is_empty() && self.outputs.is_empty() && self.reading.is_none() {
+            .unwrap_or_else(|| config.session_profile.candidate());
+        if self.configured != Some(config.desktop_profile.generation) {
+            self.configured = Some(config.desktop_profile.generation);
+            self.personal.configure(
+                profile.user_wallpaper,
+                config.desktop_profile_source.as_deref(),
+            );
+        }
+        let personal_changed = self.personal.poll(|| wake.notifier());
+        let settings = &profile.wallpapers;
+        if settings.is_empty()
+            && self.personal.rules.is_empty()
+            && self.outputs.is_empty()
+            && self.reading.is_none()
+        {
+            self.selection = None;
             return;
         }
         let selection = Selection {
@@ -114,14 +133,17 @@ impl Backgrounds {
             transition: topology.transition,
             publication: topology.publication_generation,
         };
-        if self.selection != Some(selection)
+        if personal_changed
+            || self.selection != Some(selection)
             || self
                 .outputs
                 .values()
                 .any(|output| !runtime.background_target_current(&output.target))
         {
+            let personal = self.personal.rules.clone();
             self.reconcile(runtime, selection, &topology.outputs, |output| {
-                choose(settings, native.primary_connector_key(output))
+                let key = native.primary_connector_key(output);
+                select(&personal, settings, key)
             });
         }
         self.poll(runtime, || wake.notifier());
@@ -361,6 +383,16 @@ fn failed(output: OutputId, reason: &'static str) {
         "sophia_wallpaper schema=1 output={} status=unavailable reason={reason}",
         output.raw()
     );
+}
+
+/// A personal rule wins on this output alone, even over a more specific
+/// package rule. Other outputs continue to use their packaged settings.
+fn select<'a>(
+    personal: &'a [DesktopWallpaper],
+    packaged: &'a [DesktopWallpaper],
+    key: Option<&str>,
+) -> Option<&'a DesktopWallpaper> {
+    choose(personal, key).or_else(|| choose(packaged, key))
 }
 
 /// A mirror group uses its primary head. A GPU-qualified name wins over a

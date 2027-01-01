@@ -125,8 +125,18 @@ pub fn read_config_file(path: &Path) -> Result<Vec<u8>, ConfigIoError> {
     if !path.is_absolute() {
         return Err(ConfigIoError::InvalidPath);
     }
-    let mut file =
-        fs::File::open(path).map_err(|error| ConfigIoError::Metadata(error.to_string()))?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    // A watched file can be replaced between a directory event and open.
+    // Do not wait for a writer before checking that the new file is regular.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|error| ConfigIoError::Metadata(error.to_string()))?;
     let metadata = file
         .metadata()
         .map_err(|error| ConfigIoError::Metadata(error.to_string()))?;

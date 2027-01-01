@@ -120,6 +120,7 @@ mod application_launches;
 mod background;
 mod developer_launches;
 mod passphrase;
+mod profile_watch;
 use developer_launches::LiveDeveloperLaunches;
 mod authority_file;
 mod component_catalog;
