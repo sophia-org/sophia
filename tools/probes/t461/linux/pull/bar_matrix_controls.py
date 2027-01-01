@@ -3,22 +3,25 @@
 With PROFILE WxH WxH LAYOUT it prints the result of a made-up good run instead, which
 the agent-kit tests start from.
 """
+from itertools import cycle
 import copy
 import json
 import sys
 
-from bar_matrix_check import CLIENTS, EXITED, LIMITS, MIB, PROFILES, TEST, check
+from bar_matrix_check import (ACTIONS, CLIENTS, EXITED, LIMITS, MIB, PROFILES, SAYS, TEST,
+                              check, legacy as is_legacy)
 
 
 def receipt(client, profile, sizes, layout):
     (aw, ah), (bw, bh) = sizes
     bx, by = (aw, 0) if layout == "horizontal" else (0, ah)
-    legacy = profile.startswith("legacy")
+    legacy = is_legacy(profile)
     one = {"output": 1, "binding": 0 if legacy else 1, "source": 1, "width": aw, "height": 24,
            "picture": "a" * 64, "presented": "a" * 64}
     two = {"output": 2, "binding": 2, "source": 2, "width": bw, "height": 24,
            "picture": "b" * 64, "presented": "b" * 64}
-    clicks = [{"at": [20, 4], "output": 1, "actions": 1, "other_actions": 0},
+    clicks = [{"at": [20, 4], "output": 1, "actions": ACTIONS[client] if legacy else 1,
+               "other_actions": 0},
               {"at": [bx + 20, by + 4], "output": 2, "actions": 1, "other_actions": 0}]
     revision, capabilities = PROFILES[profile]
     count = 1 if legacy else 2
@@ -38,9 +41,11 @@ def receipt(client, profile, sizes, layout):
                                      "settled": 1, "shown_after": 1}}
 
 
-def transcript(receipts):
+def transcript(receipts, legacy):
     lines = ["launcher guest=6.18.71_1 uid=1000 lock=67108864", "running 1 test", TEST + " "]
-    for row in receipts:
+    # By position, so that an altered receipt is refused for itself.
+    for client, row in zip(cycle(CLIENTS), receipts):
+        lines += SAYS[client] if legacy else []
         lines += ["bar-matrix " + json.dumps(row), EXITED + "success"]
     return "\n".join(lines + [
         "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; "
@@ -85,7 +90,8 @@ def controls():
     count = 0
     for request in requests:
         good = [receipt(client, *request) for client in CLIENTS]
-        log = transcript(good)
+        legacy = is_legacy(request[0])
+        log = transcript(good, legacy)
         result = check(log, *request)
         assert set(result["cases"]).isdisjoint(result["not_run"])
         assert len(result["cases"]) + len(result["not_run"]) == 33
@@ -98,23 +104,28 @@ def controls():
             for bad in wrong:
                 if bad is None and value is None:
                     continue
-                assert refused(transcript(put(good, path, bad)), request), (request, path, bad)
+                changed = transcript(put(good, path, bad), legacy)
+                assert refused(changed, request), (request, path, bad)
                 count += 1
         swapped = []
-        if not request[0].startswith("legacy"):
+        if legacy:
+            said = [line for client in CLIENTS for line in SAYS[client]]
+            swapped = [log.replace(line + "\n", new) for line in said
+                       for new in ("", f"{line}\n{line}\n", "click was stale\n")]
+        else:
             shared = put(good, (0, "bars", 1, "source"), 1)
             crossed = put(good, (0, "clicks", 1, "at"), good[0]["clicks"][0]["at"])
             single = copy.deepcopy(good)
             for row in single:
                 row["bars"].pop()
-            swapped = [transcript(r) for r in (shared, crossed, single)]
+            swapped = [transcript(r, legacy) for r in (shared, crossed, single)]
         bad_logs = swapped + [
             "",
-            transcript([]),
-            transcript(good[:1]),
-            transcript(good[::-1]),
-            transcript([good[0], good[0]]),
-            transcript(good + good[:1]),
+            transcript([], legacy),
+            transcript(good[:1], legacy),
+            transcript(good[::-1], legacy),
+            transcript([good[0], good[0]], legacy),
+            transcript(good + good[:1], legacy),
             log.replace("exit=success", "exit=failure", 1),
             log.replace("1 passed", "0 passed"),
             log.replace("p2=empty", "p2=busy"),
@@ -141,7 +152,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 5:
         request = (sys.argv[1], [tuple(map(int, s.split("x"))) for s in sys.argv[2:4]],
                    sys.argv[4])
-        log = transcript([receipt(client, *request) for client in CLIENTS])
+        log = transcript([receipt(client, *request) for client in CLIENTS], is_legacy(request[0]))
         print("SOPHIA_AGENT_RESULT", json.dumps(check(log, *request), separators=(",", ":")))
     else:
         controls()

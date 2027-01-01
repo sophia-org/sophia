@@ -72,6 +72,17 @@ pub(in crate::live_session) fn prepare_on(
     });
 }
 
+/// How many outputs this connection was told of.
+#[cfg(all(
+    feature = "native-pixel-popout",
+    feature = "native-session",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(in crate::live_session) fn told_outputs(content: &LiveContentSession) -> usize {
+    content.published_facts.len()
+}
+
 /// The ordinary projection of `bundle`, as `prepare` admits it. Its only
 /// caller is the combined lane's harness.
 #[cfg(feature = "experimental-combined-frame-job")]

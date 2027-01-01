@@ -2,19 +2,85 @@
 //! screen. Run by `tools/probes/t461/linux/pull/launcher.sh --bar-matrix`, which
 //! first asks `the_host_is_ready` of the same build and boots nothing if it fails.
 //! It must compile without `experimental-target-pointer`, which `base` leaves out.
+//!
+//! Real: the process owner, launch authentication, cgroup leaf, intake helper,
+//! handshake, component service, allocation, work area, input routing and the
+//! client's own pixels. Supplied: both displays, the committed primary, the
+//! Factotum fixture and the flip. An output's picture is composed in software
+//! from the lowered layers. Nothing here is evidence of scanout.
 use super::*;
+use crate::live_session::tests::{
+    application_lease_routing::route_presented_outputs, lock_provider_factotum as factotum,
+};
+use crate::live_session::{
+    ApplicationRouteLeaseState, ContentRouting, PersistentLiveLayout, PhysicalInputRoutingMode,
+    SessionPointerPlacement,
+};
+use crate::namespace_launch::NativeLimits;
+use crate::shell_component_processes::ComponentProcessEvent;
+use sha2::{Digest, Sha256};
+use sophia_protocol::{ContentLimits, DeviceId, InputEventKind, InputEventPacket, Point, SeatId};
 
-const CLIENTS: [&str; 2] = ["/usr/bin/sophia-bar-c", "/usr/bin/sophia-bar-rust"];
+const CLIENTS: [(&str, &str); 2] = [
+    ("c", "/usr/bin/sophia-bar-c"),
+    ("rust", "/usr/bin/sophia-bar-rust"),
+];
+const GROUPS: &str = "/cg/lab";
 const THICKNESS: u16 = 24;
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// Session's own lines so far. This process runs no other test.
+static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// One write for the whole line, started on a new one, because the client
+/// writes to the same console.
+fn console(line: &str) {
+    use std::io::Write;
+    std::io::stdout()
+        .write_all(format!("\n{line}\n").as_bytes())
+        .unwrap();
+}
+
+fn session_line(line: &str) {
+    SAID.lock().unwrap().push(line.into());
+    console(line);
+}
 
 /// `fixed PROFILE WxH WxH LAYOUT`, as the launcher checked it.
-fn profile() -> String {
+struct Request {
+    profile: String,
+    heads: [HeadlessOutput; 2],
+    bounds: Vec<(OutputId, Rect)>,
+}
+
+fn request() -> Request {
     let request = std::env::var("SOPHIA_BAR_MATRIX").expect("run by launcher.sh --bar-matrix");
     let words: Vec<_> = request.split(' ').collect();
-    let ["fixed", profile, _, _, "horizontal" | "vertical"] = words[..] else {
+    let ["fixed", profile, left, right, layout] = words[..] else {
         panic!("{request}")
     };
-    profile.into()
+    let heads = [(LEFT, left), (RIGHT, right)].map(|(id, size)| {
+        let (width, height) = size.split_once('x').unwrap();
+        HeadlessOutput {
+            id,
+            size: Size {
+                width: width.parse().unwrap(),
+                height: height.parse().unwrap(),
+            },
+            scale: 1,
+        }
+    });
+    let mut bounds = crate::live_session::wm_output_bounds(&heads);
+    match layout {
+        "horizontal" => {}
+        "vertical" => (bounds[1].1.x, bounds[1].1.y) = (0, bounds[0].1.height),
+        _ => panic!("{layout}"),
+    }
+    Request {
+        profile: profile.into(),
+        heads,
+        bounds,
+    }
 }
 
 /// Session's own preparation of the launch. Only the profile entry asks for
@@ -48,19 +114,24 @@ fn prepare(h: &mut Harness, client: &str, each_output: bool) {
     .unwrap_or_else(|error| panic!("bar-matrix host refused the launch: {error}"));
 }
 
-/// Needs no guest, group or client.
-fn ready() {
-    let each_output = match profile().as_str() {
+/// Needs no guest, group or client. Legacy takes the one bar of today.
+fn ready() -> Request {
+    let request = request();
+    let each_output = match request.profile.as_str() {
         "legacy" | "legacy-off" => false,
         "base" | "pointer" => true,
         other => panic!("{other}"),
     };
-    for client in CLIENTS {
+    for (_, client) in CLIENTS {
         prepare(&mut Harness::inventory(1, None), client, each_output);
     }
     // Until the host has the bindings snapshot, the copy barrier and the
     // settlement records, a boot could only waste the guest.
-    panic!("bar-matrix has no measurements yet");
+    assert!(
+        !each_output,
+        "bar-matrix has no two-source measurements yet"
+    );
+    request
 }
 
 #[test]
@@ -69,8 +140,519 @@ fn the_host_is_ready() {
     ready();
 }
 
+struct Desktop<'a> {
+    h: Harness,
+    asked: &'a Request,
+    auth: factotum::Fixture,
+    wake: sophia_wake::Wake,
+    key: ComponentConnectionKey,
+    /// The group of this launch. Each serves only one.
+    leaf: usize,
+    end: Instant,
+    /// The revision and the capabilities that the client negotiated.
+    welcome: Option<(u16, u64)>,
+    /// Welcomes, so a second attempt shows.
+    launches: u32,
+    retired: u32,
+}
+
+impl<'a> Desktop<'a> {
+    fn start(asked: &'a Request, leaf: usize, client: &str) -> Self {
+        let mut h = Harness::inventory(1, None);
+        h.wm = Some(wm_on_both(LEFT).1);
+        h.backend = SessionContentFixture::new(&asked.heads)
+            .unwrap()
+            .with_viewports(&asked.bounds);
+        h.backend.keep_pictures();
+        prepare(&mut h, client, false);
+        // Both older SDK panels are built for revision 20 and take no other.
+        #[cfg(feature = "experimental-target-pointer")]
+        h.owner
+            .enable_shell_r20(sophia_runtime::ContentPointerPermissions {
+                hover: false,
+                press: true,
+                drag: true,
+            })
+            .unwrap();
+        h.owner.set_presentation_available(true).unwrap();
+        let namespaces = factotum::namespaces();
+        let auth = factotum::Fixture::with_namespaces(namespaces.clone());
+        h.owner
+            .processes
+            .select_native_pixels(NativeLimits::open(GROUPS.into()).unwrap())
+            .unwrap();
+        h.owner
+            .authenticate(&auth.coordinator, &mut namespaces.lock().unwrap())
+            .unwrap();
+        let key = h.owner.start(0).unwrap();
+        Self {
+            h,
+            asked,
+            auth,
+            wake: sophia_wake::Wake::new().unwrap(),
+            key,
+            leaf,
+            end: Instant::now() + LIMIT,
+            welcome: None,
+            launches: 0,
+            retired: 0,
+        }
+    }
+
+    fn poll(&mut self) {
+        assert!(
+            Instant::now() < self.end,
+            "bar stalled: phase={:?} welcome={:?}",
+            self.h.owner.phase(self.key),
+            self.welcome
+        );
+        self.auth.tick();
+        let visit = self
+            .h
+            .owner
+            .poll_authenticated(64 * 1024, &mut self.auth.coordinator, self.wake.notifier())
+            .unwrap();
+        for (key, welcome) in visit.negotiations.into_iter().flatten() {
+            assert_eq!(key, self.key);
+            let welcome = welcome.unwrap();
+            self.launches += 1;
+            self.welcome = Some((welcome.selected_revision, welcome.capabilities));
+        }
+        for event in visit.processes.into_iter().flatten() {
+            match event {
+                ComponentProcessEvent::ProcessRetired(key, Ok(())) if key == self.key => {
+                    self.retired += 1;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    /// One Session service pass, which polls the owner itself.
+    fn service(&mut self) {
+        assert!(Instant::now() < self.end, "the bar stalled");
+        self.auth.tick();
+        std::mem::swap(&mut self.h.coordinator, &mut self.auth.coordinator);
+        self.h.service_at(
+            &self.asked.heads,
+            &self.asked.bounds,
+            ComponentPresentation::Active,
+        );
+        std::mem::swap(&mut self.h.coordinator, &mut self.auth.coordinator);
+    }
+
+    fn allocated(&mut self) -> Vec<sophia_runtime::ContentAllocationSnapshot> {
+        self.h
+            .owner
+            .with_service(self.key, |_, wire| {
+                wire.content_allocation_snapshots().to_vec()
+            })
+            .unwrap()
+    }
+
+    /// The rest of Session's content pass, with a supplied flip: the same
+    /// credit, admission and projection.
+    fn take_picture(&mut self, output: OutputId) -> Option<ContentResourceLease> {
+        use super::super::super::super::content::reconnect_fixture::prepare_on;
+        let heads = &self.asked.heads;
+        let h = &mut self.h;
+        let lease = h
+            .owner
+            .with_service(self.key, |service, wire| {
+                let ShellComponentService::Bar(bar) = service else {
+                    panic!("panel")
+                };
+                let allocations = wire.content_allocation_snapshots();
+                let now = crate::shell_component_connections::content_now_msec();
+                wire.service_content_resources(now).unwrap();
+                wire.service_content_demands(&[content_id(output)], &allocations)
+                    .unwrap();
+                if let Some((transaction, demand)) = wire.next_content_demand() {
+                    assert_eq!(demand.output, content_id(output));
+                    wire.grant_content_demand(transaction, demand.output, 1, now)
+                        .unwrap();
+                }
+                wire.service_content_candidates(
+                    &[ContentCandidateContext {
+                        output: content_id(output),
+                        facts_generation: 1,
+                        interaction_generation: 1,
+                        allocations: &allocations,
+                    }],
+                    now,
+                )
+                .unwrap();
+                let (submitted, generation) = wire.next_content_submission()?;
+                assert_eq!(submitted, content_id(output));
+                let bundle = wire
+                    .begin_content_submission(submitted, generation, now)
+                    .unwrap();
+                let [placement] = bundle.placements.as_slice() else {
+                    panic!("one placement expected")
+                };
+                let lease = bundle.resource(placement.resource).unwrap().clone();
+                prepare_on(&mut bar.content, wire, &mut h.backend, heads, bundle);
+                Some(lease)
+            })
+            .unwrap()?;
+        h.backend.simulate_submit(output);
+        h.backend.simulate_completion(output);
+        Some(lease)
+    }
+
+    fn work_areas(&self) -> Vec<[i32; 4]> {
+        let bounds = &self.asked.bounds;
+        let root = crate::live_session::wm_root_bounds(bounds).unwrap();
+        let areas = sophia_engine::reduce_output_work_areas(
+            root,
+            bounds.iter().copied(),
+            &[],
+            &self.h.owner.work_area_bands(),
+        );
+        bounds
+            .iter()
+            .map(|(output, _)| {
+                let area = areas.iter().find(|area| area.output == *output).unwrap();
+                let work = area.work.unwrap();
+                [work.x, work.y, work.width, work.height]
+            })
+            .collect()
+    }
+
+    /// Where the bar's one target is on the desktop, as presented.
+    fn target(&self, output: OutputId) -> (i32, i32) {
+        let scenes = self.h.backend.runtime().input_projections();
+        let scene = scenes.iter().find(|scene| scene.output == output).unwrap();
+        let [binding] = scene.content.as_slice() else {
+            panic!("one bar expected")
+        };
+        let [target] = binding.targets.as_slice() else {
+            panic!("one target expected")
+        };
+        let (view, at, inner) = (
+            binding.transform.viewport,
+            target.allocation_logical,
+            target.bounds_px,
+        );
+        (
+            view.x + at.x + inner.x + inner.width as i32 / 2,
+            view.y + at.y + inner.y + inner.height as i32 / 2,
+        )
+    }
+
+    /// A press and its release at a desktop position, through Session's own
+    /// router, and then the client's answer.
+    fn click(&mut self, (x, y): (i32, i32)) {
+        let point = Point {
+            x: f64::from(x),
+            y: f64::from(y),
+        };
+        let button = |pressed| InputEventKind::PointerButton {
+            button: 272,
+            pressed,
+        };
+        let events = [InputEventKind::PointerMotion, button(true), button(false)];
+        let events = (1..)
+            .zip(events)
+            .map(|(serial, kind)| InputEventPacket {
+                serial,
+                seat: SeatId::from_raw(1),
+                device: DeviceId::from_raw(1),
+                time_msec: serial,
+                kind,
+                global_position: Some(point),
+                target_surface: None,
+                local_position: None,
+            })
+            .collect();
+        let mut pointer = SessionPointerPlacement::default();
+        pointer.set_output_bounds(self.asked.bounds.iter().map(|(_, rect)| *rect).collect());
+        let mut captures = sophia_engine::ContentCaptureState::default();
+        let Harness {
+            owner,
+            backend,
+            catalog,
+            ..
+        } = &mut self.h;
+        let content = ContentRouting {
+            captures: Some(&mut captures),
+            #[cfg(feature = "experimental-target-pointer")]
+            bar_input: component_service::pointer::BarInput::new(
+                Some(&mut *owner),
+                Some(backend.runtime()),
+            )
+            .unwrap(),
+        };
+        let (report, delivered, _) = route_presented_outputs(
+            events,
+            &mut ApplicationRouteLeaseState::default(),
+            &mut pointer,
+            &PersistentLiveLayout::default(),
+            (&self.asked.heads, backend.runtime().input_projections()),
+            PhysicalInputRoutingMode::Full,
+            content,
+        );
+        assert!(delivered.is_empty(), "an application got the click");
+        for target in report.content_activations {
+            component_service::issue_component_activation(
+                owner,
+                target,
+                backend.runtime(),
+                catalog,
+            )
+            .unwrap()
+            .expect("a presented target must issue");
+        }
+        // No content pass: the client may now ask for its popout, whose frame
+        // this fixture does not show.
+        let until = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < until {
+            self.poll();
+            let scenes = self.h.backend.runtime().input_projections();
+            self.h
+                .owner
+                .with_service(self.key, |service, wire| {
+                    let ShellComponentService::Bar(bar) = service else {
+                        panic!("panel")
+                    };
+                    bar.service_actions_from(wire, scenes.iter().flat_map(|s| &s.content))
+                        .unwrap();
+                })
+                .unwrap();
+        }
+    }
+
+    /// Reaps the process and hands back every byte. Session's own line says how
+    /// the process ended, and the checker reads it.
+    fn finish(mut self) {
+        self.end = Instant::now() + LIMIT;
+        self.h.owner.request_shutdown().unwrap();
+        while self.h.owner.process_retained(self.key) {
+            self.poll();
+        }
+        assert_eq!(self.retired, 1);
+        assert!(self.members().is_empty());
+        self.h
+            .owner
+            .settle_revocations(Some(self.h.backend.runtime_mut()))
+            .unwrap();
+        let mut shown = std::mem::replace(
+            &mut self.h.backend,
+            SessionContentFixture::new(&[output()]).unwrap(),
+        );
+        shown.teardown();
+        let Ok((_, left)) = self.h.owner.finish_after_backend_drop(shown) else {
+            panic!("the bar still owns something")
+        };
+        assert!(left.quiescent(), "{left:?}");
+    }
+
+    fn members(&self) -> Vec<String> {
+        let path = format!("{GROUPS}/p{}/cgroup.procs", self.leaf);
+        let members = std::fs::read_to_string(path).unwrap();
+        members.lines().map(Into::into).collect()
+    }
+}
+
+/// The size of each picture memory that a process maps, by its inode.
+fn mapped_pictures(process: &str) -> Vec<u64> {
+    let maps = std::fs::read_to_string(format!("/proc/{process}/maps")).unwrap();
+    let mut sizes = std::collections::BTreeMap::<&str, u64>::new();
+    for line in maps.lines().filter(|l| l.contains("/memfd:sophia-pixels")) {
+        let mut words = line.split_ascii_whitespace();
+        let (start, end) = words.next().unwrap().split_once('-').unwrap();
+        let at = |hex| u64::from_str_radix(hex, 16).unwrap();
+        *sizes.entry(words.nth(3).unwrap()).or_default() += at(end) - at(start);
+    }
+    sizes.into_values().collect()
+}
+
+/// The colours without their last byte, which only the client's format uses.
+fn digest(pixels: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    for pixel in pixels.as_chunks::<4>().0 {
+        hash.update(&pixel[..3]);
+    }
+    format!("{:x}", hash.finalize())
+}
+
+/// What `output` shows at a desktop rectangle since its last completed flip.
+fn shown_at(
+    backend: &SessionContentFixture,
+    bounds: &[(OutputId, Rect)],
+    output: OutputId,
+    rect: Rect,
+) -> Option<Vec<u8>> {
+    let (_, place) = bounds.iter().find(|(id, _)| *id == output).unwrap();
+    let frame = backend.shown(output)?;
+    assert_eq!(
+        (frame.size.width, frame.size.height),
+        (place.width, place.height),
+        "the fixture has no scaled outputs"
+    );
+    let (x, y) = (rect.x - place.x, rect.y - place.y);
+    assert!(x >= 0 && y >= 0 && x + rect.width <= place.width && y + rect.height <= place.height);
+    let row = |line: i32| {
+        let start = line as usize * frame.stride as usize + x as usize * 4;
+        &frame.bytes[start..start + rect.width as usize * 4]
+    };
+    Some((y..y + rect.height).flat_map(row).copied().collect())
+}
+
+fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
+    SAID.lock().unwrap().clear();
+    let mut desktop = Desktop::start(asked, leaf, client);
+    while desktop.welcome.is_none() {
+        desktop.poll();
+    }
+    while desktop.allocated().is_empty() {
+        desktop.service();
+    }
+    let rows = desktop.allocated();
+    let [bar] = rows.as_slice() else {
+        panic!("{rows:?}")
+    };
+    let output = OutputId::from_raw(bar.output.id);
+    let picture = loop {
+        desktop.poll();
+        if let Some(picture) = desktop.take_picture(output) {
+            break picture;
+        }
+    };
+    let image = picture.description();
+    let (width, height) = (image.width_px as i32, image.height_px as i32);
+    let pixels = picture.cpu_bytes().unwrap();
+    assert_eq!(pixels.len(), (width * height * 4) as usize);
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p != &pixels[..4]));
+    let drawn = digest(pixels);
+    drop(picture);
+    while desktop.h.owner.work_area_bands().is_empty() {
+        desktop.service();
+    }
+    let (_, place) = asked.bounds.iter().find(|(id, _)| *id == output).unwrap();
+    let rect = Rect {
+        width,
+        height,
+        ..*place
+    };
+    let presented = shown_at(&desktop.h.backend, &asked.bounds, output, rect).unwrap();
+    for (other, _) in asked.bounds.iter().filter(|(id, _)| *id != output) {
+        assert!(desktop.h.backend.shown(*other).is_none());
+    }
+    let pid = desktop
+        .h
+        .owner
+        .processes
+        .authenticated_supervisor(desktop.key)
+        .unwrap()
+        .peer_id()
+        .unwrap()
+        .to_string();
+    let members = desktop.members();
+    assert!(members.contains(&pid));
+    let sources = mapped_pictures(&pid);
+    let destinations = mapped_pictures("self");
+    let limits: ContentLimits = desktop
+        .h
+        .owner
+        .with_service(desktop.key, |_, wire| {
+            wire.content_limits().unwrap().clone()
+        })
+        .unwrap();
+    let rows = with_bar(&mut desktop.h, desktop.key, |bar| {
+        super::super::super::super::content::reconnect_fixture::told_outputs(&bar.content)
+    });
+
+    let at = desktop.target(output);
+    desktop.click(at);
+    let said = SAID.lock().unwrap().clone();
+    let consumed = |here: bool| {
+        let field = format!(" output={} ", output.raw());
+        said.iter()
+            .filter(|line| line.starts_with("sophia_shell_action_receipt "))
+            .filter(|line| {
+                line.contains(" status=acknowledged ") && line.ends_with("disposition=1")
+            })
+            .filter(|line| line.contains(&field) == here)
+            .count()
+    };
+    let (revision, capabilities) = desktop.welcome.unwrap();
+    console(&format!(
+        "bar-matrix {}",
+        serde_json::json!({
+            "client": name, "launches": desktop.launches, "processes": members.len(),
+            "revision": revision, "capabilities": format!("{capabilities:#x}"),
+            "output_rows": rows, "sources": sources.len(),
+            "bars": [{
+                "output": output.raw(), "binding": 0, "source": 1,
+                "width": width, "height": height,
+                "picture": drawn, "presented": digest(&presented)}],
+            "work_areas": desktop.work_areas(),
+            "clicks": [{
+                "at": [at.0, at.1], "output": output.raw(),
+                "actions": consumed(true), "other_actions": consumed(false)}],
+            "limits": {
+                "resource": limits.max_resource_bytes, "resident": limits.max_resident_bytes,
+                "retiring": limits.max_retiring_bytes, "places": null,
+                "bar_sources": null, "bar_source_bytes": null},
+            "extents": {"sources": sources, "destinations": destinations},
+            "discovery": null, "popout": null, "held": null})
+    ));
+    desktop.finish();
+}
+
 #[test]
 #[ignore = "requires both SDK clients, sophia-intake and a fresh /cg/lab in a disposable guest"]
 fn guest_one_connection_serves_both_outputs() {
-    ready();
+    crate::install_session_output(crate::SessionOutput::new(session_line, session_line)).unwrap();
+    let asked = ready();
+    for (leaf, (name, client)) in (1..).zip(CLIENTS) {
+        measure(&asked, leaf, name, client);
+    }
+}
+
+/// The reader itself: the right output, only after its flip, and the right
+/// place for an output that does not start at zero.
+#[test]
+fn a_picture_is_read_at_its_place_after_the_flip() {
+    let heads = [LEFT, RIGHT].map(head);
+    for places in [
+        [at(0, 0), at(64, 0)],
+        [at(0, 0), at(0, 32)],
+        [at(-64, -8), at(0, 0)],
+    ] {
+        for (output, other) in [(LEFT, RIGHT), (RIGHT, LEFT)] {
+            let bounds = [(LEFT, places[0]), (RIGHT, places[1])];
+            let mut h = Harness::new();
+            h.backend = SessionContentFixture::new(&heads)
+                .unwrap()
+                .with_viewports(&bounds);
+            h.backend.keep_pictures();
+            h.wm = Some(wm_on_both(output).1);
+            let (key, mut peer) = pull_bar(&mut h);
+            h.service_at(&heads, &bounds, ComponentPresentation::Active);
+            facts(&mut h, key, &mut peer);
+            allocate(&mut h, key, &mut peer, &heads, &bounds, (1, output));
+            let _pixels = h.submit_panel(key, &mut peer, &heads, content_id(output), 1, 1);
+            let place = bounds.iter().find(|(id, _)| *id == output).unwrap().1;
+            assert!(shown_at(&h.backend, &bounds, output, place).is_none());
+            h.backend.simulate_completion(output);
+            assert!(h.backend.shown(other).is_none());
+            let whole = shown_at(&h.backend, &bounds, output, place).unwrap();
+            let lit = |pixel: &&[u8; 4]| pixel[..3] == [1, 2, 3];
+            let count = whole.as_chunks::<4>().0.iter().filter(lit).count();
+            // The peer's picture is one pixel, at the bar's own corner.
+            let corner = Rect {
+                width: 1,
+                height: 1,
+                ..place
+            };
+            let first = shown_at(&h.backend, &bounds, output, corner).unwrap();
+            assert_eq!(
+                (count, &first[..3]),
+                (1, &[1, 2, 3][..]),
+                "{output:?} {places:?}"
+            );
+        }
+    }
 }

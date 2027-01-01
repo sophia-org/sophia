@@ -57,6 +57,17 @@ impl SessionContentFixture {
         self.target.finish_render(output);
     }
 
+    /// Keep a composed software picture of each later frame.
+    pub fn keep_pictures(&mut self) {
+        self.target.compose = true;
+    }
+
+    /// What an output shows since its last completed flip, in its own pixels.
+    /// It is composed in software from the lowered layers and is not scanout.
+    pub fn shown(&self, output: OutputId) -> Option<&LiveCpuComposedFrame> {
+        self.target.shown(output)
+    }
+
     /// Only an actually submitted fixture frame may acquire a completion.
     pub fn simulate_completion(&mut self, output: OutputId) {
         assert!(self.target.flip(output, None));

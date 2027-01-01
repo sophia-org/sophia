@@ -165,6 +165,14 @@ python3 -B tools/probes/t461/linux/pull/bar_matrix_controls.py
 
 They alter made-up transcripts and are not evidence of a bar.
 
+The two legacy profiles are measured. They need each SDK's own panel built for
+revision 20: `sophia-panel-c` with `TARGET_POINTER=1`, and `sophia-panel-rs`
+with `experimental-target-pointer`. The Rust one is a slider, so a click gives
+it a press and no `Action`. A bar's `presented` is the digest of what its output
+shows in the bar's place after the last completed flip. The fixture composes
+that picture in software, so it is not evidence of scanout. `base` and
+`pointer` still stop before a guest.
+
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies
 layout sizes directly. A first request for 1266×1396 would need 7,069,344
