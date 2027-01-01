@@ -518,7 +518,7 @@ pub fn project_live_output_authority_candidate_snapshot(
         let generation = published_groups
             .get(&output)
             .map(|published| published.generation.checked_add(1))
-            .unwrap_or(Some(1))
+            .unwrap_or(Some(topology_epoch))
             .ok_or(LiveOutputAuthorityProjectionError::GenerationExhausted)?;
         groups.push(OutputLogicalGroupState {
             output,
