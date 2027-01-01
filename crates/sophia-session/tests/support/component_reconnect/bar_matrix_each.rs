@@ -4,10 +4,13 @@
 use super::*;
 use crate::live_session::metadata_shell::content::ContentNative;
 use sophia_protocol::shell_r22::discovery;
-use sophia_runtime::{OutputBindingRow, OutputPullProbe};
+use sophia_runtime::{OutputBindingKey, OutputBindingRow, OutputPullProbe};
+
+#[path = "bar_matrix_change.rs"]
+mod change;
 
 #[path = "bar_matrix_layout.rs"]
-pub(super) mod layout;
+mod layout;
 
 /// The popout that the trial client opens.
 const POPOUT: (i32, i32) = (200, 120);
@@ -112,10 +115,20 @@ impl Bars {
 
     /// Returns where it clicked and how many popouts the click dismissed.
     fn press(&mut self, output: OutputId, number: u64) -> ((i32, i32), usize) {
+        let at = target(&self.desktop.h.backend, output, Some(number));
+        (at, self.press_at(at))
+    }
+
+    fn press_at(&mut self, at: (i32, i32)) -> usize {
         let desktop = &mut self.desktop;
-        let at = target(&desktop.h.backend, output, Some(number));
-        let dismissed = route_click(&mut desktop.h, &desktop.heads, &desktop.bounds, at);
-        (at, dismissed)
+        route_click(&mut desktop.h, &desktop.heads, &desktop.bounds, at)
+    }
+
+    /// Popouts that an output shows.
+    fn popouts(&self, output: OutputId) -> usize {
+        let scenes = self.desktop.h.backend.runtime().input_projections();
+        let scene = scenes.iter().find(|scene| scene.output == output).unwrap();
+        scene.content.iter().map(|bar| bar.popouts.len()).sum()
     }
 
     /// A click on target 1 repaints that bar once.
@@ -173,6 +186,15 @@ fn taken(said: &[String], output: OutputId, number: u64) -> usize {
 }
 
 pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
+    match asked.scenario.as_str() {
+        "fixed" => fixed(asked, leaf, name, client),
+        "change" => change::measure(asked, leaf, name, client),
+        "layout" => layout::measure(asked, leaf, name, client),
+        other => panic!("{other}"),
+    }
+}
+
+fn fixed(asked: &Request, leaf: usize, name: &str, client: &str) {
     SAID.lock().unwrap().clear();
     let mut bars = Bars {
         desktop: Desktop::start(asked, leaf, client),
@@ -281,20 +303,11 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         "shown_after": bars.shown[0].len() - during[0]});
 
     // The popout of bar 1, then a press on bar 2.
-    let popouts = |bars: &Bars, output: OutputId| {
-        let scenes = bars.desktop.h.backend.runtime().input_projections();
-        let scene = scenes.iter().find(|scene| scene.output == output).unwrap();
-        scene
-            .content
-            .iter()
-            .map(|bar| bar.popouts.len())
-            .sum::<usize>()
-    };
     let still = bars.shown.each_ref().map(Vec::len);
     bars.press(LEFT, 2);
-    bars.until("popout on output 1", |bars| popouts(bars, LEFT) == 1);
+    bars.until("popout on output 1", |bars| bars.popouts(LEFT) == 1);
     bars.quiet();
-    assert_eq!(popouts(&bars, RIGHT), 0);
+    assert_eq!(bars.popouts(RIGHT), 0);
     let pictures = bars.desktop.h.backend.bar_pictures(LEFT);
     let [_, (at, picture)] = pictures.as_slice() else {
         panic!("a bar and its popout expected")
@@ -313,7 +326,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     let (_, dismissed) = bars.press(RIGHT, 1);
     // The client retires the picture first. Either side may end the allocation.
     bars.until("end of the popout", |bars| {
-        popouts(bars, LEFT) == 0 && bars.desktop.allocated().len() == 2
+        bars.popouts(LEFT) == 0 && bars.desktop.allocated().len() == 2
     });
     bars.quiet();
     // Neither bar changed for the popout.

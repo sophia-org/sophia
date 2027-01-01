@@ -55,6 +55,7 @@ fn session_line(line: &str) {
 }
 
 /// `SCENARIO PROFILE WxH WxH LAYOUT`, as the launcher checked it.
+#[derive(Clone)]
 struct Request {
     scenario: String,
     profile: String,
@@ -151,11 +152,6 @@ fn prepare(h: &mut Harness, client: &str, each_output: bool, pointer: bool) {
 fn ready() -> Request {
     let request = request();
     let each_output = request.each_output();
-    assert!(
-        matches!(request.scenario.as_str(), "fixed" | "layout"),
-        "this build does not run {}",
-        request.scenario
-    );
     // That feature leaves out the two-output measurement.
     assert!(
         !each_output || cfg!(not(feature = "experimental-combined-frame-job")),
@@ -686,10 +682,7 @@ fn guest_one_connection_serves_both_outputs() {
                 feature = "experimental-output-host",
                 not(feature = "experimental-combined-frame-job")
             ))]
-            match asked.scenario.as_str() {
-                "layout" => each::layout::measure(&asked, leaf, name, client),
-                _ => each::measure(&asked, leaf, name, client),
-            }
+            each::measure(&asked, leaf, name, client);
         } else {
             measure(&asked, leaf, name, client);
         }

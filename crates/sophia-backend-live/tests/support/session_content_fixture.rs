@@ -56,6 +56,25 @@ impl SessionContentFixture {
             .collect()
     }
 
+    /// The runtime's own rebind, after a change of outputs, on a new target. No
+    /// flip may be owed. The old target's flips and pictures end here.
+    pub fn replace_outputs(
+        &mut self,
+        outputs: &[HeadlessOutput],
+        viewports: &[(OutputId, sophia_protocol::Rect)],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.target.teardown();
+        let compose = self.target.compose;
+        self.target = Target::new(outputs);
+        self.target.compose = compose;
+        self.scene.reconfigure_output_descriptors(outputs)?;
+        self.runtime
+            .rebind_applied_topology_on(&mut self.target, outputs, viewports)?;
+        self.runtime
+            .queue_retained_projection(&self.scene, &mut self.target)?;
+        Ok(())
+    }
+
     /// Supply the committed viewports before submitting the first frame.
     pub fn with_viewports(mut self, viewports: &[(OutputId, sophia_protocol::Rect)]) -> Self {
         self.runtime
@@ -173,6 +192,36 @@ impl SessionContentFixture {
         self.runtime
             .finish_native_drain(Ok(drained), None, &[], observe)
             .unwrap()
+    }
+}
+
+/// Supplies replaced outputs, as `MirroredTarget` does. No KMS claim is made.
+impl NativeTopologyTarget for Target {
+    fn adopt_output_runtimes(
+        &mut self,
+        outputs: &[HeadlessOutput],
+        committed: &[CommittedSurfaceState],
+    ) -> Result<LiveProductionOutputRuntimeSet, Box<dyn std::error::Error>> {
+        LiveProductionOutputRuntimeSet::new(outputs, committed, None)
+    }
+
+    fn stop_translation_motion(&mut self) {}
+
+    fn handoff_topology_custody(
+        &mut self,
+        _: &mut LiveProductionOutputRuntimeSet,
+        _: &mut LiveProductionOutputRuntimeSet,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        Ok(()) // This target keeps its own flips, and teardown ended them.
+    }
+
+    fn initialize_output_composition(
+        &mut self,
+        _: &mut LiveProductionOutputRuntimeSet,
+        _: OutputId,
+        _: Vec<LiveProductionHeadCompositionFrame>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        unreachable!("only a resume of native scanout initializes an output")
     }
 }
 
