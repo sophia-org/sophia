@@ -3,6 +3,7 @@
 use super::guest::{Output, WorkArea, work_area};
 use serde::Deserialize;
 
+mod lock;
 mod movement;
 
 const THICKNESS: u32 = 24;
@@ -53,6 +54,7 @@ pub(super) fn validate_request(
     let [first, second] = outputs;
     match scenario {
         "fixed" => return Ok(()),
+        "lock" if profile.bars() == 2 => return Ok(()),
         "move" if profile.bars() == 2 => {
             if (first.width, first.height) == (second.width, second.height) {
                 return Err("move needs outputs of different sizes".into());
@@ -103,6 +105,9 @@ enum Run {
     },
     Change {
         clients: Box<[Client<Change>; 2]>,
+    },
+    Lock {
+        clients: Box<[Client<lock::Lock>; 2]>,
     },
     Move {
         clients: Box<[Client<movement::Move>; 2]>,
@@ -209,6 +214,13 @@ impl Matrix {
                 both(clients, profile, |client| client.recovered(outputs, layout))?;
                 vec!["m11", "m12", "m13", "m14", "m17", "m25"]
             }
+            (Run::Lock { clients }, "lock") => {
+                let cover = lock::Cover::new(outputs);
+                both(clients, profile, |client| {
+                    client.restored(outputs, layout, &cover)
+                })?;
+                vec!["m19"]
+            }
             (
                 Run::Move {
                     clients,
@@ -293,12 +305,15 @@ impl Fixed {
 
 impl Bar {
     fn shown(&self, output: &Output, scale: u32) -> bool {
+        self.matches_picture(output, scale) && self.picture == self.presented
+    }
+
+    fn matches_picture(&self, output: &Output, scale: u32) -> bool {
         self.output == output.id
             && self.width == output.width
             && self.height == THICKNESS * scale
             && self.picture.len() == 64
             && self.picture.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && self.picture == self.presented
     }
 }
 
@@ -502,13 +517,19 @@ impl Change {
                     step.step == name
                         && step.actions == actions
                         && step.allocation == self.steps[0].allocation
-                        && step.matches(outputs, layout, binding)
+                        && step.matches(outputs, layout, binding, None)
                 })
     }
 }
 
 impl Step {
-    fn matches(&self, outputs: &[Output; 2], layout: &str, second: Option<u64>) -> bool {
+    fn matches(
+        &self,
+        outputs: &[Output; 2],
+        layout: &str,
+        second: Option<u64>,
+        cover: Option<&[String; 2]>,
+    ) -> bool {
         let count = 1 + usize::from(second.is_some());
         self.outputs.len() == count
             && self.bars.len() == count
@@ -530,7 +551,8 @@ impl Step {
                     && self.work_areas[i] == [pos.x, pos.y + THICKNESS, w, h - THICKNESS]
                     && bar.binding == binding
                     && u32::from(bar.source) == row.id
-                    && bar.shown(wanted, scale)
+                    && bar.matches_picture(wanted, scale)
+                    && bar.presented == cover.map_or(&bar.picture, |digests| &digests[i]).as_str()
             })
     }
 }

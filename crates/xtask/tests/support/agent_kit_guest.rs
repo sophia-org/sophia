@@ -337,6 +337,39 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
 }
 
 #[test]
+fn both_bars_must_be_covered_and_return_without_input() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python
+        .current_dir(Path::new(PROBE).parent().unwrap())
+        .args([
+            "-B",
+            "bar_matrix_lock_controls.py",
+            "base",
+            "640x360",
+            "800x600",
+            "horizontal",
+        ]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let check = Check::BarMatrix {
+        scenario: "lock",
+        profile: bar_matrix::Profile::Base,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "horizontal",
+    };
+    check.receipt(result.as_bytes()).unwrap();
+    for (was, wrong) in [
+        (r#""cover":[""#, r#""cover":["0"#),
+        (r#""returned":0"#, r#""returned":1"#),
+        (r#""actions":[0,0]"#, r#""actions":[0,1]"#),
+    ] {
+        let changed = result.replacen(was, wrong, 1);
+        assert_ne!(result, changed);
+        assert!(check.receipt(changed.as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn moving_a_bar_preserves_its_publication_and_never_claims_a_reordered_file() {
     let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
     let mut python = Command::new("python3");
