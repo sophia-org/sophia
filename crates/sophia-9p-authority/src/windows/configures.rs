@@ -17,6 +17,9 @@ pub(super) struct Sized {
 /// At most three are live. Every other one that was sent is retired.
 #[derive(Default)]
 pub(super) struct Configures {
+    /// The pull source keeps its first delivered capacity even after that
+    /// serial retires. An unsent Configure can still be replaced in the queue.
+    pub(super) first_pixels: Option<u64>,
     answered: Option<Sized>,
     oldest: Option<Sized>,
     newest: Option<Sized>,
@@ -24,6 +27,9 @@ pub(super) struct Configures {
 
 impl Configures {
     pub(super) fn sent(&mut self, size: Sized) {
+        if size.serial == 1 {
+            self.first_pixels = size.width.checked_mul(size.height);
+        }
         if self.oldest.is_none() {
             self.oldest = Some(size);
         } else {

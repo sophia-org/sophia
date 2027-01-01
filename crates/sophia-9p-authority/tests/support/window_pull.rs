@@ -122,8 +122,7 @@ impl Application {
     }
 }
 
-/// A window whose first size, 64 by 32, was sent and not acknowledged.
-fn sized() -> (Application, WindowName, PixelGrant) {
+fn opened() -> (Application, WindowName, PixelGrant) {
     let original = ring_grant().with_pull();
     let grant = original.for_channel(*original.channel()).unwrap();
     assert_eq!(original, grant);
@@ -155,6 +154,80 @@ fn sized() -> (Application, WindowName, PixelGrant) {
     );
     app.open_path(3, &[WINDOWS, window.as_bytes(), EVENTS], 2)
         .unwrap();
+    (app, window, grant)
+}
+
+#[test]
+fn a_pull_resize_cannot_outgrow_the_first_delivered_source() {
+    use sophia_9p_authority::windows::ConfigureRefusal::ResizeBudget;
+    let (mut app, window, grant) = opened();
+    let files = app.files.files_mut();
+    // A queued size can still be replaced before the first read.
+    assert!(files.configure(ID, window, (320, 240), 120));
+    assert!(files.configure(ID, window, (540, 352), 120));
+    app.read(3).unwrap();
+    app.acknowledge(1);
+    let files = app.files.files_mut();
+    assert_eq!(
+        files.transfer_configure(ID, window, grant, 1),
+        Some((540, 352))
+    );
+    files
+        .enable_pull(ID, window, grant, record(b"SP1D"))
+        .unwrap();
+    assert!(files.accept_transfer(ID, window, grant, 1));
+    assert_eq!(
+        files.try_configure(ID, window, (640, 360), 120),
+        Err(ResizeBudget)
+    );
+    assert!(files.accept_transfer(ID, window, grant, 1));
+    app.send(116, &read_body(3));
+    assert!(app.wire.output().is_empty());
+}
+
+#[test]
+fn pull_growth_uses_the_original_pixel_capacity_even_after_a_shrink() {
+    use sophia_9p_authority::windows::ConfigureRefusal::ResizeBudget;
+    let (mut app, window, grant) = sized();
+    // Serial 1 already determines the source even before its acknowledgment.
+    assert_eq!(
+        app.files
+            .files_mut()
+            .try_configure(ID, window, (65, 32), 120),
+        Err(ResizeBudget)
+    );
+    app.acknowledge(1);
+    let files = app.files.files_mut();
+    files
+        .enable_pull(ID, window, grant, record(b"SP1D"))
+        .unwrap();
+    assert!(files.accept_transfer(ID, window, grant, 1));
+    for (serial, logical, scale, expected) in [
+        (2, (32, 16), 120, (32, 16)),
+        (3, (64, 32), 120, (64, 32)),
+        (4, (16, 32), 240, (32, 64)),
+    ] {
+        let files = app.files.files_mut();
+        assert!(files.configure(ID, window, logical, scale));
+        // A refusal cannot displace the pending, usable Configure.
+        assert_eq!(
+            files.try_configure(ID, window, (33, 16), 240),
+            Err(ResizeBudget)
+        );
+        app.read(3).unwrap();
+        app.acknowledge(serial);
+        let files = app.files.files_mut();
+        assert_eq!(
+            files.transfer_configure(ID, window, grant, serial),
+            Some(expected)
+        );
+        assert!(files.accept_transfer(ID, window, grant, serial));
+    }
+}
+
+/// A window whose first size, 64 by 32, was sent and not acknowledged.
+fn sized() -> (Application, WindowName, PixelGrant) {
+    let (mut app, window, grant) = opened();
     assert!(app.files.files_mut().configure(ID, window, (64, 32), 120));
     app.read(3).unwrap();
     (app, window, grant)
@@ -258,7 +331,8 @@ fn pull_is_bound_to_the_live_window_and_grant() {
             present
         );
     }
-    assert!(app.files.files_mut().configure(ID, name, (80, 40), 120));
+    assert!(!app.files.files_mut().configure(ID, name, (80, 40), 120));
+    assert!(app.files.files_mut().configure(ID, name, (80, 24), 120));
     app.read(3).unwrap();
     assert_eq!(
         app.files.files().transfer_configure(ID, name, g, 1),
@@ -266,7 +340,7 @@ fn pull_is_bound_to_the_live_window_and_grant() {
     );
     assert_eq!(
         app.files.files().transfer_configure(ID, name, g, 2),
-        Some((80, 40))
+        Some((80, 24))
     );
     app.files
         .files_mut()
@@ -313,7 +387,8 @@ fn discovery_may_follow_later_events_but_not_an_answered_first_size() {
         let files = app.files.files_mut();
         assert!(files.publish_keymap(ID, Arc::from(&b"keymap"[..])));
         files.focus(ID, name, Default::default(), 0).unwrap();
-        assert!(files.configure(ID, name, (80, 40), 120));
+        assert!(!files.configure(ID, name, (80, 40), 120));
+        assert!(files.configure(ID, name, (80, 24), 120));
         assert_eq!(
             files.enable_pull(ID, name, g, record(b"SP1D")),
             Err(Errno::ESTALE)
@@ -324,7 +399,7 @@ fn discovery_may_follow_later_events_but_not_an_answered_first_size() {
         }
         let files = app.files.files_mut();
         assert_eq!(files.transfer_configure(ID, name, g, 1), Some((64, 32)));
-        assert_eq!(files.transfer_configure(ID, name, g, 3), Some((80, 40)));
+        assert_eq!(files.transfer_configure(ID, name, g, 3), Some((80, 24)));
         if answered {
             assert!(files.accept_transfer(ID, name, g, 3));
         }

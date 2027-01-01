@@ -109,11 +109,19 @@ impl PixelGrant {
     }
 
     /// Whether a window of this size can have the smallest ring, of two slots
-    /// with two private images.
-    pub(super) fn fits(&self, (width, height): (u32, u32), scale: u32) -> bool {
+    /// with two private images. Pull has one fixed source until new admission.
+    pub(super) fn fits(
+        &self,
+        (width, height): (u32, u32),
+        scale: u32,
+        first_pixels: Option<u64>,
+    ) -> bool {
         let (width, height) = (pixels(width, scale), pixels(height, scale));
         if width > u64::from(self.channel.max_width) || height > u64::from(self.channel.max_height)
         {
+            return false;
+        }
+        if !self.uses_ring() && first_pixels.is_some_and(|limit| width * height > limit) {
             return false;
         }
         let bytes = width * height * 4;
