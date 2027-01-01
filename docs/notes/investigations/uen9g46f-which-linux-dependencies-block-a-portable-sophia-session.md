@@ -2474,3 +2474,41 @@ Two focused Linux checks followed the full workspace check at
 The latter change preserves the group, file and event sample in an
 error before the login removes the groups. It keeps the same conditions
 for a refusal.
+
+### Shell retirement on a clean Void guest
+
+The next disk used Niltempus `9465faabc`, Sophia `d4e18bab5`, Konche
+`b1465600a` and DejaVu fonts. Kitty and Firefox displayed text.
+The lock rejected an incorrect password and then restored both windows
+on unlock. Logout returned to the greeter, but Session exited with status
+1. Its receipt identified 194 local `memory.max` hits on the 128 MiB
+bar leaf. All other local memory counters were zero. The launcher and
+parent had no hits. The digest of the private `run5/SHA256SUMS` is
+`5b462e9cefaf1d320a05bddbe5b12893d6325f96e3ba9d6c94981d39f1a1b9ad`.
+
+Sophia `984888dddb538bba076bfc09ad52fa928a9cdd6a` retains the memory
+cap and reports those hits separately. The shell process must exit
+successfully, its endpoint must close and its single-use leaf must be
+empty before this rule applies. Any OOM, swap or task limit failure
+still prevents a clean receipt. Live checks, parent checks and the
+ordinary application path retain their original rules.
+
+On a clean disk release `niltempus-b4c6bba0146d7dec0922` changed only
+the Sophia revision among the three source pins. The terminal showed
+`0::/sophia-pull/u1234/app`. Both shell components negotiated revision 19
+and exited successfully. Before logout the independent sampler recorded
+57 hits and a peak of 134,217,728 bytes on `shell/p1`. Session logged
+`status=memory_limit_hits slot=0 connection_epoch=1 memory_max_events=57`.
+The launcher had no such record. Session and handoff both returned zero.
+The greeter returned with no login groups, user processes, guard or
+runtime directory left. All twelve files matched the private
+`run6/SHA256SUMS` with digest
+`ae33e89340083ba82776b0c74a35039e01b63cc4f60f13be84cc4ad79963c8d3`.
+
+On the separate two-output integration branch, `9e1aab07f` includes this
+fix. The focused Linux run passed 12 limit tests, 30 Session library
+tests and one diagnostics test. Two guest helpers were ignored. Strict
+workspace Clippy passed. The corrected login guest used the single-output
+package. Firefox and unlock ran on the previous disk. The installed
+hardware check, bar recovery, second login and rollback to a previous
+release remain open under [t547](../plans/x6z262h3-evaluate-procage-for-protected-sophia-launches.md#t547).
