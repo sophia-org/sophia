@@ -180,6 +180,7 @@ fn notable_record(line: &str) -> bool {
                     "negotiated"
                         | "negotiation_failed"
                         | "process_exited"
+                        | "memory_limit_hits"
                         | "process_failed"
                         | "stop_failed"
                         | "start_refused"

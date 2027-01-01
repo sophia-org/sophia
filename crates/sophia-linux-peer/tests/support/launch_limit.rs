@@ -315,3 +315,63 @@ fn recovery_is_local_to_parent_memory_events() {
     }
     r.fresh().unwrap();
 }
+
+const BAR_SAMPLE: &str = "low 0\nhigh 0\nmax 194\noom 0\noom_kill 0\noom_group_kill 0\n";
+
+#[test]
+fn a_reaped_shell_reports_max_hits_only_after_the_leaf_empties() {
+    let tree = Tree::new("bar-reclaim");
+    let mut r = tree.open();
+    assert!(r.retire_successful_shell().is_err());
+    r.phase = Phase::Placed;
+    put(&r.leaf, LOCAL, BAR_SAMPLE);
+    assert!(r.check().is_err());
+    assert!(tree.open().retire().is_err());
+    put(&r.leaf, "cgroup.events", "populated 1");
+    assert_eq!(
+        r.retire_successful_shell().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    put(&r.leaf, "cgroup.events", "populated 0");
+    assert_eq!(r.retire_successful_shell().unwrap(), 194);
+    assert_eq!(r.phase, Phase::Retired);
+    assert!(r.retire_successful_shell().is_err());
+    assert!(tree.open().fresh().is_err());
+}
+
+#[test]
+fn max_hits_never_hide_other_shell_limit_events() {
+    let tree = Tree::new("bar-errors");
+    for sample in [
+        BAR_SAMPLE.replace("high 0", "high 1"),
+        BAR_SAMPLE.replace("oom 0", "oom 1"),
+        BAR_SAMPLE.replace("oom_kill 0", "oom_kill 1"),
+        BAR_SAMPLE.replace("oom_group_kill 0", "oom_group_kill 1"),
+        BAR_SAMPLE.replace("oom_group_kill 0\n", ""),
+        BAR_SAMPLE.replace("max 194", "max 194\nmax 194"),
+        BAR_SAMPLE.replace("max 194", "max unknown"),
+        BAR_SAMPLE.replace("low 0", "unknown 1"),
+    ] {
+        let mut r = tree.open();
+        r.phase = Phase::Placed;
+        put(&r.leaf, LOCAL, &sample);
+        assert!(r.retire_successful_shell().is_err(), "{sample}");
+        assert_ne!(r.phase, Phase::Retired);
+    }
+    for (parent, file, value) in [
+        (true, LOCAL, BAR_SAMPLE),
+        (false, "memory.swap.events", "max 1\nfail 0"),
+        (false, "pids.events.local", "max 1"),
+        (false, "memory.peak", "33554433"),
+    ] {
+        let mut r = tree.open();
+        r.phase = Phase::Placed;
+        put(&r.leaf, LOCAL, BAR_SAMPLE);
+        let group = if parent { &r.parent } else { &r.leaf };
+        let saved = group.read(file).unwrap();
+        put(group, file, value);
+        assert!(r.retire_successful_shell().is_err(), "{file}");
+        let group = if parent { &r.parent } else { &r.leaf };
+        put(group, file, &saved);
+    }
+}

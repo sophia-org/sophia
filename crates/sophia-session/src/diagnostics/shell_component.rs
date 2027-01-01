@@ -83,6 +83,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "dock_failed"
                 | "service_failed"
                 | "process_exited"
+                | "memory_limit_hits"
                 | "launch_requested"
                 | "negotiating"
                 | "candidate_stale"
@@ -119,6 +120,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         ("sophia_shell_component", "active_capacity") => {
             number(sophia_config::MAX_SHELL_COMPONENTS as u64)
         }
+        ("sophia_shell_component", "memory_max_events") => number(u64::MAX),
         ("sophia_shell_component", "epoch_capacity") => number(16),
         ("sophia_shell_component", "endpoint_released") => matches!(value, "true" | "false"),
         (
