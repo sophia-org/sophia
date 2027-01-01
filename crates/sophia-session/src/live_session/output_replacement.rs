@@ -2,8 +2,9 @@
 //! owns suspension and image custody; neither waiting nor refusal modifies it.
 
 use sophia_backend_live::{
-    LibdrmNativeOutputTiming, LiveNativeOutputDiscovery, LiveNativeOutputProbe,
-    LiveNativeOutputRequest, LiveResolvedOutputReplacement,
+    LibdrmNativeOutputTiming, LiveBorrowedScreenRefusal, LiveNativeOutputDiscovery,
+    LiveNativeOutputProbe, LiveNativeOutputRequest, LiveRendererBorrowing,
+    LiveResolvedOutputReplacement,
 };
 use sophia_config::{
     DesktopOutputCandidate, DesktopOutputReconciliation, DesktopOutputResolution,
@@ -40,14 +41,65 @@ pub(super) struct PreparedOutputReplacement {
     pub realization: DesktopOutputReconciliation,
 }
 
+/// A trial of display-only cards (t552), off unless the session asks for it.
+fn display_only_scanout_enabled() -> bool {
+    std::env::var("SOPHIA_ENABLE_DISPLAY_ONLY_SCANOUT").is_ok_and(|value| value == "1")
+}
+
+/// The reduced try keeps one output. A refusal that named no screen may have
+/// been the borrowing one's, so that one is kept only if there is no other.
+fn renderer_borrowing(enabled: bool, recovery: OutputRecovery) -> LiveRendererBorrowing {
+    match (enabled, recovery) {
+        (false, _) => LiveRendererBorrowing::Never,
+        (true, OutputRecovery::Desired) => LiveRendererBorrowing::Allowed,
+        (true, _) => LiveRendererBorrowing::LastResort,
+    }
+}
+
+/// Tries once more without borrowed screens if one of them, and nothing else,
+/// was the reason. A strict profile keeps its demands, and the refusal. What
+/// `attempt` built is gone by then: its result carries only the error.
+fn without_refused_borrowing<T, E: std::fmt::Display>(
+    borrowing: LiveRendererBorrowing,
+    profile: &DesktopOutputCandidate,
+    mut attempt: impl FnMut(LiveRendererBorrowing) -> Result<T, E>,
+    borrowed_refusal: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    match attempt(borrowing) {
+        Err(error)
+            if borrowing == LiveRendererBorrowing::Allowed
+                && profile.availability == sophia_config::DesktopOutputAvailability::Adaptive
+                && borrowed_refusal(&error) =>
+        {
+            tracing::warn!(%error, "trying the other screens without it");
+            attempt(LiveRendererBorrowing::LastResort)
+        }
+        result => result,
+    }
+}
+
+fn is_borrowed_refusal(error: &(dyn Error + 'static)) -> bool {
+    error.is::<LiveBorrowedScreenRefusal>()
+}
+
 fn probe_outputs(
     controller: &sophia_backend_live::LiveSeatController,
     occupied: &[sophia_backend_live::LiveSilentRoute],
     profile: &DesktopOutputCandidate,
 ) -> io::Result<LiveNativeOutputDiscovery> {
+    let borrowing = renderer_borrowing(display_only_scanout_enabled(), OutputRecovery::Desired);
+    probe_outputs_borrowing(controller, occupied, profile, borrowing)
+}
+
+fn probe_outputs_borrowing(
+    controller: &sophia_backend_live::LiveSeatController,
+    occupied: &[sophia_backend_live::LiveSilentRoute],
+    profile: &DesktopOutputCandidate,
+    borrowing: LiveRendererBorrowing,
+) -> io::Result<LiveNativeOutputDiscovery> {
     let mut discovery = LiveNativeOutputDiscovery::probe(&controller.device_opener(), occupied)?;
-    if profile.enable_unnamed {
-        discovery.require_render_siblings(|connector| {
+    if profile.enable_unnamed || borrowing != LiveRendererBorrowing::Never {
+        discovery.require_renderers(borrowing, |connector| {
             crate::session_println!(
                 "sophia_live_output_resolution schema=1 phase=probe status=unavailable connector={} reason=no_render_sibling",
                 connector
@@ -62,12 +114,13 @@ pub(super) fn resolve_output_replacement(
     profile: &DesktopOutputCandidate,
     previous: Option<&DesktopOutputReconciliation>,
     recovery: OutputRecovery,
+    borrowing: LiveRendererBorrowing,
 ) -> Result<OutputReplacementDecision, Box<dyn Error>> {
     if recovery == OutputRecovery::Exhausted {
         return Ok(OutputReplacementDecision::Waiting);
     }
     let resolution = resolve_probe_policy(discovery.connectors(), profile, previous)?;
-    prepare_output_replacement(discovery, profile, recovery, resolution)
+    prepare_output_replacement(discovery, profile, recovery, resolution, borrowing)
 }
 
 fn prepare_output_replacement(
@@ -75,6 +128,7 @@ fn prepare_output_replacement(
     profile: &DesktopOutputCandidate,
     recovery: OutputRecovery,
     resolution: DesktopOutputResolution,
+    borrowing: LiveRendererBorrowing,
 ) -> Result<OutputReplacementDecision, Box<dyn Error>> {
     let DesktopOutputResolution::Active(realization) = resolution else {
         return Ok(OutputReplacementDecision::Waiting);
@@ -85,7 +139,10 @@ fn prepare_output_replacement(
         realization
     };
     let requests = resolved_requests(discovery.connectors(), &realization)?;
-    let native = discovery.resolve(requests)?;
+    let mut native = discovery.resolve(requests)?;
+    if borrowing != LiveRendererBorrowing::Never {
+        native = native.borrow_renderers();
+    }
     Ok(OutputReplacementDecision::Active(Box::new(
         PreparedOutputReplacement {
             native,

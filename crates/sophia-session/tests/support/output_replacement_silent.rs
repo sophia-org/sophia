@@ -271,3 +271,26 @@ fn a_login_that_ends_with_a_silent_monitor_says_so_once_and_stores_no_connector(
         Some("sophia_live_output_topology schema=1 status=ended_unreported monitors=2")
     );
 }
+
+#[test]
+fn a_screen_that_refused_its_first_flip_is_left_out_until_an_event() {
+    let refused = LiveBorrowedFlipRefusal {
+        head: sophia_engine::RenderHeadId::from_raw(2),
+    };
+    let probes = two_probes();
+    for availability in BOTH {
+        let profile = two_named(availability);
+        let mut silent = SilentMonitors::default();
+        assert!(silent.note_refused_flip(refused, vec![SECOND.to_owned()]));
+        for _ in 0..2 {
+            let chosen = choose(&silent, &probes, &profile).unwrap();
+            assert_eq!(lit(&chosen), [FIRST], "no rebuild brings it back");
+        }
+        assert!(!silent.reported(), "nothing of it is still out");
+        silent.clear();
+        let chosen = choose(&silent, &probes, &profile).unwrap();
+        assert_eq!(lit(&chosen), [FIRST, SECOND]);
+    }
+    let mut silent = SilentMonitors::default();
+    assert!(!silent.note_refused_flip(refused, Vec::new()), "unknown");
+}

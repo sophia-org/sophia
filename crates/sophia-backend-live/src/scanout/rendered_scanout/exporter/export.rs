@@ -244,7 +244,8 @@ impl LiveRenderedScanoutBufferPrimeSource for super::NativeGbmRenderedScanoutOwn
             // close when the bundle retires.
             #[cfg(feature = "experimental-sustained-panel")]
             Self::Panel(_) => true,
-            super::NativeGbmRenderedScanoutOwner::Direct(_) => false,
+            super::NativeGbmRenderedScanoutOwner::Direct(_)
+            | super::NativeGbmRenderedScanoutOwner::Donor(_) => false,
         }
     }
 
@@ -263,6 +264,9 @@ impl LiveRenderedScanoutBufferPrimeSource for super::NativeGbmRenderedScanoutOwn
                         plane_fds,
                     })
                 })
+            }
+            super::NativeGbmRenderedScanoutOwner::Donor(frame) => {
+                frame.rendered().export_scanout_dma_buf_fds()
             }
             super::NativeGbmRenderedScanoutOwner::Direct(buffer) => {
                 buffer.try_clone_plane_fds().map(|plane_fds| {

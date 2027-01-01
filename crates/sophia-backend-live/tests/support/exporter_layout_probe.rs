@@ -438,3 +438,21 @@ fn an_unavailable_inline_renderer_drops_the_optional_source_and_keeps_the_frame(
     );
     assert_released(&mut peer);
 }
+
+/// The same frame that goes straight to an ordinary plane (t552).
+#[test]
+fn a_donor_exporter_never_hands_out_a_client_buffer() {
+    let plan = crate::DonorFramePlan::new(&formats(&[0]), None).unwrap();
+    let mut exporter = exporter().with_donor_frame_plan(plan);
+    let (frame, _peer) = frame();
+    exporter.set_pending_mixed_frame(frame);
+    let export = exporter.export_rendered_scanout_buffer(LiveGbmEglFrameTargetRecord::new(SIZE));
+    // It asked the donor to draw, and this test has no donor.
+    assert_eq!(exporter.discovery().opens.get(), 1);
+    assert_eq!(exporter.direct_scanout_attempts(), 0);
+    assert_eq!(
+        export.status,
+        LiveRendererScanoutBufferExportStatus::Unavailable
+    );
+    assert!(export.owner.is_none());
+}

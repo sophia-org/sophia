@@ -163,3 +163,25 @@ fn the_same_connectors_with_a_different_mirror_group_or_mapping_require_rebuild(
         ReloadOutputReplacement::Rebuild
     ));
 }
+
+#[test]
+fn a_reload_asks_again_for_a_dock_that_was_left_out_and_never_drops_the_panel() {
+    let (capabilities, outputs, snapshot) = fixture();
+    let mut dock = probe("DVI-I-1");
+    let panel = probe("DP-2");
+    let classify = |probes: &[LiveNativeOutputProbe]| {
+        let desired = realization(probes);
+        let fit = OutputHeadMapping::Fit;
+        classify_reload(desired, &capabilities, &outputs, &snapshot, fit).unwrap()
+    };
+    assert!(matches!(
+        classify(&[dock.clone(), panel.clone()]),
+        ReloadOutputReplacement::Rebuild
+    ));
+    // With the switch off the dock is not usable, and the live panel stays.
+    dock.usable = false;
+    assert!(matches!(
+        classify(&[dock, panel]),
+        ReloadOutputReplacement::Candidate { .. }
+    ));
+}

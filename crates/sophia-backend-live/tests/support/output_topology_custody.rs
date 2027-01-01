@@ -168,6 +168,37 @@ fn capture_is_unavailable_until_matching_native_presentation_and_dies_with_custo
 }
 
 #[test]
+fn a_frame_that_another_card_drew_is_captured_only_while_displayed() {
+    let identity = crate::NativeFrameOwner::new().frame(
+        sophia_protocol::OutputId::from_raw(7),
+        sophia_engine::RenderHeadId::from_raw(17),
+        3,
+        12,
+    );
+    let lease = crate::scanout::rendered_scanout::exporter::worker::tests::capture_lease(identity);
+    let correlation = lease.correlation();
+    let pool = Rc::new(RefCell::new(LiveRendererFrameSlotPool::new()));
+    let mut frame = submission(&pool, 10);
+    frame.scanout_buffer = Box::new(
+        crate::DonorScanoutFrame::import_only(crate::NativeGbmRenderedScanoutOwner::Worker(lease))
+            .unwrap(),
+    );
+    frame.correlation = Some(correlation);
+    let mut custody = PersistentScanoutCustody::default();
+    let device = Device::default();
+    custody.accept_submission(frame).unwrap();
+    assert!(custody.capture_for(identity).is_none());
+    assert!(matches!(
+        custody.present(&device, &callback(4), Some(identity)),
+        PersistentFlipOutcome::Presented { .. }
+    ));
+    let capture = custody.capture_for(identity).unwrap();
+    assert_eq!(capture.image().rgba(), [17; 1024]);
+    custody.retire_displayed(&device).unwrap();
+    assert!(custody.capture_for(identity).is_none());
+}
+
+#[test]
 #[ignore = "runs with its own tracing subscriber in the retirement trace test"]
 fn retirement_trace_child() {
     sophia_runtime::init_tracing(sophia_runtime::TraceLevel::Info).unwrap();

@@ -69,14 +69,11 @@ impl PersistentScanoutCustody {
         if displayed.correlation()?.native != Some(expected) {
             return None;
         }
-        let crate::NativeGbmRenderedScanoutOwner::Worker(lease) =
-            displayed
-                .scanout_buffer
-                .downcast_ref::<crate::NativeGbmRenderedScanoutOwner>()?
-        else {
-            return None;
-        };
-        lease.capture_for(expected)
+        displayed
+            .scanout_buffer
+            .downcast_ref::<crate::NativeGbmRenderedScanoutOwner>()?
+            .worker_lease()?
+            .capture_for(expected)
     }
 
     pub(crate) fn submitted(&self) -> Option<&BoxedRenderedPrimaryPlaneScanoutSubmission> {

@@ -1,4 +1,5 @@
-//! Opt-in physical proof reads from the already owned DRM cards. Framebuffer
+//! Reads KMS state from the already owned DRM cards, mostly as opt-in physical
+//! proof. In that proof framebuffer
 //! and mode-blob handles are intentionally excluded: restoration allocates new
 //! resources, so resource identity is not display-state equality.
 use super::LiveProductionNativeScanout;
@@ -99,7 +100,7 @@ impl LiveProductionNativeScanout {
     }
 }
 
-fn read_properties<D: Device, H: ResourceHandle>(
+pub(super) fn read_properties<D: Device, H: ResourceHandle>(
     device: &D,
     handle: H,
     object: &str,

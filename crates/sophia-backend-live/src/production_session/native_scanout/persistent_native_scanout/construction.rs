@@ -156,6 +156,7 @@ impl LiveProductionNativeScanout {
             initial_mapping,
             &BTreeMap::new(),
             &BTreeMap::new(),
+            |_| Ok(()),
         )
     }
 
@@ -166,6 +167,9 @@ impl LiveProductionNativeScanout {
         initial_mapping: sophia_protocol::OutputHeadMapping,
         initial_settings: &BTreeMap<String, LiveNativeOutputRequest>,
         numbers: &BTreeMap<String, OutputId>,
+        mut choose_renderer: impl FnMut(
+            &mut crate::RealAtomicScanoutPageFlipSession,
+        ) -> Result<(), Box<dyn std::error::Error>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let authority = crate::RealAtomicScanoutSmokeConfig::default_primary_output()
             .ok_or("persistent native scanout config is invalid")?
@@ -177,6 +181,9 @@ impl LiveProductionNativeScanout {
                 sessions.status
             )
             .into());
+        }
+        for session in &mut sessions.sessions {
+            choose_renderer(session)?;
         }
         // Ownership is complete when every discovered connector has a head, not
         // when the logical-output count matches. A mirror group is several heads
@@ -290,15 +297,30 @@ impl LiveProductionNativeScanout {
                 // formats. The group-wide modifier intersection went with the
                 // shared buffer that needed it: a head scanning out its own
                 // buffer is constrained only by its own plane.
-                let discovery = session.render_device_discovery()?;
+                let borrowed = session.render_donor().is_some();
+                let discovery = blame_borrowed(borrowed, session.render_device_discovery())?;
                 let formats = session.scanout_format_capabilities_for_selection(selection);
                 let modifiers = formats.preferred_xrgb8888_modifiers.clone();
                 let snapshot = formats.snapshot.clone();
-                exporters.push(
-                    crate::NativeGbmRenderedScanoutBufferDiscoveryExporter::new(discovery)
+                let exporter =
+                    crate::NativeGbmRenderedScanoutBufferDiscoveryExporter::new(discovery);
+                exporters.push(if borrowed {
+                    use crate::LibdrmNativePrimaryPlaneResourceDevice as _;
+                    let plan = crate::DonorFramePlan::new(
+                        &snapshot,
+                        session.card().addfb2_modifiers_supported(),
+                    )
+                    .map_err(|reason| {
+                        LiveBorrowedScreenRefusal::new(format!(
+                            "display card cannot take a donor frame: {reason:?}"
+                        ))
+                    })?;
+                    exporter.with_donor_frame_plan(plan)
+                } else {
+                    exporter
                         .with_preferred_modifiers(modifiers)
-                        .with_layout_probe_formats(snapshot),
-                );
+                        .with_layout_probe_formats(snapshot)
+                });
                 heads.push(LiveProductionNativeHead {
                     head: head_id,
                     enabled: true,
@@ -331,6 +353,7 @@ impl LiveProductionNativeScanout {
                     target_generation: 1,
                     submitted_at: None,
                     left_out_since: None,
+                    first_flip: LiveHeadFirstFlip::default(),
                     submitted_clock_source: None,
                     submitted_ust_usec: None,
                     pending_nonzero_pixel_bytes: 0,

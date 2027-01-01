@@ -145,3 +145,121 @@ fn lost_capabilities_never_survive_in_the_projected_current_state() {
         sophia_config::resolve_desktop_output_candidate(&profile(), &topology, Some(&old)).is_ok()
     );
 }
+
+fn refused_dock() -> Box<dyn Error> {
+    LiveBorrowedScreenRefusal::new(io::Error::from_raw_os_error(22)).into()
+}
+
+#[test]
+fn nothing_borrows_without_the_trial_switch_and_the_reduced_try_borrows_last() {
+    use LiveRendererBorrowing::{Allowed, LastResort, Never};
+    for recovery in [OutputRecovery::Desired, OutputRecovery::Conservative] {
+        assert_eq!(renderer_borrowing(false, recovery), Never);
+    }
+    assert_eq!(renderer_borrowing(true, OutputRecovery::Desired), Allowed);
+    assert_eq!(
+        renderer_borrowing(true, OutputRecovery::Conservative),
+        LastResort
+    );
+}
+
+#[test]
+fn a_refused_dock_is_left_out_once_after_its_attempt_was_dropped() {
+    let built = std::rc::Rc::new(());
+    let mut tries = Vec::new();
+    let result = without_refused_borrowing(
+        LiveRendererBorrowing::Allowed,
+        &profile(),
+        |borrowing| {
+            assert_eq!(std::rc::Rc::strong_count(&built), 1, "a part is still held");
+            let part = built.clone();
+            tries.push(borrowing);
+            if borrowing == LiveRendererBorrowing::Allowed {
+                return Err(refused_dock());
+            }
+            Ok(part)
+        },
+        |error| is_borrowed_refusal(error.as_ref()),
+    );
+    assert!(result.is_ok());
+    assert_eq!(
+        tries,
+        [
+            LiveRendererBorrowing::Allowed,
+            LiveRendererBorrowing::LastResort
+        ]
+    );
+}
+
+#[test]
+fn other_failures_and_strict_profiles_are_never_tried_without_the_dock() {
+    let tries = |borrowing, profile: &DesktopOutputCandidate, fail: fn() -> Box<dyn Error>| {
+        let mut count = 0;
+        let error = without_refused_borrowing::<(), _>(
+            borrowing,
+            profile,
+            |_| {
+                count += 1;
+                Err(fail())
+            },
+            |error| is_borrowed_refusal(error.as_ref()),
+        )
+        .unwrap_err();
+        (count, error.to_string())
+    };
+    let allowed = LiveRendererBorrowing::Allowed;
+    let panel: fn() -> Box<dyn Error> = || "the panel failed".into();
+    assert_eq!(
+        tries(allowed, &profile(), panel),
+        (1, "the panel failed".into())
+    );
+    // A second refusal is reported, not tried a third time.
+    assert_eq!(tries(allowed, &profile(), refused_dock).0, 2);
+    for borrowing in [
+        LiveRendererBorrowing::Never,
+        LiveRendererBorrowing::LastResort,
+    ] {
+        assert_eq!(tries(borrowing, &profile(), refused_dock).0, 1);
+    }
+    let mut strict = profile();
+    strict.availability = DesktopOutputAvailability::Strict;
+    assert_eq!(tries(allowed, &strict, refused_dock).0, 1);
+}
+
+#[test]
+fn leaving_the_dock_out_keeps_the_panels_own_settings_and_workspaces() {
+    let mut panel = probe("pci-0000:03:00.0/eDP-1");
+    panel
+        .modes
+        .push(LibdrmNativeOutputTiming::new(1920, 1200, 120_000));
+    panel.preferred_mode = Some(panel.modes[1]);
+    let mut dock = probe("DVI-I-1");
+    let mut profile = profile();
+    profile.enable_unnamed = true;
+    profile.fallback_policy_key = None;
+    let heads = |probes: &[LiveNativeOutputProbe]| {
+        let DesktopOutputResolution::Active(realized) = resolve(probes, &profile) else {
+            panic!()
+        };
+        resolved_requests(probes, &realized).unwrap()
+    };
+    assert_eq!(heads(&[dock.clone(), panel.clone()]).len(), 2);
+    // As discovery leaves it: connected, and not usable.
+    dock.usable = false;
+    let requests = heads(&[dock, panel.clone()]);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].connector, panel.connector);
+    assert_eq!(requests[0].mode, panel.modes[1]);
+}
+
+#[test]
+fn startup_hotplug_and_reload_share_the_switch_and_the_probe() {
+    let startup = include_str!("../../src/live_session/output_replacement/startup.rs");
+    let runtime = include_str!("../../src/live_session/output_replacement/runtime.rs");
+    for source in [startup, runtime] {
+        assert_eq!(source.matches("without_refused_borrowing(").count(), 1);
+        assert_eq!(source.matches("probe_outputs_borrowing(").count(), 1);
+    }
+    let reload = include_str!("../../src/live_session/output_replacement/reload.rs");
+    assert_eq!(reload.matches("probe_outputs(").count(), 1);
+}
