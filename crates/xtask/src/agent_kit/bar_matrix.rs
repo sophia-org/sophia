@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 mod capacity;
 mod lock;
+mod loss;
 mod mirror;
 mod movement;
 mod pressure;
@@ -65,6 +66,12 @@ pub(super) fn validate_request(
             return Ok(());
         }
         "layout" | "change" if profile.bars() == 2 => {}
+        "loss" if profile.bars() == 1 => {
+            if !second.width.is_multiple_of(2) || !second.height.is_multiple_of(2) {
+                return Err("output 2 needs even dimensions to be halved".into());
+            }
+            return Ok(());
+        }
         _ => return Err(super::USAGE.into()),
     }
     if !second.width.is_multiple_of(2) || !second.height.is_multiple_of(2) {
@@ -111,6 +118,9 @@ enum Run {
     },
     Lock {
         clients: Box<[Client<lock::Lock>; 2]>,
+    },
+    Loss {
+        clients: Box<[Client<loss::Loss>; 2]>,
     },
     Mirror {
         clients: Box<[Client<mirror::Mirror>; 2]>,
@@ -243,6 +253,12 @@ impl Matrix {
             ) if golden_differs.m16 == "rows are always published by output id" => {
                 both(clients, profile, |client| client.moved(outputs, layout))?;
                 vec!["m15"]
+            }
+            (Run::Loss { clients }, "loss") => {
+                both(clients, profile, |client| {
+                    client.ended_with_its_output(outputs, layout)
+                })?;
+                vec!["m32", "m33"]
             }
             (Run::Mirror { clients }, "mirror") => {
                 both(clients, profile, |client| client.grouped(outputs, layout))?;

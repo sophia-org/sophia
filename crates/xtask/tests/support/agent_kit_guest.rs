@@ -310,6 +310,16 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
         request[2] = "legacy";
         assert!(!parses(&request));
     }
+    let mut loss = good;
+    loss[1] = "loss";
+    assert!(!parses(&loss));
+    for profile in ["legacy", "legacy-off"] {
+        loss[2] = profile;
+        loss[6] = "800x600";
+        assert!(parses(&loss));
+        loss[6] = "801x600";
+        assert!(!parses(&loss));
+    }
     for scenario in ["layout", "change"] {
         let mut request = good;
         request[1] = scenario;
@@ -414,6 +424,59 @@ fn both_bars_must_be_covered_and_return_without_input() {
         let changed = result.replacen(was, wrong, 1);
         assert_ne!(result, changed);
         assert!(check.receipt(changed.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn an_older_bar_outlives_every_change_but_the_loss_of_its_output() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let asked = |profile| Check::BarMatrix {
+        scenario: "loss",
+        profile,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "vertical",
+    };
+    for (name, profile, other) in [
+        (
+            "legacy",
+            bar_matrix::Profile::Legacy,
+            bar_matrix::Profile::LegacyOff,
+        ),
+        (
+            "legacy-off",
+            bar_matrix::Profile::LegacyOff,
+            bar_matrix::Profile::Legacy,
+        ),
+    ] {
+        let mut python = Command::new("python3");
+        python
+            .current_dir(Path::new(PROBE).parent().unwrap())
+            .args(["-B", "bar_matrix_loss_controls.py", name])
+            .args(["640x360", "800x600", "vertical"]);
+        let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+        let check = asked(profile);
+        check.receipt(result.as_bytes()).unwrap();
+        assert!(asked(other).receipt(result.as_bytes()).is_err());
+        for (was, wrong) in [
+            (r#""cases":["m32","m33"]"#, r#""cases":["m32"]"#),
+            (
+                "facts_generation=1 outputs=1",
+                "facts_generation=2 outputs=1",
+            ),
+            (r#""width":400"#, r#""width":800"#),
+            (r#""allocation":[3,1]"#, r#""allocation":[4,1]"#),
+            (r#""presented":"b"#, r#""presented":"a"#),
+            (r#""click":[320,12]"#, r#""click":[0,0]"#),
+            (r#""revoked":true"#, r#""revoked":false"#),
+            (r#""retry":true"#, r#""retry":false"#),
+            (r#""pictures":0"#, r#""pictures":1"#),
+            (r#""welcome_kept":true"#, r#""welcome_kept":false"#),
+            (r#""step":"again""#, r#""step":"alone""#),
+        ] {
+            let changed = result.replacen(was, wrong, 1);
+            assert_ne!(result, changed, "{was}");
+            assert!(check.receipt(changed.as_bytes()).is_err(), "{was}");
+        }
     }
 }
 

@@ -28,6 +28,8 @@ use sophia_protocol::{ContentLimits, DeviceId, InputEventKind, InputEventPacket,
 ))]
 #[path = "bar_matrix_each.rs"]
 mod each;
+#[path = "bar_matrix_loss.rs"]
+mod loss;
 
 const CLIENTS: [(&str, &str); 2] = [
     ("c", "/usr/bin/sophia-bar-c"),
@@ -79,7 +81,7 @@ fn request() -> Request {
     let words: Vec<_> = request.split(' ').collect();
     let [
         scenario @ ("fixed" | "change" | "layout" | "lock" | "mirror" | "move" | "pressure"
-        | "capacity"),
+        | "capacity" | "loss"),
         profile,
         left,
         right,
@@ -154,8 +156,8 @@ fn ready() -> Request {
     let request = request();
     let each_output = request.each_output();
     assert!(
-        each_output || request.scenario == "fixed",
-        "a legacy bar can only run the fixed scenario"
+        matches!(request.scenario.as_str(), "fixed") || each_output == (request.scenario != "loss"),
+        "only a legacy bar runs loss, and it runs no other change"
     );
     // That feature leaves out the two-output measurement.
     assert!(
@@ -274,6 +276,11 @@ impl Desktop {
         }
     }
 
+    fn rearrange(&mut self, heads: Vec<HeadlessOutput>, bounds: Vec<(OutputId, Rect)>) {
+        rebuild(&mut self.h, &heads, &bounds);
+        (self.heads, self.bounds) = (heads, bounds);
+    }
+
     /// One Session service pass, which polls the owner itself.
     fn service(&mut self) {
         assert!(Instant::now() < self.end, "the bar stalled");
@@ -291,6 +298,24 @@ impl Desktop {
                 wire.content_allocation_snapshots().to_vec()
             })
             .unwrap()
+    }
+
+    /// Session passes until the one bar has its space, and then its picture.
+    fn first_picture(&mut self) -> (OutputId, ContentResourceLease) {
+        while self.allocated().is_empty() {
+            self.service();
+        }
+        let rows = self.allocated();
+        let [bar] = rows.as_slice() else {
+            panic!("{rows:?}")
+        };
+        let output = OutputId::from_raw(bar.output.id);
+        loop {
+            self.poll();
+            if let Some(picture) = self.take_picture(output) {
+                return (output, picture);
+            }
+        }
     }
 
     /// The rest of Session's content pass, with a supplied flip: the same
@@ -344,22 +369,7 @@ impl Desktop {
     }
 
     fn work_areas(&self) -> Vec<[i32; 4]> {
-        let bounds = &self.bounds;
-        let root = crate::live_session::wm_root_bounds(bounds).unwrap();
-        let areas = sophia_engine::reduce_output_work_areas(
-            root,
-            bounds.iter().copied(),
-            &[],
-            &self.h.owner.work_area_bands(),
-        );
-        bounds
-            .iter()
-            .map(|(output, _)| {
-                let area = areas.iter().find(|area| area.output == *output).unwrap();
-                let work = area.work.unwrap();
-                [work.x, work.y, work.width, work.height]
-            })
-            .collect()
+        work_areas(&self.h, &self.bounds)
     }
 
     /// One click, and then the client's answer.
@@ -428,6 +438,36 @@ impl Desktop {
         let members = std::fs::read_to_string(path).unwrap();
         members.lines().map(Into::into).collect()
     }
+}
+
+/// Session's order for a rebuild: pause the bar, settle what is over, put the
+/// outputs to the runtime, resume.
+fn rebuild(h: &mut Harness, heads: &[HeadlessOutput], bounds: &[(OutputId, Rect)]) {
+    let Harness { owner, backend, .. } = h;
+    owner.pause_presentation(true).unwrap();
+    owner
+        .settle_revocations(Some(backend.runtime_mut()))
+        .unwrap();
+    backend.replace_outputs(heads, bounds).unwrap();
+    owner.set_presentation_available(true).unwrap();
+}
+
+fn work_areas(h: &Harness, bounds: &[(OutputId, Rect)]) -> Vec<[i32; 4]> {
+    let root = crate::live_session::wm_root_bounds(bounds).unwrap();
+    let areas = sophia_engine::reduce_output_work_areas(
+        root,
+        bounds.iter().copied(),
+        &[],
+        &h.owner.work_area_bands(),
+    );
+    bounds
+        .iter()
+        .map(|(output, _)| {
+            let area = areas.iter().find(|area| area.output == *output).unwrap();
+            let work = area.work.unwrap();
+            [work.x, work.y, work.width, work.height]
+        })
+        .collect()
 }
 
 /// Where a target of the bar is on the desktop, as presented. Without a number
@@ -589,20 +629,7 @@ fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     while desktop.welcome.is_none() {
         desktop.poll();
     }
-    while desktop.allocated().is_empty() {
-        desktop.service();
-    }
-    let rows = desktop.allocated();
-    let [bar] = rows.as_slice() else {
-        panic!("{rows:?}")
-    };
-    let output = OutputId::from_raw(bar.output.id);
-    let picture = loop {
-        desktop.poll();
-        if let Some(picture) = desktop.take_picture(output) {
-            break picture;
-        }
-    };
+    let (output, picture) = desktop.first_picture();
     let image = picture.description();
     let (width, height) = (image.width_px as i32, image.height_px as i32);
     let pixels = picture.cpu_bytes().unwrap();
@@ -682,7 +709,10 @@ fn guest_one_connection_serves_both_outputs() {
     crate::install_session_output(crate::SessionOutput::new(session_line, session_line)).unwrap();
     let asked = ready();
     for (leaf, (name, client)) in (1..).zip(CLIENTS) {
-        if asked.each_output() {
+        if asked.scenario == "loss" {
+            // Each client is launched twice, and a group serves one launch.
+            loss::measure(&asked, 2 * leaf - 1, name, client);
+        } else if asked.each_output() {
             #[cfg(all(
                 feature = "experimental-output-host",
                 not(feature = "experimental-combined-frame-job")
