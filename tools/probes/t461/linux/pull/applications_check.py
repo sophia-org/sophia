@@ -33,9 +33,13 @@ def launch(part, name, first, frames, charged):
     # 4 is Budget, and 1 is the answer to the client's own Retire.
     terminal = [line for line in own.splitlines()
                 if line.startswith(("COLOUR close", "COLOUR retired"))]
-    reason, cause = ("CloseRequested", 1) if frames else ("End cause=4", 4)
+    # The Rust pull client prints just the serial for a requested close.
+    reason = " reason=End cause=4"
+    if frames:
+        reason = " reason=CloseRequested" if name == "colour-c" else ""
+    cause = 1 if frames else 4
     if (len(terminal) != 2 or "COLOUR failed" in own
-            or not re.fullmatch(rf"COLOUR close serial=\d+ reason={reason}", terminal[0])
+            or not re.fullmatch(rf"COLOUR close serial=\d+{reason}", terminal[0])
             or not re.fullmatch(rf"COLOUR retired window=\d+ cause={cause}", terminal[1])):
         raise ValueError(f"{name} ended with {terminal!r}")
 
