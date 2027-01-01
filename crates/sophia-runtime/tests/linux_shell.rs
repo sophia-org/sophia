@@ -84,7 +84,7 @@ fn refused(spec: ProcessLaunchSpec, launch: Option<LaunchChannel>, gate: bool, r
 }
 
 #[test]
-fn requires_the_gate_relay_and_exactly_one_source() {
+fn requires_the_gate_relay_and_pixel_sources() {
     let (_dir, spec) = Inputs::prepare();
     refused(spec.clone(), None, true, "requires a launch channel");
     refused(
@@ -111,6 +111,7 @@ fn no_ambient_environment_extra_paths_or_program_change() {
     for key in [
         "SOPHIA_LAUNCH_AUTH_FD",
         "SOPHIA_PIXEL_SOURCE_FD",
+        "SOPHIA_PIXEL_SOURCE_FDS",
         "SOPHIA_SERVICE_HOST_FD",
     ] {
         refused(

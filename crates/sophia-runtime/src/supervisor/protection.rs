@@ -415,6 +415,7 @@ pub(crate) fn spawn_protected_with_io(
         key == GRANT_ISSUER_FD_ENV
             || key == LAUNCH_AUTH_FD_ENV
             || key == "SOPHIA_PIXEL_SOURCE_FD"
+            || key == "SOPHIA_PIXEL_SOURCE_FDS"
             || key == "PROBE_ROLE_FD"
             || key == crate::supervisor::SERVICE_FD_ENV
             || key == SERVICE_HOST_FD_ENV
@@ -428,6 +429,25 @@ pub(crate) fn spawn_protected_with_io(
         return Err(ProtectionDomainLaunchError::Spawn(
             "launch channel has multiple companions".into(),
         ));
+    }
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    if let Some(channel) = &channel {
+        let paired = channel.has_panel_sources();
+        if (channel.panel_source.is_some() || paired) && process != SupervisedProcessKind::Shell {
+            return Err(ProtectionDomainLaunchError::RoleMismatch {
+                process,
+                required: ProtectionDomainRole::MetadataShell,
+            });
+        }
+        if paired && exec_gate.is_none() {
+            return Err(ProtectionDomainLaunchError::Spawn(
+                "shell requires pixel placement".into(),
+            ));
+        }
     }
     #[cfg(all(
         target_os = "linux",
@@ -501,7 +521,7 @@ pub(crate) fn spawn_protected_with_io(
         ));
     }
     let reservation = channel.as_ref().map(LaunchChannel::reservation);
-    let mut command = if let Some(channel) = channel {
+    let mut command = if let Some(mut channel) = channel {
         use std::os::fd::AsRawFd as _;
         let mut configured = launch
             .clone()
@@ -515,9 +535,9 @@ pub(crate) fn spawn_protected_with_io(
             }
             configured = configured.env(GRANT_ISSUER_FD_ENV, issuer.as_raw_fd().to_string());
         }
-        let extra = channel.issuer;
+        let extra = channel.issuer.take();
         // More than one companion was refused above.
-        let extra = if let Some(socket) = channel.host_network {
+        let extra = if let Some(socket) = channel.host_network.take() {
             if process != SupervisedProcessKind::ServiceProvider {
                 return Err(ProtectionDomainLaunchError::RoleMismatch {
                     process,
@@ -529,30 +549,11 @@ pub(crate) fn spawn_protected_with_io(
         } else {
             extra
         };
-        // A source belongs solely to one protected shell. It never has
-        // issuer authority or an issuer environment variable.
-        #[cfg(all(
-            target_os = "linux",
-            target_arch = "x86_64",
-            feature = "experimental-resident-transfer"
-        ))]
-        let extra = if let Some(source) = channel.panel_source {
-            if process != SupervisedProcessKind::Shell || extra.is_some() {
-                return Err(ProtectionDomainLaunchError::RoleMismatch {
-                    process,
-                    required: ProtectionDomainRole::MetadataShell,
-                });
-            }
-            configured = configured.env("SOPHIA_PIXEL_SOURCE_FD", source.as_raw_fd().to_string());
-            Some(source)
-        } else {
-            extra
-        };
         #[cfg(all(
             target_os = "linux",
             any(feature = "test-support", feature = "experimental-linux-wm")
         ))]
-        let extra = if let Some(stream) = channel.role_stream {
+        let extra = if let Some(stream) = channel.role_stream.take() {
             private_role::validate_private_wm(
                 process,
                 launch,
@@ -581,7 +582,8 @@ pub(crate) fn spawn_protected_with_io(
                 gate.install(command);
             }
         })?;
-        sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, channel.child.into(), extra)
+        channel
+            .inherit(&mut command, extra)
             .map_err(|error| ProtectionDomainLaunchError::Spawn(error.to_string()))?;
         command
     } else {

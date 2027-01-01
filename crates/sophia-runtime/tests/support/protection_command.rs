@@ -2,6 +2,15 @@
 #![cfg(test)]
 use super::*;
 
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-resident-transfer",
+    feature = "experimental-output-bindings"
+))]
+#[path = "protection_panel_sources.rs"]
+mod panel_sources;
+
 const EXISTING_ROLES: [ProtectionDomainRole; 8] = [
     ProtectionDomainRole::SpatialPolicy,
     ProtectionDomainRole::MetadataShell,
@@ -207,6 +216,7 @@ fn a_wm_and_a_pixel_source_cannot_share_a_launch() {
         for reserved in [
             None,
             Some("SOPHIA_PIXEL_SOURCE_FD"),
+            Some("SOPHIA_PIXEL_SOURCE_FDS"),
             Some(LAUNCH_AUTH_FD_ENV),
             Some(GRANT_ISSUER_FD_ENV),
             Some("PROBE_ROLE_FD"),
@@ -330,6 +340,7 @@ fn the_host_network_shares_a_launch_with_neither_a_panel_nor_a_wm() {
                 None,
                 Some(SERVICE_HOST_FD_ENV),
                 Some("SOPHIA_PIXEL_SOURCE_FD"),
+                Some("SOPHIA_PIXEL_SOURCE_FDS"),
                 Some("PROBE_ROLE_FD"),
                 Some(LAUNCH_AUTH_FD_ENV),
                 Some(GRANT_ISSUER_FD_ENV),
@@ -382,6 +393,7 @@ fn a_native_provider_reserves_the_entire_handoff_and_its_environment() {
         Some(SERVICE_FD_ENV),
         Some(SERVICE_HOST_FD_ENV),
         Some("SOPHIA_PIXEL_SOURCE_FD"),
+        Some("SOPHIA_PIXEL_SOURCE_FDS"),
     ] {
         let (_, channel) = LaunchChannel::reserve(1).unwrap();
         let (mut channel, _stream) = channel.for_provider(ServiceId::Network).unwrap();
