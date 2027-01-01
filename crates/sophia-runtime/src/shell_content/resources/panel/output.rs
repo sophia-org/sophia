@@ -22,6 +22,9 @@ pub struct OutputPanelTarget {
 pub(in crate::shell_content::resources) struct Admissions {
     // One permanent target per resource name, bounded by max_resource_ids.
     pub(in crate::shell_content::resources) targets: BTreeMap<u64, OutputPanelTarget>,
+    // One tombstone per permanent name, cleared before assigning a new
+    // target. A spent offer number alone does not prove picture acceptance.
+    retired: BTreeMap<u64, u64>,
     pub(in crate::shell_content::resources) waiting: [Option<OutputPanelReservation>; SOURCES],
     // Names still owed to each source. None keeps the shared store policy.
     pub(in crate::shell_content::resources) bar_names: Option<[usize; SOURCES]>,
@@ -98,6 +101,35 @@ impl ContentResourceStore {
                 .is_some_and(|target| target.binding == binding && target.allocation == allocation)
     }
 
+    /// While the exact binding is Retiring, its owner already owes the
+    /// release. A racing peer retire must not change the transaction, even
+    /// after ResourceReleased entered the journal.
+    pub fn retire_output_request(
+        &mut self,
+        transaction: TransactionId,
+        request: &ContentResourceRetire,
+        bindings: &OutputBindings,
+    ) -> Result<(), ContentStoreError> {
+        self.check(request.grant, transaction)?;
+        let resource = request.resource;
+        let target = self.output.targets.get(&resource.id).copied();
+        if let Some(target) = target
+            && bindings.snapshot().is_some_and(|s| {
+                s.rows
+                    .contains(&crate::OutputBindingRow::Retiring(target.binding))
+            })
+            && (self.accepted.contains_key(&resource)
+                || self.output.retired.get(&resource.id) == Some(&resource.generation))
+        {
+            return Ok(());
+        }
+        self.retire(transaction, request)?;
+        if target.is_some() {
+            self.output.retired.insert(resource.id, resource.generation);
+        }
+        Ok(())
+    }
+
     /// After settling offers and copies, retire both roles on this binding.
     pub fn retire_output(&mut self, binding: OutputBindingKey) -> Result<(), ContentStoreError> {
         self.retire_output_pictures(binding, None)
@@ -143,9 +175,6 @@ impl ContentResourceStore {
                 )?;
             }
         }
-        if bytes == 0 {
-            return Ok(());
-        }
         #[cfg(feature = "experimental-native-frame-transaction")]
         let reserved = self.reserved_retiring();
         #[cfg(not(feature = "experimental-native-frame-transaction"))]
@@ -155,8 +184,12 @@ impl ContentResourceStore {
         }
         for (resource, value) in &mut self.accepted {
             if selected(resource) {
+                self.output.retired.insert(resource.id, resource.generation);
                 value.retiring = true;
             }
+        }
+        if bytes == 0 {
+            return Ok(());
         }
         self.usage.resident -= bytes;
         self.usage.retiring += bytes;
@@ -356,6 +389,7 @@ impl<I: Input> PanelReceiver<I> {
             }
         }
         store.record_generation(key);
+        store.output.retired.remove(&key.id);
         store.output.targets.insert(key.id, target);
         store.output.last_offer = upload.transfer;
         let reservation = OutputPanelReservation(Arc::new(Waiting {

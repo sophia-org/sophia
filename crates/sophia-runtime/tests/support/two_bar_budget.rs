@@ -640,3 +640,104 @@ fn retiring_both_roles_preserves_a_prior_explicit_retire_and_a_reused_name() {
     assert!(s.output_resource_matches(ka.binding, next.allocation, k(2, 2)));
     assert!(s.lease(G, k(2, 2)).is_ok());
 }
+
+#[test]
+fn a_retire_racing_binding_loss_never_replaces_the_owners_release_transaction() {
+    let (mut a, mut b, _) = setup();
+    let (mut table, ka, kb) = bindings();
+    let mut s = Store::new_two_bars_with_popout(with_popout()).unwrap();
+    let child = popout(ka, 3);
+    a.complete(&mut s, &mut table, ka, 11, k(1, 1));
+    a.complete(&mut s, &mut table, child, 12, k(2, 1));
+    b.complete(&mut s, &mut table, kb, 13, k(3, 1));
+    let request = |id| ContentResourceRetire {
+        grant: G,
+        resource: k(id, 1),
+    };
+    let facts = ContentOutputFacts {
+        grant: G,
+        facts_generation: 2,
+        outputs: vec![],
+    };
+    s.retire_output_request(tx(991), &request(3), &table)
+        .unwrap();
+    table
+        .publish(&facts, |_| OutputEligibility::Eligible, |_| true)
+        .unwrap();
+    assert_eq!(s.take_event().unwrap().transaction, tx(991));
+    s.confirm_isb_release(k(3, 1)).unwrap();
+    for id in [1, 2, 3] {
+        s.retire_output_request(tx(992), &request(id), &table)
+            .unwrap();
+    }
+    assert_eq!(s.usage().retiring, 0);
+    assert!(s.take_event().is_none());
+    let held = s.lease(G, k(2, 1)).unwrap();
+    s.retire_output(ka.binding).unwrap();
+    s.retire_output_request(tx(993), &request(2), &table)
+        .unwrap();
+    let release = s.take_event().unwrap();
+    assert_eq!(release.transaction, tx(11));
+    s.confirm_isb_release(k(1, 1)).unwrap();
+    s.retire_output_request(tx(994), &request(1), &table)
+        .unwrap();
+    let mut foreign = request(1);
+    foreign.grant.connection_epoch += 1;
+    let mut future = request(1);
+    future.resource.generation += 1;
+    for (transaction, value) in [
+        (tx(0), request(1)),
+        (tx(995), foreign),
+        (tx(996), future),
+        (tx(997), request(7)),
+    ] {
+        assert_eq!(
+            s.retire_output_request(transaction, &value, &table),
+            Err(ContentStoreError::Stale)
+        );
+    }
+    drop(held);
+    s.collect();
+    assert_eq!(s.take_event().unwrap().transaction, tx(12));
+    s.confirm_isb_release(k(2, 1)).unwrap();
+    assert!(s.output_drained(&table, ka.binding));
+    table.settle_retirement(ka.binding, |_| true).unwrap();
+    assert_eq!(
+        s.retire_output_request(tx(998), &request(1), &table),
+        Err(ContentStoreError::Stale)
+    );
+    assert!(s.take_event().is_none());
+}
+
+#[test]
+fn a_cancelled_waiting_offer_never_counts_as_a_retiring_picture() {
+    let (mut a, _, _) = setup();
+    let (mut table, ka, _) = bindings();
+    let mut s = Store::new_two_bars_with_popout(with_popout()).unwrap();
+    let resource = k(1, 1);
+    let ticket = a.admit(&mut s, &mut table, ka, 1, resource).unwrap();
+    table
+        .publish(
+            &ContentOutputFacts {
+                grant: G,
+                facts_generation: 2,
+                outputs: vec![],
+            },
+            |_| OutputEligibility::Eligible,
+            |_| true,
+        )
+        .unwrap();
+    let request = ContentResourceRetire { grant: G, resource };
+    assert_eq!(
+        s.retire_output_request(tx(9), &request, &table),
+        Err(ContentStoreError::Stale)
+    );
+    let loan = a.rx.cancel_output(&mut s, &ticket).unwrap();
+    table.settle_loan(loan).unwrap();
+    s.retire_output(ka.binding).unwrap();
+    assert_eq!(
+        s.retire_output_request(tx(10), &request, &table),
+        Err(ContentStoreError::Stale)
+    );
+    assert!(s.take_event().is_none());
+}
