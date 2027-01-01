@@ -167,3 +167,34 @@ fn native_readiness_counters_survive_reduction_without_fd_identities() {
         Some(line)
     );
 }
+
+#[test]
+fn first_flip_records_are_kept_whole_or_not_at_all() {
+    for end in ["Accepted", "StillBusy", "Failed"] {
+        let line = format!(
+            "sophia_native_first_flip schema=1 status=busy output=3 head=2 retries=2 waited_usec=3100 end={end}"
+        );
+        assert_eq!(reduced_record(&line).as_deref(), Some(line.as_str()));
+        for other in [
+            format!("{line} payload=secret"),
+            format!("{line} secret"),
+            format!("{line}\n"),
+            format!("{line}ed"),
+            line.replace("schema=1", "schema=2"),
+            line.replace("status=busy", "status=private"),
+            line.replace("output=3 head=2", "head=2 output=3"),
+            line.replace("output=3 ", ""),
+            line.replace("head=2", "head=2 head=2"),
+            line.replace("head=2", "head=private"),
+            line.replace("retries=2", "retries=-2"),
+            line.replace("retries=2", "retries=+2"),
+            line.replace("retries=2", "retries="),
+            line.replace("waited_usec=3100", "waited_usec=0003100"),
+            line.replace("waited_usec=3100", "waited_usec=18446744073709551616"),
+        ] {
+            assert_ne!(other, line);
+            assert_eq!(reduced_record(&other), None, "{other}");
+        }
+    }
+    assert_eq!(reduced_record("sophia_native_first_flip"), None);
+}
