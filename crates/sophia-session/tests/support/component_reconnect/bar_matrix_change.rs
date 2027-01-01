@@ -78,8 +78,7 @@ impl Bars {
         rows(&mut self.desktop.h, self.desktop.key)
     }
 
-    /// Session's order for a rebuild: pause the bar, settle what is over, put
-    /// the outputs to the runtime, resume.
+    /// Session's rebuild. The pictures of a changed output start again.
     pub(super) fn rearrange(&mut self, heads: Vec<HeadlessOutput>, bounds: Vec<(OutputId, Rect)>) {
         for output in [LEFT, RIGHT] {
             let find = |heads: &[HeadlessOutput]| heads.iter().find(|h| h.id == output).copied();
@@ -87,14 +86,7 @@ impl Bars {
                 self.shown[index(output)].clear();
             }
         }
-        let Harness { owner, backend, .. } = &mut self.desktop.h;
-        owner.pause_presentation(true).unwrap();
-        owner
-            .settle_revocations(Some(backend.runtime_mut()))
-            .unwrap();
-        backend.replace_outputs(&heads, &bounds).unwrap();
-        owner.set_presentation_available(true).unwrap();
-        (self.desktop.heads, self.desktop.bounds) = (heads, bounds);
+        self.desktop.rearrange(heads, bounds);
     }
 
     /// Every output that is there has its bar, and no other does.

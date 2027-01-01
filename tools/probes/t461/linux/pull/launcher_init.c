@@ -139,8 +139,9 @@ int main(int argc, char **argv)
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/p1", "16", "134217728");
     group("/cg/lab/p2", "16", "134217728");
-#if defined(SOPHIA_NAMED_BAR_TEST) || defined(SOPHIA_AGENT_BAR)
-    /* A leaf serves one launch. The named bar makes four, the agent's three. */
+#if defined(SOPHIA_NAMED_BAR_TEST) || defined(SOPHIA_AGENT_BAR) || defined(SOPHIA_BAR_MATRIX)
+    /* A leaf serves one launch. The named bar makes four, the agent's three, and
+     * the matrix four when a bar loses its output. */
     group("/cg/lab/p3", "16", "134217728");
     group("/cg/lab/p4", "16", "134217728");
 #endif
@@ -185,7 +186,7 @@ int main(int argc, char **argv)
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     empty("/cg/lab/p1");
     empty("/cg/lab/p2");
-#if defined(SOPHIA_NAMED_BAR_TEST) || defined(SOPHIA_AGENT_BAR)
+#if defined(SOPHIA_NAMED_BAR_TEST) || defined(SOPHIA_AGENT_BAR) || defined(SOPHIA_BAR_MATRIX)
     empty("/cg/lab/p3");
     empty("/cg/lab/p4");
 #endif
