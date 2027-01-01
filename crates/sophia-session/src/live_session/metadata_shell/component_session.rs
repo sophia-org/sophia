@@ -771,7 +771,9 @@ impl ShellComponentSession {
             target_os = "linux",
             target_arch = "x86_64"
         ))]
-        if self.stopping {
+        if self.stopping || self.replacing_launcher(key) {
+            // Retire the old grant before the next layout is published.
+            // A supervised stop keeps both wires silent until process exit.
             return self.processes.request_logout(key).map_err(Into::into);
         }
         self.processes.request_stop(key).map_err(Into::into)

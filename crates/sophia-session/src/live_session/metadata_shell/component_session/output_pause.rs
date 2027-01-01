@@ -1,5 +1,5 @@
 //! Keep an admitted multi-output bar, or a one-row bar with its output chosen,
-//! through a scanout rebuild. A launcher with no active opening can wait
+//! through a scanout rebuild. A launcher that has never opened can wait
 //! with it. Both are unavailable for service until presentation resumes.
 use super::super::panel_service::Placement;
 use super::*;
@@ -28,8 +28,8 @@ impl ShellComponentSession {
     }
 
     /// A fresh launcher consumes another source reservation for the rest
-    /// of this session. A quiet one has no displayed or pending UI to move.
-    fn quiet_launcher(&mut self) -> Option<ComponentConnectionKey> {
+    /// of this session. Save it while the source is still unbound.
+    fn unused_launcher(&mut self) -> Option<ComponentConnectionKey> {
         let key = self.ready.iter().flatten().find_map(|ready| {
             matches!(ready.service, ShellComponentService::Launcher { .. }).then_some(ready.key)
         })?;
@@ -47,15 +47,30 @@ impl ShellComponentSession {
         self.output_pause == Some(key) || self.paused_launcher == Some(key)
     }
 
+    #[cfg(all(
+        feature = "native-pixel-pull",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) fn replacing_launcher(&self, key: ComponentConnectionKey) -> bool {
+        !self.available
+            && self
+                .output_pause
+                .is_some_and(|bar| self.output_bar() == Some((bar, true)))
+            && self.ready[key.slot].as_ref().is_some_and(|ready| {
+                ready.key == key && matches!(ready.service, ShellComponentService::Launcher { .. })
+            })
+    }
+
     pub(in crate::live_session) fn pause_presentation(&mut self, topology: bool) -> Result<()> {
         let bar = if topology { self.output_bar() } else { None };
         self.output_pause = bar.map(|(key, _)| key);
-        // Only the two-source bar shares this pause with an idle launcher.
+        // Only the two-source bar shares this pause with an unused launcher.
         // Repeated notices during a pause cannot admit another connection.
         if !matches!(bar, Some((_, true))) {
             self.paused_launcher = None;
         } else if self.available {
-            self.paused_launcher = self.quiet_launcher();
+            self.paused_launcher = self.unused_launcher();
         }
         self.set_presentation_available(false)
     }

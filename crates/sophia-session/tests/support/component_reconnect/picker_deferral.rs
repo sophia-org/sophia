@@ -70,7 +70,7 @@ fn ready(h: &mut Harness) -> (ComponentConnectionKey, ShellConnection) {
 }
 
 impl Deferred {
-    fn fresh(hold: Hold) -> Self {
+    fn holding(hold: Hold) -> Self {
         let mut h = picker();
         let (key, mut peer) = ready(&mut h);
         let (mut lease, mut before) = (None, None);
@@ -101,7 +101,6 @@ impl Deferred {
                 turn(&mut h, ComponentPresentation::Active);
             }
         }
-        assert!(h.catalog.queue_open(output().id));
         Self {
             h,
             key,
@@ -109,7 +108,12 @@ impl Deferred {
             lease,
             before,
         }
-        .deferred()
+    }
+
+    fn fresh(hold: Hold) -> Self {
+        let mut held = Self::holding(hold);
+        assert!(held.h.catalog.queue_open(output().id));
+        held.deferred()
     }
 
     /// The same request, deferred by the picker that replaced a lost one.
@@ -466,4 +470,46 @@ fn a_picker_that_keeps_a_closed_image_is_replaced() {
         ],
         "{rows:?}"
     );
+}
+
+/// Even after the launcher returns its last image, a revision 19 source
+/// remains bound to the old topology. Replace it before sending new facts.
+#[cfg(feature = "experimental-output-bindings")]
+#[test]
+fn a_closed_launcher_is_replaced_at_the_next_topology_pause() {
+    let mut held = Deferred::holding(Hold::Close);
+    held.release();
+    let Deferred {
+        mut h,
+        key,
+        mut peer,
+        ..
+    } = held;
+    let opening = h
+        .owner
+        .with_service(key, |_, t| t.native_launcher_closed_opening().unwrap())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        turn(&mut h, ComponentPresentation::Active);
+        poll(&mut peer);
+        if h.owner
+            .with_service(key, |_, t| t.closed_native_owners_settled(opening).unwrap())
+            .unwrap()
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "launcher did not close");
+    }
+    let (bar, _panel) = wire::connect(&mut h.owner, 0);
+    super::super::output_pause::select(&mut h, bar);
+    h.owner.pause_presentation(true).unwrap();
+    assert_eq!(h.owner.output_pause, Some(bar));
+    assert_ne!(
+        h.owner.processes.phase(key).ok(),
+        Some(ComponentConnectionPhase::Connected),
+        "a closed launcher cannot receive new topology facts"
+    );
+    h.owner.set_presentation_available(true).unwrap();
+    assert!(h.owner.with_service(key, |_, _| ()).is_err());
 }

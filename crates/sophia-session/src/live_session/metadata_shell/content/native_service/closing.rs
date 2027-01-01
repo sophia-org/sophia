@@ -19,31 +19,23 @@ pub(super) struct Closing {
 }
 
 impl NativeLauncherContentService {
-    /// An unsent opening still names the old output. A closed opening
-    /// must have lost its pixels and settled the transport's local owners.
-    /// Keep the closed identity so late records stay stale after resume.
+    /// Revision 19 binds a source to its first topology, even after the
+    /// menu closes and its last image retires. An unsent request can
+    /// already name an output, so keep only an unused launcher.
     pub(in crate::live_session::metadata_shell) fn can_pause_for_topology(
         &self,
         transport: &ShellTransportConnection<'_>,
     ) -> bool {
-        if self.validate(transport).is_err()
-            || self.open_request.is_some()
-            || self.focus_pending
-            || !self.inputs.is_empty()
-            || transport.native_launcher_state().is_some()
-            || transport.native_launcher_focus().is_some()
-        {
-            return false;
-        }
-        match (self.opening, self.closing.as_ref()) {
-            (None, None) => {
-                self.submitted.is_none() && transport.native_launcher_closed_opening().is_none()
-            }
-            (Some(opening), Some(close)) if opening == close.opening && close.pixels_absent => {
-                matches!(transport.closed_native_owners_settled(opening), Ok(true))
-            }
-            _ => false,
-        }
+        self.validate(transport).is_ok()
+            && self.open_request.is_none()
+            && self.opening.is_none()
+            && self.closing.is_none()
+            && self.submitted.is_none()
+            && !self.focus_pending
+            && self.inputs.is_empty()
+            && transport.native_launcher_state().is_none()
+            && transport.native_launcher_focus().is_none()
+            && transport.native_launcher_closed_opening().is_none()
     }
 
     /// Retain before transport work. A refusal cannot authorize reopening or

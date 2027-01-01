@@ -2,7 +2,7 @@
 //! attempt phases, pause, polling and role admission are Session's own.
 use super::*;
 
-fn select(h: &mut Harness, key: ComponentConnectionKey) {
+pub(super) fn select(h: &mut Harness, key: ComponentConnectionKey) {
     h.owner
         .with_service(key, |service, _| {
             let ShellComponentService::Bar(bar) = service else {
