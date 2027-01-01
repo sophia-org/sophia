@@ -10,7 +10,7 @@ use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
 use sophia_9p_client::records::Fid;
 use sophia_engine::{WindowImageQueue, WindowImageWithdrawal};
 use sophia_protocol::application_files::{
-    AppReply, AppRequest, WindowAck, WindowEvent, WindowInput,
+    AppReply, AppRequest, WindowAck, WindowEnd, WindowEvent, WindowInput,
 };
 use sophia_protocol::pixel_ring::{
     Channel, Checked, Damage, Epochs, Family, FrameOffer, NeverShownCause, OutcomeResult,
@@ -688,6 +688,28 @@ pub(in crate::namespace_launch) fn draw(
     }
     app.retire();
     last.expect("something to draw")
+}
+
+/// Creates a window that gets no first size. Retired says so even when the
+/// window ends before its `events` can be opened.
+pub(in crate::namespace_launch) fn refused_a_size(pipe: Pipeline, root: Fid) {
+    let mut app = Application::attached(pipe, root);
+    let create = AppRequest::Create {
+        request: 1,
+        width: 0,
+        height: 0,
+    };
+    app.write(app.requests, &create.encode().unwrap());
+    let created = AppReply::decode(&app.read(app.requests, 48)).unwrap();
+    let AppReply::Created { window, .. } = created else {
+        panic!("a window");
+    };
+    let retired = AppReply::decode(&app.read(app.requests, 48)).unwrap();
+    assert!(
+        matches!(retired, AppReply::Retired { window: ended, cause: WindowEnd::Budget, .. }
+            if ended == window),
+        "{retired:?}"
+    );
 }
 
 /// Opens a window without an image and gives what it heard after its first size,
