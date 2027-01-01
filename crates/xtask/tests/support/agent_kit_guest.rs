@@ -342,6 +342,47 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
 }
 
 #[test]
+fn only_a_current_target_can_activate_the_returned_bar() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python
+        .current_dir(Path::new(PROBE).parent().unwrap())
+        .args([
+            "-B",
+            "bar_matrix_change_controls.py",
+            "base",
+            "640x360",
+            "800x600",
+            "horizontal",
+        ]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let check = Check::BarMatrix {
+        scenario: "change",
+        profile: bar_matrix::Profile::Base,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "horizontal",
+    };
+    check.receipt(result.as_bytes()).unwrap();
+    let good: serde_json::Value =
+        serde_json::from_str(result.trim().strip_prefix("SOPHIA_AGENT_RESULT ").unwrap()).unwrap();
+    for field in [
+        "absent", "returned", "retiring", "replaced", "rescaled", "current",
+    ] {
+        let mut wrong = good.clone();
+        wrong["clients"][1]["targets"][field] = serde_json::json!(u32::from(field != "current"));
+        let record = format!("SOPHIA_AGENT_RESULT {wrong}");
+        assert!(check.receipt(record.as_bytes()).is_err(), "{field}");
+    }
+    let mut frozen = good.clone();
+    for field in ["picture", "presented"] {
+        frozen["clients"][0]["steps"][7]["bars"][1][field] =
+            good["clients"][0]["steps"][4]["bars"][1][field].clone();
+    }
+    let record = format!("SOPHIA_AGENT_RESULT {frozen}");
+    assert!(check.receipt(record.as_bytes()).is_err());
+}
+
+#[test]
 fn both_bars_must_be_covered_and_return_without_input() {
     let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
     let mut python = Command::new("python3");

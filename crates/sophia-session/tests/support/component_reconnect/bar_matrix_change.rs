@@ -1,6 +1,7 @@
 //! Revision 22 while output 2 comes, goes, returns and is rescaled. Output 1
 //! must keep its bar throughout. Supplied besides the flips and the clicks: the
 //! new outputs, which reach the runtime in the order of Session's own rebuild.
+use super::lock::{presented, replayed};
 use super::*;
 
 pub(super) struct Steps {
@@ -161,12 +162,14 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         keys.find(|key| key.output.id == RIGHT.raw()).unwrap()
     };
     let key = second(&mut bars);
+    let original = presented(&bars.desktop.h, RIGHT);
     bars.press(RIGHT, 2);
     bars.until("popout on output 2", |bars| bars.popouts(RIGHT) == 1);
     bars.quiet();
     let (heads, bounds) = one.clone();
     bars.rearrange(heads, bounds);
     bars.until("end of output 2 and its popout", Bars::whole);
+    let absent = replayed(&mut bars.desktop.h, std::slice::from_ref(&original));
     steps.end(&mut bars, "popout-removed");
     let removed = serde_json::json!({
         "output": 2, "binding": key.binding_generation, "end": "removed", "dismissed": 0});
@@ -187,10 +190,12 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     let (heads, bounds) = two.clone();
     bars.rearrange(heads, bounds);
     bars.until("bar on the output that returned", Bars::whole);
+    let returned = replayed(&mut bars.desktop.h, &[original]);
     steps.end(&mut bars, "replugged");
 
     // Output 2 goes while its copy is held.
     let key = second(&mut bars);
+    let prior = presented(&bars.desktop.h, RIGHT);
     let slot = usize::from(key.source) - 1;
     let settled = bars.probe().unwrap().settled[slot];
     let requests = bars.requests[slot].len();
@@ -208,6 +213,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     bars.rearrange(heads, bounds);
     let retiring = OutputBindingRow::Retiring(key);
     bars.until("retiring output", |bars| bars.rows().contains(&retiring));
+    let during_copy = replayed(&mut bars.desktop.h, std::slice::from_ref(&prior));
     steps.end(&mut bars, "held-removed");
     let waiting = bars.probe().unwrap();
     let still = waiting.held[slot] && bars.rows().contains(&retiring);
@@ -225,14 +231,31 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
     let (heads, bounds) = two;
     bars.rearrange(heads, bounds);
     bars.until("bar on the output that returned again", Bars::whole);
+    // Same output and target number, different lifetime. Submit the old
+    // target and the current one through the very same Session entry point.
+    let fresh = presented(&bars.desktop.h, RIGHT);
+    assert_eq!(
+        (prior.output.id, prior.target_id),
+        (fresh.output.id, fresh.target_id)
+    );
+    assert_ne!(prior.allocation, fresh.allocation);
+    let replaced = replayed(&mut bars.desktop.h, &[prior]);
+    let before = (bars.taken(RIGHT, 1), bars.shown[1].len());
+    let accepted = replayed(&mut bars.desktop.h, &[fresh]);
+    assert_eq!(accepted, 1, "a current target must still activate");
+    bars.until("current target on the replacement bar", |bars| {
+        bars.taken(RIGHT, 1) > before.0 && bars.shown[1].len() > before.1
+    });
     steps.end(&mut bars, "replugged-again");
 
     let old = second(&mut bars);
+    let unscaled = presented(&bars.desktop.h, RIGHT);
     let (heads, bounds) = scaled;
     bars.rearrange(heads, bounds);
     bars.until("bar at the new scale", |bars| {
         bars.whole() && bars.rows().iter().all(|row| bound(row) != Some(old))
     });
+    let rescaled = replayed(&mut bars.desktop.h, &[unscaled]);
     steps.end(&mut bars, "rescaled");
     bars.repaint(LEFT);
     steps.end(&mut bars, "last-click");
@@ -245,7 +268,9 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
             "client": name, "launches": bars.desktop.launches, "processes": members.len(),
             "revision": revision, "capabilities": format!("{capabilities:#x}"),
             "reserved": reserved, "steps": steps.done,
-            "popouts": [removed, dismissed], "held": held})
+            "popouts": [removed, dismissed], "held": held,
+            "targets": {"absent": absent, "returned": returned, "retiring": during_copy,
+                        "replaced": replaced, "current": accepted, "rescaled": rescaled}})
     ));
     bars.desktop.finish();
 }

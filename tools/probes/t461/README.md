@@ -201,9 +201,16 @@ nothing here shows that a real one would be noticed. Bar 1 must keep its
 binding, source and allocation in all ten steps and change its picture only
 for a click. A client's lines must match one exact list, in order.
 
+The guest saves output 2's presented targets and asks Session to activate
+them again while the output is absent, after it returns, during retirement
+with a copy held, after replacement and after rescaling. None may issue an
+action. The current target with the same number on the replacement must
+issue one action through that same path and repaint the new bar.
+
 The rows it can claim are limited. `m12` is a removal with an open popout.
 Whether a commit was in flight then is not checked. `m13` is its confirmed
-half only. `m14` sends no record with an old binding. `m17` is a rescale, not a
+half only. `m14` replays old input targets. It does not inject a client
+commit or credit for an old binding. `m17` is a rescale, not a
 new mode. Its checker and controls are `bar_matrix_change.py` and
 `bar_matrix_change_controls.py`.
 

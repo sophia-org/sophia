@@ -37,7 +37,7 @@ fn end(h: &mut Harness) {
 }
 
 /// Target 1 of a bar, as presented.
-fn presented(h: &Harness, output: OutputId) -> PresentedContentTarget {
+pub(super) fn presented(h: &Harness, output: OutputId) -> PresentedContentTarget {
     let scenes = h.backend.runtime().input_projections();
     let scene = scenes.iter().find(|scene| scene.output == output).unwrap();
     let targets = &scene.content[0].targets;
@@ -46,7 +46,7 @@ fn presented(h: &Harness, output: OutputId) -> PresentedContentTarget {
 }
 
 /// How many activations Session issues for targets of an earlier picture.
-fn replayed(h: &mut Harness, old: &[PresentedContentTarget]) -> usize {
+pub(super) fn replayed(h: &mut Harness, old: &[PresentedContentTarget]) -> usize {
     old.iter()
         .filter_map(|target| {
             component_service::issue_component_activation(

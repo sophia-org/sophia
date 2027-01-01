@@ -435,6 +435,17 @@ struct Change {
     steps: Vec<Step>,
     popouts: [End; 2],
     held: CopyHold,
+    targets: TargetChecks,
+}
+
+#[derive(Deserialize)]
+struct TargetChecks {
+    absent: u32,
+    returned: u32,
+    retiring: u32,
+    replaced: u32,
+    current: u32,
+    rescaled: u32,
 }
 
 #[derive(Deserialize)]
@@ -494,12 +505,13 @@ impl Change {
             ("replugged", Some(3), [0, 0]),
             ("held-removed", None, [1, 1]),
             ("settled", None, [1, 0]),
-            ("replugged-again", Some(4), [0, 0]),
+            ("replugged-again", Some(4), [0, 1]),
             ("rescaled", Some(5), [0, 0]),
             ("last-click", Some(5), [1, 0]),
         ];
         let [lost, closed] = &self.popouts;
         let hold = &self.held;
+        let targets = &self.targets;
         self.reserved.outputs == 1
             && self.reserved.sources == [4_194_304; 2]
             && (lost.output, lost.binding, lost.end.as_str(), lost.dismissed)
@@ -515,6 +527,12 @@ impl Change {
             && hold.other_shown == 1
             && hold.settled_while_held == 0
             && hold.settled == 1
+            && targets.absent == 0
+            && targets.returned == 0
+            && targets.retiring == 0
+            && targets.replaced == 0
+            && targets.current == 1
+            && targets.rescaled == 0
             && self.steps.len() == expected.len()
             && self.steps[0].allocation.iter().all(|n| *n != 0)
             && self
@@ -527,6 +545,7 @@ impl Change {
                         && step.allocation == self.steps[0].allocation
                         && step.matches(outputs, layout, binding, None)
                 })
+            && self.steps[4].bars[1].picture != self.steps[7].bars[1].picture
     }
 }
 

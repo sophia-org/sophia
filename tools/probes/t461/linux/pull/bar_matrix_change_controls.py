@@ -17,10 +17,11 @@ def receipt(client, profile, sizes, layout):
     for name, second, scale, actions in STEPS:
         tone += name in ("held-removed", "settled", "last-click")
         present = outputs(sizes, layout, second, scale)
+        right = 8 if name == "replugged-again" else 9
         bars = [{"output": o["id"], "binding": [1, second][o["id"] - 1], "source": o["id"],
                  "width": o["width"] * o["scale"], "height": 24 * o["scale"],
-                 "picture": str(tone if o["id"] == 1 else 9) * 64,
-                 "presented": str(tone if o["id"] == 1 else 9) * 64} for o in present]
+                 "picture": str(tone if o["id"] == 1 else right) * 64,
+                 "presented": str(tone if o["id"] == 1 else right) * 64} for o in present]
         steps.append({
             "step": name, "outputs": present, "bars": bars,
             "work_areas": [[o["x"], o["y"] + 24, o["width"], o["height"] - 24]
@@ -30,6 +31,8 @@ def receipt(client, profile, sizes, layout):
         "client": client, "launches": 1, "processes": 1, "revision": revision,
         "capabilities": capabilities,
         "reserved": {"outputs": 1, "sources": [4 * MIB, 4 * MIB]}, "steps": steps,
+        "targets": {"absent": 0, "returned": 0, "retiring": 0,
+                    "replaced": 0, "current": 1, "rescaled": 0},
         "popouts": [{"output": 2, "binding": 2, "end": "removed", "dismissed": 0},
                     {"output": 1, "binding": 1, "end": "dismissed", "dismissed": 1}],
         "held": {"output": 2, "binding": 3, "requests": 1, "retiring": True, "other_shown": 1,
@@ -78,6 +81,10 @@ def controls():
         missing = copy.deepcopy(good)
         missing[0]["steps"][1]["bars"].pop()
         bad_logs += [transcript(missing), log + "r22 action 1 1\n"]
+        frozen = copy.deepcopy(good)
+        for field in ("picture", "presented"):
+            frozen[0]["steps"][7]["bars"][1][field] = good[0]["steps"][4]["bars"][1][field]
+        bad_logs.append(transcript(frozen))
         # Bar 1 repainted without a click, and not repainted by one.
         for n in range(1, len(STEPS)):
             other = copy.deepcopy(good)

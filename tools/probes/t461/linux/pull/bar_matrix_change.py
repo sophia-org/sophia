@@ -22,7 +22,7 @@ STEPS = [
     ("replugged", 3, 1, [0, 0]),
     ("held-removed", None, 1, [1, 1]),
     ("settled", None, 1, [1, 0]),
-    ("replugged-again", 4, 1, [0, 0]),
+    ("replugged-again", 4, 1, [0, 1]),
     ("rescaled", 5, 2, [0, 0]),
     ("last-click", 5, 2, [1, 0]),
 ]
@@ -35,6 +35,7 @@ SAYS = [
     "action 2 1", "action 1 1",
     "action 1 1",
     "ready 2 4 2",
+    "action 2 1",
     "ready 2 5 2",
     "action 1 1",
 ]
@@ -84,11 +85,16 @@ def judge(text, client, profile, sizes, layout):
         clicked = STEPS[n][0] in ("held-removed", "settled", "last-click")
         if (ones[n] != ones[n - 1]) != clicked:
             raise ValueError(f"{client}: bar 1 has the wrong picture in {STEPS[n][0]}")
+    # A fresh target of the same number on the replacement must repaint.
+    if row["steps"][4]["bars"][1]["picture"] == row["steps"][7]["bars"][1]["picture"]:
+        raise ValueError(f"{client}: the replacement bar did not repaint")
     expected = {
         "client": client, "launches": 1, "processes": 1, "revision": revision,
         "capabilities": capabilities,
         # Both sources are there at launch, before the second output is.
         "reserved": {"outputs": 1, "sources": [4 * MIB] * 2},
+        "targets": {"absent": 0, "returned": 0, "retiring": 0,
+                    "replaced": 0, "current": 1, "rescaled": 0},
         "steps": steps if len(row["steps"]) == len(STEPS) else None,
         "popouts": [{"output": 2, "binding": 2, "end": "removed", "dismissed": 0},
                     {"output": 1, "binding": 1, "end": "dismissed", "dismissed": 1}],
