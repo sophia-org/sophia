@@ -299,13 +299,13 @@ impl LiveOutputTopologyOwner {
         heads: Vec<(sophia_protocol::OutputId, usize)>,
         realization_changed: bool,
         publication: &mut output_realization::PendingOutputPublication,
-        published: Option<&sophia_protocol::OutputAuthoritySnapshot>,
+        published: Option<output_realization::PublishedOutputs<'_>>,
     ) -> Result<LiveOutputTopologyRebuild, &'static str> {
         publication.snapshot.topology_epoch = self.topology_epoch;
         if let Some(published) = published {
             publication.reconcile_group_generations(published)?;
         }
-        let authority_changed = published != Some(&publication.snapshot);
+        let authority_changed = published.map(|(snapshot, _)| snapshot) != Some(&publication.snapshot);
         let rebuild = self.observe_resolved_rebuild(
             outputs,
             heads,

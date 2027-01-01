@@ -405,10 +405,10 @@
                     capabilities: replacement_capabilities,
                     already_published: false,
                 };
-                let published = wm_session.as_ref().and_then(|wm| wm.published_output_snapshot());
+                let published = wm_session.as_ref().and_then(|wm| wm.published_outputs());
                 let rebuild = replacement_owner.observe_publication_rebuild(
                     replacement_outputs.clone(), replacement.head_fingerprint(), realization_changed,
-                    &mut replacement_publication, published.as_ref(),
+                    &mut replacement_publication, published,
                 )?;
                 let topology_changed = rebuild == LiveOutputTopologyRebuild::TopologyChanged;
                 let replacement_primary = replacement_outputs.iter()

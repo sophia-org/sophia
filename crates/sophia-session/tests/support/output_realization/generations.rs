@@ -17,45 +17,74 @@ use sophia_backend_live::{
     LibdrmNativeOutputCapability, LibdrmNativeOutputTiming, LibdrmNativeVrrPropertyDiscoveryStatus,
     project_live_output_authority_snapshot,
 };
-use sophia_engine::{HeadlessOutput, RenderHeadId, SessionLockEpoch};
+use sophia_engine::{HeadlessOutput, RenderHeadAllocator, SessionLockEpoch};
 use sophia_protocol::{
     OutputHeadTargetProposal, OutputId, OutputLogicalGroupProposal, OutputTopologyCandidate,
     OutputTopologyIntent, OutputTransform, OutputV1Proposal, OutputVrrPolicy, Size, TransactionId,
 };
 
-type Screen = (u64, i32, i32);
+#[derive(Clone, Copy)]
+struct Screen {
+    output: u64,
+    width: i32,
+    height: i32,
+    connector: u32,
+    gpu: &'static str,
+}
+
 type Allocation = (u64, u64);
 
-const LEFT: Screen = (1, 1920, 1080);
-const RIGHT: Screen = (2, 1280, 720);
+const LEFT: Screen = Screen {
+    output: 1,
+    width: 1920,
+    height: 1080,
+    connector: 41,
+    gpu: "pci-0000:03:00.0",
+};
+const RIGHT: Screen = Screen {
+    output: 2,
+    width: 1280,
+    height: 720,
+    connector: 42,
+    ..LEFT
+};
 
 fn outputs(screens: &[Screen]) -> Vec<HeadlessOutput> {
     screens
         .iter()
-        .map(|&(id, width, height)| HeadlessOutput {
-            id: OutputId::from_raw(id),
-            size: Size { width, height },
+        .map(|screen| HeadlessOutput {
+            id: OutputId::from_raw(screen.output),
+            size: Size {
+                width: screen.width,
+                height: screen.height,
+            },
             scale: 1,
         })
         .collect()
 }
 
 fn capabilities(screens: &[Screen]) -> Vec<LibdrmNativeOutputCapability> {
+    // Each replacement owner mints heads in selection order, independently
+    // of the logical output numbers retained across owners.
+    let mut heads = RenderHeadAllocator::new();
     screens
         .iter()
-        .map(|&(id, width, height)| {
-            let mode = LibdrmNativeOutputTiming::new(width as u32, height as u32, 60_000);
+        .map(|screen| {
+            let mode =
+                LibdrmNativeOutputTiming::new(screen.width as u32, screen.height as u32, 60_000);
             LibdrmNativeOutputCapability::new(
-                OutputId::from_raw(id),
-                id as u32,
-                format!("DP-{id}"),
+                OutputId::from_raw(screen.output),
+                screen.connector,
+                format!("DP-{}", screen.connector),
                 [mode],
                 Some(mode),
                 mode,
                 LibdrmNativeVrrPropertyDiscoveryStatus::Unsupported,
             )
             .unwrap()
-            .bind_head(RenderHeadId::from_raw(id))
+            .with_gpu_identity(Some(screen.gpu))
+            .unwrap()
+            .bind_head(heads.mint())
             .unwrap()
         })
         .collect()
@@ -64,6 +93,7 @@ fn capabilities(screens: &[Screen]) -> Vec<LibdrmNativeOutputCapability> {
 struct Screens {
     authority: LiveOutputAuthorityOwner,
     topology: LiveOutputTopologyOwner,
+    published_caps: Vec<LibdrmNativeOutputCapability>,
     notice: u64,
 }
 
@@ -109,13 +139,13 @@ impl Screens {
                 .unwrap(),
             LiveOutputAuthorityAdmission::Prepared
         );
-        let heads = screens
+        let heads = capabilities
             .iter()
-            .map(|screen| RenderHeadId::from_raw(screen.0))
+            .map(|cap| cap.head().unwrap())
             .collect::<Vec<_>>();
         let ids = screens
             .iter()
-            .map(|screen| OutputId::from_raw(screen.0))
+            .map(|screen| OutputId::from_raw(screen.output))
             .collect::<Vec<_>>();
         authority.mark_prepared_batch(&heads).unwrap();
         authority.begin_apply().unwrap();
@@ -139,6 +169,7 @@ impl Screens {
         Self {
             authority,
             topology,
+            published_caps: capabilities,
             notice: 0,
         }
     }
@@ -160,17 +191,25 @@ impl Screens {
             already_published: false,
         };
         let before = self.object().topology_generation;
+        let connectors_changed = self
+            .published_caps
+            .iter()
+            .map(|cap| cap.connector_key())
+            .ne(publication
+                .capabilities
+                .iter()
+                .map(|cap| cap.connector_key()));
         let rebuild = self
             .topology
             .observe_publication_rebuild(
                 outputs(screens),
                 screens
                     .iter()
-                    .map(|screen| (OutputId::from_raw(screen.0), 1))
+                    .map(|screen| (OutputId::from_raw(screen.output), 1))
                     .collect(),
-                false,
+                connectors_changed,
                 &mut publication,
-                Some(self.authority.published()),
+                Some((self.authority.published(), &self.published_caps)),
             )
             .unwrap();
         assert_eq!(rebuild, LiveOutputTopologyRebuild::TopologyChanged);
@@ -179,6 +218,7 @@ impl Screens {
             .unwrap();
         self.topology.mark_published(0, false).unwrap();
         assert!(self.topology.observe_presentation(1));
+        self.published_caps = publication.capabilities;
         assert!(
             self.object().topology_generation > before,
             "each change publishes a new lock object"
@@ -199,7 +239,7 @@ impl Screens {
         self.object()
             .allocations
             .iter()
-            .find(|allocation| allocation.output_id == screen.0)
+            .find(|allocation| allocation.output_id == screen.output)
             .map(|allocation| (allocation.allocation_id, allocation.allocation_generation))
     }
 
@@ -208,7 +248,7 @@ impl Screens {
             .published()
             .groups
             .iter()
-            .find(|group| group.output.raw() == screen.0)
+            .find(|group| group.output.raw() == screen.output)
             .unwrap()
             .logical
             .x
@@ -238,7 +278,13 @@ fn an_output_that_only_moves_on_the_desktop_keeps_its_allocation() {
     let mut screens = Screens::started(&[LEFT, RIGHT]);
     let held = screens.allocation(RIGHT).unwrap();
     let origin = screens.origin(RIGHT);
+    let old = screens.published_caps[1].clone();
     screens.hotplug(&[RIGHT]);
+    let survivor = &screens.published_caps[0];
+    assert_eq!(old.output(), survivor.output());
+    assert_eq!(old.connector_key(), survivor.connector_key());
+    assert_eq!(old.head().unwrap().raw(), 2);
+    assert_eq!(survivor.head().unwrap().raw(), 1);
     assert_ne!(screens.origin(RIGHT), origin, "the survivor moved");
     assert_eq!(screens.allocation(RIGHT), Some(held));
 }
@@ -247,7 +293,12 @@ fn an_output_that_only_moves_on_the_desktop_keeps_its_allocation() {
 fn a_resized_output_never_gets_an_earlier_allocation_back() {
     let mut screens = Screens::started(&[LEFT, RIGHT]);
     let mut held = vec![screens.allocation(RIGHT).unwrap()];
-    for size in [(2, 1600, 900), RIGHT, (2, 1600, 900)] {
+    let resized = Screen {
+        width: 1600,
+        height: 900,
+        ..RIGHT
+    };
+    for size in [resized, RIGHT, resized] {
         screens.hotplug(&[LEFT, size]);
         let allocation = screens.allocation(size).unwrap();
         assert!(!held.contains(&allocation), "{allocation:?} after {held:?}");
@@ -267,4 +318,35 @@ fn a_returned_output_never_gets_an_earlier_allocation_back() {
         assert!(!held.contains(&allocation), "{allocation:?} after {held:?}");
         held.push(allocation);
     }
+}
+
+fn check_substitution(replacement: Screen) {
+    let mut screens = Screens::started(&[LEFT]);
+    let old = screens.published_caps[0].clone();
+    let held = screens.allocation(LEFT).unwrap();
+    screens.hotplug(&[replacement]);
+    let new = &screens.published_caps[0];
+    assert_eq!(old.output(), new.output());
+    assert_eq!(old.head(), new.head());
+    assert_eq!(old.selected_mode(), new.selected_mode());
+    assert_ne!(old.connector_key(), new.connector_key());
+    let returned = screens.allocation(replacement).unwrap();
+    assert_eq!(held.0, returned.0);
+    assert_ne!(held.1, returned.1);
+}
+
+#[test]
+fn a_different_connector_cannot_inherit_an_equal_sized_allocation() {
+    check_substitution(Screen {
+        connector: 42,
+        ..LEFT
+    });
+}
+
+#[test]
+fn the_same_connector_name_and_number_on_another_card_cannot_inherit_the_allocation() {
+    check_substitution(Screen {
+        gpu: "pci-0000:16:00.0",
+        ..LEFT
+    });
 }

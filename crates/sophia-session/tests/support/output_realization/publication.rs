@@ -64,13 +64,14 @@ fn observe(
     published: Option<&OutputAuthoritySnapshot>,
     realization_changed: bool,
 ) -> LiveOutputTopologyRebuild {
+    let old_capabilities = publication().capabilities;
     owner
         .observe_publication_rebuild(
             vec![output()],
             vec![(output().id, 1)],
             realization_changed,
             replacement,
-            published,
+            published.map(|old| (old, old_capabilities.as_slice())),
         )
         .unwrap()
 }

@@ -4,7 +4,8 @@
 use sophia_backend_live::LibdrmNativeOutputCapability;
 use sophia_config::{DesktopOutputCandidate, DesktopOutputReconciliation};
 use sophia_protocol::{
-    DisplayHeadId, OutputAuthoritySnapshot, OutputHeadDescriptor, OutputId, Size,
+    OutputAuthoritySnapshot, OutputGroupMember, OutputHeadDescriptor, OutputHeadMapping, OutputId,
+    Size,
 };
 
 mod layout;
@@ -25,13 +26,35 @@ pub(super) struct PendingOutputPublication {
     pub already_published: bool,
 }
 
-fn active_pixels(heads: &[OutputHeadDescriptor], id: DisplayHeadId) -> Option<Size> {
-    let head = heads.iter().find(|head| head.head == id && head.enabled)?;
-    let mode = head.current_mode?;
-    head.modes
-        .iter()
-        .find(|m| m.mode == mode)
-        .map(|m| m.pixel_size)
+/// Keep the snapshot paired with the capabilities of the owner that published it.
+pub(super) type PublishedOutputs<'a> = (
+    &'a OutputAuthoritySnapshot,
+    &'a [LibdrmNativeOutputCapability],
+);
+
+/// Each native owner numbers its own heads from one. Compare members by
+/// card and connector across owners. A mirror can enumerate in either order.
+fn member_pixels<'a>(
+    members: &[OutputGroupMember],
+    heads: &[OutputHeadDescriptor],
+    capabilities: &'a [LibdrmNativeOutputCapability],
+) -> Option<std::collections::BTreeMap<&'a str, (OutputHeadMapping, Size)>> {
+    let mut pixels = std::collections::BTreeMap::new();
+    for member in members {
+        let key = capabilities
+            .iter()
+            .find(|cap| cap.head().is_some_and(|id| id.raw() == member.head.raw()))?
+            .connector_key();
+        let head = heads
+            .iter()
+            .find(|head| head.head == member.head && head.enabled)?;
+        let mode = head.current_mode?;
+        let size = head.modes.iter().find(|m| m.mode == mode)?.pixel_size;
+        if pixels.insert(key, (member.mapping, size)).is_some() {
+            return None;
+        }
+    }
+    Some(pixels)
 }
 
 impl PendingOutputPublication {
@@ -40,23 +63,27 @@ impl PendingOutputPublication {
     /// without changing a single pixel of a surviving output's allocation.
     pub(super) fn reconcile_group_generations(
         &mut self,
-        published: &OutputAuthoritySnapshot,
+        (published, old_capabilities): PublishedOutputs<'_>,
     ) -> Result<(), &'static str> {
         for group in &mut self.snapshot.groups {
-            let previous = published.groups.iter().find(|old| {
-                old.output == group.output
-                    && old.logical.width == group.logical.width
-                    && old.logical.height == group.logical.height
-                    && old.members == group.members
-                    && group.members.iter().all(|member| {
-                        active_pixels(&published.heads, member.head)
-                            == active_pixels(&self.snapshot.heads, member.head)
-                    })
+            let previous = published
+                .groups
+                .iter()
+                .find(|old| old.output == group.output);
+            let unchanged = previous.filter(|old| {
+                if old.logical.width != group.logical.width
+                    || old.logical.height != group.logical.height
+                {
+                    return false;
+                }
+                let before = member_pixels(&old.members, &published.heads, old_capabilities);
+                let after = member_pixels(&group.members, &self.snapshot.heads, &self.capabilities);
+                before.is_some() && before == after
             });
             // Groups start at one. A policy commit advances the epoch at
             // least as far as each generation. The next epoch is fresh even
             // for an output id absent from the last publication.
-            group.generation = match previous {
+            group.generation = match unchanged {
                 Some(old) => old.generation,
                 None => self
                     .snapshot

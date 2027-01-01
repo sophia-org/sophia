@@ -119,6 +119,11 @@ impl LiveWmSession {
         self.public.as_ref()?.published_output_snapshot()
     }
 
+    fn published_outputs(&self) -> Option<output_realization::PublishedOutputs<'_>> {
+        let public = self.public.as_ref()?;
+        Some((public.output_authority.as_ref()?.published(), &public.output_capabilities))
+    }
+
     /// A connector names a physical head. Only the published groups decide which
     /// logical output owns that head, including after a mirror change.
     fn published_connector_output(
