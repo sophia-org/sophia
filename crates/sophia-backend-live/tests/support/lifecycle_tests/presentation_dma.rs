@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "in_flight_place.rs"]
 mod in_flight_place;
+#[path = "overview_cpu.rs"]
+mod overview_cpu;
 
 #[test]
 fn native_dma_driver_retires_the_exact_candidate_after_image_promotion() {

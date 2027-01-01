@@ -425,10 +425,16 @@ impl LiveProductionVisualRuntime {
             self.validate_policy_presentation(candidate)?;
         }
         let previous = std::mem::replace(&mut self.policy_presentation, presentation);
-        if let Some(native_scanout) = native_scanout
-            && let Err(error) = self
-                .prepare_policy_preview_images(native_scanout)
-                .and_then(|()| self.queue_retained_projection(scene, native_scanout))
+        // Session may publish or withdraw a tier before supplying the
+        // native target. A quiet workspace owes that repaint even when no
+        // layout changes and the CPU cycle must preserve a retained image.
+        let Some(native_scanout) = native_scanout else {
+            self.retained_projection_pending = true;
+            return Ok(true);
+        };
+        if let Err(error) = self
+            .prepare_policy_preview_images(native_scanout)
+            .and_then(|()| self.queue_retained_projection(scene, native_scanout))
         {
             self.policy_presentation = previous;
             return Err(error);
@@ -500,6 +506,7 @@ impl LiveProductionVisualRuntime {
             .policy_presentation
             .take()
             .expect("a presentation named the removed source");
+        self.retained_projection_pending = true;
         self.policy_presentation_revocation = Some(LivePolicyPresentationRevocation {
             owner_epoch: revoked.owner_epoch,
             generation: revoked.presentation.generation,
