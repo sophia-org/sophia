@@ -870,3 +870,53 @@ The SHA-256 of the output of
 `sha256sum {a,b,c}-{list,one_output,output_pause,output_publication,lock,pointer,clippy}.log cli-build.log`
 in Bash was
 `88a79d860da8aed8c6b1d6d2355b3604453dad7f6211d9767d9bc0e6aa6cfe0a`.
+
+### Losing a selected output with the revision 20 clients
+
+On 2027-01-01 the four disposable guests on Crunch covered m32 and m33
+of the [output matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix).
+Each ran the C slider from `be95219bc` and the Rust panel from
+`0e1747601`. Both negotiated revision 20 with mask `0x70040783`.
+The host ran `6a06f1c3a05a303329955aa35efaf97a5294f91a`, tree
+`dfbaa916eae3a9bb7825365e8df8715237d771d9`.
+
+| Host build | Horizontal | Vertical |
+| --- | --- | --- |
+| Pointer and output bindings (`legacy`) | C and Rust passed | C and Rust passed |
+| Pointer only (`legacy-off`) | C and Rust passed | C and Rust passed |
+
+In all eight runs one process held the bar on output 1 (640 × 360).
+Output 2 appeared at 800 × 600, shrank to 400 × 300, went away and
+returned. The first client saw one row once. Its allocation, picture
+and 24 pixel reservation stayed the same. Its slider answered one click
+before the changes and one after each change. The neighbour retained its
+whole work area.
+
+When output 1 went away, Session recorded `output_removed` and revoked
+the grant. No bar picture or reservation remained. Session reaped the
+client and launched it again. The second connection saw only output 2
+and showed a new picture. Its slider answered a click there. The guests
+stopped with empty process groups.
+
+The first horizontal run on `e9a98617f` failed in the checker. It
+expected only a press and its end. Both sliders also report a value at
+press and a final value at release. Both were 128 at the centre of the
+slider. The corrected checker requires both in order and locates the
+output loss and exit between launches. It rejected 5,596 altered
+transcripts. The client and Session code stayed the same.
+
+Session supervised real processes. The fixture supplied the topology,
+primary selection, clicks and software flips. The runs did not exercise
+a physical unplug or a button held across the change.
+
+The receipts are under `~/.local/state/sophia/t543-in` on Crunch.
+Both sets of checksums verified. The SHA-256 hashes of `SHA256SUMS` are
+
+- `loss-series-1` (failed checker)
+  `31ced7e44cf371ca3b5296528ef375af24794cf7862943a89efdc649ca1839b2`
+- `loss-series-2` (four complete pairs of receipts)
+  `d1cd07b48e9ede09d479a7d538b43295fca90ee954a7fcf72f7265a7f6b240cc`
+
+Keep t543 open on `integration/v0.1-foundation`. The matching legacy
+builds now cover m32 and m33. The named opening and keyboard cases
+still need t540 and t536 before they can run against both clients.
