@@ -20,7 +20,7 @@ fn under(
     under_from(scene, layout, leases, x, 1, scene.output)
 }
 
-fn under_from(
+pub(super) fn under_from(
     scene: &sophia_backend_live::LivePresentedInputProjection,
     layout: &PersistentLiveLayout,
     leases: &ApplicationRouteLeaseState,

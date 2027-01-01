@@ -549,13 +549,13 @@
                         && owner.is_some_and(|owner| owner.client_id == lease.admission
                             && owner.auth_provenance.session_generation == lease.authority_session_epoch)
                         && lease.identity.control_epoch == state.control_epoch();
-                    let same_device = lease.initiating_device.is_none_or(|device| device == event.device);
+                    let allowed_device = lease_boundary_device(lease, &event).is_some();
                     let pinned = input_output.is_some_and(|output| match lease.binding() {
                         sophia_engine::ApplicationRouteLeaseBinding::Bound { output: bound, .. } => bound == output,
                         sophia_engine::ApplicationRouteLeaseBinding::AwaitingPresentation { .. } =>
                             state.pin_output(lease.identity, output).is_ok(),
                     });
-                    if !authorized_scope || !same_device || !pinned {
+                    if !authorized_scope || !allowed_device || !pinned {
                         report.pointer_lease_rejections += 1;
                         record_application_lease_refusal(match (pinned, authorized_scope) {
                             (false, _) => "output",
