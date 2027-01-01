@@ -6,8 +6,8 @@ use super::images::{ApplicationImages, ImageEvent};
 use super::reviewed_programs::ReviewedPrograms;
 use rustix::event::{PollFd, PollFlags};
 use sophia_9p::ConnectionId;
-use sophia_9p_authority::windows::{PixelGrant, WindowConnection, WindowExport};
-use sophia_protocol::application_files::WindowName;
+use sophia_9p_authority::windows::{ConfigureRefusal, PixelGrant, WindowConnection, WindowExport};
+use sophia_protocol::application_files::{WindowEnd, WindowName};
 use sophia_protocol::pixel_ring::{Channel, ChannelClosedReason, Epochs, PresentedResult};
 use sophia_protocol::{ClientAdmissionContext, SurfaceId};
 use sophia_runtime::authenticated_files::AuthenticatedFiles;
@@ -288,7 +288,28 @@ impl ImageService {
                     window,
                     size,
                     scale,
-                } => files.configure(id, window, size, scale),
+                } => {
+                    let result = files.try_configure(id, window, size, scale);
+                    if result == Err(ConfigureRefusal::InitialBudget) {
+                        // This runs before the connection updates its clock. With no
+                        // Configure to read, the client needs an explicit end now.
+                        files.set_time(super::images::monotonic_usec());
+                        if files.end_window(id, window, WindowEnd::Budget) {
+                            let limit = self.grant.channel();
+                            crate::session_eprintln!(
+                                "sophia_native_window schema=1 status=ended cause=budget width={} height={} scale={} max_width={} max_height={} max_slot_bytes={} max_grant_bytes={}",
+                                size.0,
+                                size.1,
+                                scale,
+                                limit.max_width,
+                                limit.max_height,
+                                limit.max_slot_bytes,
+                                limit.max_grant_bytes,
+                            );
+                        }
+                    }
+                    result.is_ok()
+                }
                 ImageCommand::Presented {
                     window,
                     frame,

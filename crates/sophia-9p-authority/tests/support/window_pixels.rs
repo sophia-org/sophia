@@ -781,3 +781,66 @@ fn version_two_tells_exactly_what_the_host_has_proved() {
 
 #[path = "window_rings.rs"]
 mod rings;
+
+#[test]
+fn only_a_live_window_without_a_queued_size_can_refuse_its_initial_grant() {
+    let mut export = WindowExport::new();
+    let mut peer = Peer::new(&mut export, ID.0, ImagePath::Granted(grant()));
+    let name = peer.window(&mut export, 1);
+    peer.events(&mut export, EVENTS_FID, name).unwrap();
+    let large = (3841, 1);
+    for (size, scale) in [((0, 1), 120), ((1, 0), 120), (large, 0)] {
+        assert_eq!(
+            export.try_configure(ID, name, size, scale),
+            Err(ConfigureRefusal::Invalid)
+        );
+    }
+    assert_eq!(
+        export.try_configure(ConnectionId(2), name, large, 120),
+        Err(ConfigureRefusal::NoWindow)
+    );
+    assert_eq!(
+        export.try_configure(ID, name, large, 120),
+        Err(ConfigureRefusal::InitialBudget)
+    );
+    assert!(export.configure(ID, name, SIZE, 120));
+    // The first Configure has no serial until read, but the window has a size.
+    assert_eq!(
+        export.try_configure(ID, name, large, 120),
+        Err(ConfigureRefusal::ResizeBudget)
+    );
+    assert_eq!(width(peer.event(&mut export, EVENTS_FID)), (1, SIZE.0));
+    assert!(export.end_window(ID, name, WindowEnd::Requested));
+    assert_eq!(
+        export.try_configure(ID, name, large, 120),
+        Err(ConfigureRefusal::NoWindow)
+    );
+}
+
+#[test]
+fn an_initial_budget_end_reaches_open_events_and_retires_once() {
+    let mut export = WindowExport::new();
+    let mut peer = Peer::new(&mut export, ID.0, ImagePath::Granted(grant()));
+    let name = peer.window(&mut export, 1);
+    peer.events(&mut export, EVENTS_FID, name).unwrap();
+    assert_eq!(
+        export.try_configure(ID, name, (3841, 1), 120),
+        Err(ConfigureRefusal::InitialBudget)
+    );
+    export.set_time(1234);
+    assert!(export.end_window(ID, name, WindowEnd::Budget));
+    assert!(!export.end_window(ID, name, WindowEnd::Budget));
+    assert!(matches!(
+        peer.event(&mut export, EVENTS_FID),
+        WindowEvent::End {
+            serial: 1,
+            time: 1234,
+            cause: WindowEnd::Budget
+        }
+    ));
+    assert_eq!(peer.read(&mut export, EVENTS_FID), Ok(Vec::new()));
+    assert!(matches!(
+        peer.reply(&mut export),
+        AppReply::Retired { window, cause: WindowEnd::Budget, .. } if window == name
+    ));
+}

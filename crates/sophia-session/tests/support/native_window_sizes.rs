@@ -41,6 +41,7 @@ fn run(child: &str, first: (u32, u32), resizes: &[(u32, u32)]) -> (Vec<(i32, i32
         ..*grant().channel()
     })
     .unwrap();
+    let account = host.account.clone();
     let windows = ApplicationWindows {
         recipe: "demo".into(),
         images: ImagePath::Unproved,
@@ -113,6 +114,9 @@ fn run(child: &str, first: (u32, u32), resizes: &[(u32, u32)]) -> (Vec<(i32, i32
                 exited = true;
             }
         }
+    }
+    if frames.is_empty() {
+        assert_eq!(account.used(), 0, "refused window kept an image charge");
     }
     drop((running, queue));
     f.reclaimed();

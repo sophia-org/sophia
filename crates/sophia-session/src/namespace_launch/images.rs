@@ -577,7 +577,7 @@ fn damage(copy: &FrameCopy) -> Rect {
     }
 }
 
-fn monotonic_usec() -> u64 {
+pub(super) fn monotonic_usec() -> u64 {
     let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     time.tv_sec as u64 * 1_000_000 + time.tv_nsec as u64 / 1_000
 }

@@ -31,8 +31,8 @@ pub(super) struct EventQueue {
     /// Not sent yet, so with serial zero. Between two transitions stand at most
     /// one motion and then one scroll.
     waiting: VecDeque<WindowEvent>,
-    /// The window has had a size. Until then nothing is read.
-    sized: bool,
+    /// True as soon as a size is queued, even before its first read.
+    pub(super) sized: bool,
     leases: u64,
     keyboard: Option<Lease>,
     pointer: Option<Lease>,
