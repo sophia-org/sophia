@@ -686,3 +686,17 @@ on Crunch has SHA-256
 This checks the response to a supplied cancellation of a plain repaint.
 It leaves real memory pressure, a second cancellation and popout pictures
 unmeasured.
+
+### Private integration check on Bean
+
+On 2027-01-01 the locked, offline `cargo xtask check` passed on signed
+commit `fcad381363b1fcdb26b0cb0d5d1805c2c31fb6e4`, tree
+`b0586a2c2ec9437cb7c986cc45307e68a6052812`. The C SDK check verified
+`c4417b03524fb050ff1782f38c4f7251ae79e592` and the shell C wire check
+reported `status=pass native=false`. This closes the earlier strict C99
+and archive link failures. The log ends with exit code 0 and has SHA-256
+`efa3db59434cc3bf179978c75019bfd3dcc59d11b0d6a542c77f27ca56317fcb`.
+
+Bean had no display device for the pixel checks. The two guest runs
+above used their own host and panel revisions. Physical acceptance and
+the x13 desktop release remain separate.
