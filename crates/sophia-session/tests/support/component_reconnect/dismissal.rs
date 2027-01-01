@@ -812,3 +812,63 @@ fn a_popout_that_came_and_went_under_a_still_pointer_ends_only_a_press_held_else
         .end_presses_under_opened_popouts(&mut state);
     assert!(matches!(button(&mut state, 1, false), Activated(_)));
 }
+
+/// The bar and its popout may cover half of this output: 1024 of 2048 pixels,
+/// of which the bar holds 64.
+#[test]
+fn a_popout_over_the_coverage_limit_is_refused_and_the_bar_goes_on() {
+    let mut h = Harness::new();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    let heads = [output()];
+    let facts = scale::publish(&mut h, key, &mut peer, &heads, None);
+    let bar = wire::panel_request(key.grant, OUTPUT, 1);
+    let parent = scale::allocate(&mut h, key, &mut peer, &heads, &bar);
+    let _pixels = h.submit_panel(key, &mut peer, &heads, OUTPUT, 1, facts.facts_generation);
+    h.complete(key, &mut peer, 1);
+    let shown = bar_binding(&h, key);
+    let held = |h: &mut Harness| {
+        h.owner
+            .with_service(key, |_, t| t.content_allocation_snapshots())
+            .expect("the bar stays connected")
+    };
+    let before = held(&mut h);
+    let request = |id: u64, height: u32| ContentAllocationRequest {
+        allocation_request_id: id,
+        role: 2,
+        parent: parent.allocation,
+        parent_presentation_epoch: shown.presentation_epoch,
+        anchor_parent_rect: ContentPixelRect {
+            x: 31,
+            y: 0,
+            width: 1,
+            height: 1,
+        },
+        desired_height: height,
+        ..bar.clone()
+    };
+    let refused = (2, ContentReason::Budget as u16);
+
+    let over = scale::allocate(&mut h, key, &mut peer, &heads, &request(2, 16));
+    assert_eq!((over.status, over.reason), refused);
+    assert_eq!(held(&mut h), before);
+    assert_eq!(bar_binding(&h, key), shown);
+
+    // The same bar opens one at the limit, and growing past it loses neither.
+    let child = scale::allocate(&mut h, key, &mut peer, &heads, &request(3, 15));
+    assert_eq!(child.status, 1);
+    let both = held(&mut h);
+    assert_eq!(both.len(), 2);
+    let grown = ContentAllocationRequest {
+        operation: 2,
+        prior: child.allocation,
+        ..request(4, 16)
+    };
+    let over = scale::allocate(&mut h, key, &mut peer, &heads, &grown);
+    assert_eq!((over.status, over.reason), refused);
+    assert_eq!(held(&mut h), both);
+    assert_eq!(bar_binding(&h, key), shown);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+}
