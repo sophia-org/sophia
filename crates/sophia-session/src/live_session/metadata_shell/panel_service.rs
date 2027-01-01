@@ -23,7 +23,7 @@ const PLACEMENT_WAIT: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Placement {
     Every,
-    /// A pull bar draws on one output. It is told of none until that is known.
+    /// A single-output pull bar is told of no output until it is chosen.
     Waiting {
         since: Option<Instant>,
     },
@@ -86,6 +86,11 @@ impl PanelComponentService {
         selection: &sophia_config::ShellComponentConfig,
     ) -> Self {
         self.content.component_reservation = selection.reservation;
+        #[cfg(feature = "experimental-output-bindings")]
+        if selection.each_output {
+            self.content.each_output = true;
+            self.placement = Placement::Every;
+        }
         self.preferred_output
             .clone_from(&selection.preferred_output);
         self

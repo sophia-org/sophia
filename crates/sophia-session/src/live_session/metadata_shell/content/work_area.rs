@@ -2,6 +2,16 @@
 use super::*;
 
 impl LiveContentSession {
+    /// An unfunded or retiring output cannot keep its predecessor's reservation.
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn retain_bound_work_areas(&mut self, rows: &[sophia_runtime::OutputBindingRow]) {
+        self.work_area.retain(|id, _| {
+            rows.iter().any(|row| {
+                matches!(row, sophia_runtime::OutputBindingRow::Bound(key) if key.output.id == id.raw())
+            })
+        });
+    }
+
     /// Give up what a predecessor reserved on outputs this panel never serves.
     pub(in crate::live_session::metadata_shell) fn keep_work_area_on(&mut self, output: OutputId) {
         self.work_area.retain(|&claimed, _| claimed == output);
