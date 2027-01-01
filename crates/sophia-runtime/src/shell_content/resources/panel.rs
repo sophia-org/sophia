@@ -15,6 +15,9 @@ use std::time::Instant;
 ))]
 pub(super) mod frames;
 
+#[cfg(feature = "experimental-output-bindings")]
+pub(super) mod output;
+
 struct Pending {
     resource: ContentResourceId,
     owner: Arc<()>,
@@ -27,6 +30,8 @@ pub struct PanelReceiver<I> {
     scope: Scope,
     engine: EngineInstance,
     pending: Option<Pending>,
+    #[cfg(feature = "experimental-output-bindings")]
+    waiting: Option<output::OutputPanelReservation>,
     #[cfg(feature = "experimental-panel-transfer")]
     pub(crate) work: Option<sophia_wake::Notifier>,
 }
@@ -51,6 +56,8 @@ impl<I: Input> PanelReceiver<I> {
             scope,
             engine,
             pending: None,
+            #[cfg(feature = "experimental-output-bindings")]
+            waiting: None,
             #[cfg(feature = "experimental-panel-transfer")]
             work: None,
         })
@@ -65,15 +72,30 @@ impl<I: Input> PanelReceiver<I> {
         now: Instant,
         now_msec: u64,
     ) -> Result<Request, Failure> {
+        self.validate_upload(store, &upload)?;
+        self.start_validated(
+            store,
+            upload,
+            now,
+            now_msec,
+            ContentResourceStore::begin_isb,
+        )
+    }
+
+    fn validate_upload(
+        &self,
+        store: &ContentResourceStore,
+        upload: &PanelUpload,
+    ) -> Result<(), Failure> {
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.waiting.is_some() {
+            return Err(Failure::Busy);
+        }
         if self.pending.is_some() {
             return Err(Failure::Busy);
         }
-        let PanelUpload {
-            description,
-            transaction,
-            transfer,
-            offer,
-        } = upload;
+        let description = &upload.description;
+        let offer = upload.offer;
         if description.grant != store.grant()
             || description.grant.connection_epoch != self.scope.connection
             || description.grant.content_grant_epoch != self.scope.grant
@@ -89,6 +111,28 @@ impl<I: Input> PanelReceiver<I> {
         {
             return Err(Failure::Invalid);
         }
+        Ok(())
+    }
+
+    fn start_validated(
+        &mut self,
+        store: &mut ContentResourceStore,
+        upload: PanelUpload,
+        now: Instant,
+        now_msec: u64,
+        begin: impl FnOnce(
+            &mut ContentResourceStore,
+            TransactionId,
+            ContentResourceBegin,
+            u64,
+        ) -> Result<(), ContentStoreError>,
+    ) -> Result<Request, Failure> {
+        let PanelUpload {
+            description,
+            transaction,
+            transfer,
+            offer,
+        } = upload;
         let resource = description.resource;
         let owner = Arc::new(());
         let request = self.input.reserve_request(
@@ -101,13 +145,11 @@ impl<I: Input> PanelReceiver<I> {
                 // Same generation, aggregate bytes, resident places and response
                 // credits as the other CPU paths. The binding is private to this
                 // particular reservation, even between identical test grants.
-                store
-                    .begin_isb(transaction, description, now_msec)
-                    .map_err(|e| match e {
-                        ContentStoreError::Budget => Failure::Budget,
-                        ContentStoreError::Stale | ContentStoreError::Revoked => Failure::Stale,
-                        _ => Failure::Invalid,
-                    })?;
+                begin(store, transaction, description, now_msec).map_err(|e| match e {
+                    ContentStoreError::Budget => Failure::Budget,
+                    ContentStoreError::Stale | ContentStoreError::Revoked => Failure::Stale,
+                    _ => Failure::Invalid,
+                })?;
                 store.transfers.get_mut(&resource).expect("reserved").panel =
                     Some(Arc::downgrade(&owner));
                 Ok(())
@@ -277,11 +319,20 @@ impl ContentResourceStore {
 
     /// The peer spent this generation on an offer that was cancelled before
     /// any copy began. Spend it here too, or its next one could never begin.
-    #[cfg(any(test, feature = "experimental-panel-transfer"))]
+    #[cfg(all(
+        any(test, feature = "experimental-panel-transfer"),
+        any(
+            target_os = "linux",
+            all(target_os = "macos", feature = "experimental-private-wm-test")
+        )
+    ))]
     pub(crate) fn skip_panel_generation(&mut self, key: ContentResourceId) {
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.output.bar_names.is_some() {
+            return;
+        }
         if self.is_next_generation(key) {
-            self.greatest_id = self.greatest_id.max(key.id);
-            self.high_water.insert(key.id, key.generation);
+            self.record_generation(key);
         }
     }
 

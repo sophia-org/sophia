@@ -115,6 +115,9 @@ impl PreparedDesktopLaunch {
             profile,
             candidates,
         } = prepared;
+        metadata_shell::component_launch::validate_output_bindings(
+            &candidates.session.components.shell_components,
+        )?;
         let effects = desktop_profile_reload_effects(&config.desktop_profile, &profile);
         for authority in effects.deferred {
             crate::session_eprintln!(

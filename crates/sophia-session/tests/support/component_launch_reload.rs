@@ -124,3 +124,21 @@ fn requested_components_do_not_authorize_shortcuts_without_active_provider() {
     assert_eq!(fixture.source.config.applications, old_applications);
     assert_eq!(fixture.wm.command_registry.generation, old_generation);
 }
+
+#[test]
+fn an_unsupported_each_output_reload_keeps_the_running_selection() {
+    let mut fixture = fixture(COMPONENTS);
+    let config = &fixture.source.config;
+    let before = config.session_profile.slot().clone();
+    let generation = fixture.wm.command_registry.generation;
+    let each = COMPONENTS.replace("reservation", r#"outputs "each"; reservation"#);
+    std::fs::write(
+        config.desktop_profile_source.as_ref().unwrap(),
+        profile(&each, "/usr/bin/kitty", true),
+    )
+    .unwrap();
+    assert_eq!(fixture.reload(), DesktopProfileReloadOutcome::Declined);
+    assert_eq!(fixture.source.config.session_profile.slot(), &before);
+    assert_eq!(fixture.wm.command_registry.generation, generation);
+    assert!(!fixture.wm.desktop_reload_pending());
+}

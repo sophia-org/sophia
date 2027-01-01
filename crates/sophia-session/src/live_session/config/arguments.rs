@@ -63,6 +63,9 @@ impl PersistentXtermSessionConfig {
             input: input_profile_candidate,
             output: output_profile_candidate,
         } = prepared_desktop;
+        metadata_shell::component_launch::validate_output_bindings(
+            &session_profile_candidate.components.shell_components,
+        )?;
         let session_profile = PreparedSessionProfile::new(session_profile_candidate)?;
         let input_profile = PreparedInputProfile::new(input_profile_candidate)?;
         let output_profile = PreparedOutputProfile::new(output_profile_candidate)?;

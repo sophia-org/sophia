@@ -22,6 +22,7 @@ fn component(id: &str, role: ShellComponentRole, gpu: ShellGpuMode) -> ShellComp
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     }
 }
@@ -118,4 +119,17 @@ fn a_refused_record_survives_evidence_reduction_whole() {
         record,
         "reduction dropped a field the refusal needs"
     );
+}
+
+#[test]
+fn a_supplied_each_output_bar_cannot_take_the_single_source_launch_path() {
+    use crate::live_session::metadata_shell::component_launch::ShellComponentLaunch;
+
+    let mut bar = component("bar", ShellComponentRole::Bar, ShellGpuMode::Denied);
+    assert!(ShellComponentLaunch::new(bar.clone(), Some(24), None).is_ok());
+    bar.each_output = true;
+    let error = ShellComponentLaunch::new(bar, Some(24), None)
+        .err()
+        .expect("the host cannot yet hand off one source per binding");
+    assert!(error.to_string().contains(r#"outputs "each""#));
 }

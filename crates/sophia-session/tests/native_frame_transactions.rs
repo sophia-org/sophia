@@ -42,6 +42,7 @@ fn sft_requires_an_independent_bar_and_explicit_gpu_readback_support() {
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     };
     assert!(frame_transactions::validate_selection(&[]).is_err());
