@@ -81,6 +81,18 @@ fn terminal(f: &ShellFiles, offset: u64, seq: u64, offer: loans::Offer, cancelle
 #[test]
 #[ignore = "requires the isolated Linux intake guest with 32 MiB of pinned destinations"]
 fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawal() {
+    copy_on_withdrawal(false);
+}
+
+// Hold the result of an issued request in the existing test probe. The
+// helper runs normally, but the owner has no confirmation at the deadline.
+#[cfg(feature = "test-support")]
+#[test]
+fn an_unconfirmed_copy_on_unplug_faults_without_releasing_the_source() {
+    copy_on_withdrawal(true);
+}
+
+fn copy_on_withdrawal(wait_for_deadline: bool) {
     let _slot = crate::resident_slot::resident_test_slot();
     let mut files = negotiated();
     let mut store =
@@ -255,6 +267,56 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         .remove(a, first.allocation)
         .unwrap();
     finish(&mut files, &mut store, 1);
+    terminal(&files, 376, 5, retry, false);
+    if wait_for_deadline {
+        let bindings = files.bindings.as_mut().unwrap();
+        let mut unplugged = two_output_facts();
+        unplugged.facts_generation += 1;
+        unplugged.outputs.remove(0);
+        let mut returned = two_output_facts();
+        returned.facts_generation += 2;
+        for facts in [unplugged, returned] {
+            bindings
+                .publish(&facts, |_| OutputEligibility::Eligible, |_| true)
+                .unwrap();
+            let rows = &bindings.snapshot().unwrap().rows;
+            assert!(rows.contains(&OutputBindingRow::Retiring(a)));
+            assert!(rows.contains(&OutputBindingRow::Bound(b)));
+            assert_eq!(rows.len(), 2);
+        }
+
+        let deadline = files.transfer_deadline().unwrap();
+        assert_eq!(
+            files.visit_output(0, &mut store, deadline - Duration::from_nanos(1), 0, false),
+            Ok(Some(Step::Waiting))
+        );
+        assert!(rx.try_recv().is_err());
+        assert_eq!(files.journal().records(), 6);
+        assert_eq!(
+            files.visit_output(0, &mut store, deadline, 0, false),
+            Err(Errno::EIO)
+        );
+        let fault = rx.try_recv().unwrap();
+        assert_eq!(fault.number, first.number);
+        assert_eq!(fault.scope.connection, GRANT.connection_epoch);
+        assert_eq!(fault.cause, crate::private_transfer::Failure::Deadline);
+        // Closing the file abandons the transfer. Neither the deadline nor
+        // closing it can stand in for a confirmation from the helper.
+        assert_eq!(files.journal().records(), 6);
+        files.release(Node::Trial, Some(handle));
+        assert!(files.output_transfer.is_none());
+        assert_eq!(files.journal().records(), 6);
+        assert!(!store.output_drained(files.output_owner().unwrap(), a));
+        assert_eq!(
+            files
+                .bindings
+                .as_mut()
+                .unwrap()
+                .settle_retirement(a, |_| true),
+            Err(crate::OutputBindingError::LoanHeld)
+        );
+        return;
+    }
     #[cfg(feature = "test-support")]
     {
         let probe = files.output_pull_probe().unwrap();
@@ -271,7 +333,6 @@ fn two_output_pull_wire_cancels_waiting_and_discards_confirmed_copy_on_withdrawa
         );
         assert!(files.output_interest(0).is_some());
     }
-    terminal(&files, 376, 5, retry, false);
     let held = store.lease(GRANT, retry.resource).unwrap();
     assert_eq!(held.cpu_bytes().unwrap(), [22, 1, 2, 255, 22, 1, 2, 255]);
     finish(&mut files, &mut store, 0);
