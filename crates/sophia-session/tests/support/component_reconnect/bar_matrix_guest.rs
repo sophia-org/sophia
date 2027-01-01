@@ -152,6 +152,10 @@ fn prepare(h: &mut Harness, client: &str, each_output: bool, pointer: bool) {
 fn ready() -> Request {
     let request = request();
     let each_output = request.each_output();
+    assert!(
+        each_output || request.scenario == "fixed",
+        "a legacy bar can only run the fixed scenario"
+    );
     // That feature leaves out the two-output measurement.
     assert!(
         !each_output || cfg!(not(feature = "experimental-combined-frame-job")),
