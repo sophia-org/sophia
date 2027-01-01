@@ -473,6 +473,9 @@ that the external picture and pointer return and both screens lock.
 Record the devices, modes, buffer path and cleanup. A missing or
 incompatible dock must leave a working login and a working panel.
 
+The [first managed guest trial](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md)
+records the second renderer's allocation failure and single-screen recovery.
+
 ## Connections
 
 - [Proposed admitted-discovery boundary](../decisions/nrdadhet-resolve-admitted-output-preferences-before-constructing-native-owners.md)
