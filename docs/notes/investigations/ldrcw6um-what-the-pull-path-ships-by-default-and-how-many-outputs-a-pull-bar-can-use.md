@@ -512,6 +512,66 @@ The manifest in `~/.local/state/sophia/t547-p5.qSHhLr49/t543/selection`
 has SHA-256
 `6ac510c4b5ae7cba1df34254a785e876f5ec74472add1a61766eb50030cb0a1e`.
 
+### Mixed scales and a gap
+
+On Crunch, both guests at `9c30720c3` passed on the first attempt with
+C `be0387fb1` and Rust `58afcd2ad`. The base mask ran horizontally and
+the pointer mask vertically. Session normalized negative profile positions
+through `OutputPolicyLayout::prepare`. Output 1 started at (0, 0). Output 2
+started at (680, 40) or (40, 400), leaving a gap of 40 logical pixels.
+The 640 by 360 and 800 by 600 outputs had bars of 640 by 24 and 800 by
+48 pixels. Each software composition matched the client's picture.
+Both targets on output 2 received their own click. The 400 by 240 pixel
+popout dismissed on the next outside press without activating output 1.
+
+These runs exercise m04 through m06 and the scaling rule in m07. The
+clients asked for 24 logical pixels. Both receipts record the difference
+from m07's example of 26 and 52 device pixels. Neither run measured
+hover or drag. The SHA-256 of
+`~/.local/state/sophia/t543-in/layout-series-1-passed/SHA256SUMS` is
+`3491d2d5f1027c69f8f9469f60b139457d64f19c626b2b31e58e6898dde64470`.
+
+### Cancelled repaint in the example panels
+
+C `ca16a0ebb` and Rust `1ac68150a` replayed a scripted cancellation
+on a bound bar. Both earlier programs exited on the first cancellation.
+Both new programs retained the displayed picture and offered the same
+repaint with fresh numbers after the loan returned. A second cancellation
+required a click on that bar before another try. A bar whose first picture
+is cancelled twice cannot receive that click. It waits for a new binding.
+The scripted peers do not establish a live m20 result.
+
+### Removing and returning the second output
+
+The first guest at `c2e980138` stopped before any measurement. The
+fixture read bindings between the welcome and the first publication.
+At `86610f359` it waited for publication. The base horizontal and pointer
+vertical guests then passed with each SDK. Each client mapped two 4 MiB
+sources before the second output appeared. One process and one launch
+served all ten steps. Output 1 kept allocation (1, 1), binding 1 and
+source 1. Output 2 used binding 2, then 3 and 4 on its two returns, then
+5 after rescaling. At scale 2 it showed an 800 by 48 pixel bar above a
+400 by 276 logical work area.
+
+On the first removal, Session ended output 2's open popout without a
+dismissal event. Output 1 could open the next popout. On the second
+removal, one copy on source 2 was held. Output 1 presented a new picture.
+Binding 3 stayed Retiring until that copy settled exactly once.
+
+The fixture supplied the topology changes, flips and clicks. These runs
+cover m11 and m25. They exercise m12 with an open popout without forcing
+a commit in flight, m13 after copy confirmation, m14 without injecting
+an old binding, and m17 with a scale change only. Neither guest tested
+hover, drag or physical scanout.
+
+On Crunch under `~/.local/state/sophia/t543-in`, the SHA-256 digests
+of the retained manifests are
+
+* `change-series-1-failed/SHA256SUMS`
+  `e096deaf0453d8733a466631f4ce75a3b922721e3c91de92390d9ba4d9b4ab68`
+* `change-series-2-passed/SHA256SUMS`
+  `5cbea015ae656efe4b7f8f2eaa5a91e232de257e9585fe07083332f5b1f2056d`
+
 The [two-output exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
-still needs the other layouts and changes to the outputs. Physical
-monitor and scanout observations remain separate.
+remains open. The remaining guest matrix and physical monitor checks
+are separate.
