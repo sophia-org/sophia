@@ -508,3 +508,79 @@ fn xdnd_pt_exists_only_while_its_root_names_it() {
     s.position(310, 161, a.copy);
     let _ = Scene::entered(&mut s.dst, a, t1, 310, 161);
 }
+
+/// A path names nothing in the other namespace, so a drag rule that allows
+/// the pair still carries no file list: not when the offer holds nothing
+/// else, and not when the target asks for one after an accepted drop. The
+/// same pair then copies text, so the type is what was refused.
+#[test]
+fn xdnd_files_never_cross_though_the_rule_allows_the_pair() {
+    let mut s = Scene::new(Duration::from_secs(30));
+    let (a, w, pt, t1) = (s.a, s.w, s.pt, s.t1);
+    let copied = s.src.atom("x-special/gnome-copied-files");
+    let kde = s.src.atom("application/x-kde4-urilist");
+    let files = [a.uri, copied, kde];
+    s.press();
+
+    // Files alone, named in Enter itself and then through XdndTypeList.
+    s.src.set_words(w, a.type_list, X_ATOM_ATOM, &files);
+    for listed in [0, 1] {
+        s.src.message(
+            pt,
+            ROOT,
+            a.enter,
+            [w, (5 << 24) | listed, a.uri, copied, kde],
+        );
+        s.position(310, 170, a.copy);
+        s.drop_at(171);
+        s.src.quiet();
+        s.dst.quiet();
+        for file in files {
+            assert_eq!(s.dst.convert(t1, a.selection, file, a.prop), 0);
+        }
+        s.src.barrier();
+        assert!(s.src.take_event(30).is_none(), "the source is never asked");
+    }
+
+    // Files beside usable types: the target is told of the others only, and
+    // asking for a file list anyway spends the drop.
+    let mut mixed = files.to_vec();
+    mixed.extend([a.plain, a.png, a.html, a.json]);
+    s.src.set_words(w, a.type_list, X_ATOM_ATOM, &mixed);
+    for (file, time) in files.into_iter().zip([172, 174, 176]) {
+        let ps = accepted(&mut s, time);
+        assert_eq!(
+            s.dst.words(ps, a.type_list),
+            Ok(vec![a.plain, a.png, a.html, a.json])
+        );
+        s.drop_at(time + 1);
+        assert_eq!(s.dst.xdnd().message_type, a.drop);
+        for target in [file, a.plain] {
+            assert_eq!(s.dst.convert(t1, a.selection, target, a.prop), 0);
+            s.src.barrier();
+            assert!(s.src.take_event(30).is_none(), "the source is never asked");
+            assert_eq!(s.dst.bytes(t1, a.prop), b"");
+        }
+        s.dst.message(ps, ps, a.finished, [t1, 1, a.copy, 0, 0]);
+        s.finished_to_source(false);
+    }
+
+    // The control: the same pair, press and offer, asked for text.
+    let ps = accepted(&mut s, 178);
+    s.drop_at(179);
+    assert_eq!(s.dst.xdnd().message_type, a.drop);
+    s.dst.send(&convert_selection_request(
+        LE,
+        t1,
+        a.selection,
+        a.plain,
+        a.prop,
+        179,
+    ));
+    s.serve(b"allowed text", a.plain);
+    let notify = s.dst.event(31);
+    assert_eq!(read_u32(LE, &notify[20..24]), a.prop);
+    assert_eq!(s.dst.bytes(t1, a.prop), b"allowed text");
+    s.dst.message(ps, ps, a.finished, [t1, 1, a.copy, 0, 0]);
+    s.finished_to_source(true);
+}
