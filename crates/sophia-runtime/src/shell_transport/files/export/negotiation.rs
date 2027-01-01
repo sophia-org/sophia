@@ -49,6 +49,16 @@ impl ShellFiles {
             image_limits: ObjectSlot::default(),
             image_formats: ObjectSlot::default(),
             outputs: ObjectSlot::default(),
+            #[cfg(feature = "experimental-output-bindings")]
+            output_bindings: ObjectSlot::default(),
+            #[cfg(feature = "experimental-output-bindings")]
+            bindings: None,
+            #[cfg(feature = "experimental-output-bindings")]
+            discovery: None,
+            #[cfg(all(feature = "experimental-output-bindings", target_os = "linux", target_arch = "x86_64"))]
+            output_transfer: None,
+            #[cfg(all(feature = "experimental-output-bindings", target_os = "linux", target_arch = "x86_64"))]
+            output_visit_store: None,
             catalog: ObjectSlot::default(),
             indicators: ObjectSlot::default(),
             indicator_interval: None,
@@ -119,7 +129,15 @@ impl ShellFiles {
         #[cfg(not(feature = "experimental-panel-transfer"))]
         let transfer = false;
         #[cfg(feature = "experimental-target-pointer")]
-        let r20 = image_revision == crate::shell_transport::negotiation_panel::R20_REVISION;
+        let r20 = image_revision == crate::shell_transport::negotiation_panel::R20_REVISION
+            || crate::shell_transport::negotiation_panel::output_revision(image_revision);
+        #[cfg(feature = "experimental-output-bindings")]
+        let multiple = crate::shell_transport::negotiation_panel::output_revision(image_revision);
+        #[cfg(feature = "experimental-output-bindings")]
+        if multiple != (capabilities & sophia_protocol::shell_r22::selection::MULTI_OUTPUT_BAR != 0)
+        {
+            return Err(Errno::EACCES);
+        }
         let image_revision = if transfer {
             0
         } else if frame {
@@ -137,6 +155,12 @@ impl ShellFiles {
         } else {
             Vec::new()
         };
+        #[cfg(feature = "experimental-output-bindings")]
+        if multiple {
+            let grant = limits.as_ref().ok_or(Errno::EACCES)?.1.grant;
+            self.bindings = Some(crate::OutputBindings::new(grant).map_err(|_| Errno::EACCES)?);
+            self.discovery = Some(transfer::discovery::OutputDiscovery::new(grant));
+        }
         self.content = limits.is_some();
         if let Some((bytes, limits)) = limits {
             self.limits = Some(bytes);

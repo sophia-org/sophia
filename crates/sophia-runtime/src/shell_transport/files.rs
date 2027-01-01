@@ -112,6 +112,12 @@ pub(super) struct ShellFileWire {
     sheet: sheet::Slot,
     #[cfg(feature = "experimental-panel-transfer")]
     panel: Option<panel::Owner>,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    output_lanes: Option<panel::output::OutputLanes>,
     #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
     listener: Option<panel::listener::Pending>,
     image: Option<image::ImageService>,
@@ -132,6 +138,8 @@ pub(super) struct ShellFileWire {
     pub(super) blocked_since: Option<Instant>,
     /// The object the journal refused and Session will publish again.
     owed: Option<ShellFileKind>,
+    #[cfg(feature = "experimental-output-bindings")]
+    owed_publications: usize,
 }
 
 impl ShellFileWire {
@@ -170,6 +178,12 @@ impl ShellFileWire {
             sheet: sheet::Slot::Idle,
             #[cfg(feature = "experimental-panel-transfer")]
             panel: None,
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            output_lanes: None,
             #[cfg(all(feature = "experimental-panel-transfer", target_os = "linux"))]
             listener: None,
             image: None,
@@ -188,6 +202,8 @@ impl ShellFileWire {
             readiness: None,
             blocked_since: None,
             owed: None,
+            #[cfg(feature = "experimental-output-bindings")]
+            owed_publications: 0,
         };
         if let Some(factory) = &mut wire.authentication {
             let owner = factory
@@ -269,6 +285,14 @@ impl ShellFileWire {
                 ShellPollRole::WireWake,
                 rustix::event::PollFd::new(&owner.work, rustix::event::PollFlags::IN),
             );
+        }
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Some(lanes) = &self.output_lanes {
+            lanes.visit_poll_roles(self.export(), &mut visit);
         }
         // Append after wire/image descriptors; their subscription positions stay fixed.
         self.server
@@ -514,6 +538,14 @@ impl ShellFileWire {
         self.owed.take_if(|owed| *owed == kind);
     }
 
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn owe_publications(&mut self, count: usize) {
+        self.owed_publications = count;
+        if count != 0 {
+            self.blocked_since.get_or_insert_with(Instant::now);
+        }
+    }
+
     fn stall_deadline(&self) -> Option<Instant> {
         let since = self
             .blocked_since?
@@ -536,6 +568,12 @@ impl ShellFileWire {
                 .export()
                 .journal()
                 .fits(OBJECT_PUBLISHED_RECORD_BYTES, false);
+        #[cfg(feature = "experimental-output-bindings")]
+        let owed_blocked = owed_blocked
+            || !self
+                .export()
+                .journal()
+                .publications_fit(self.owed_publications);
         if !queue_blocked && !owed_blocked {
             self.blocked_since = None;
             return Ok(());

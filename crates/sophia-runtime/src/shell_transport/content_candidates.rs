@@ -21,6 +21,11 @@ impl ShellComponentTransport {
             .content_limits
             .clone()
             .ok_or(ShellTransportError::MissingCapability)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        if super::negotiation_panel::output_bar(self.capabilities) {
+            // Only per-binding streams issue credit for this selection.
+            return Ok(0);
+        }
         let mut processed = 0;
         while processed < limits.max_frames_per_service_tick as usize {
             let Some((transaction, record)) = self.poll_content_demand_record(epochs)? else {

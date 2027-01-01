@@ -55,6 +55,15 @@ impl ShellComponentTransport {
             .content_limits
             .clone()
             .ok_or(ShellTransportError::MissingCapability)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        if super::negotiation_panel::output_bar(self.capabilities) {
+            return self.service_output_requests(
+                epochs,
+                presented_parents,
+                now_msec,
+                limits.max_frames_per_service_tick as usize,
+            );
+        }
         let mut processed = 0;
         while processed < limits.max_frames_per_service_tick as usize {
             if self.require_allocation_output_capacity(epochs, 1).is_err() {
@@ -124,23 +133,40 @@ impl ShellComponentTransport {
             target_os = "linux",
             target_arch = "x86_64"
         ))]
-        let child =
-            if snapshot.role == 2 && super::negotiation_panel::pull_profile(self.capabilities) {
-                if !self
-                    .wire
+        let child = if snapshot.role == 2 && super::negotiation_panel::paired_bar(self.capabilities)
+        {
+            if !self
+                .wire
+                .as_ref()
+                .is_some_and(|w| w.export().can_bind_popout(&snapshot, epochs))
+            {
+                return self.reject_content_allocation(
+                    epochs,
+                    request_id,
+                    ContentAllocationError::Budget,
+                );
+            }
+            Some(snapshot.clone())
+        } else {
+            None
+        };
+        #[cfg(feature = "experimental-output-bindings")]
+        if super::negotiation_panel::output_bar(self.capabilities) {
+            let size = u64::from(snapshot.pixel.width)
+                .checked_mul(u64::from(snapshot.pixel.height))
+                .and_then(|p| p.checked_mul(4));
+            if size.is_none_or(|n| {
+                self.content_limits
                     .as_ref()
-                    .is_some_and(|w| w.export().can_bind_popout(&snapshot, epochs))
-                {
-                    return self.reject_content_allocation(
-                        epochs,
-                        request_id,
-                        ContentAllocationError::Budget,
-                    );
-                }
-                Some(snapshot.clone())
-            } else {
-                None
-            };
+                    .is_none_or(|l| n > l.max_resource_bytes)
+            }) {
+                return self.reject_content_allocation(
+                    epochs,
+                    request_id,
+                    ContentAllocationError::Budget,
+                );
+            }
+        }
         epochs
             .allocations_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
@@ -212,7 +238,11 @@ impl ShellComponentTransport {
         allocation: ContentAllocationId,
         reason: ContentReason,
     ) -> Result<(), ShellTransportError> {
-        self.require_allocation_output_capacity(epochs, 1)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        let additional = usize::from(!super::negotiation_panel::output_bar(self.capabilities));
+        #[cfg(not(feature = "experimental-output-bindings"))]
+        let additional = 1;
+        self.require_allocation_output_capacity(epochs, additional)?;
         epochs
             .allocations_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
@@ -301,6 +331,13 @@ impl ShellComponentTransport {
             let Some(event) = event else {
                 return Ok(());
             };
+            #[cfg(feature = "experimental-output-bindings")]
+            let admitted = if let Some(generation) = event.binding_generation {
+                self.prepare_output_result(epochs, &event, generation)?
+            } else {
+                self.prepare_content_record(epochs, event.transaction, &event.record, true)?
+            };
+            #[cfg(not(feature = "experimental-output-bindings"))]
             let admitted =
                 self.prepare_content_record(epochs, event.transaction, &event.record, true)?;
             let Some(store) = epochs.allocations_mut(self.store_grant) else {

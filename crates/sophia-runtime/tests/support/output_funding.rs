@@ -1,5 +1,7 @@
 //! The account, return places and two independent receivers can be tested
 //! without a host helper. Actual helper ownership is checked in output_pull.
+#![cfg(test)]
+
 use super::*;
 use crate::private_transfer::{Input, Offer, Receiver, Scope, Step};
 use crate::{EngineInstance, WindowImageLayout, image_budget::ImageBudget};

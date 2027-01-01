@@ -11,6 +11,8 @@ pub(super) fn object_cap(kind: ShellFileKind) -> Option<usize> {
         ShellFileKind::Catalog => SHELL_FILE_MAX_OBJECT_BYTES,
         ShellFileKind::Indicators => SHELL_FILE_INDICATORS_MAX_BYTES,
         ShellFileKind::Outputs => SHELL_FILE_OUTPUTS_MAX_BYTES,
+        #[cfg(feature = "experimental-output-bindings")]
+        ShellFileKind::OutputBindings => 1024,
         ShellFileKind::ImageLimits => 136,
         ShellFileKind::ImageFormats => SHELL_FILE_MAX_IMAGE_FORMATS_BYTES,
         _ => return None,
@@ -33,6 +35,8 @@ impl ShellFiles {
     pub(in crate::shell_transport) fn snapshot_accounting(&self) -> (usize, usize) {
         let retained = [
             &self.outputs,
+            #[cfg(feature = "experimental-output-bindings")]
+            &self.output_bindings,
             &self.catalog,
             &self.indicators,
             &self.descriptors,

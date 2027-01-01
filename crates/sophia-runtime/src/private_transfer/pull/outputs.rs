@@ -70,6 +70,5 @@ impl OutputPullPanels {
     }
 }
 
-#[cfg(test)]
 #[path = "../../../tests/support/output_pull.rs"]
 mod tests;

@@ -32,6 +32,10 @@ impl From<&OutboundRecord> for OutboxRecordFacts {
             OutboundRecord::Content(transaction, record) => {
                 Self::Content(*transaction, record.clone())
             }
+            #[cfg(feature = "experimental-output-bindings")]
+            OutboundRecord::BoundAllocation(value) => {
+                Self::Content(value.value.transaction, value.value.record.clone())
+            }
             OutboundRecord::Descriptor(_) => Self::Other("Descriptor"),
             OutboundRecord::NativeLauncher(..) => Self::Other("NativeLauncher"),
             OutboundRecord::CatalogAction(..) => Self::Other("CatalogAction"),

@@ -40,6 +40,8 @@ pub(in crate::shell_transport) use image::{
 mod inbound;
 mod negotiation;
 mod objects;
+#[cfg(feature = "experimental-output-bindings")]
+mod output_bindings;
 #[cfg(feature = "experimental-target-pointer")]
 mod pointer;
 #[cfg(all(
@@ -90,6 +92,8 @@ pub(in crate::shell_transport) enum Node {
     Api,
     Limits,
     Outputs,
+    #[cfg(feature = "experimental-output-bindings")]
+    OutputBindings,
     Events,
     Transaction,
     TransactionReuse,
@@ -200,6 +204,8 @@ pub(in crate::shell_transport) enum Inbound {
     Negotiate(ShellV1ClientHello),
     ImageBegin(ShellImageMetadata),
     Content(TransactionId, Box<ShellContentRecord>),
+    #[cfg(feature = "experimental-output-bindings")]
+    BoundAllocation(Box<sophia_protocol::shell_r22::allocation::BoundRecord>),
     /// One whole candidate; its parts reach the owner in wire order.
     Candidate(Box<ShellFileCandidate>),
     NativeAllocation(TransactionId, Box<NativeLauncherAllocationRequest>),
@@ -286,6 +292,24 @@ pub(in crate::shell_transport) struct ShellFiles {
     image_limits: ObjectSlot,
     image_formats: ObjectSlot,
     outputs: ObjectSlot,
+    #[cfg(feature = "experimental-output-bindings")]
+    output_bindings: ObjectSlot,
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) bindings: Option<crate::OutputBindings>,
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) discovery: Option<transfer::discovery::OutputDiscovery>,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) output_transfer: Option<Box<transfer::output::OutputTransfer>>,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) output_visit_store: Option<Box<crate::ContentResourceStore>>,
     catalog: ObjectSlot,
     indicators: ObjectSlot,
     /// The lock epoch whose activation interval is open; each accepted activation copies it.
@@ -385,19 +409,6 @@ impl ShellFiles {
     pub(in crate::shell_transport) fn has_sheet(&self) -> bool {
         self.sheet.is_some()
     }
-    pub(in crate::shell_transport) fn bind_connection(&mut self, connection: ConnectionId) {
-        self.connection = Some(connection);
-    }
-
-    pub(in crate::shell_transport) fn attached(&self) -> bool {
-        self.attached
-    }
-
-    /// The next unused logical qid, for the component's following epoch.
-    pub(in crate::shell_transport) fn next_qid(&self) -> u64 {
-        self.next_qid
-    }
-
     pub(in crate::shell_transport) fn revoke(&mut self) {
         self.revoked = true;
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
@@ -509,12 +520,6 @@ impl ShellFiles {
             self.staging = None;
             self.reuse_writer = None;
         }
-    }
-
-    fn allocate_qid(&mut self) -> Result<u64, Errno> {
-        let qid = self.next_qid;
-        self.next_qid = qid.checked_add(1).ok_or(Errno::ENOSPC)?;
-        Ok(qid)
     }
 }
 

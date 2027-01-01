@@ -38,6 +38,10 @@ pub(in crate::shell_transport) const CAPABILITIES: u64 =
         | sophia_protocol::SOPHIA_SHELL_CAPABILITY_INDICATOR_ACTIVATION;
 
 fn supports_transfer(capabilities: u64) -> bool {
+    #[cfg(feature = "experimental-output-bindings")]
+    if crate::shell_transport::negotiation_panel::output_bar(capabilities) {
+        return false;
+    }
     #[cfg(feature = "experimental-panel-transfer")]
     return crate::shell_transport::negotiation_panel::transfer_profile(capabilities);
     #[cfg(not(feature = "experimental-panel-transfer"))]
@@ -50,7 +54,15 @@ fn supports_transfer(capabilities: u64) -> bool {
     feature = "experimental-resident-transfer"
 ))]
 use crate::private_transfer::{Pull, PullPanel};
+#[cfg(feature = "experimental-output-bindings")]
+pub(in crate::shell_transport) mod discovery;
 mod issue;
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(in crate::shell_transport) mod output;
 mod popout;
 #[cfg(all(
     feature = "native-pixel-pull",
@@ -257,6 +269,10 @@ fn result(
 
 impl ShellFiles {
     pub(super) fn transfer_name(&self) -> &'static [u8] {
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.discovery.is_some() {
+            return wire::FILE;
+        }
         if matches!(&self.trial,Pilot::Active(t) if t.pull) {
             wire::FILE
         } else {
@@ -277,6 +293,14 @@ impl ShellFiles {
     /// settles. Wake at the queue deadline even if no reader drops and
     /// there is no helper fd to watch yet.
     pub(in crate::shell_transport) fn transfer_deadline(&self) -> Option<Instant> {
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Some(output) = &self.output_transfer {
+            return output.deadline();
+        }
         let Pilot::Active(t) = &self.trial else {
             return None;
         };
@@ -302,18 +326,35 @@ impl ShellFiles {
     }
 
     pub(in crate::shell_transport) fn disclose_transfer(&self) -> bool {
-        !self.revoked && self.attached && matches!(self.trial, Pilot::Active(_))
+        if self.revoked || !self.attached {
+            return false;
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.discovery.is_some() {
+            return true;
+        }
+        matches!(self.trial, Pilot::Active(_))
     }
     pub(super) fn transfer_size(&self) -> u64 {
-        if let Pilot::Active(t) = &self.trial
-            && self.disclose_transfer()
-        {
+        if !self.disclose_transfer() {
+            return 0;
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if let Some(d) = &self.discovery {
+            return d.bytes().len() as u64;
+        }
+        if let Pilot::Active(t) = &self.trial {
             t.discovery.len() as u64
         } else {
             0
         }
     }
     pub(super) fn open_transfer(&mut self) -> Result<Handle, Errno> {
+        #[cfg(feature = "experimental-output-bindings")]
+        if let Some(d) = &mut self.discovery {
+            d.open()?;
+            return Ok(Handle::Plain);
+        }
         let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);
         };
@@ -324,6 +365,10 @@ impl ShellFiles {
         Ok(Handle::Plain)
     }
     pub(super) fn read_transfer(&mut self, offset: u64, count: u32) -> Result<ReadOutcome, Errno> {
+        #[cfg(feature = "experimental-output-bindings")]
+        if let Some(d) = &self.discovery {
+            return Ok(slice(d.bytes(), offset, count));
+        }
         let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);
         };
@@ -337,6 +382,18 @@ impl ShellFiles {
         Ok(reply)
     }
     pub(in crate::shell_transport::files) fn end_transfer(&mut self) {
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Some(output) = self.output_transfer.take() {
+            output.abandon(&mut self.journal);
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        {
+            self.discovery = None;
+        }
         if !matches!(self.trial, Pilot::Active(_)) {
             return;
         }
@@ -362,6 +419,14 @@ impl ShellFiles {
     pub(super) fn offer_transfer(&mut self, b: &[u8], now: Instant) -> Result<u32, Errno> {
         if !self.disclose_transfer() {
             return Err(Errno::ESTALE);
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.discovery.is_some() {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            if self.output_transfer.is_some() {
+                return self.offer_output(b, now);
+            }
+            return Err(Errno::EOPNOTSUPP);
         }
         let Pilot::Active(t) = &mut self.trial else {
             return Err(Errno::ESTALE);

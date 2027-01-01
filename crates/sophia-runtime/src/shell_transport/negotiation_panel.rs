@@ -43,6 +43,23 @@ pub(super) const R20_REVISION: u16 = 20;
 ))]
 const IMPLEMENTED: u64 = POINTER;
 
+/// Negotiated masks for a two-source bar. A solitary source can never
+/// provide this profile, even when the peer knows the extension bit.
+#[cfg(feature = "experimental-output-bindings")]
+pub(super) fn output_bar(caps: u64) -> bool {
+    use sophia_protocol::shell_r22::selection::BASE;
+    caps == BASE | 2 || caps == BASE | 2 | POINTER
+}
+
+pub(super) fn output_revision(revision: u16) -> bool {
+    #[cfg(feature = "experimental-output-bindings")]
+    if revision == sophia_protocol::shell_r22::selection::REVISION {
+        return true;
+    }
+    let _ = revision;
+    false
+}
+
 /// The paired bar at revision 19 or 20, with or without pointer events.
 pub(super) fn paired_bar(caps: u64) -> bool {
     caps == PAIRED_BAR
@@ -55,13 +72,30 @@ pub(super) fn pull_profile(caps: u64) -> bool {
         target_arch = "x86_64",
         target_os = "linux"
     )) && (caps == PULL
+        || {
+            #[cfg(feature = "experimental-output-bindings")]
+            {
+                output_bar(caps)
+            }
+            #[cfg(not(feature = "experimental-output-bindings"))]
+            {
+                false
+            }
+        }
         || (cfg!(feature = "native-pixel-pull") && (caps == LAUNCHER_PULL || paired_bar(caps)))
         || (cfg!(feature = "experimental-native-frame-transaction") && caps == PULL_RETAINED))
 }
 pub(super) fn transfer_revision(revision: u16) -> bool {
-    revision == REVISION || revision == PULL_REVISION || revision == R20_REVISION
+    revision == REVISION
+        || revision == PULL_REVISION
+        || revision == R20_REVISION
+        || output_revision(revision)
 }
 pub(super) fn matches_revision(revision: u16, caps: u64) -> bool {
+    #[cfg(feature = "experimental-output-bindings")]
+    if output_revision(revision) || output_bar(caps) {
+        return output_revision(revision) && output_bar(caps) && transfer_profile(caps);
+    }
     transfer_profile(caps)
         && if revision == PULL_REVISION {
             pull_profile(caps) && caps & POINTER == 0
@@ -72,6 +106,10 @@ pub(super) fn matches_revision(revision: u16, caps: u64) -> bool {
         }
 }
 pub(super) fn retained_profile(caps: u64) -> bool {
+    #[cfg(feature = "experimental-output-bindings")]
+    if output_bar(caps) {
+        return transfer_profile(caps);
+    }
     transfer_profile(caps) && (matches!(caps, RETAINED | PULL_RETAINED) || paired_bar(caps))
 }
 pub(super) fn transfer_profile(capabilities: u64) -> bool {
@@ -110,6 +148,12 @@ pub(super) enum Profile {
         target_arch = "x86_64"
     ))]
     R20(crate::ContentPointerPermissions),
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    Outputs(crate::ContentPointerPermissions),
     #[cfg(feature = "experimental-native-frame-transaction")]
     Retained,
     #[cfg(all(
@@ -132,6 +176,16 @@ impl Profile {
         {
             return pointer;
         }
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if let Self::Outputs(pointer) = self
+            && capabilities & POINTER != 0
+        {
+            return pointer;
+        }
         let _ = capabilities;
         Default::default()
     }
@@ -145,6 +199,10 @@ impl Profile {
         {
             #[cfg(feature = "experimental-target-pointer")]
             if matches!(self, Self::R20(_)) {
+                return true;
+            }
+            #[cfg(feature = "experimental-output-bindings")]
+            if matches!(self, Self::Outputs(_)) {
                 return true;
             }
             matches!(self, Self::Pull(_) | Self::Popout)
@@ -274,6 +332,22 @@ impl ShellComponentTransport {
         self.begin_private_panel(epochs, epoch, timeout, policy, Profile::R20(pointer))
     }
 
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub fn begin_output_bar_negotiation(
+        &mut self,
+        epochs: &crate::ContentEpochRegistry,
+        epoch: u64,
+        timeout: Duration,
+        policy: ShellContentAdmissionPolicy,
+        pointer: crate::ContentPointerPermissions,
+    ) -> Result<(), ShellTransportError> {
+        self.begin_private_panel(epochs, epoch, timeout, policy, Profile::Outputs(pointer))
+    }
+
     fn begin_private_panel(
         &mut self,
         epochs: &crate::ContentEpochRegistry,
@@ -282,6 +356,18 @@ impl ShellComponentTransport {
         policy: ShellContentAdmissionPolicy,
         profile: Profile,
     ) -> Result<(), ShellTransportError> {
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if matches!(profile, Profile::Outputs(_))
+            != epochs
+                .resources(self.store_grant)
+                .is_some_and(|s| s.funds_popout())
+        {
+            return Err(ShellTransportError::WrongContentGrant);
+        }
         // A protected peer alone cannot establish the host storage guarantees.
         if !cfg!(any(test, feature = "test-support")) && profile.is_transfer() && !profile.native()
         {
@@ -366,6 +452,26 @@ impl ShellComponentTransport {
                 sophia_protocol::shell_r20::select(hello, IMPLEMENTED)
                     .ok_or(ShellTransportError::MissingCapability)?,
             ),
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            Profile::Outputs(_) => {
+                use sophia_protocol::shell_r22::selection;
+                if launcher
+                    || !epochs
+                        .resources(self.store_grant)
+                        .is_some_and(|s| s.funds_popout())
+                {
+                    return Err(ShellTransportError::WrongContentGrant);
+                }
+                (
+                    selection::REVISION,
+                    selection::select(hello, IMPLEMENTED)
+                        .ok_or(ShellTransportError::MissingCapability)?,
+                )
+            }
             Profile::Bytes => (REVISION, WELCOME),
             #[cfg(all(
                 target_os = "linux",
@@ -449,7 +555,7 @@ impl ShellComponentTransport {
             return Err(ShellTransportError::MissingCapability);
         }
         #[cfg(feature = "native-pixel-pull")]
-        if paired_bar(welcome) {
+        if paired_bar(welcome) || output_revision(revision) {
             let candidates = epochs
                 .active_candidates_mut(self.store_grant)
                 .ok_or(ShellTransportError::WrongContentGrant)?;

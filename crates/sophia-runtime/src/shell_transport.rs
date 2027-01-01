@@ -42,6 +42,8 @@ mod catalog_responses;
 mod content_actions;
 mod content_admission;
 mod content_allocations;
+#[cfg(feature = "experimental-output-bindings")]
+mod content_bindings;
 mod content_candidates;
 mod content_resources;
 mod control_budget;
@@ -49,6 +51,8 @@ mod descriptor;
 mod descriptor_files;
 mod descriptor_state;
 mod files;
+#[cfg(feature = "experimental-output-bindings")]
+mod output_frames;
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_os = "linux",
@@ -632,8 +636,11 @@ impl ShellComponentTransport {
         mut resources: Option<&mut crate::ContentResourceStore>,
     ) -> Result<bool, ShellTransportError> {
         while let Some(queued) = output.front() {
+            let needs_store = files.export().image_channel_access().is_some();
+            #[cfg(feature = "experimental-output-bindings")]
+            let needs_store = needs_store || files.export().output_owner().is_some();
             if resources.is_none()
-                && files.export().image_channel_access().is_some()
+                && needs_store
                 && matches!(
                     &queued.record,
                     outbound::OutboundRecord::Content(
@@ -707,8 +714,26 @@ impl ShellComponentTransport {
         now: std::time::Instant,
         resources: Option<&mut crate::ContentResourceStore>,
     ) -> Result<(bool, bool), ShellTransportError> {
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        let mut resources = resources;
         if serve_input {
-            match files.turn() {
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            let turn = files.turn_with_output_store(resources.as_deref_mut());
+            #[cfg(not(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            )))]
+            let turn = files.turn();
+            match turn {
                 Err(ShellTransportError::NotConnected) => {
                     files.stop_stall_clock();
                     return Ok((true, false));

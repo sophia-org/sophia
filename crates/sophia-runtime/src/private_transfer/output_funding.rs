@@ -53,6 +53,5 @@ pub(super) fn reserve<T>(
     Ok([pair(0)?, pair(2)?])
 }
 
-#[cfg(test)]
 #[path = "../../tests/support/output_funding.rs"]
 mod tests;

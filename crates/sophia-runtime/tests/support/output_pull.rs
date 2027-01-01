@@ -1,4 +1,6 @@
 //! Real helper and inherited file controls. No shell admission or scanout.
+#![cfg(test)]
+
 use super::*;
 use sophia_protocol::Size;
 use std::fs::File;
@@ -7,6 +9,13 @@ use std::os::unix::fs::FileExt;
 use std::time::Duration;
 
 const EXTENT: u64 = 4_198_400;
+
+impl OutputPullPanels {
+    /// An isolated file-owner fixture takes the prepared receivers directly.
+    pub(crate) fn into_test_panels(self) -> [PullPanel; 2] {
+        self.panels
+    }
+}
 
 fn grant() -> Grant {
     Grant {
