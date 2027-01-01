@@ -249,7 +249,10 @@ the WM. A lease must end when the surface is withdrawn, covered by a lock or
 replaced.
 
 The accepted decision is [207bij6b](../decisions/207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md).
-The grant and its contract are still to be written.
+The [revision 21 draft](../../sophia-shell-r21.md) describes the grant.
+The [lease tests](../investigations/4nde1mkl-what-the-revision-21-host-and-key-lease-tests-prove.md)
+cover routing and accounting. The grant and records still need to be
+connected to a working client.
 
 Exit: an accepted decision, then the grant and its contract. Tests cover focus
 taken and returned to the previous target, revocation while a key is held, and
@@ -357,7 +360,9 @@ command reaches a named surface of another component, such as a bar's popout.
 extensions.
 
 The accepted decision is [ei8cndcv](../decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md).
-The contract is still to be written.
+The [revision 21 draft](../../sophia-shell-r21.md) describes the records.
+The [private Runtime checks](../investigations/4nde1mkl-what-the-revision-21-host-and-key-lease-tests-prove.md)
+cover base negotiation. Named openings remain disabled.
 
 Exit: a component can advertise a bounded set of named openings. The profile
 can bind a key to one, and an authorized caller can request one through the
