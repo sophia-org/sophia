@@ -350,6 +350,5 @@ fn read_transcript(child: &mut std::process::Child, bytes: &mut Vec<u8>) -> std:
         }
     }
 }
-#[cfg(test)]
 #[path = "../../tests/support/agent_kit_guest.rs"]
 mod tests;

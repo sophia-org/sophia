@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::*;
 
 // The input console is not evidence. Only the host checker's final result counts.

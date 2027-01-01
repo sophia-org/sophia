@@ -49,18 +49,23 @@ fn probe(args: &[String]) -> Result<Probe<'_>, String> {
     }
 }
 
-pub fn run(repo: &Path, args: &[String], mut report: impl FnMut(&str)) -> Result<(), String> {
+pub fn run(
+    repo: &Path,
+    args: &[String],
+    mut report: impl FnMut(&str),
+) -> Result<Vec<String>, String> {
     let (baseline, rest) = match args {
         [flag, ..] if matches!(flag.as_str(), "--bar" | "--native-windows") => {
-            let receipt = guest::run(repo, args, report)?;
-            println!("{receipt}");
-            return Ok(());
+            return guest::run(repo, args, report).map(|receipt| vec![receipt]);
         }
         [help] if help == "--help" => {
             report(USAGE);
-            return Ok(());
+            return Ok(Vec::new());
         }
-        [build, path] if build == "--build" => return build_kit(repo, Path::new(path)),
+        [build, path] if build == "--build" => {
+            build_kit(repo, Path::new(path))?;
+            return Ok(Vec::new());
+        }
         [compare, kit, rest @ ..] if compare == "--compare" => {
             let path = Path::new(kit)
                 .canonicalize()
@@ -77,7 +82,7 @@ pub fn run(repo: &Path, args: &[String], mut report: impl FnMut(&str)) -> Result
     build_kit(repo, &dir)?;
     let result = compare(baseline.as_deref(), &dir, &probe, report);
     remove(&dir)?;
-    result
+    result.map(|()| Vec::new())
 }
 
 fn remove(dir: &Path) -> Result<(), String> {

@@ -61,7 +61,8 @@ fn run(arguments: &[String]) -> Result<(), String> {
     match arguments.first().map(String::as_str) {
         Some("agent-kit") => agent_kit::run(&workspace_root()?, &arguments[1..], |line| {
             eprintln!("{line}")
-        }),
+        })
+        .map(print_lines),
         Some("output-status-probe") => {
             capture_grant_probe::observe_output(&arguments[1..], |event| eprintln!("{event}"))
                 .map_err(|error| error.to_string())
