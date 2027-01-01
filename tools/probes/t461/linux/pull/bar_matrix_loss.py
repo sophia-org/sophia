@@ -14,13 +14,39 @@ from named_bar_check import COMPONENT, EXITED, THICKNESS, verify
 CASES = ["m32", "m33"]
 # Each step of the first launch, and what output 2 is then: absent, its mode over 1 or over 2.
 STEPS = [("alone", None), ("added", 1), ("resized", 2), ("removed", None), ("returned", 1)]
-# A slider tells of the press and of its end inside. Each step has one click.
-ANSWER = ["r20 press A", "r20 end 1"]
-SAYS = [line for name in [*(name for name, _ in STEPS), "again"]
-        for line in (*ANSWER, f"loss-step {name} done")]
+# Values of a drag run from 0 to this, as Session grants it.
+AXIS = 256
 LOST = (COMPONENT + "service_failed slot=0 connection_epoch=1 content_grant_epoch=1 "
         "source=bar stage=idle cause=output_removed")
 EXITED_AGAIN = EXITED.replace("connection_epoch=1", "connection_epoch=2")
+
+
+def slider(width):
+    """Where a click is on the slider, which is the middle half of the bar, and its width."""
+    return width // 2 // 2, width // 2
+
+
+def says(sizes):
+    """What either client writes, in this order, with the harness's line after each click
+    and Session's two lines for the end of the first launch.
+
+    Both print every pointer record. A press on a slider brings the value under the
+    pointer, then the release brings that value again as the final one, then the end.
+    """
+    lines = []
+    for name, width in [*((name, sizes[0][0]) for name, _ in STEPS), ("again", sizes[1][0])]:
+        offset, span = slider(width)
+        # Session rounds a half up.
+        value = int(offset / span * AXIS + 0.5)
+        if name in ("alone", "again"):
+            # One picture in each launch, and a line for it.
+            lines.append(f"r20 slider at {width // 4} width {span} of bar, axis {AXIS}")
+        lines += ["r20 press A", f"r20 drag {value}", f"r20 drag {value} final", "r20 end 1",
+                  f"loss-step {name} done"]
+        if name == "returned":
+            # Then its output goes.
+            lines += [LOST, EXITED + "stopped"]
+    return lines
 
 
 def told(epoch):
@@ -54,7 +80,7 @@ def expect(step, name, present, bar):
                        if o is bar else [o["x"], o["y"], o["width"], o["height"]]
                        for o in present],
         # The middle of the slider, which is the middle half of the bar.
-        "click": [bar["x"] + bar["width"] // 4 + bar["width"] // 2 // 2,
+        "click": [bar["x"] + bar["width"] // 4 + slider(bar["width"])[0],
                   bar["y"] + THICKNESS // 2]}
 
 
@@ -98,16 +124,17 @@ def check(log, profile, sizes, layout):
                    for row, client in zip(rows, CLIENTS)]
     except (KeyError, TypeError, AttributeError, IndexError) as error:
         raise ValueError(f"malformed receipt: {error!r}") from error
-    parts = re.split(r"(?m)^bar-matrix .*$", log)
-    for client, part in zip([*CLIENTS, "nobody"], parts):
-        # A slider also says where it is and what it acknowledged.
-        said = re.findall(r"(?m)^(r20 (?!slider |ack ).*?|loss-step .*?)\s*$", part)
-        wanted = [] if client == "nobody" else SAYS
-        if said != wanted:
-            raise ValueError(f"{client}: said {said}, expected {wanted}")
     # Session closes the connection, then sends SIGTERM. Either can reach a client first.
     log = re.sub(rf"(?m)^{re.escape(EXITED)}(success|failure|signal)\s*$",
                  EXITED + "stopped", log)
+    parts = re.split(r"(?m)^bar-matrix .*$", log)
+    for client, part in zip([*CLIENTS, "nobody"], parts):
+        # An acknowledgement may come after the next record. Only a drag value gets one.
+        said = re.findall(r"(?m)^(r20 (?!ack 2 [1-9][0-9]*\s*$).*?|loss-step .*?|"
+                          rf"{re.escape(LOST)}|{re.escape(EXITED)}stopped)\s*$", part)
+        wanted = [] if client == "nobody" else says(sizes)
+        if said != wanted:
+            raise ValueError(f"{client}: said {said}, expected {wanted}")
     verify(log, TEST, [
         "launcher guest=6.18.71_1 uid=1000 lock=67108864",
         "running 1 test",
