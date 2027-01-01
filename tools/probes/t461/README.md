@@ -174,7 +174,13 @@ python3 -B tools/probes/t461/linux/pull/bar_matrix_controls.py
 
 They alter made-up transcripts and are not evidence of a bar.
 
-The two legacy profiles are measured. They need each SDK's revision 20 client:
+For both legacy profiles, `fixed horizontal` uses output 1 as the primary
+with no preference. In `fixed vertical` (m29 and m31), the profile names
+the absent DP-3. The supplied connectors are DP-1 and DP-2. Output 1
+is first and active, but output 2 is the committed primary. The only
+row, bar, reservation and click must belong to output 2 on source 1.
+
+The two legacy profiles need each SDK's revision 20 client:
 `sophia-slider-c`, built with `TARGET_POINTER=1`, and `sophia-panel-rs`, built
 with `experimental-target-pointer`. `sophia-panel-c` offers revision 19 in
 either build, and Session refuses it here. Both clients are sliders, so a click

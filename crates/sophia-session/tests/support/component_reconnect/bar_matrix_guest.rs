@@ -67,6 +67,12 @@ struct Request {
 }
 
 impl Request {
+    // Legacy fixed, stacked: neither attached connector matches the
+    // configured one. Row order and the active output favour the wrong bar.
+    fn missing_preference(&self) -> bool {
+        !self.each_output() && self.scenario == "fixed" && self.bounds[1].1.y != 0
+    }
+
     fn each_output(&self) -> bool {
         match self.profile.as_str() {
             "legacy" | "legacy-off" => false,
@@ -117,7 +123,8 @@ fn request() -> Request {
 
 /// Session's own preparation of the launch. Only the profile entry asks for
 /// every output, as on a real desktop.
-fn prepare(h: &mut Harness, client: &str, each_output: bool, pointer: bool) {
+fn prepare(h: &mut Harness, client: &str, asked: &Request) {
+    let pointer = asked.profile == "pointer";
     let selection = ShellComponentConfig {
         id: "bar".into(),
         role: ShellComponentRole::Bar,
@@ -134,8 +141,8 @@ fn prepare(h: &mut Harness, client: &str, each_output: bool, pointer: bool) {
             press: pointer,
             drag: pointer,
         },
-        preferred_output: None,
-        each_output,
+        preferred_output: asked.missing_preference().then(|| "DP-3".into()),
+        each_output: asked.each_output(),
     };
     let root = h.root.join("supervised");
     std::fs::create_dir(&root).unwrap();
@@ -165,13 +172,7 @@ fn ready() -> Request {
         "this build cannot measure two outputs"
     );
     for (_, client) in CLIENTS {
-        let pointer = request.profile == "pointer";
-        prepare(
-            &mut Harness::inventory(1, None),
-            client,
-            each_output,
-            pointer,
-        );
+        prepare(&mut Harness::inventory(1, None), client, &request);
     }
     request
 }
@@ -203,13 +204,26 @@ struct Desktop {
 impl Desktop {
     fn start(asked: &Request, leaf: usize, client: &str) -> Self {
         let mut h = Harness::inventory(1, None);
-        h.wm = Some(wm_on_both(LEFT).1);
+        let primary = if asked.missing_preference() {
+            RIGHT
+        } else {
+            LEFT
+        };
+        h.wm = Some(wm_on_both(primary).1);
+        if asked.missing_preference() {
+            let wm = h.wm.as_mut().unwrap();
+            wm.public.as_mut().unwrap().output_capabilities = vec![
+                connector(LEFT, "pci-a", "DP-1"),
+                connector(RIGHT, "pci-b", "DP-2"),
+            ];
+            set_active(&mut h, LEFT);
+        }
         h.backend = SessionContentFixture::new(&asked.heads)
             .unwrap()
             .with_viewports(&asked.bounds);
         h.backend.keep_pictures();
         let each_output = asked.each_output();
-        prepare(&mut h, client, each_output, asked.profile == "pointer");
+        prepare(&mut h, client, asked);
         // Both older SDK panels are built for revision 20 and take no other.
         #[cfg(feature = "experimental-target-pointer")]
         if !each_output {

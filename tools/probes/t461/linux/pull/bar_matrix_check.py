@@ -49,7 +49,7 @@ def legacy(profile):
 def cases(profile, sizes, layout):
     """The matrix rows that one run covers."""
     if legacy(profile):
-        return ["m29"]
+        return ["m29", "m31"] if layout == "vertical" else ["m29"]
     return (["m01" if sizes[0] == sizes[1] else "m02"]
             + ["m03"] * (layout == "vertical") + ["m21"])
 
@@ -64,14 +64,16 @@ def judge(text, client, profile, sizes, layout):
     (aw, ah), (bw, bh) = sizes
     bx, by = (aw, 0) if layout == "horizontal" else (0, ah)
     full = {1: (0, 0, aw, ah), 2: (bx, by, bw, bh)}
-    served = [1] if legacy(profile) else [1, 2]
+    primary = 2 if layout == "vertical" else 1
+    served = [primary] if legacy(profile) else [1, 2]
+    sources = [1] if legacy(profile) else [1, 2]
     revision, capabilities = PROFILES[profile]
     bars = row["bars"]
     # The first binding of a connection is 1, with no gap. A legacy bar has none.
     bindings = [0] if legacy(profile) else [1, 2]
     numbers = [bar[key] for bar in bars for key in ("binding", "source")]
     if (not all(whole(n, 0) for n in numbers)
-            or sorted(numbers[::2]) != bindings or sorted(numbers[1::2]) != served):
+            or sorted(numbers[::2]) != bindings or sorted(numbers[1::2]) != sources):
         raise ValueError(f"{client}: bindings or sources are missing or shared")
     for bar in bars:
         if not re.fullmatch("[0-9a-f]{64}", bar["picture"]):

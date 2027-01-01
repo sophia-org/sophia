@@ -303,7 +303,11 @@ impl Matrix {
 
 fn fixed_cases(profile: Profile, outputs: &[Output; 2], layout: &str) -> Vec<&'static str> {
     if profile.bars() == 1 {
-        return vec!["m29"];
+        return if layout == "vertical" {
+            vec!["m29", "m31"]
+        } else {
+            vec!["m29"]
+        };
     }
     let [a, b] = outputs;
     let mut cases = vec![if (a.width, a.height) == (b.width, b.height) {
@@ -322,6 +326,7 @@ impl Fixed {
     fn served(&self, profile: Profile, outputs: &[Output; 2], layout: &str) -> bool {
         let count = profile.bars();
         let several = count == 2;
+        let start = usize::from(!several && layout == "vertical");
         // A binding starts at 1 and a source belongs to one output.
         let distinct = match self.bars.as_slice() {
             [one] => !several && one.binding == 0 && one.source == 1,
@@ -333,15 +338,19 @@ impl Fixed {
             _ => false,
         };
         distinct
-            && self.bars.iter().zip(outputs).all(|(bar, output)| {
-                bar.output == output.id
-                    && (bar.width, bar.height) == (output.width, THICKNESS)
-                    && !bar.picture.is_empty()
-                    && bar.picture == bar.presented
-            })
+            && self
+                .bars
+                .iter()
+                .zip(&outputs[start..])
+                .all(|(bar, output)| {
+                    bar.output == output.id
+                        && (bar.width, bar.height) == (output.width, THICKNESS)
+                        && !bar.picture.is_empty()
+                        && bar.picture == bar.presented
+                })
             && self.work_areas.iter().enumerate().all(|(n, area)| {
                 let [x, y, width, height] = *area;
-                let top = if n < count { THICKNESS } else { 0 };
+                let top = if several || n == start { THICKNESS } else { 0 };
                 let area = WorkArea {
                     x,
                     y,

@@ -24,12 +24,17 @@ def receipt(client, profile, sizes, layout):
               {"at": [bx + 20, by + 4], "output": 2, "actions": 1, "other_actions": 0}]
     revision, capabilities = PROFILES[profile]
     count = 1 if legacy else 2
+    areas = [[0, 24, aw, ah - 24],
+             [bx, by, bw, bh] if legacy else [bx, by + 24, bw, bh - 24]]
+    if legacy and layout == "vertical":
+        one.update(output=2, width=bw)
+        clicks[0].update(at=[bx + 20, by + 4], output=2)
+        areas = [[0, 0, aw, ah], [bx, by + 24, bw, bh - 24]]
     return {
         "client": client, "launches": 1, "processes": 1, "revision": revision,
         "capabilities": capabilities, "output_rows": count, "sources": count,
         "bars": [one, two][:count],
-        "work_areas": [[0, 24, aw, ah - 24],
-                       [bx, by, bw, bh] if legacy else [bx, by + 24, bw, bh - 24]],
+        "work_areas": areas,
         "clicks": clicks[:count],
         "limits": dict(LIMITS[revision]),
         "extents": {"sources": [4 * MIB] * count, "destinations": [4 * MIB] * 4 * count},
@@ -98,6 +103,18 @@ def controls():
         assert set(result["cases"]).isdisjoint(result["not_run"])
         assert len(result["cases"]) + len(result["not_run"]) == 33
         assert {"m22", "m23", "m24"} <= set(result["not_run"])
+        if legacy and request[2] == "vertical":
+            # A coherent bar on the first row with an otherwise correct
+            # picture, work area and click still fails the primary rule.
+            assert result["cases"] == ["m29", "m31"]
+            wrong = copy.deepcopy(good)
+            (aw, ah), (bw, bh) = request[1]
+            for client in wrong:
+                client["bars"][0].update(output=1, width=aw)
+                client["work_areas"] = [[0, 24, aw, ah - 24], [0, ah, bw, bh]]
+                client["clicks"][0].update(at=[20, 4], output=1)
+            assert refused(transcript(wrong, True), request)
+            count += 1
         for path, value in leaves(good):
             # A point or a count may take another sound value, but not these.
             wrong = [None, -1, True] + ([value + 1] if type(value) is int else [])
