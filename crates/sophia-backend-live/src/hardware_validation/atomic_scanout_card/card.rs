@@ -100,6 +100,18 @@ impl RealAtomicScanoutCard {
         crate::LiveAdmittedRenderDeviceOpener::from_primary(admitted).map_err(io::Error::other)
     }
 
+    #[cfg(all(
+        feature = "seat-control",
+        feature = "libdrm-events",
+        feature = "gbm-probe"
+    ))]
+    pub(crate) fn hold_for_reprobe(&self) -> Option<impl Clone + use<>> {
+        match &self.fd {
+            RealAtomicScanoutCardFd::Seat(device) => Some(device.hold_for_reprobe()),
+            RealAtomicScanoutCardFd::Direct(_) => None,
+        }
+    }
+
     pub fn try_clone(&self) -> io::Result<Self> {
         let fd = match &self.fd {
             RealAtomicScanoutCardFd::Direct(file) => {

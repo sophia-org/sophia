@@ -1,4 +1,16 @@
 impl LiveProductionNativeScanout {
+        /// Bridge only the gap between a drained owner and its immediate
+        /// hotplug probe. The guard exposes no card or scanout resources.
+        /// Discovery must still admit and validate each device it opens.
+        #[cfg(feature = "seat-control")]
+        #[must_use]
+        pub fn hold_seat_cards_for_reprobe(&self) -> impl Drop + use<> {
+            self.groups
+                .iter()
+                .filter_map(|group| group.session.card().hold_for_reprobe())
+                .collect::<Vec<_>>()
+        }
+
         pub fn clone_render_device_file(&self) -> std::io::Result<std::fs::File> {
             self.groups
                 .first()

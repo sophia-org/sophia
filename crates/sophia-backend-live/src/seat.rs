@@ -189,6 +189,12 @@ impl LiveSeatDeviceOpener {
 }
 
 impl LiveSeatDevice {
+    /// Keep the broker's entry alive without duplicating the descriptor.
+    #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+    pub(crate) fn hold_for_reprobe(&self) -> impl Clone + use<> {
+        Arc::clone(&self.lease)
+    }
+
     pub fn try_clone(&self) -> std::io::Result<Self> {
         Ok(Self {
             fd: duplicate_cloexec(&self.fd)?,
