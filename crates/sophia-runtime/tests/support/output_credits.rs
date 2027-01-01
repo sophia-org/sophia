@@ -225,6 +225,45 @@ fn mixed_binding_scene_refuses_without_spending_the_neighbours_credit() {
     h.present(2, 5);
 }
 
+#[test]
+fn each_bar_replaces_its_own_picture_after_the_other_bar_was_presented() {
+    let mut h = Host::new();
+    h.start_streams();
+    for screen in [1, 2] {
+        h.commit_picture(screen, screen);
+        h.present(screen, screen);
+    }
+    let (mut a, mut b, _) = setup();
+    for (screen, lane) in [(1, &mut a), (2, &mut b)] {
+        let next = screen + 2;
+        let key = h.table.resolve(output(screen), screen).unwrap();
+        lane.complete(
+            h.epochs.resources_mut(G).unwrap(),
+            &mut h.table,
+            target(key),
+            next,
+            k(next, 1),
+        );
+        let mut repaint = frame(screen, next, next);
+        let old = k(screen, 1);
+        repaint.retire = Some(ContentRetireOnPresent {
+            retire_transaction: tx(400 + screen),
+            resource: old,
+        });
+        assert_eq!(h.routes().commit(&mut Some(repaint), 0, 2), Ok(Accepted));
+        h.routes().finish(output(screen), next, 1, 0).unwrap();
+        h.present(screen, next);
+        let store = h.epochs.resources_mut(G).unwrap();
+        store.collect();
+        let release = store.take_event().unwrap();
+        assert!(
+            matches!(release.record, ShellContentRecord::ResourceReleased(r) if r.resource == old)
+        );
+        store.confirm_isb_release(old).unwrap();
+        assert!(store.take_event().is_none());
+    }
+}
+
 fn shown_pair() -> Host {
     let mut h = Host::new();
     h.start_streams();

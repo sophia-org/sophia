@@ -112,7 +112,10 @@ impl OutputFrameRoutes<'_> {
                 }
                 let allocations = self.allocations.snapshots();
                 if !allocations.iter().any(|a| {
-                    a.role == 1 && a.output == key.output && a.allocation == key.allocation
+                    a.role == 1
+                        && a.edge == 1
+                        && a.output == key.output
+                        && a.allocation == key.allocation
                 }) {
                     return Err(Error::Stale);
                 }

@@ -559,7 +559,11 @@ impl ShellComponentTransport {
             let candidates = epochs
                 .active_candidates_mut(self.store_grant)
                 .ok_or(ShellTransportError::WrongContentGrant)?;
-            candidates.enable_retained_popout();
+            // Only the single-output profile has one connection-wide pair.
+            // Each revision 22 stream validates its own binding's pictures.
+            if paired_bar(welcome) {
+                candidates.enable_retained_popout();
+            }
             #[cfg(feature = "experimental-target-pointer")]
             candidates.set_drag_axis_steps(profile.pointer_permissions(welcome).drag_axis_steps());
         }
