@@ -3,7 +3,7 @@
 /* Draft shell revision 22: the bar's pixel loans, one for each source. SP1O carries
  * the binding generation where the older record has its topology. The replies name
  * neither binding nor source, so they are matched by loan number. Pure state: no
- * I/O, and no session calls it yet. Private like selection.h. */
+ * I/O. pixels.h puts it on a session. Private like selection.h. */
 #include "../sophia_shell_files.h"
 #include "record.h"
 
@@ -53,17 +53,23 @@ enum sf_r22_loan_phase {
 struct sf_r22_picture {
     struct sf_r22_loan loan; /* of its last accepted offer; row.source owns the id for good */
     int live;                /* accepted, and ResourceReleased has not come */
+    uint64_t retiring;       /* the transaction of our ResourceRetire, or 0: streams.h */
+    uint64_t ticket;         /* of its submission */
 };
 /* SDK-owned fields. */
 struct sf_r22_loans {
     uint64_t connection_epoch, content_epoch, channel;
     uint32_t sources, max_ids, max_live;
+    /* How many ids one target may have, a target being a source with a role. 0 after init:
+     * then bars only, and any number. Set it before the first offer. */
+    uint32_t names;
     uint64_t last_number;
     uint32_t writing; /* the source whose SP1O has no reply yet, or 0 */
     struct {
         enum sf_r22_loan_phase phase;
         struct sf_r22_loan loan;
-        uint64_t stale_id, stale_generation; /* the allocation last refused with ESTALE */
+        /* The bar and the popout allocation last refused with ESTALE. */
+        struct { uint64_t id, generation; } stale[SF_R22_POPOUT];
     } slots[SF_R22_MAX_SOURCES];
     struct sf_r22_picture pictures[SF_R22_MAX_IDS];
     uint32_t picture_count;
@@ -93,6 +99,13 @@ int sf_r22_loans_init(struct sf_r22_loans *, uint64_t connection_epoch, uint64_t
  * that Session may still read the source. */
 int sf_r22_loans_ready(const struct sf_r22_loans *, const struct sf_r22_record *, uint32_t at,
                        uint64_t id, uint64_t generation);
+/* The name for the next picture of row `at`: the lowest id of its target with no live
+ * picture, or a new one. Returns 1, or 0 if there is none now. A write without its reply
+ * does not count against it. */
+int sf_r22_loans_name(const struct sf_r22_loans *, const struct sf_r22_record *, uint32_t at,
+                      uint64_t *id, uint64_t *generation);
+/* Is a popout's picture live, or its loan open? Until not, no popout may be asked for. */
+int sf_r22_loans_popout(const struct sf_r22_loans *);
 /* Writes the SP1O to send, always for the whole image, and lends the source. Returns
  * 0, or -1 and changes nothing. One write at a time: the draft does not say that
  * two on the one fid keep their order. */

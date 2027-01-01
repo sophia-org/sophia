@@ -13,7 +13,11 @@ int sf_session_event_parse(struct sophia_sf_client *c)
     int status;
     if (c->event_ready || c->event_used < 4)
         return 0;
-    if (pull_profile(c) &&
+    if ((pull_profile(c)
+#ifdef SOPHIA_OUTPUT_BAR
+         || sf_session_output_bar(c)
+#endif
+             ) &&
         (!memcmp(c->event_bytes, "SP1Q", 4) || !memcmp(c->event_bytes, "SP1R", 4))) {
         if (c->event_used < 8)
             return 0;
@@ -21,7 +25,13 @@ int sf_session_event_parse(struct sophia_sf_client *c)
             return SOPHIA_9P_INVALID;
         if (c->event_used < 96)
             return 0;
-        if (sf_panel_control(c->panel, c->event_bytes, c->sequence + 1))
+        if (
+#ifdef SOPHIA_OUTPUT_BAR
+            sf_session_output_bar(c)
+                ? sf_r22_pixels_event(c->r22.pixels, c->event_bytes, 96, c->sequence + 1)
+                :
+#endif
+                sf_panel_control(c->panel, c->event_bytes, c->sequence + 1))
             return SOPHIA_9P_INVALID;
         memset(r, 0, sizeof(*r));
         r->header.kind = SF_PULL_CONTROL;
@@ -43,7 +53,9 @@ int sf_session_event_parse(struct sophia_sf_client *c)
         return SOPHIA_9P_INVALID;
 #endif
 #ifdef SOPHIA_OUTPUT_BAR
-    if (sf_session_output_bar(c) && c->have_limits && sf_r22_bar_heard(c, r))
+    /* The journal has no gap, as in the pull profile. */
+    if (sf_session_output_bar(c) && (r->header.sequence != c->sequence + 1 ||
+                                     sf_r22_bar_heard(c, r)))
         return SOPHIA_9P_INVALID;
 #endif
     if (pull_profile(c) && (r->header.sequence != c->sequence + 1 ||

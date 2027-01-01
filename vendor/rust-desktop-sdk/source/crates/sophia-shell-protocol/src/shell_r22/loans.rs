@@ -3,8 +3,8 @@
 //! or a source, so a reply is matched by the number of its offer and keeps the
 //! binding that the offer was made under, whatever the source is bound to now.
 //!
-//! Bars only. A popout shares the source of its bar, but its destinations move
-//! between bindings, so the rules for resource ids here do not fit one.
+//! A bar and its popout share one source and take turns in it. A resource id is
+//! for one target, a role on a source, and a target has two of them at most.
 use super::discovery::TargetRole;
 use super::record::Record;
 use super::selection::{self, Limits};
@@ -329,6 +329,9 @@ pub struct Live {
     pub resource: ContentResourceId,
     /// Of the offer, and not of what the source is bound to now.
     pub binding_generation: u64,
+    pub allocation: ContentAllocationId,
+    /// Of the offer. The newest picture has the highest.
+    pub number: u64,
 }
 
 /// The answer to the write of an offer.
@@ -353,20 +356,37 @@ pub enum Progress {
     Released(Live),
 }
 
-/// A bar's resource id, which stays with one source for good.
+/// A resource id, which stays with one target for good.
 #[derive(Clone, Copy, Debug)]
 struct Known {
-    source: usize,
+    target: Target,
     /// The last generation that Session accepted.
     resource: ContentResourceId,
-    /// The binding of the picture, while it is live.
-    live: Option<u64>,
+    /// The binding, allocation and offer number of the picture, while it is live.
+    live: Option<(u64, ContentAllocationId, u64)>,
 }
+
+/// The index of a source, and a role on it.
+type Target = (usize, TargetRole);
+
+/// A picture is shown while the next one is filled.
+const IDS_OF_A_TARGET: usize = 2;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Source {
-    loan: Option<Loan>,
-    stale: Option<ContentAllocationId>,
+    loan: Option<(TargetRole, Loan)>,
+    /// The last allocation that takes no more offers, of the bar and the popout.
+    stale: [Option<ContentAllocationId>; 2],
+}
+
+/// Where [`Source::stale`] keeps a role that can be lent.
+fn place(role: TargetRole) -> Option<usize> {
+    // shortcut: no overlay is lent. Add it with the overlay request.
+    match role {
+        TargetRole::Bar => Some(0),
+        TargetRole::Popout => Some(1),
+        TargetRole::Overlay => None,
+    }
 }
 
 /// The loans of one connection. A method that fails has changed nothing, and
@@ -383,6 +403,8 @@ pub struct Loans {
     max_ids: usize,
     /// Of live pictures and open loans together.
     max_live: usize,
+    /// Of one picture. A source is larger.
+    max_bytes: u64,
 }
 
 impl Loans {
@@ -402,25 +424,68 @@ impl Loans {
             known: Vec::new(),
             max_ids: max_ids as usize,
             max_live: max_live as usize,
+            max_bytes: content.max_resource_bytes,
         })
     }
 
     /// The open loan of a source, which are numbered from 1.
     pub fn loan(&self, source: u32) -> Option<&Loan> {
         let at = (source as usize).checked_sub(1)?;
-        self.sources.get(at)?.loan.as_ref()
+        self.sources.get(at)?.loan.as_ref().map(|(_, loan)| loan)
     }
 
     /// The live pictures of a source, in the order of their ids.
     pub fn live(&self, source: u32) -> impl Iterator<Item = Live> {
         self.known
             .iter()
-            .filter(move |known| known.source + 1 == source as usize)
+            .filter(move |known| known.target.0 + 1 == source as usize)
             .filter_map(Known::live)
     }
 
-    /// Lends the whole image of the bar in row `at`, from the source of that
-    /// row. `record` was judged after the last change of what the client knows.
+    /// Every live picture, in the order of their ids.
+    pub fn pictures(&self) -> impl Iterator<Item = Live> {
+        self.known.iter().filter_map(Known::live)
+    }
+
+    /// Whether Session may still use the popout's destinations. They are one
+    /// pair for the connection, so no other popout can be asked for meanwhile.
+    pub fn popout_in_use(&self) -> bool {
+        let live = |known: &Known| known.live.is_some() && known.target.1 == TargetRole::Popout;
+        let lent = |source: &Source| matches!(source.loan, Some((TargetRole::Popout, _)));
+        self.known.iter().any(live) || self.sources.iter().any(lent)
+    }
+
+    /// The name for the next picture of row `at`: the lowest id of its target
+    /// that is free, or else a new one. `None` while the target has no id left.
+    pub fn name(&self, record: &Record, at: usize) -> Option<ContentResourceId> {
+        let row = record.usable(at)?;
+        let target = ((row.source as usize).checked_sub(1)?, row.role);
+        let of_target = self.known.iter().filter(|known| known.target == target);
+        let again = of_target.map(|known| ContentResourceId {
+            id: known.resource.id,
+            generation: known.resource.generation.saturating_add(1),
+        });
+        let highest = self.known.last().map_or(0, |known| known.resource.id);
+        let new = ContentResourceId {
+            id: highest.saturating_add(1),
+            generation: 1,
+        };
+        again.chain([new]).find(|name| self.next(target, *name))
+    }
+
+    /// Whether Session has answered an offer for the allocation of row `at` with
+    /// `ESTALE`. A new generation of it can be offered again.
+    pub fn is_stale(&self, record: &Record, at: usize) -> bool {
+        record.discovery().targets.get(at).is_some_and(|row| {
+            let source = (row.source as usize).checked_sub(1);
+            let source = source.and_then(|at| self.sources.get(at));
+            let stale = source.zip(place(row.role)).and_then(|(s, at)| s.stale[at]);
+            stale == Some(row.allocation)
+        })
+    }
+
+    /// Lends the whole image of the bar or popout in row `at`, from the source
+    /// of that row. `record` was judged after the last change of what the client knows.
     /// The caller has painted the source after its last loan ended, and writes
     /// the offer next.
     ///
@@ -437,16 +502,17 @@ impl Loans {
         let connection = record.connection();
         let source = (target.source as usize).checked_sub(1)?;
         let slot = self.sources.get(source)?;
+        place(target.role)?;
         let fit = (connection.grant, connection.channel) == (self.grant, self.channel)
             && usize::from(connection.max_bar_sources) == self.sources.len()
-            && target.role == TargetRole::Bar
             && slot.loan.is_none()
-            && slot.stale != Some(target.allocation)
+            && !self.is_stale(record, at)
             // The order of two writes on one file is not promised.
             && !self.loans().any(|loan| loan.unanswered)
             && self.live(target.source).all(|l| l.binding_generation == target.binding_generation)
             && self.held() < self.max_live
-            && self.next(source, resource);
+            && target.width.checked_mul(target.height).is_some_and(|n| n <= self.max_bytes / 4)
+            && self.next((source, target.role), resource);
         if !fit {
             return None;
         }
@@ -473,25 +539,28 @@ impl Loans {
         };
         offer.check().ok()?;
         self.number = offer.number;
-        self.sources[source].loan = Some(Loan {
+        let loan = Loan {
             offer,
             phase: Phase::Offered,
             unanswered: true,
-        });
+        };
+        self.sources[source].loan = Some((target.role, loan));
         Some(offer)
     }
 
-    /// Whether this is the next use of a resource id on this source.
-    fn next(&self, source: usize, resource: ContentResourceId) -> bool {
+    /// Whether this is the next use of a resource id for this target.
+    fn next(&self, target: Target, resource: ContentResourceId) -> bool {
+        let of_target = self.known.iter().filter(|known| known.target == target);
         match self.known.iter().find(|k| k.resource.id == resource.id) {
             Some(known) => {
-                known.source == source
+                known.target == target
                     && known.live.is_none()
                     && known.resource.generation.checked_add(1) == Some(resource.generation)
             }
             None => {
                 resource.generation == 1
                     && self.known.len() < self.max_ids
+                    && of_target.count() < IDS_OF_A_TARGET
                     && self
                         .known
                         .last()
@@ -503,7 +572,7 @@ impl Loans {
     fn loans(&self) -> impl Iterator<Item = &Loan> {
         self.sources
             .iter()
-            .filter_map(|source| source.loan.as_ref())
+            .filter_map(|source| source.loan.as_ref().map(|(_, loan)| loan))
     }
 
     /// What counts against `max_live_resources`.
@@ -517,21 +586,21 @@ impl Loans {
     }
 
     /// The source with the open loan of this offer.
-    fn find(&self, number: u64) -> Checked<(usize, Loan)> {
+    fn find(&self, number: u64) -> Checked<(Target, Loan)> {
         self.sources
             .iter()
             .enumerate()
             .find_map(|(at, source)| {
                 source
                     .loan
-                    .filter(|loan| loan.offer.number == number)
-                    .map(|loan| (at, loan))
+                    .filter(|(_, loan)| loan.offer.number == number)
+                    .map(|(role, loan)| ((at, role), loan))
             })
             .ok_or(ShellFilePayloadError::Identity)
     }
 
     /// Session has accepted the offer, so its resource generation is spent.
-    fn accept(&mut self, source: usize, resource: ContentResourceId) {
+    fn accept(&mut self, target: Target, resource: ContentResourceId) {
         match self
             .known
             .iter_mut()
@@ -539,7 +608,7 @@ impl Loans {
         {
             Some(known) => known.resource = resource,
             None => self.known.push(Known {
-                source,
+                target,
                 resource,
                 live: None,
             }),
@@ -553,24 +622,25 @@ impl Loans {
     /// An answer that is not owed, or a refusal of an offer that Session has
     /// already acted on.
     pub fn written(&mut self, number: u64, answer: Written) -> Checked<()> {
-        let (at, mut loan) = self.find(number)?;
+        let (target, mut loan) = self.find(number)?;
+        let slot = &mut self.sources[target.0];
         require(loan.unanswered, ShellFilePayloadError::Identity)?;
         if answer == Written::Taken {
-            self.accept(at, loan.offer.resource);
             loan.unanswered = false;
-            self.sources[at].loan = (loan.phase != Phase::Released).then_some(loan);
+            slot.loan = (loan.phase != Phase::Released).then_some((target.1, loan));
+            self.accept(target, loan.offer.resource);
             return Ok(());
         }
         require(loan.phase == Phase::Offered, ShellFilePayloadError::Value)?;
-        self.sources[at].loan = None;
-        if answer == Written::Stale {
-            self.sources[at].stale = Some(loan.offer.allocation);
+        slot.loan = None;
+        if let (Written::Stale, Some(place)) = (answer, place(target.1)) {
+            slot.stale[place] = Some(loan.offer.allocation);
         }
         Ok(())
     }
 
     /// Takes one whole event of the journal: `SP1Q`, `SP1R`, or the
-    /// `ResourceStatus` or `ResourceReleased` of a bar's resource. `sequence`
+    /// `ResourceStatus` or `ResourceReleased` of a resource. `sequence`
     /// is the next one of the journal.
     ///
     /// # Errors
@@ -594,10 +664,11 @@ impl Loans {
         }
     }
 
-    fn step(&mut self, at: usize, mut loan: Loan, phase: Phase) -> Progress {
-        self.accept(at, loan.offer.resource);
+    fn step(&mut self, target: Target, mut loan: Loan, phase: Phase) -> Progress {
+        self.accept(target, loan.offer.resource);
         loan.phase = phase;
-        self.sources[at].loan = (phase != Phase::Released || loan.unanswered).then_some(loan);
+        let open = phase != Phase::Released || loan.unanswered;
+        self.sources[target.0].loan = open.then_some((target.1, loan));
         Progress::Noted
     }
 
@@ -658,7 +729,7 @@ impl Loans {
         if !r.cancelled {
             for known in &mut self.known {
                 if known.resource == offer.resource {
-                    known.live = Some(offer.binding_generation);
+                    known.live = Some((offer.binding_generation, offer.allocation, offer.number));
                 }
             }
         }
@@ -687,9 +758,12 @@ impl Loans {
 
 impl Known {
     fn live(&self) -> Option<Live> {
-        self.live.map(|binding_generation| Live {
-            resource: self.resource,
-            binding_generation,
-        })
+        self.live
+            .map(|(binding_generation, allocation, number)| Live {
+                resource: self.resource,
+                binding_generation,
+                allocation,
+                number,
+            })
     }
 }

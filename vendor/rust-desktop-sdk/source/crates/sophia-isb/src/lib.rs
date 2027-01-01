@@ -45,6 +45,8 @@
 mod mapping;
 #[cfg(all(target_os = "linux", feature = "experimental-panel-pull"))]
 mod pull;
+#[cfg(all(target_os = "linux", feature = "experimental-pixel-sources"))]
+mod sources;
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(not(target_os = "linux"), path = "refused.rs")]
 mod storage;

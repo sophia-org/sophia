@@ -373,9 +373,13 @@ impl FileWire {
             let own = None;
             #[cfg(feature = "experimental-output-bindings")]
             let own = if super::bindings::offered(options) {
-                let (state, limits) = super::bindings::Bindings::new(&data)?;
+                let (state, limits) = super::bindings::Bindings::new(&data, welcome.capabilities)?;
+                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                {
+                    pointer = Some(super::pointer::Pointer::of(limits.clone()));
+                }
                 bindings = Some(state);
-                Some(limits)
+                Some(limits.base)
             } else {
                 own
             };
@@ -465,8 +469,10 @@ impl FileWire {
             ) || cfg!(feature = "experimental-target-pointer")
                 && (welcome.selected_revision, welcome.capabilities) == (20, 0x7004_0783)
                 || cfg!(feature = "experimental-output-bindings")
-                    && (welcome.selected_revision, welcome.capabilities) == (22, 0x4_3004_0783)
-            {
+                    && matches!(
+                        (welcome.selected_revision, welcome.capabilities),
+                        (22, 0x4_3004_0783 | 0x4_7004_0783)
+                    ) {
                 SHELL_FRAME_REVISION
             } else if (welcome.selected_revision, welcome.capabilities) == (19, 0x1000_09a0) {
                 8

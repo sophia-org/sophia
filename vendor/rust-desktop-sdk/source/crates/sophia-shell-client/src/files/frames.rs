@@ -90,12 +90,21 @@ impl FileWire {
         Ok(())
     }
 
+    /// Revision 22 has the events, and its own calls for what is sent.
+    pub(crate) fn may_receive_frames(&self) -> Result<(), ShellClientError> {
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.bindings.is_some() {
+            return Ok(());
+        }
+        self.require_frame()
+    }
+
     pub(super) fn decode_frame_event(
         &self,
         header: ShellFileHeader,
         record: &[u8],
     ) -> Result<(u64, super::events::Event), ShellClientError> {
-        self.require_frame()?;
+        self.may_receive_frames()?;
         if header.connection_epoch != self.epoch {
             return Err(ShellClientError::Protocol(
                 "frame event from another connection epoch",
@@ -104,7 +113,7 @@ impl FileWire {
         let value = decode_shell_frame_record(
             record,
             ShellFileClass::Event,
-            self.revision,
+            SHELL_FRAME_REVISION,
             SHELL_FILE_MAX_CANDIDATE_BYTES,
         )?;
         if self.capabilities & SHELL_FRAME_TERMINAL_ONLY_CAPABILITY != 0

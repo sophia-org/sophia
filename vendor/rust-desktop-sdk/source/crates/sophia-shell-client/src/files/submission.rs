@@ -198,10 +198,14 @@ impl FileWire {
     /// Settles the current unit: records its custody and releases it from
     /// the front of the outbox.
     pub(super) fn settle_current(&mut self, custody: Custody) {
-        let ticket = match self.current.take() {
-            Some(Current::Submission { ticket, .. }) => ticket,
+        let (ticket, _record) = match self.current.take() {
+            Some(Current::Submission { ticket, bytes, .. }) => (ticket, bytes),
             None => return,
         };
+        #[cfg(feature = "experimental-output-bindings")]
+        if let (Custody::Refused(_), Some(bindings)) = (custody, &mut self.bindings) {
+            bindings.not_taken(&_record);
+        }
         self.custody.push((ticket, custody));
         self.retire += 1;
     }
@@ -589,7 +593,16 @@ impl FileWire {
                         self.forget(fid)?;
                         self.transaction_fid = None;
                         self.backoff = RETRY_FIRST;
+                        // Then nothing says what Session still holds.
+                        #[cfg(feature = "experimental-output-bindings")]
+                        let lost = self.bindings.is_some()
+                            && matches!(&self.current, Some(Current::Submission { bytes, .. })
+                                if [265_u16, 283].iter().any(|kind| bytes[6..8] == kind.to_le_bytes()));
                         self.settle_current(Custody::Refused(errno));
+                        #[cfg(feature = "experimental-output-bindings")]
+                        if lost {
+                            return Err(ShellClientError::Protocol("an input answer was refused"));
+                        }
                         return Ok(true);
                     }
                     _ => return Err(ShellClientError::Protocol("unexpected submit reply")),

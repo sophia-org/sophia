@@ -23,7 +23,7 @@ int sf_r22_client_init(struct sf_r22_client *c, uint64_t connection_epoch, uint6
     return 0;
 }
 
-static int end(struct sf_r22_client *c)
+int sf_r22_client_end(struct sf_r22_client *c)
 {
     c->ended = 1;
     c->record.usable = 0;
@@ -74,25 +74,25 @@ static int judge(struct sf_r22_client *c)
     struct sf_r22_match m;
     uint32_t i, j;
     if (c->have_record && sf_r22_record_judge(&c->record, &known))
-        return end(c);
+        return sf_r22_client_end(c);
     if (c->feeds[0].have && c->feeds[1].have &&
         (sf_r22_match(&known, &none, &m) || m.pair == SF_R22_PAIR_MISMATCH))
-        return end(c);
+        return sf_r22_client_end(c);
     for (i = 0; i < c->held_count; i++) {
         /* A grant names no source. */
         if (!known_as(c, c->held[i].binding_generation, 0, c->held[i].output_id,
                       c->held[i].output_generation))
-            return end(c);
+            return sf_r22_client_end(c);
         for (j = 0; j < c->bindings.count; j++)
             if (c->held[i].binding_generation == c->bindings.rows[j].binding_generation &&
                 !same_output(c->held[i].output_id, c->held[i].output_generation,
                              c->bindings.rows[j].output_id, c->bindings.rows[j].output_generation))
-                return end(c);
+                return sf_r22_client_end(c);
         for (j = 0; j < i; j++)
             if (c->held[i].binding_generation == c->held[j].binding_generation &&
                 !same_output(c->held[i].output_id, c->held[i].output_generation,
                              c->held[j].output_id, c->held[j].output_generation))
-                return end(c);
+                return sf_r22_client_end(c);
     }
     return 0;
 }
@@ -113,7 +113,7 @@ int sf_r22_client_announced(struct sf_r22_client *c, const void *src, size_t byt
     if (c->ended)
         return -1;
     if (sf_r22_published_decode(src, bytes, &r) || r.header.epoch != c->connection_epoch)
-        return end(c);
+        return sf_r22_client_end(c);
     if (v->object_kind != SOPHIA_SF_OUTPUTS && v->object_kind != SF_R22_OUTPUT_BINDINGS)
         return 0;
     feed = v->object_kind == SF_R22_OUTPUT_BINDINGS;
@@ -122,7 +122,7 @@ int sf_r22_client_announced(struct sf_r22_client *c, const void *src, size_t byt
     if (v->generation < f->announced ||
         (v->qid == f->announced_qid && v->generation != f->announced) ||
         (f->have && v->qid == f->read_qid && v->generation != facts(c, feed)))
-        return end(c);
+        return sf_r22_client_end(c);
     f->announced = v->generation;
     f->announced_qid = v->qid;
     f->newer_since_open = f->open;
@@ -266,9 +266,9 @@ int sf_r22_client_read(struct sf_r22_client *c, int file, const void *src, size_
         return -4;
     if (file == SF_R22_READ_OUTPUTS ? take_outputs(c, src, bytes, qid)
                                     : take_bindings(c, src, bytes, qid))
-        return end(c);
+        return sf_r22_client_end(c);
     if (qid == f->announced_qid && facts(c, file - 1) != f->announced)
-        return end(c);
+        return sf_r22_client_end(c);
     f->have = 1;
     f->open = 0;
     f->read_qid = qid;
@@ -285,7 +285,7 @@ int sf_r22_client_discovery(struct sf_r22_client *c, const void *src, size_t byt
     if (c->ended)
         return -1;
     if (sf_r22_record_read(&c->record, src, bytes, c->overlay, c->sources))
-        return end(c);
+        return sf_r22_client_end(c);
     c->have_record = 1;
     if (judge(c))
         return -1;
@@ -294,7 +294,7 @@ int sf_r22_client_discovery(struct sf_r22_client *c, const void *src, size_t byt
         const struct sf_r22_target *row = &c->record.discovery.rows[i];
         if (!known_as(c, row->binding_generation, row->source, row->output_id,
                       row->output_generation))
-            return end(c);
+            return sf_r22_client_end(c);
         keep(c, row->binding_generation, row->source, row->output_id, row->output_generation);
     }
     /* Held grants against what this record was the first to show. */
@@ -332,7 +332,7 @@ int sf_r22_client_result(struct sf_r22_client *c, const void *src, size_t bytes,
     if (sf_r22_result_decode(src, bytes, &r) || r.header.epoch != c->connection_epoch ||
         v->grant_connection_epoch != c->connection_epoch ||
         v->grant_content_epoch != c->content_epoch)
-        return end(c);
+        return sf_r22_client_end(c);
     if (v->status == GRANTED && role != SF_R22_BAR && role != SF_R22_POPOUT &&
         role != SF_R22_OVERLAY)
         return -4;
@@ -344,12 +344,12 @@ int sf_r22_client_result(struct sf_r22_client *c, const void *src, size_t bytes,
     if (h < c->held + c->held_count &&
         (h->binding_generation != r.binding_generation ||
          !same_output(h->output_id, h->output_generation, v->output_id, v->output_generation)))
-        return end(c);
+        return sf_r22_client_end(c);
     if (v->status != GRANTED) {
         /* Released or invalidated. The journal is in order, so it names the held one. */
         if (h < c->held + c->held_count) {
             if (v->allocation_generation != h->allocation_generation)
-                return end(c);
+                return sf_r22_client_end(c);
             *h = c->held[--c->held_count];
         }
         return judge(c);
@@ -357,11 +357,11 @@ int sf_r22_client_result(struct sf_r22_client *c, const void *src, size_t bytes,
     if (h == c->held + c->held_count) {
         /* New ids come from one counter that only rises. */
         if (!room(c, v->output_id, role) || v->allocation_id <= c->highest_allocation)
-            return end(c);
+            return sf_r22_client_end(c);
         c->held_count++;
     } else if (h->role != role || v->allocation_generation - 1 != h->allocation_generation) {
         /* A change raises the generation by one. */
-        return end(c);
+        return sf_r22_client_end(c);
     }
     *h = (struct sf_r22_target){v->allocation_id, v->allocation_generation, v->output_id,
                                 v->output_generation, v->pixel_width, v->pixel_height,

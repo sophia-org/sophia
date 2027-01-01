@@ -19,3 +19,4 @@ workspace = true
 
 [features]
 experimental-panel-pull = ["sophia-isb/experimental-panel-pull"]
+experimental-pixel-sources = ["experimental-panel-pull", "sophia-isb/experimental-pixel-sources"]

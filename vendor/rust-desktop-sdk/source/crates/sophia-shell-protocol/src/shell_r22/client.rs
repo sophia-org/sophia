@@ -5,6 +5,9 @@
 //!
 //! Trial policy, which the draft does not state in full. It opens nothing and
 //! sends nothing. The loans stay outside, so they settle whatever is said here.
+mod requests;
+pub use requests::{Ask, NotAsked, Want};
+
 use super::discovery::TargetRole;
 use super::matching::{Held, Known, Pair, Row, pair};
 use super::record::{Connection, Record, Refused};
@@ -93,6 +96,9 @@ pub struct Client {
     /// In any file. `SP2D` can be ahead of the files, so it does not count.
     highest_binding: u64,
     highest_allocation: u64,
+    /// In the order asked. The last id counts for the connection.
+    asked: Vec<requests::Asked>,
+    last_request: u64,
     record: Option<Record>,
     /// By source, the newest binding that a file or an `SP2D` showed.
     newest: [Option<(u64, ContentOutputId)>; 3],
@@ -100,15 +106,14 @@ pub struct Client {
 
 impl Client {
     /// `limits` are those of the connection. `None` if they have no source or
-    /// more than three. Without a `channel` every `SP2D` is foreign. The two
-    /// files do not need one.
-    pub fn new(limits: &Limits, channel: Option<u64>) -> Option<Self> {
+    /// more than three. Take `channel` from what the connection was granted, and
+    /// never from an `SP2D`.
+    pub fn new(limits: &Limits, channel: u64) -> Option<Self> {
         let content = limits.base.base.clone();
         let grant = content.grant;
         let connection = Connection {
             grant,
-            // No record can have channel 0.
-            channel: channel.unwrap_or(0),
+            channel,
             max_bar_sources: limits.max_bar_sources,
             // The bit can be selected and the overlay still not granted. The
             // decoder refuses a 1 here without the bit.
@@ -136,9 +141,28 @@ impl Client {
                 held: Vec::new(),
                 highest_binding: 0,
                 highest_allocation: 0,
+                asked: Vec::new(),
+                last_request: 0,
                 record: None,
                 newest: [None; 3],
             })
+    }
+
+    /// The last allocation id that was granted.
+    pub fn highest_allocation(&self) -> u64 {
+        self.highest_allocation
+    }
+
+    /// The allocations that are granted and not over.
+    pub fn held(&self) -> &[Held] {
+        &self.held
+    }
+
+    /// The row of this binding in the last `OutputBindings`, if it is there.
+    pub fn binding(&self, generation: u64) -> Option<&OutputBinding> {
+        let of =
+            |row: &&OutputBinding| row.state.held().is_some_and(|(held, _)| held == generation);
+        self.bindings.rows.iter().find(of)
     }
 
     pub fn ended(&self) -> Option<&Ended> {
@@ -262,8 +286,9 @@ impl Client {
         Ok(facts)
     }
 
-    /// One whole `AllocationResult` event. It does not name a role, so `role` is
-    /// that of the request, or of the allocation that ends.
+    /// One whole `AllocationResult` event, judged with the grants alone. It does
+    /// not name a role, so `role` is that of the request, or of the allocation
+    /// that ends. A connection that asks uses [`Client::answered`].
     ///
     /// # Errors
     /// [`Ended`]

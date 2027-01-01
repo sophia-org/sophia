@@ -25,7 +25,8 @@ static inline int sf_session_pointer(const struct sophia_sf_client *c)
 /* src/r22/session.c. The exact offer, and the hooks of a session that made it. */
 int sf_r22_bar_offer(const struct sophia_sf_negotiate *);
 int sf_r22_bar_limits(struct sophia_sf_client *, size_t bytes);
-int sf_r22_bar_event(const uint8_t *, size_t, struct sophia_sf_record *);
+int sf_r22_bar_event(const struct sophia_sf_client *, const uint8_t *, size_t,
+                     struct sophia_sf_record *);
 int sf_r22_bar_event_allowed(const struct sophia_sf_record *);
 int sf_r22_bar_bindings(struct sophia_sf_client *, size_t bytes);
 /* The decoded event at the head of the buffer, the request of an open, and a whole
@@ -33,11 +34,31 @@ int sf_r22_bar_bindings(struct sophia_sf_client *, size_t bytes);
 int sf_r22_bar_heard(struct sophia_sf_client *, const struct sophia_sf_record *);
 void sf_r22_bar_opening(struct sophia_sf_client *, uint16_t kind);
 int sf_r22_bar_outputs(struct sophia_sf_client *, size_t bytes);
+/* A record to send, and the ticket of one whose submit was refused. Negative: it was an ack,
+ * and nobody knows now what Session still waits for. */
+int sf_r22_bar_candidate(const uint8_t *, size_t);
+int sf_r22_bar_refused(struct sophia_sf_client *, uint64_t ticket);
+/* src/r22/pixels.c: the next SP1O, its reply, and an event of a loan. NULL: no source. */
+int sf_r22_pixels_drive(struct sf_r22_pixels *);
+int sf_r22_pixels_owns(const struct sf_r22_pixels *, struct sophia_9p_handle);
+int sf_r22_pixels_reply(struct sf_r22_pixels *, const struct sophia_9p_reply *);
+int sf_r22_pixels_event(struct sf_r22_pixels *, const uint8_t *, size_t, uint64_t sequence);
+/* A frame event, a grant that the client took, and a refused submit. */
+int sf_r22_pixels_frame(struct sf_r22_pixels *, const struct sophia_sf_record *);
+int sf_r22_pixels_input(struct sf_r22_pixels *, const uint8_t *, size_t);
+void sf_r22_pixels_granted(struct sf_r22_pixels *, const struct sophia_sf_allocation_result *);
+int sf_r22_pixels_refused(struct sf_r22_pixels *, uint64_t ticket);
+/* Do its pictures hold a new popout, or a change of this bar? */
+int sf_r22_pixels_popout(const struct sf_r22_pixels *);
+int sf_r22_pixels_keeps(const struct sf_r22_pixels *, uint64_t allocation_id);
+/* pixel-pull-v1: the next request, and its reply. */
+int sf_r22_bar_drive(struct sophia_sf_client *);
+int sf_r22_bar_reply(struct sophia_sf_client *, const struct sophia_9p_reply *);
 static inline int sf_session_output_bar(const struct sophia_sf_client *c)
 {
     return c->negotiated && c->profile == SOPHIA_SF_BAR &&
            c->welcome.selected_revision == SF_R22_REVISION &&
-           c->welcome.capabilities == (SF_R22_BASE | 2);
+           (c->welcome.capabilities & ~SF_R20_POINTER) == (SF_R22_BASE | 2);
 }
 #endif
 /* The exact revision 19 bar with one optional popout. */

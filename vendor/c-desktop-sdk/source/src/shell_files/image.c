@@ -74,7 +74,7 @@ int sf_session_event_decode(const struct sophia_sf_client *c, const uint8_t *b, 
 #endif
 #ifdef SOPHIA_OUTPUT_BAR
     } else if (sf_session_output_bar(c)) {
-        if (sf_r22_bar_event(b, n, r))
+        if (sf_r22_bar_event(c, b, n, r))
             return -1;
 #endif
     } else if (sf_session_frame(c) || sf_session_focused_labels(c) || sf_session_workspace_wheel(c)

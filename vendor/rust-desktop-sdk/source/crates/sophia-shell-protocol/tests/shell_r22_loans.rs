@@ -18,6 +18,10 @@ const GRANT: ContentGrant = ContentGrant {
 const CHANNEL: u64 = 43;
 
 fn loans(sources: u16, ids: u32, live: u32) -> Option<Loans> {
+    Loans::new(&limits(sources, ids, live), CHANNEL)
+}
+
+fn limits(sources: u16, ids: u32, live: u32) -> Limits {
     let mut base = ContentLimits::prototype(GRANT);
     base.max_resource_ids = ids;
     base.max_live_resources = live;
@@ -33,11 +37,10 @@ fn loans(sources: u16, ids: u32, live: u32) -> Option<Loans> {
         max_overlay_bytes: 0,
         overlay_lifetime_ms: 0,
     };
-    let limits = Limits {
+    Limits {
         base,
         max_bar_sources: sources,
-    };
-    Loans::new(&limits, CHANNEL)
+    }
 }
 
 fn lines(table: &'static str) -> impl Iterator<Item = Vec<&'static str>> {
@@ -351,6 +354,114 @@ fn state(loans: &Loans, source: u32) -> String {
     text
 }
 
+/// Every step but an offer, which two tables spell in two ways.
+fn answer(trial: &mut Loans, action: &str, args: &[&str], step: &str, name: &str) -> String {
+    match action {
+        "limits" => {
+            let [ids, live] = [args[0], args[1]].map(|n| n.parse().unwrap());
+            *trial = loans(2, ids, live).unwrap();
+            "ok".into()
+        }
+        "written" => {
+            let answer = match args[1] {
+                "ok" => Written::Taken,
+                "stale" => Written::Stale,
+                "invalid" | "again" | "refused" => Written::Refused,
+                other => panic!("{other}"),
+            };
+            match trial.written(args[0].parse().unwrap(), answer) {
+                Err(_) => "fault".into(),
+                Ok(()) if answer == Written::Taken => "ok".into(),
+                Ok(()) => "freed".into(),
+            }
+        }
+        _ => {
+            let sequence = step.parse().unwrap();
+            let bytes = event(action, args, sequence);
+            let before = format!("{trial:?}");
+            assert!(trial.event(&bytes, sequence + 1).is_err());
+            let found = match trial.event(&bytes, sequence) {
+                Ok(Progress::Noted) => "ok".into(),
+                Ok(Progress::Settled { offer, cancelled }) => {
+                    let end = if cancelled { "cancelled" } else { "accepted" };
+                    format!("settled {} {end}", offer.binding_generation)
+                }
+                Ok(Progress::Released(live)) => format!("released {}", live.binding_generation),
+                Err(_) => "fault".into(),
+            };
+            assert!(found != "fault" || format!("{trial:?}") == before, "{name}");
+            found
+        }
+    }
+}
+
+/// The names that the SDK picks, and whether a popout is still in use.
+#[test]
+fn each_target_gets_its_two_names_as_listed() {
+    let (mut case, mut steps, mut cases) = ("", 0, 0);
+    let mut trial = loans(2, 64, 64).unwrap();
+    for cells in lines(include_str!("fixtures/shell_r22_names.tsv")) {
+        let [name, step, action, args, listed, first, second, popout] = cells[..] else {
+            panic!("{cells:?}")
+        };
+        if name != case {
+            (case, trial) = (name, loans(2, 64, 64).unwrap());
+            cases += 1;
+        }
+        let args: Vec<_> = args.split(' ').collect();
+        let found = if action == "offer" {
+            let offer = record(&args, CHANNEL, 2).and_then(|record| {
+                let at = record.discovery().targets.len() - 1;
+                let name = trial.name(&record, at)?;
+                trial.start(&record, at, name)
+            });
+            offer.map_or("refused".into(), |offer| {
+                let ContentResourceId { id, generation } = offer.resource;
+                format!("{} {id}.{generation}", offer.number)
+            })
+        } else {
+            answer(&mut trial, action, &args, step, name)
+        };
+        let in_use = if trial.popout_in_use() { "popout" } else { "-" };
+        let found = (found, state(&trial, 1), state(&trial, 2), in_use);
+        let listed = (listed.into(), first.into(), second.into(), popout);
+        assert_eq!(found, listed, "{name} step {step}");
+        steps += 1;
+    }
+    assert_eq!((cases, steps), (18, 361));
+}
+
+/// The bar and the popout of one source share no name.
+#[test]
+fn a_name_stays_with_its_role() {
+    for (role, resource, number) in [("bar", "1.2", "2"), ("popout", "1.2", "refused")] {
+        let mut trial = loans(2, 64, 64).unwrap();
+        let bar = ["1", "bar", "held", "11", "31.1", "5.7", "16x2", "1.1"];
+        assert_eq!(start(&mut trial, &bar), "1");
+        trial.written(1, Written::Taken).unwrap();
+        for (at, action, args) in [
+            (1, "status", vec!["1", "1.1", "4/11", "0"]),
+            (2, "release", vec!["1", "1.1", "11"]),
+        ] {
+            trial.event(&event(action, &args, at), at).unwrap();
+        }
+        let next = ["1", role, "held", "11", "31.1", "5.7", "16x2", resource];
+        assert_eq!(start(&mut trial, &next), number, "{role}");
+    }
+}
+
+/// A picture may be smaller than its source, and no larger than Limits allows.
+#[test]
+fn a_picture_has_its_own_limit() {
+    for (bytes, number) in [(16 * 2 * 4, "1"), (16 * 2 * 4 - 4, "refused")] {
+        let mut limits = limits(2, 64, 64);
+        limits.base.base.max_resource_bytes = bytes;
+        let mut trial = Loans::new(&limits, CHANNEL).unwrap();
+        let args = ["1", "bar", "held", "11", "31.1", "5.7", "16x2", "1.1"];
+        assert_eq!(start(&mut trial, &args), number);
+    }
+}
+
 #[test]
 fn two_sources_settle_as_listed() {
     let (mut case, mut steps, mut cases) = ("", 0, 0);
@@ -366,42 +477,13 @@ fn two_sources_settle_as_listed() {
         }
         let args: Vec<_> = args.split(' ').collect();
         let found = match action {
-            "limits" => {
-                let [ids, live] = [args[0], args[1]].map(|n| n.parse().unwrap());
-                trial = loans(2, ids, live).unwrap();
-                "ok".into()
+            // Older than the loans of a popout. It starts one now.
+            "start" if (name, step) == ("bars-only", "1") => {
+                assert_eq!(start(&mut trial.clone(), &args), "1");
+                "refused".into()
             }
             "start" => start(&mut trial, &args),
-            "written" => {
-                let answer = match args[1] {
-                    "ok" => Written::Taken,
-                    "stale" => Written::Stale,
-                    "invalid" | "again" => Written::Refused,
-                    other => panic!("{other}"),
-                };
-                match trial.written(args[0].parse().unwrap(), answer) {
-                    Err(_) => "fault".into(),
-                    Ok(()) if answer == Written::Taken => "ok".into(),
-                    Ok(()) => "freed".into(),
-                }
-            }
-            _ => {
-                let sequence = step.parse().unwrap();
-                let bytes = event(action, &args, sequence);
-                let before = format!("{trial:?}");
-                assert!(trial.event(&bytes, sequence + 1).is_err());
-                let found = match trial.event(&bytes, sequence) {
-                    Ok(Progress::Noted) => "ok".into(),
-                    Ok(Progress::Settled { offer, cancelled }) => {
-                        let end = if cancelled { "cancelled" } else { "accepted" };
-                        format!("settled {} {end}", offer.binding_generation)
-                    }
-                    Ok(Progress::Released(live)) => format!("released {}", live.binding_generation),
-                    Err(_) => "fault".into(),
-                };
-                assert!(found != "fault" || format!("{trial:?}") == before, "{name}");
-                found
-            }
+            _ => answer(&mut trial, action, &args, step, name),
         };
         let found = (found, state(&trial, 1), state(&trial, 2));
         let listed = (listed.into(), first.into(), second.into());

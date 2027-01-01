@@ -2,7 +2,7 @@
 #define SOPHIA_R22_CLIENT_H
 /* Draft shell revision 22: what a bar client knows from Outputs, OutputBindings, its
  * grants and SP2D together, and what it may ask for. It takes the bytes that were read.
- * It does no I/O, and no session calls it yet. Private like selection.h.
+ * It does no I/O. Only the trial session of session.h calls it. Private like selection.h.
  *
  * A proven contradiction ends it for good. The caller then sends nothing more and closes
  * the connection. It does not paint or offer again a source whose loan had not ended. */
@@ -61,6 +61,9 @@ int sf_r22_client_discovery(struct sf_r22_client *, const void *src, size_t byte
  * its request. The role is used only for a grant. A grant beyond what may be held at once
  * ends the client, and so does an end that names another generation than the held one. */
 int sf_r22_client_result(struct sf_r22_client *, const void *src, size_t bytes, uint32_t role);
+
+/* Ends it for a contradiction that another part found. Returns -1. */
+int sf_r22_client_end(struct sf_r22_client *);
 
 /* The files to read, or to read again, before anything new may be asked for: 0, or
  * SF_R22_READ_ values. It has no time limit. 0 also after the end. */

@@ -204,6 +204,16 @@ name = "sophia-application-protocol"
 version = "0.4.0"
 
 [[package]]
+name = "sophia-bars-rs"
+version = "0.4.0"
+dependencies = [
+ "libc",
+ "sophia-launch-client",
+ "sophia-shell-client",
+ "sophia-shell-protocol",
+]
+
+[[package]]
 name = "sophia-broker-client"
 version = "0.4.0"
 dependencies = [

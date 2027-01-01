@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { RECORDS = 99, RECORD_ACCEPTS = 29, STEPS = 353, CASES = 61 };
+enum { RECORDS = 99, RECORD_ACCEPTS = 29, STEPS = 353, CASES = 61, NAME_STEPS = 361, NAME_CASES = 18 };
 
 static size_t hex(const char *s, uint8_t *b, size_t room)
 {
@@ -255,6 +255,7 @@ static const struct sf_r22_record *judged(const struct sf_r22_target *row, enum 
     return &r;
 }
 
+/* With l->names the SDK picks the resource, and the arguments do not have it. */
 static void start(struct sf_r22_loans *l, const char *args, char *result, size_t room)
 {
     char role[16], match[16];
@@ -262,18 +263,25 @@ static void start(struct sf_r22_loans *l, const char *args, char *result, size_t
     uint8_t out[SF_R22_OFFER_BYTES], clean[SF_R22_OFFER_BYTES];
     uint32_t source;
     struct sf_r22_target row;
+    const struct sf_r22_record *r;
+    int named = 1;
     assert(sscanf(args,
                   "%" SCNu32 " %15s %15s %" SCNu64 " %" SCNu64 ".%" SCNu64 " %" SCNu64 ".%" SCNu64
                   " %" SCNu64 "x%" SCNu64 " %" SCNu64 ".%" SCNu64,
                   &source, role, match, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
-                  &v[8]) == 12);
+                  &v[8]) == (l->names ? 10 : 12));
     row = (struct sf_r22_target){v[1], v[2], v[3], v[4], v[5], v[6], v[0], source,
                                  !strcmp(role, "bar")      ? SF_R22_BAR
                                  : !strcmp(role, "popout") ? SF_R22_POPOUT
                                                            : SF_R22_OVERLAY};
     memset(out, 0xa5, sizeof out);
     memcpy(clean, out, sizeof out);
-    if (sf_r22_loans_start(l, judged(&row, match_of(match), l->sources), 0, v[7], v[8], out)) {
+    r = judged(&row, match_of(match), l->sources);
+    if (l->names) {
+        named = sf_r22_loans_name(l, r, 0, &v[7], &v[8]);
+        assert(l->writing || named == sf_r22_loans_ready(l, r, 0, v[7], v[8]));
+    }
+    if (!named || sf_r22_loans_start(l, r, 0, v[7], v[8], out)) {
         assert(!memcmp(out, clean, sizeof out));
         snprintf(result, room, "refused");
         return;
@@ -285,7 +293,10 @@ static void start(struct sf_r22_loans *l, const char *args, char *result, size_t
     assert(sf_get(out + 56, 8) == v[1] && sf_get(out + 64, 8) == v[2]);
     assert(sf_get(out + 72, 8) == v[3] && sf_get(out + 80, 8) == v[4] && sf_get(out + 88, 8) == v[0]);
     assert(!sf_get(out + 112, 8) && sf_get(out + 120, 4) == v[5] && sf_get(out + 124, 4) == v[6]);
-    snprintf(result, room, "%" PRIu64, sf_get(out + 32, 8));
+    if (l->names)
+        snprintf(result, room, "%" PRIu64 " %" PRIu64 ".%" PRIu64, sf_get(out + 32, 8), v[7], v[8]);
+    else
+        snprintf(result, room, "%" PRIu64, sf_get(out + 32, 8));
 }
 
 static void step(struct sf_r22_loans *l, const char *action, const char *args, uint64_t *sequence,
@@ -304,10 +315,11 @@ static void step(struct sf_r22_loans *l, const char *action, const char *args, u
         uint32_t ids, live;
         assert(sscanf(args, "%" SCNu32 " %" SCNu32, &ids, &live) == 2);
         assert(!sf_r22_loans_init(l, EPOCH, GRANT, CHANNEL, 2, ids, live));
+        l->names = before.names;
         snprintf(result, room, "ok");
         return;
     }
-    if (!strcmp(action, "start")) {
+    if (!strcmp(action, l->names ? "offer" : "start")) {
         start(l, args, result, room);
         if (!strcmp(result, "refused"))
             assert(!memcmp(l, &before, sizeof before));
@@ -364,31 +376,32 @@ static void step(struct sf_r22_loans *l, const char *action, const char *args, u
         snprintf(result, room, "ok");
 }
 
-static void cases(void)
+static void cases(const char *path, uint32_t names, unsigned want_steps, unsigned want_cases)
 {
     static char line[1024];
     static struct sf_r22_loans l;
     char last[64] = "";
-    FILE *in = fopen("src/tests/shell_r22_loans.tsv", "r");
+    FILE *in = fopen(path, "r");
     unsigned steps = 0, count = 0, at = 0;
     uint64_t sequence = 1;
     int faulted = 0;
     assert(in);
     while (fgets(line, sizeof line, in)) {
-        char *f[7], *s = line, result[64], got[2][160];
+        char *f[8], *s = line, result[64], got[2][160];
         unsigned i;
         if (*line == '#')
             continue;
-        for (i = 0; i < 7; i++) {
+        for (i = 0; i < (names ? 8 : 7); i++) {
             f[i] = s;
             s += strcspn(s, "\t\n");
-            assert(*s == (i == 6 ? '\n' : '\t'));
+            assert(*s == (i == (names ? 7 : 6) ? '\n' : '\t'));
             *s++ = 0;
         }
         if (strcmp(last, f[0])) {
             assert(strlen(f[0]) < sizeof last);
             strcpy(last, f[0]);
             assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 2, 64, 64));
+            l.names = names;
             count++;
             at = faulted = 0;
             sequence = 9;
@@ -400,13 +413,16 @@ static void cases(void)
         faulted = !strcmp(result, "fault");
         state(&l, 1, got[0], sizeof got[0]);
         state(&l, 2, got[1], sizeof got[1]);
-        if (strcmp(result, f[4]) || strcmp(got[0], f[5]) || strcmp(got[1], f[6])) {
+        if (strcmp(result, f[4]) || strcmp(got[0], f[5]) || strcmp(got[1], f[6]) ||
+            (names && strcmp(sf_r22_loans_popout(&l) ? "popout" : "-", f[7]))) {
             fprintf(stderr, "%s %s: %s | %s | %s\n", f[0], f[1], result, got[0], got[1]);
             abort();
         }
     }
     fclose(in);
-    assert(steps == STEPS && count == CASES);
+    if (steps != want_steps || count != want_cases)
+        fprintf(stderr, "%s: %u steps in %u cases\n", path, steps, count);
+    assert(steps == want_steps && count == want_cases);
 }
 
 /* Each event is right but for one identity of the connection. */
@@ -501,11 +517,33 @@ static void limits(void)
     assert(sf_get(out + 32, 8) == UINT64_MAX);
 }
 
+/* An id at the end of its generations is passed over, and keeps its place. */
+static void last_generation(void)
+{
+    static struct sf_r22_loans l;
+    const struct sf_r22_target row = {21, 1, 5, 7, 64, 2, 11, 1, SF_R22_BAR};
+    uint64_t id, generation;
+    assert(!sf_r22_loans_init(&l, EPOCH, GRANT, CHANNEL, 1, 8, 8));
+    l.names = 2;
+    l.picture_count = 1;
+    l.pictures[0].loan = (struct sf_r22_loan){1, 1, UINT64_MAX, row};
+    assert(sf_r22_loans_name(&l, judged(&row, SF_R22_ROW_HELD, 1), 0, &id, &generation));
+    assert(id == 2 && generation == 1);
+    l.picture_count = 2;
+    l.pictures[1].loan = (struct sf_r22_loan){2, 2, UINT64_MAX - 1, row};
+    assert(sf_r22_loans_name(&l, judged(&row, SF_R22_ROW_HELD, 1), 0, &id, &generation));
+    assert(id == 2 && generation == UINT64_MAX);
+    l.pictures[1].loan.resource_generation = UINT64_MAX;
+    assert(!sf_r22_loans_name(&l, judged(&row, SF_R22_ROW_HELD, 1), 0, &id, &generation));
+}
+
 int main(void)
 {
     records();
     fields();
-    cases();
+    cases("src/tests/shell_r22_loans.tsv", 0, STEPS, CASES);
+    cases("src/tests/shell_r22_names.tsv", 2, NAME_STEPS, NAME_CASES);
+    last_generation();
     foreign();
     limits();
     puts("shell revision 22 draft pixel loan vectors pass");

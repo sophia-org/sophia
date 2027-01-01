@@ -46,6 +46,12 @@ mod descriptor;
 mod drive;
 mod events;
 mod frames;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-output-bindings"
+))]
+pub(crate) mod lending;
 mod native_launcher;
 mod opening;
 #[cfg(all(
@@ -66,6 +72,12 @@ mod status;
 pub use status::ShellStatus;
 #[cfg(feature = "experimental-panel-sheet")]
 mod sheet;
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-output-bindings"
+))]
+pub(crate) mod streams;
 mod submission;
 #[cfg(feature = "experimental-panel-transfer")]
 mod transfer;

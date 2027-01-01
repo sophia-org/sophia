@@ -30,12 +30,15 @@ pub(super) struct Pointer {
 
 impl Pointer {
     pub(super) fn new(limits: &[u8]) -> Result<Box<Self>, Error> {
-        let limits = Limits::decode(limits, TARGET_POINTER)?;
-        Ok(Box::new(Self {
+        Ok(Self::of(Limits::decode(limits, TARGET_POINTER)?))
+    }
+
+    pub(super) fn of(limits: Limits) -> Box<Self> {
+        Box::new(Self {
             state: PointerState::new(&limits),
             limits,
             staged: None,
-        }))
+        })
     }
     pub(super) fn commit(&mut self) {
         if let Some(state) = self.staged.take() {
@@ -56,6 +59,31 @@ pub(super) fn owns(record: &[u8]) -> bool {
     matches!(kind(record), 60..=64)
 }
 
+/// An `Action` or a pointer record.
+pub(super) fn decode_input(limits: &Limits, record: &[u8]) -> Result<PointerInput, Error> {
+    if kind(record) != ACTION {
+        return Ok(PointerInput::Event(PointerEvent::decode(record)?));
+    }
+    let (transaction, action) = decode_action(limits, record)?;
+    Ok(PointerInput::Action(transaction, action))
+}
+
+pub(super) fn answer(a: ContentAction, disposition: u16) -> ShellContentRecord {
+    ShellContentRecord::ActionAck(ContentActionAck {
+        grant: a.grant,
+        output: a.output,
+        candidate_generation: a.candidate_generation,
+        presentation_epoch: a.presentation_epoch,
+        interaction_generation: a.interaction_generation,
+        allocation: a.allocation,
+        target_id: a.target_id,
+        target_generation: a.target_generation,
+        action_id: a.action_id,
+        event_id: a.event_id,
+        disposition,
+    })
+}
+
 impl FileWire {
     pub(super) fn decode_pointer_event(
         &self,
@@ -67,16 +95,10 @@ impl FileWire {
         let word = |at: usize| u64::from_le_bytes(record[at..at + 8].try_into().unwrap());
         let sequence = word(24);
         let event = match kind(record) {
-            60..=64 => Event::Inbound(crate::wire::Inbound::Pointer(PointerInput::Event(
-                PointerEvent::decode(record)?,
-            ))),
-            ACTION => {
-                let (transaction, action) = decode_action(&pointer.limits, record)?;
-                Event::Inbound(crate::wire::Inbound::Pointer(PointerInput::Action(
-                    transaction,
-                    action,
-                )))
-            }
+            60..=64 | ACTION => Event::Inbound(crate::wire::Inbound::Pointer(decode_input(
+                &pointer.limits,
+                record,
+            )?)),
             // The older codec does not know the kind that this receipt names.
             kind if kind == ShellFileKind::Submitted as u16
                 && record.len() == SUBMITTED_BYTES
@@ -93,6 +115,25 @@ impl FileWire {
             return Err(Error::Protocol("event from another connection epoch"));
         }
         Ok(Some((sequence, event)))
+    }
+
+    /// Revision 22 judges an input when it is received, by what was granted and
+    /// sent until then.
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn judge_input(&mut self, input: &PointerInput) -> Result<(), Error> {
+        if let (Some(bindings), Some(pointer)) = (&self.bindings, &self.pointer) {
+            bindings.input(&pointer.state, input)?;
+            self.follow_pointer(input)?;
+        }
+        Ok(())
+    }
+
+    /// Whether [`Self::judge_input`] has already followed every input.
+    pub(super) fn judges_input(&self) -> bool {
+        #[cfg(feature = "experimental-output-bindings")]
+        return self.bindings.is_some();
+        #[cfg(not(feature = "experimental-output-bindings"))]
+        false
     }
 
     /// Once for each input, before the caller sees it.
@@ -123,7 +164,10 @@ impl FileWire {
         self.pointer.as_deref_mut().ok_or(Error::MissingCapability)
     }
 
-    fn encode_pointer_ack(&mut self, transaction: TransactionId) -> Result<Vec<Vec<u8>>, Error> {
+    pub(super) fn encode_pointer_ack(
+        &mut self,
+        transaction: TransactionId,
+    ) -> Result<Vec<Vec<u8>>, Error> {
         let submission = self.next_submission_id;
         let pointer = self.live_pointer()?;
         let mut state = pointer.state.clone();
@@ -136,7 +180,7 @@ impl FileWire {
         Ok(self.stage_records(vec![bytes]))
     }
 
-    fn encode_pointer_answer(
+    pub(super) fn encode_pointer_answer(
         &mut self,
         transaction: TransactionId,
         event_id: u64,
@@ -147,19 +191,7 @@ impl FileWire {
         let Some(a) = state.answer(event_id) else {
             return Ok(Vec::new());
         };
-        let record = ShellContentRecord::ActionAck(ContentActionAck {
-            grant: a.grant,
-            output: a.output,
-            candidate_generation: a.candidate_generation,
-            presentation_epoch: a.presentation_epoch,
-            interaction_generation: a.interaction_generation,
-            allocation: a.allocation,
-            target_id: a.target_id,
-            target_generation: a.target_generation,
-            action_id: a.action_id,
-            event_id,
-            disposition,
-        });
+        let record = answer(a, disposition);
         let header = self.next_header(ShellFileKind::ActionAck);
         let bytes = encode_shell_file_transaction(
             header,
@@ -169,6 +201,29 @@ impl FileWire {
             },
         )?;
         self.live_pointer()?.staged = Some(state);
+        Ok(self.stage_records(vec![bytes]))
+    }
+
+    /// The activation that an answered click on an indicator asks for.
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn encode_indicator_click(
+        &mut self,
+        transaction: TransactionId,
+        action: &ContentAction,
+        snapshot_generation: u64,
+    ) -> Result<Vec<Vec<u8>>, Error> {
+        self.live_pointer()?;
+        let bytes = self.indicator_activate(
+            transaction,
+            sophia_shell_protocol::ShellIndicatorActivation {
+                connection_epoch: action.grant.connection_epoch,
+                snapshot_generation,
+                output: sophia_shell_protocol::OutputId::from_raw(action.output.id),
+                indicator: action.target_id,
+                action: action.action_id,
+                event_id: action.event_id,
+            },
+        )?;
         Ok(self.stage_records(vec![bytes]))
     }
 
@@ -233,7 +288,9 @@ impl ShellConnection {
                 Ok(None)
             };
         };
-        if let Err(error) = self.wire.follow_pointer(&input) {
+        if !self.wire.judges_input()
+            && let Err(error) = self.wire.follow_pointer(&input)
+        {
             self.close();
             return Err(error);
         }
@@ -244,11 +301,14 @@ impl ShellConnection {
     /// until it returns `None`: none is owed.
     ///
     /// # Errors
-    /// A closed connection or a full queue. The ack is then still owed.
+    /// A closed connection or a full queue. The ack is then still owed. Revision
+    /// 22 has `acknowledge_pointer` instead.
     pub fn enqueue_pointer_ack(
         &mut self,
         transaction: TransactionId,
     ) -> Result<Option<Admission>, Error> {
+        #[cfg(feature = "experimental-output-bindings")]
+        self.wire.refuse_submission()?;
         let units = self.wire.encode_pointer_ack(transaction)?;
         self.admit_pointer(units)
     }
@@ -258,12 +318,15 @@ impl ShellConnection {
     ///
     /// # Errors
     /// A closed connection or a full queue. The action is then still held.
+    /// Revision 22 has `answer_input` instead.
     pub fn enqueue_pointer_answer(
         &mut self,
         transaction: TransactionId,
         event_id: u64,
         disposition: u16,
     ) -> Result<Option<Admission>, Error> {
+        #[cfg(feature = "experimental-output-bindings")]
+        self.wire.refuse_submission()?;
         let units = self
             .wire
             .encode_pointer_answer(transaction, event_id, disposition)?;

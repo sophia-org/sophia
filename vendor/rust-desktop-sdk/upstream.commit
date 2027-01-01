@@ -1,32 +1,19 @@
-tree 6360e05ac087a91dc02d0f55e3884a06fd73b179
-parent dce0fcb918441f58a92e642d7131f20b1f53efca
-author Mason Austin Green <mason@greenm01.net> 1798777848 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798777848 -0500
+tree 6fbd218fa55aa841fd38ef1ed25f94fa60618914
+parent 885e401e4dad0678625a16c749632705ae07b81b
+author Mason Austin Green <mason@greenm01.net> 1798823469 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798823469 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazcr+RsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIZgwEAoE3KD9NfBxMN89SBZi2Y
- c8e29MEwPSIJAzHam59kN0UBAKsbLqtLJmMdErEnsJ1h+10t4pLYjIhXkucHpRs4
- JzIM
- =e/ZW
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazfeLRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGJvRgD/Yz1kpKps5lczXKOGGUM3
+ K1OIinefytoWZLyWwrGTNTsA/ilS1wbZktvHsa8/pDWOxW7c5Ok1pyX8NpF66V8R
+ sXUA
+ =u4YG
  -----END PGP SIGNATURE-----
 
-Judge both revision 22 files on a live connection before delivery (t543)
+Test the example bars with the two output rows in reverse order (t543)
 
-The trial connection read Outputs and OutputBindings apart from each other. Now
-their announcements, opens and whole files go through client::Client before
-anything is delivered. A contradiction ends the connection, also in a file that
-the caller asked for. An older file that was open when a newer one was announced
-is still good.
-
-may_ask_for_bar says whether the newest announced files are read and agree, and
-the binding is Bound. An announcement that is received and not handled yet
-already blocks it.
-
-The pixel channel is optional in the client state, since neither file names it.
-Without one every SP2D is refused.
-
-The tests attach first and use from_attached: with the default features
-connect_files refuses this revision on x86_64 Linux, so 15 of them failed there.
-
-Off by default. The connection still reads only.
+Session sorts its rows, so no client had read a reversed file. A scripted
+Session now lists output 2 first, under the same facts and bindings, while
+it holds a picture of output 2, and later changes the order back. The bar
+asks for nothing new, and each click changes only its own output.

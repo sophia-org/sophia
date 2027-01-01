@@ -167,9 +167,10 @@ offer shell revision 21 or issue admin version 2 commands.
 ## Shell revision 22, selection, Limits and reading the bindings
 
 The [revision 22 draft](../spec/sophia-shell-r22.md) lets one bar connection
-serve several outputs. This SDK implements three parts of it, as hidden codecs
-behind the `experimental-shell-r22` feature of `sophia-shell-protocol`, which is
-off by default and turns on the revision 20 codecs:
+serve several outputs. An outside client uses it through `sophia-shell-client`, as
+[below](#a-revision-22-bar-in-your-own-crate). The codecs under it are hidden, behind
+the `experimental-shell-r22` feature of `sophia-shell-protocol`, which is off by
+default and turns on the revision 20 codecs:
 
 - Selection and Limits, with the choices of the first Linux host: the base
   `0x430040781` alone or with `TARGET_POINTER`. The other three extensions
@@ -214,8 +215,17 @@ them together:
 - After the end a source with an open loan stays taken. `Client` does not know
   the loans, so the caller has to keep to that.
 
-It opens and sends nothing. The trial connection below gives it its two files.
-Grants, `SP2D` and loans do not reach it from any connection. Both SDKs run the same
+- `draft` makes the next `AllocationRequest` from one name: the binding of a new
+  bar, the bar of a new popout, or the allocation that changes or ends. Ids rise
+  by one. One popout is held or asked for at a time. A release waits for no file,
+  only for a child or an answer that is owed.
+- `answered` matches each `AllocationResult` to its request first and to the
+  grants after that. A result that nobody asked for, or that gives something
+  else, ends the connection. So does a picture larger than `max_resource_bytes`.
+  Session may end an allocation while a request for it is on its way.
+
+It opens and sends nothing. The trial connection below gives it its two files,
+the results and `SP2D`. Loans stay beside it, so they settle after it has ended. Both SDKs run the same
 123 joined rows and the same 177 cases of real bytes. One of them,
 `a-sixth-live-allocation`, is older than the rule of one popout and now ends at its
 fourth grant.
@@ -237,18 +247,149 @@ default, can negotiate the base and read `output-bindings`. Offer exactly
   before using them together.
 - Both files and their announcements go through `client::Client` before they are
   delivered, so a contradiction ends the connection, also in a file that the
-  caller asked for. `may_ask_for_bar` says whether the newest announced files are
-  read and agree, and the binding is Bound.
-- Neither file names the pixel channel. The state has none here, so it would
-  refuse every `SP2D`.
+  caller asked for.
+- `pixel-pull-v1` is opened once. `SP2D` is read whole from it after each new
+  file of bindings, one read at a time. The channel has to be the
+  `content_grant_epoch` of the Limits, and an `SP2D` never changes that. Any
+  failure of that file ends the connection.
+- `may_ask_for_bar` says whether a bar could be asked for now. Every byte of the
+  journal that was received must be handled, and no event may wait for the
+  caller. The newest announced files must be read and agree, `SP2D` must be read
+  after them, and the binding must be Bound. Nothing else waits for this.
 - At every other revision, an announcement of kind 9 ends the connection and the
   file is never opened.
 
-The connection is read-only: every submission fails with `UnsupportedOnWire`.
-The client cannot offer `TARGET_POINTER` here. It cannot send an
-allocation request yet, and no connection uses the discovery, frame and loan
-code. No Sophia host offers the revision, so the only tests use a scripted host. Both SDKs replay the same 27
-object records and 114 allocation records.
+`ask_for_allocation` sends one request, and the result is delivered by
+`take_content`. A new bar, a popout or a change must be the next record to go. A
+release may wait in the queue. A refused submit owes no result. Each grant causes
+one more read of `SP2D`. Only this call and those for frames and input below
+send anything. Those of older revisions are refused.
+
+`ExclusivePanel::inherit_sources` maps the sources of the launch from
+`SOPHIA_PIXEL_SOURCE_FDS`, all or none. `give_pixel_sources` takes as many as
+Limits names. `paint_pixels` lends the source of one bar or popout,
+`offer_pixels` writes its `SP1O`, and `take_ended_loan` says how the loan ended.
+
+- Each source has one loan. Loans on different sources settle in any order. A bar
+  and its popout take turns in one source.
+- The SDK names each picture. A target, which is a role on a source, has two
+  resource ids at most and keeps them. Offer numbers rise over the connection.
+- A source is always 4 MiB. A picture is never larger than `max_resource_bytes`.
+- `ESTALE` stops that allocation generation only. `EINVAL` and `EAGAIN` free the
+  source, and the SDK does not try again. Any other answer ends the connection.
+- No popout can be asked for until the last picture of the one before it is
+  released.
+
+`open_stream`, `commit_scene`, `close_stream` and `retire_picture` show the
+accepted pictures. Each binding has its own frame stream, with its own credit.
+`take_frame` delivers the answers, and its `facts_generation` is the binding.
+
+- The SDK picks stream ids, candidate generations and transactions. Each is one
+  rising series of the connection, and a refused submit uses its numbers up.
+- A commit changes one picture at most: the bar, the popout, or the popout goes.
+  It takes the newest accepted picture and retires the one it replaces. The first
+  commit of a binding shows the bar alone.
+- What is shown belongs to the binding. A bar that changes needs a new stream,
+  which goes on from the last picture. A new binding waits until the
+  pictures of the old one are returned. It cannot change while its popout is shown.
+- A popout that has ended stays on screen until a commit without it.
+- Open and commit must be the next record to go. Close and retire may queue.
+- A frame event must repeat every number of what it answers, or the connection
+  ends. An event of one binding never changes another.
+
+Both SDKs replay the same 1610 stream steps and 1126 input steps.
+`examples/sophia-bars-rs` shows a bar on every output with these calls. Its two
+programs need the feature `experimental-output-bindings`.
+
+`panel_outputs` offers the base and `panel_outputs_pointer` adds `TARGET_POINTER`.
+`take_pointer` delivers every `Action` and pointer record of either profile.
+`answer_input` and `acknowledge_pointer` send the acks.
+For a click on an indicator, first answer it as consumed. Then call
+`activate_indicator` with its event and the generation from
+`take_indicators`, before the acknowledgement time is over. The result comes from
+`take_indicator_activation_outcome`. It has only run against a scripted Session.
+
+- An input is judged when it arrives. It ends the connection if it names a
+  candidate that was never sent, an allocation that was never granted, or an
+  allocation on another output. Input that crosses the end of its bar is fine.
+- One pointer state serves all outputs. Hover ends on one output before it begins
+  on another.
+- The SDK picks the transactions of the acks. An ack may wait in the queue, and
+  new work waits for it. If Session refuses one, the connection ends.
+
+Both SDKs replay the same 27 object records and 114 allocation records.
+
+### A revision 22 bar in your own crate
+
+It works on Linux x86-64 only and is off by default. The draft can still change, so
+pin one signed commit of this SDK:
+
+```toml
+[dependencies]
+sophia-launch-client = { git = "...", rev = "..." }
+sophia-shell-protocol = { git = "...", rev = "..." }
+sophia-shell-client = { git = "...", rev = "...", features = ["experimental-output-bindings"] }
+```
+
+Every type in the calls above comes from `sophia_shell_client` or is a plain record of
+`sophia_shell_protocol`. Do not name `shell_r20`, `shell_r22` or `pixel_records`: they
+are not an interface. `examples/sophia-bars-rs` is such a client. Its `launch.rs`
+signs in and `bars.rs` runs the loop.
+
+1. Take the sources with `ExclusivePanel::inherit_sources`, sign in, attach with
+   `ShellClientOptions::panel_outputs` or `panel_outputs_pointer`, and call
+   `give_pixel_sources`.
+2. Wait with `wait_for_io` and call `poll_io`. Then empty `take_output_bindings`,
+   `take_content`, `take_ended_loan`, `take_frame` and `take_pointer`.
+3. For each Bound row, ask for a bar, paint and offer its picture, open its stream
+   and commit.
+
+The library reports these endings, and the client decides what follows. The example
+does this:
+
+- `LoanEnd::Cancelled` on a bar that is still Bound: it offers the same picture once
+  more. After a second one it waits for a click on that bar.
+- Outcome kind 3, reason 11 on a commit that changes only the bar: it keeps the
+  accepted picture and commits it again after a click on that bar. Nothing tells the
+  client when a lock cover has gone, so do not try again in a loop.
+- Outcome kind 3, reason 11 on `Change::PopoutLeaves`: it waits 1000 ms and tries
+  once, and again after each one. A click on that bar brings one attempt forward.
+  Until then it commits nothing and opens no stream there. The
+  [revision 20 draft](../spec/sophia-shell-r20.md) has the whole rule.
+- `LoanEnd::Stale`: the allocation is over. The news of it can come later.
+
+### What has run against a real Session
+
+The example ran in disposable Linux guests on signed private Sophia commits that have
+not landed. Session, its content pass and its input routing were real. The flips, the
+clicks and the changes of outputs were supplied, and the picture was composed in
+software. Each run had two outputs and two sources, once side by side with the base and
+once stacked with `TARGET_POINTER`. The C programs passed the same runs. Fixed outputs
+also ran in the other two pairings and with two equal sizes.
+
+| Run | Rows of the test matrix in Sophia decision `xy78yqjg` | SDK commit | Sophia commit |
+| --- | --- | --- | --- |
+| fixed outputs, one popout | m01 to m03, m21 | `972abfc33d35f5ba569f4ce4f0e8a242895132aa` | `3403c0ffc758770cc9c550f345ccb008fef3d749` |
+| outputs come, go and change scale | m11 to m14, m17, m25 | `58afcd2adb84283a919d9b7f32704acdd84121f9` | `86610f359f7716bd03af95aff260aee91521a457` |
+| offset, gap and mixed scale | m04 to m07 | the same | `9c30720c33eb76183c0a901dc4b04960cc2d54f2` |
+| lock and unlock of idle bars | m19 | the same | `62ce7eb552c6fc41f734f992620a6507276d69db` |
+| an output moves | m15 | the same | `2060e61c7e699f9da52b217d7409be68f535b001` |
+
+- The client requires `0x430040781`, or `0x470040781` with `TARGET_POINTER`. Session
+  answered `0x430040783` and `0x470040783`, which adds `WORK_AREA_RESERVATION`.
+  Both ran in every row. No run sent hover, press, drag or steps.
+- m01 ran with two sources, and its golden row has three. m07 ran with bars 24 thick,
+  and its golden row has 26.
+- Scripted tests only, in later commits than those above: both recoveries after a
+  cancelled loan (m20) and a cancelled commit.
+- No run: an unsupported scale (m08), a mirror group (m09), more outputs than sources
+  (m10), a change of outputs that is rolled back (m18), named openings (m22 to m24), and
+  refused launches (m26 to m28). Session always publishes its rows by output id, so
+  reordered rows (m16) cannot occur there.
+- This SDK cannot offer the overlay, popout keys or named openings. Three sources are
+  accepted and have only scripted tests.
+- A cancelled commit that removes a dismissed popout still ends the example.
+- No run used a real display, scanout or a change made by a real output proposal.
 
 ## Shell revision 20, selection, Limits, scenes and pointer records
 

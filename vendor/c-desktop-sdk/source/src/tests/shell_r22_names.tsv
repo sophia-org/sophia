@@ -1,0 +1,366 @@
+# The name of the next picture for each target, at draft shell revision 22 (t543). A target is a source with a role.
+# Two sources, and two ids for a target. The ids are the SDK's: an offer names only its row, as in shell_r22_loans.tsv.
+# The answers of the offers were written by hand. The states come from a model that is not an SDK.
+# offer gives its loan number and the picture as ID.GENERATION. The last column says popout while a popout's loan is open or its picture is live, and then no popout may be asked for.
+# case, step, action, arguments, result, source 1, source 2, popout
+two-names-and-the-first-free-one	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+two-names-and-the-first-free-one	2	written	1 ok	ok	1/11/offered	free	-
+two-names-and-the-first-free-one	3	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+two-names-and-the-first-free-one	4	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+two-names-and-the-first-free-one	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+two-names-and-the-first-free-one	6	offer	1 bar held 11 31.1 5.7 16x2	2 2.1	2/11/offered+w live 1.1/11	free	-
+two-names-and-the-first-free-one	7	written	2 ok	ok	2/11/offered live 1.1/11	free	-
+two-names-and-the-first-free-one	8	request	2 2.1 0,0,16,2 128	ok	2/11/requested live 1.1/11	free	-
+two-names-and-the-first-free-one	9	status	2 2.1 2/0 128	ok	2/11/accepted live 1.1/11	free	-
+two-names-and-the-first-free-one	10	release	2 2.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11	free	-
+two-names-and-the-first-free-one	11	offer	1 bar held 11 31.1 5.7 16x2	refused	free live 1.1/11 live 2.1/11	free	-
+two-names-and-the-first-free-one	12	released	2.1 0	released 11	free live 1.1/11	free	-
+two-names-and-the-first-free-one	13	offer	1 bar held 11 31.1 5.7 16x2	3 2.2	3/11/offered+w live 1.1/11	free	-
+two-names-and-the-first-free-one	14	written	3 ok	ok	3/11/offered live 1.1/11	free	-
+two-names-and-the-first-free-one	15	request	3 2.2 0,0,16,2 128	ok	3/11/requested live 1.1/11	free	-
+two-names-and-the-first-free-one	16	status	3 2.2 2/0 128	ok	3/11/accepted live 1.1/11	free	-
+two-names-and-the-first-free-one	17	release	3 2.2 0	settled 11 accepted	free live 1.1/11 live 2.2/11	free	-
+two-names-and-the-first-free-one	18	offer	1 bar held 11 31.1 5.7 16x2	refused	free live 1.1/11 live 2.2/11	free	-
+two-names-and-the-first-free-one	19	released	1.1 0	released 11	free live 2.2/11	free	-
+two-names-and-the-first-free-one	20	released	2.2 0	released 11	free	free	-
+two-names-and-the-first-free-one	21	offer	1 bar held 11 31.1 5.7 16x2	4 1.2	4/11/offered+w	free	-
+two-names-and-the-first-free-one	22	written	4 ok	ok	4/11/offered	free	-
+two-names-and-the-first-free-one	23	request	4 1.2 0,0,16,2 128	ok	4/11/requested	free	-
+two-names-and-the-first-free-one	24	status	4 1.2 2/0 128	ok	4/11/accepted	free	-
+two-names-and-the-first-free-one	25	release	4 1.2 0	settled 11 accepted	free live 1.2/11	free	-
+two-names-and-the-first-free-one	26	offer	1 bar held 11 31.1 5.7 16x2	5 2.3	5/11/offered+w live 1.2/11	free	-
+two-names-and-the-first-free-one	27	written	5 ok	ok	5/11/offered live 1.2/11	free	-
+two-names-and-the-first-free-one	28	request	5 2.3 0,0,16,2 128	ok	5/11/requested live 1.2/11	free	-
+two-names-and-the-first-free-one	29	status	5 2.3 2/0 128	ok	5/11/accepted live 1.2/11	free	-
+two-names-and-the-first-free-one	30	release	5 2.3 0	settled 11 accepted	free live 1.2/11 live 2.3/11	free	-
+a-popout-has-two-names-of-its-own	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+a-popout-has-two-names-of-its-own	2	written	1 ok	ok	1/11/offered	free	-
+a-popout-has-two-names-of-its-own	3	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+a-popout-has-two-names-of-its-own	4	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+a-popout-has-two-names-of-its-own	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+a-popout-has-two-names-of-its-own	6	offer	1 popout held 11 51.1 5.7 16x2	2 2.1	2/11/offered+w live 1.1/11	free	popout
+a-popout-has-two-names-of-its-own	7	written	2 ok	ok	2/11/offered live 1.1/11	free	popout
+a-popout-has-two-names-of-its-own	8	request	2 2.1 0,0,16,2 128	ok	2/11/requested live 1.1/11	free	popout
+a-popout-has-two-names-of-its-own	9	status	2 2.1 2/0 128	ok	2/11/accepted live 1.1/11	free	popout
+a-popout-has-two-names-of-its-own	10	release	2 2.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11	free	popout
+a-popout-has-two-names-of-its-own	11	offer	1 popout held 11 51.1 5.7 16x2	3 3.1	3/11/offered+w live 1.1/11 live 2.1/11	free	popout
+a-popout-has-two-names-of-its-own	12	written	3 ok	ok	3/11/offered live 1.1/11 live 2.1/11	free	popout
+a-popout-has-two-names-of-its-own	13	request	3 3.1 0,0,16,2 128	ok	3/11/requested live 1.1/11 live 2.1/11	free	popout
+a-popout-has-two-names-of-its-own	14	status	3 3.1 2/0 128	ok	3/11/accepted live 1.1/11 live 2.1/11	free	popout
+a-popout-has-two-names-of-its-own	15	release	3 3.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11 live 3.1/11	free	popout
+a-popout-has-two-names-of-its-own	16	offer	1 popout held 11 51.1 5.7 16x2	refused	free live 1.1/11 live 2.1/11 live 3.1/11	free	popout
+a-popout-has-two-names-of-its-own	17	offer	1 bar held 11 31.1 5.7 16x2	4 4.1	4/11/offered+w live 1.1/11 live 2.1/11 live 3.1/11	free	popout
+a-popout-has-two-names-of-its-own	18	written	4 ok	ok	4/11/offered live 1.1/11 live 2.1/11 live 3.1/11	free	popout
+a-popout-has-two-names-of-its-own	19	request	4 4.1 0,0,16,2 128	ok	4/11/requested live 1.1/11 live 2.1/11 live 3.1/11	free	popout
+a-popout-has-two-names-of-its-own	20	status	4 4.1 2/0 128	ok	4/11/accepted live 1.1/11 live 2.1/11 live 3.1/11	free	popout
+a-popout-has-two-names-of-its-own	21	release	4 4.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11 live 3.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	22	offer	1 bar held 11 31.1 5.7 16x2	refused	free live 1.1/11 live 2.1/11 live 3.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	23	released	3.1 0	released 11	free live 1.1/11 live 2.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	24	offer	1 bar held 11 31.1 5.7 16x2	refused	free live 1.1/11 live 2.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	25	offer	1 popout held 11 51.1 5.7 16x2	5 3.2	5/11/offered+w live 1.1/11 live 2.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	26	written	5 ok	ok	5/11/offered live 1.1/11 live 2.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	27	request	5 3.2 0,0,16,2 128	ok	5/11/requested live 1.1/11 live 2.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	28	status	5 3.2 2/0 128	ok	5/11/accepted live 1.1/11 live 2.1/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	29	release	5 3.2 0	settled 11 accepted	free live 1.1/11 live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	30	released	1.1 0	released 11	free live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	31	offer	1 popout held 11 51.1 5.7 16x2	refused	free live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	32	offer	1 bar held 11 31.1 5.7 16x2	6 1.2	6/11/offered+w live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	33	written	6 ok	ok	6/11/offered live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	34	request	6 1.2 0,0,16,2 128	ok	6/11/requested live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	35	status	6 1.2 2/0 128	ok	6/11/accepted live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+a-popout-has-two-names-of-its-own	36	release	6 1.2 0	settled 11 accepted	free live 1.2/11 live 2.1/11 live 3.2/11 live 4.1/11	free	popout
+two-sources-do-not-share-names	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+two-sources-do-not-share-names	2	offer	2 bar held 12 41.1 5.7 16x2	refused	1/11/offered+w	free	-
+two-sources-do-not-share-names	3	written	1 ok	ok	1/11/offered	free	-
+two-sources-do-not-share-names	4	offer	2 bar held 12 41.1 5.7 16x4	2 2.1	1/11/offered	2/12/offered+w	-
+two-sources-do-not-share-names	5	written	2 ok	ok	1/11/offered	2/12/offered	-
+two-sources-do-not-share-names	6	request	2 2.1 0,0,16,4 256	ok	1/11/offered	2/12/requested	-
+two-sources-do-not-share-names	7	status	2 2.1 2/0 256	ok	1/11/offered	2/12/accepted	-
+two-sources-do-not-share-names	8	release	2 2.1 0	settled 12 accepted	1/11/offered	free live 2.1/12	-
+two-sources-do-not-share-names	9	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free live 2.1/12	-
+two-sources-do-not-share-names	10	status	1 1.1 2/0 128	ok	1/11/accepted	free live 2.1/12	-
+two-sources-do-not-share-names	11	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free live 2.1/12	-
+two-sources-do-not-share-names	12	offer	2 bar held 12 41.1 5.7 16x2	3 3.1	free live 1.1/11	3/12/offered+w live 2.1/12	-
+two-sources-do-not-share-names	13	written	3 ok	ok	free live 1.1/11	3/12/offered live 2.1/12	-
+two-sources-do-not-share-names	14	request	3 3.1 0,0,16,2 128	ok	free live 1.1/11	3/12/requested live 2.1/12	-
+two-sources-do-not-share-names	15	status	3 3.1 2/0 128	ok	free live 1.1/11	3/12/accepted live 2.1/12	-
+two-sources-do-not-share-names	16	release	3 3.1 0	settled 12 accepted	free live 1.1/11	free live 2.1/12 live 3.1/12	-
+two-sources-do-not-share-names	17	offer	1 bar held 11 31.1 5.7 16x2	4 4.1	4/11/offered+w live 1.1/11	free live 2.1/12 live 3.1/12	-
+two-sources-do-not-share-names	18	written	4 ok	ok	4/11/offered live 1.1/11	free live 2.1/12 live 3.1/12	-
+two-sources-do-not-share-names	19	request	4 4.1 0,0,16,2 128	ok	4/11/requested live 1.1/11	free live 2.1/12 live 3.1/12	-
+two-sources-do-not-share-names	20	status	4 4.1 2/0 128	ok	4/11/accepted live 1.1/11	free live 2.1/12 live 3.1/12	-
+two-sources-do-not-share-names	21	release	4 4.1 0	settled 11 accepted	free live 1.1/11 live 4.1/11	free live 2.1/12 live 3.1/12	-
+two-sources-do-not-share-names	22	released	2.1 0	released 12	free live 1.1/11 live 4.1/11	free live 3.1/12	-
+two-sources-do-not-share-names	23	released	4.1 0	released 11	free live 1.1/11	free live 3.1/12	-
+two-sources-do-not-share-names	24	released	1.1 0	released 11	free	free live 3.1/12	-
+two-sources-do-not-share-names	25	released	3.1 0	released 12	free	free	-
+two-sources-do-not-share-names	26	offer	1 bar held 11 31.1 5.7 16x2	5 1.2	5/11/offered+w	free	-
+two-sources-do-not-share-names	27	written	5 ok	ok	5/11/offered	free	-
+two-sources-do-not-share-names	28	offer	2 bar held 12 41.1 5.7 16x2	6 2.2	5/11/offered	6/12/offered+w	-
+two-sources-do-not-share-names	29	written	6 ok	ok	5/11/offered	6/12/offered	-
+two-sources-do-not-share-names	30	request	6 2.2 0,0,16,2 128	ok	5/11/offered	6/12/requested	-
+two-sources-do-not-share-names	31	status	6 2.2 2/0 128	ok	5/11/offered	6/12/accepted	-
+two-sources-do-not-share-names	32	release	6 2.2 0	settled 12 accepted	5/11/offered	free live 2.2/12	-
+two-sources-do-not-share-names	33	request	5 1.2 0,0,16,2 128	ok	5/11/requested	free live 2.2/12	-
+two-sources-do-not-share-names	34	status	5 1.2 2/0 128	ok	5/11/accepted	free live 2.2/12	-
+two-sources-do-not-share-names	35	release	5 1.2 0	settled 11 accepted	free live 1.2/11	free live 2.2/12	-
+a-name-stays-with-its-target	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+a-name-stays-with-its-target	2	written	1 ok	ok	1/11/offered	free	-
+a-name-stays-with-its-target	3	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+a-name-stays-with-its-target	4	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+a-name-stays-with-its-target	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+a-name-stays-with-its-target	6	released	1.1 0	released 11	free	free	-
+a-name-stays-with-its-target	7	offer	1 popout held 11 51.1 5.7 16x2	2 2.1	2/11/offered+w	free	popout
+a-name-stays-with-its-target	8	written	2 ok	ok	2/11/offered	free	popout
+a-name-stays-with-its-target	9	request	2 2.1 0,0,16,2 128	ok	2/11/requested	free	popout
+a-name-stays-with-its-target	10	status	2 2.1 2/0 128	ok	2/11/accepted	free	popout
+a-name-stays-with-its-target	11	release	2 2.1 0	settled 11 accepted	free live 2.1/11	free	popout
+a-name-stays-with-its-target	12	released	2.1 0	released 11	free	free	-
+a-name-stays-with-its-target	13	offer	2 bar held 12 41.1 5.7 16x2	3 3.1	free	3/12/offered+w	-
+a-name-stays-with-its-target	14	written	3 ok	ok	free	3/12/offered	-
+a-name-stays-with-its-target	15	request	3 3.1 0,0,16,2 128	ok	free	3/12/requested	-
+a-name-stays-with-its-target	16	status	3 3.1 2/0 128	ok	free	3/12/accepted	-
+a-name-stays-with-its-target	17	release	3 3.1 0	settled 12 accepted	free	free live 3.1/12	-
+a-name-stays-with-its-target	18	released	3.1 0	released 12	free	free	-
+a-name-stays-with-its-target	19	offer	2 popout held 12 61.1 5.7 16x2	4 4.1	free	4/12/offered+w	popout
+a-name-stays-with-its-target	20	written	4 ok	ok	free	4/12/offered	popout
+a-name-stays-with-its-target	21	request	4 4.1 0,0,16,2 128	ok	free	4/12/requested	popout
+a-name-stays-with-its-target	22	status	4 4.1 2/0 128	ok	free	4/12/accepted	popout
+a-name-stays-with-its-target	23	release	4 4.1 0	settled 12 accepted	free	free live 4.1/12	popout
+a-name-stays-with-its-target	24	released	4.1 0	released 12	free	free	-
+a-name-stays-with-its-target	25	offer	1 bar held 11 31.1 5.7 16x2	5 1.2	5/11/offered+w	free	-
+a-name-stays-with-its-target	26	written	5 ok	ok	5/11/offered	free	-
+a-name-stays-with-its-target	27	request	5 1.2 0,0,16,2 128	ok	5/11/requested	free	-
+a-name-stays-with-its-target	28	status	5 1.2 2/0 128	ok	5/11/accepted	free	-
+a-name-stays-with-its-target	29	release	5 1.2 0	settled 11 accepted	free live 1.2/11	free	-
+a-name-stays-with-its-target	30	offer	2 bar held 12 41.1 5.7 16x2	6 3.2	free live 1.2/11	6/12/offered+w	-
+a-name-stays-with-its-target	31	written	6 ok	ok	free live 1.2/11	6/12/offered	-
+a-name-stays-with-its-target	32	request	6 3.2 0,0,16,2 128	ok	free live 1.2/11	6/12/requested	-
+a-name-stays-with-its-target	33	status	6 3.2 2/0 128	ok	free live 1.2/11	6/12/accepted	-
+a-name-stays-with-its-target	34	release	6 3.2 0	settled 12 accepted	free live 1.2/11	free live 3.2/12	-
+a-cancelled-picture-used-its-generation	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+a-cancelled-picture-used-its-generation	2	written	1 ok	ok	1/11/offered	free	-
+a-cancelled-picture-used-its-generation	3	status	1 1.1 4/11 0	ok	1/11/cancelled	free	-
+a-cancelled-picture-used-its-generation	4	release	1 1.1 11	settled 11 cancelled	free	free	-
+a-cancelled-picture-used-its-generation	5	offer	1 bar held 11 31.1 5.7 16x2	2 1.2	2/11/offered+w	free	-
+a-cancelled-picture-used-its-generation	6	written	2 ok	ok	2/11/offered	free	-
+a-cancelled-picture-used-its-generation	7	request	2 1.2 0,0,16,2 128	ok	2/11/requested	free	-
+a-cancelled-picture-used-its-generation	8	status	2 1.2 2/0 128	ok	2/11/accepted	free	-
+a-cancelled-picture-used-its-generation	9	release	2 1.2 0	settled 11 accepted	free live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	10	offer	1 bar held 11 31.1 5.7 16x2	3 2.1	3/11/offered+w live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	11	written	3 ok	ok	3/11/offered live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	12	status	3 2.1 4/11 0	ok	3/11/cancelled live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	13	release	3 2.1 11	settled 11 cancelled	free live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	14	offer	1 bar held 11 31.1 5.7 16x2	4 2.2	4/11/offered+w live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	15	written	4 ok	ok	4/11/offered live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	16	request	4 2.2 0,0,16,2 128	ok	4/11/requested live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	17	status	4 2.2 2/0 128	ok	4/11/accepted live 1.2/11	free	-
+a-cancelled-picture-used-its-generation	18	release	4 2.2 0	settled 11 accepted	free live 1.2/11 live 2.2/11	free	-
+a-cancelled-picture-used-its-generation	19	offer	1 bar held 11 31.1 5.7 16x2	refused	free live 1.2/11 live 2.2/11	free	-
+a-refused-offer-leaves-its-new-name-unknown	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+a-refused-offer-leaves-its-new-name-unknown	2	written	1 refused	freed	free	free	-
+a-refused-offer-leaves-its-new-name-unknown	3	offer	2 bar held 12 41.1 5.7 16x2	2 1.1	free	2/12/offered+w	-
+a-refused-offer-leaves-its-new-name-unknown	4	written	2 ok	ok	free	2/12/offered	-
+a-refused-offer-leaves-its-new-name-unknown	5	request	2 1.1 0,0,16,2 128	ok	free	2/12/requested	-
+a-refused-offer-leaves-its-new-name-unknown	6	status	2 1.1 2/0 128	ok	free	2/12/accepted	-
+a-refused-offer-leaves-its-new-name-unknown	7	release	2 1.1 0	settled 12 accepted	free	free live 1.1/12	-
+a-refused-offer-leaves-its-new-name-unknown	8	offer	1 bar held 11 31.1 5.7 16x2	3 2.1	3/11/offered+w	free live 1.1/12	-
+a-refused-offer-leaves-its-new-name-unknown	9	written	3 refused	freed	free	free live 1.1/12	-
+a-refused-offer-leaves-its-new-name-unknown	10	offer	1 popout held 11 51.1 5.7 16x2	4 2.1	4/11/offered+w	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	11	written	4 ok	ok	4/11/offered	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	12	request	4 2.1 0,0,16,2 128	ok	4/11/requested	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	13	status	4 2.1 2/0 128	ok	4/11/accepted	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	14	release	4 2.1 0	settled 11 accepted	free live 2.1/11	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	15	offer	1 bar held 11 31.1 5.7 16x2	5 3.1	5/11/offered+w live 2.1/11	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	16	written	5 ok	ok	5/11/offered live 2.1/11	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	17	request	5 3.1 0,0,16,2 128	ok	5/11/requested live 2.1/11	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	18	status	5 3.1 2/0 128	ok	5/11/accepted live 2.1/11	free live 1.1/12	popout
+a-refused-offer-leaves-its-new-name-unknown	19	release	5 3.1 0	settled 11 accepted	free live 2.1/11 live 3.1/11	free live 1.1/12	popout
+a-refused-offer-of-a-known-name	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+a-refused-offer-of-a-known-name	2	written	1 ok	ok	1/11/offered	free	-
+a-refused-offer-of-a-known-name	3	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+a-refused-offer-of-a-known-name	4	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+a-refused-offer-of-a-known-name	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+a-refused-offer-of-a-known-name	6	released	1.1 0	released 11	free	free	-
+a-refused-offer-of-a-known-name	7	offer	1 bar held 11 31.1 5.7 16x2	2 1.2	2/11/offered+w	free	-
+a-refused-offer-of-a-known-name	8	written	2 refused	freed	free	free	-
+a-refused-offer-of-a-known-name	9	offer	1 bar held 11 31.1 5.7 16x2	3 1.2	3/11/offered+w	free	-
+a-refused-offer-of-a-known-name	10	written	3 ok	ok	3/11/offered	free	-
+a-refused-offer-of-a-known-name	11	request	3 1.2 0,0,16,2 128	ok	3/11/requested	free	-
+a-refused-offer-of-a-known-name	12	status	3 1.2 2/0 128	ok	3/11/accepted	free	-
+a-refused-offer-of-a-known-name	13	release	3 1.2 0	settled 11 accepted	free live 1.2/11	free	-
+stale-is-kept-for-each-role	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+stale-is-kept-for-each-role	2	written	1 stale	freed	free	free	-
+stale-is-kept-for-each-role	3	offer	1 bar held 11 31.1 5.7 16x2	refused	free	free	-
+stale-is-kept-for-each-role	4	offer	1 popout held 11 51.1 5.7 16x2	2 1.1	2/11/offered+w	free	popout
+stale-is-kept-for-each-role	5	written	2 stale	freed	free	free	-
+stale-is-kept-for-each-role	6	offer	1 popout held 11 51.1 5.7 16x2	refused	free	free	-
+stale-is-kept-for-each-role	7	offer	1 bar held 11 31.1 5.7 16x2	refused	free	free	-
+stale-is-kept-for-each-role	8	offer	1 bar held 11 31.2 5.7 16x2	3 1.1	3/11/offered+w	free	-
+stale-is-kept-for-each-role	9	written	3 ok	ok	3/11/offered	free	-
+stale-is-kept-for-each-role	10	request	3 1.1 0,0,16,2 128	ok	3/11/requested	free	-
+stale-is-kept-for-each-role	11	status	3 1.1 2/0 128	ok	3/11/accepted	free	-
+stale-is-kept-for-each-role	12	release	3 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+stale-is-kept-for-each-role	13	offer	1 popout held 11 51.1 5.7 16x2	refused	free live 1.1/11	free	-
+stale-is-kept-for-each-role	14	offer	1 popout held 11 51.2 5.7 16x2	4 2.1	4/11/offered+w live 1.1/11	free	popout
+stale-is-kept-for-each-role	15	written	4 ok	ok	4/11/offered live 1.1/11	free	popout
+stale-is-kept-for-each-role	16	request	4 2.1 0,0,16,2 128	ok	4/11/requested live 1.1/11	free	popout
+stale-is-kept-for-each-role	17	status	4 2.1 2/0 128	ok	4/11/accepted live 1.1/11	free	popout
+stale-is-kept-for-each-role	18	release	4 2.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11	free	popout
+stale-on-one-source-leaves-the-other	1	offer	2 bar held 12 41.1 5.7 16x2	1 1.1	free	1/12/offered+w	-
+stale-on-one-source-leaves-the-other	2	written	1 ok	ok	free	1/12/offered	-
+stale-on-one-source-leaves-the-other	3	request	1 1.1 0,0,16,2 128	ok	free	1/12/requested	-
+stale-on-one-source-leaves-the-other	4	offer	1 bar held 11 31.1 5.7 16x2	2 2.1	2/11/offered+w	1/12/requested	-
+stale-on-one-source-leaves-the-other	5	written	2 stale	freed	free	1/12/requested	-
+stale-on-one-source-leaves-the-other	6	status	1 1.1 2/0 128	ok	free	1/12/accepted	-
+stale-on-one-source-leaves-the-other	7	release	1 1.1 0	settled 12 accepted	free	free live 1.1/12	-
+stale-on-one-source-leaves-the-other	8	offer	2 bar held 12 41.1 5.7 16x2	3 2.1	free	3/12/offered+w live 1.1/12	-
+stale-on-one-source-leaves-the-other	9	written	3 ok	ok	free	3/12/offered live 1.1/12	-
+stale-on-one-source-leaves-the-other	10	request	3 2.1 0,0,16,2 128	ok	free	3/12/requested live 1.1/12	-
+stale-on-one-source-leaves-the-other	11	status	3 2.1 2/0 128	ok	free	3/12/accepted live 1.1/12	-
+stale-on-one-source-leaves-the-other	12	release	3 2.1 0	settled 12 accepted	free	free live 1.1/12 live 2.1/12	-
+stale-on-one-source-leaves-the-other	13	offer	1 bar held 11 31.1 5.7 16x2	refused	free	free live 1.1/12 live 2.1/12	-
+another-allocation-keeps-the-names	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+another-allocation-keeps-the-names	2	written	1 ok	ok	1/11/offered	free	-
+another-allocation-keeps-the-names	3	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+another-allocation-keeps-the-names	4	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+another-allocation-keeps-the-names	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+another-allocation-keeps-the-names	6	offer	1 bar held 11 31.2 5.7 16x2	2 2.1	2/11/offered+w live 1.1/11	free	-
+another-allocation-keeps-the-names	7	written	2 ok	ok	2/11/offered live 1.1/11	free	-
+another-allocation-keeps-the-names	8	request	2 2.1 0,0,16,2 128	ok	2/11/requested live 1.1/11	free	-
+another-allocation-keeps-the-names	9	status	2 2.1 2/0 128	ok	2/11/accepted live 1.1/11	free	-
+another-allocation-keeps-the-names	10	release	2 2.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11	free	-
+another-allocation-keeps-the-names	11	offer	1 bar held 11 31.3 5.7 16x2	refused	free live 1.1/11 live 2.1/11	free	-
+another-allocation-keeps-the-names	12	released	1.1 0	released 11	free live 2.1/11	free	-
+another-allocation-keeps-the-names	13	offer	1 bar held 11 32.1 5.7 16x2	3 1.2	3/11/offered+w live 2.1/11	free	-
+another-allocation-keeps-the-names	14	written	3 ok	ok	3/11/offered live 2.1/11	free	-
+another-allocation-keeps-the-names	15	request	3 1.2 0,0,16,2 128	ok	3/11/requested live 2.1/11	free	-
+another-allocation-keeps-the-names	16	status	3 1.2 2/0 128	ok	3/11/accepted live 2.1/11	free	-
+another-allocation-keeps-the-names	17	release	3 1.2 0	settled 11 accepted	free live 1.2/11 live 2.1/11	free	-
+another-allocation-keeps-the-names	18	released	2.1 0	released 11	free live 1.2/11	free	-
+another-allocation-keeps-the-names	19	offer	1 bar held 11 32.1 5.7 16x2	4 2.2	4/11/offered+w live 1.2/11	free	-
+another-allocation-keeps-the-names	20	written	4 ok	ok	4/11/offered live 1.2/11	free	-
+another-allocation-keeps-the-names	21	request	4 2.2 0,0,16,2 128	ok	4/11/requested live 1.2/11	free	-
+another-allocation-keeps-the-names	22	status	4 2.2 2/0 128	ok	4/11/accepted live 1.2/11	free	-
+another-allocation-keeps-the-names	23	release	4 2.2 0	settled 11 accepted	free live 1.2/11 live 2.2/11	free	-
+another-binding-keeps-the-names	1	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+another-binding-keeps-the-names	2	written	1 ok	ok	1/11/offered	free	-
+another-binding-keeps-the-names	3	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+another-binding-keeps-the-names	4	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+another-binding-keeps-the-names	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+another-binding-keeps-the-names	6	offer	1 popout held 11 51.1 5.7 16x2	2 2.1	2/11/offered+w live 1.1/11	free	popout
+another-binding-keeps-the-names	7	written	2 ok	ok	2/11/offered live 1.1/11	free	popout
+another-binding-keeps-the-names	8	request	2 2.1 0,0,16,2 128	ok	2/11/requested live 1.1/11	free	popout
+another-binding-keeps-the-names	9	status	2 2.1 2/0 128	ok	2/11/accepted live 1.1/11	free	popout
+another-binding-keeps-the-names	10	release	2 2.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11	free	popout
+another-binding-keeps-the-names	11	offer	1 bar held 13 71.1 6.1 16x2	refused	free live 1.1/11 live 2.1/11	free	popout
+another-binding-keeps-the-names	12	released	1.1 0	released 11	free live 2.1/11	free	popout
+another-binding-keeps-the-names	13	offer	1 bar held 13 71.1 6.1 16x2	refused	free live 2.1/11	free	popout
+another-binding-keeps-the-names	14	released	2.1 0	released 11	free	free	-
+another-binding-keeps-the-names	15	offer	1 bar held 13 71.1 6.1 16x2	3 1.2	3/13/offered+w	free	-
+another-binding-keeps-the-names	16	written	3 ok	ok	3/13/offered	free	-
+another-binding-keeps-the-names	17	request	3 1.2 0,0,16,2 128	ok	3/13/requested	free	-
+another-binding-keeps-the-names	18	status	3 1.2 2/0 128	ok	3/13/accepted	free	-
+another-binding-keeps-the-names	19	release	3 1.2 0	settled 13 accepted	free live 1.2/13	free	-
+another-binding-keeps-the-names	20	offer	1 popout held 13 72.1 6.1 16x2	4 2.2	4/13/offered+w live 1.2/13	free	popout
+another-binding-keeps-the-names	21	written	4 ok	ok	4/13/offered live 1.2/13	free	popout
+another-binding-keeps-the-names	22	request	4 2.2 0,0,16,2 128	ok	4/13/requested live 1.2/13	free	popout
+another-binding-keeps-the-names	23	status	4 2.2 2/0 128	ok	4/13/accepted live 1.2/13	free	popout
+another-binding-keeps-the-names	24	release	4 2.2 0	settled 13 accepted	free live 1.2/13 live 2.2/13	free	popout
+room-for-ids	1	limits	2 2	ok	free	free	-
+room-for-ids	2	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+room-for-ids	3	written	1 ok	ok	1/11/offered	free	-
+room-for-ids	4	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+room-for-ids	5	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+room-for-ids	6	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+room-for-ids	7	released	1.1 0	released 11	free	free	-
+room-for-ids	8	offer	2 bar held 12 41.1 5.7 16x2	2 2.1	free	2/12/offered+w	-
+room-for-ids	9	written	2 ok	ok	free	2/12/offered	-
+room-for-ids	10	request	2 2.1 0,0,16,2 128	ok	free	2/12/requested	-
+room-for-ids	11	status	2 2.1 2/0 128	ok	free	2/12/accepted	-
+room-for-ids	12	release	2 2.1 0	settled 12 accepted	free	free live 2.1/12	-
+room-for-ids	13	offer	1 popout held 11 51.1 5.7 16x2	refused	free	free live 2.1/12	-
+room-for-ids	14	released	2.1 0	released 12	free	free	-
+room-for-ids	15	offer	1 popout held 11 51.1 5.7 16x2	refused	free	free	-
+room-for-ids	16	offer	1 bar held 11 31.1 5.7 16x2	3 1.2	3/11/offered+w	free	-
+room-for-ids	17	written	3 ok	ok	3/11/offered	free	-
+room-for-ids	18	request	3 1.2 0,0,16,2 128	ok	3/11/requested	free	-
+room-for-ids	19	status	3 1.2 2/0 128	ok	3/11/accepted	free	-
+room-for-ids	20	release	3 1.2 0	settled 11 accepted	free live 1.2/11	free	-
+room-for-ids	21	offer	1 bar held 11 31.1 5.7 16x2	refused	free live 1.2/11	free	-
+room-for-pictures-and-open-loans	1	limits	8 2	ok	free	free	-
+room-for-pictures-and-open-loans	2	offer	1 bar held 11 31.1 5.7 16x2	1 1.1	1/11/offered+w	free	-
+room-for-pictures-and-open-loans	3	written	1 ok	ok	1/11/offered	free	-
+room-for-pictures-and-open-loans	4	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	-
+room-for-pictures-and-open-loans	5	status	1 1.1 2/0 128	ok	1/11/accepted	free	-
+room-for-pictures-and-open-loans	6	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	-
+room-for-pictures-and-open-loans	7	offer	2 bar held 12 41.1 5.7 16x2	2 2.1	free live 1.1/11	2/12/offered+w	-
+room-for-pictures-and-open-loans	8	written	2 ok	ok	free live 1.1/11	2/12/offered	-
+room-for-pictures-and-open-loans	9	offer	1 bar held 11 31.1 5.7 16x2	refused	free live 1.1/11	2/12/offered	-
+room-for-pictures-and-open-loans	10	released	1.1 0	released 11	free	2/12/offered	-
+room-for-pictures-and-open-loans	11	offer	1 bar held 11 31.1 5.7 16x2	3 1.2	3/11/offered+w	2/12/offered	-
+a-popout-until-its-last-picture	1	offer	1 popout held 11 51.1 5.7 16x2	1 1.1	1/11/offered+w	free	popout
+a-popout-until-its-last-picture	2	written	1 ok	ok	1/11/offered	free	popout
+a-popout-until-its-last-picture	3	request	1 1.1 0,0,16,2 128	ok	1/11/requested	free	popout
+a-popout-until-its-last-picture	4	status	1 1.1 2/0 128	ok	1/11/accepted	free	popout
+a-popout-until-its-last-picture	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	popout
+a-popout-until-its-last-picture	6	offer	1 popout held 11 51.1 5.7 16x2	2 2.1	2/11/offered+w live 1.1/11	free	popout
+a-popout-until-its-last-picture	7	written	2 ok	ok	2/11/offered live 1.1/11	free	popout
+a-popout-until-its-last-picture	8	request	2 2.1 0,0,16,2 128	ok	2/11/requested live 1.1/11	free	popout
+a-popout-until-its-last-picture	9	status	2 2.1 2/0 128	ok	2/11/accepted live 1.1/11	free	popout
+a-popout-until-its-last-picture	10	release	2 2.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11	free	popout
+a-popout-until-its-last-picture	11	offer	1 bar held 11 31.1 5.7 16x2	3 3.1	3/11/offered+w live 1.1/11 live 2.1/11	free	popout
+a-popout-until-its-last-picture	12	written	3 ok	ok	3/11/offered live 1.1/11 live 2.1/11	free	popout
+a-popout-until-its-last-picture	13	request	3 3.1 0,0,16,2 128	ok	3/11/requested live 1.1/11 live 2.1/11	free	popout
+a-popout-until-its-last-picture	14	status	3 3.1 2/0 128	ok	3/11/accepted live 1.1/11 live 2.1/11	free	popout
+a-popout-until-its-last-picture	15	release	3 3.1 0	settled 11 accepted	free live 1.1/11 live 2.1/11 live 3.1/11	free	popout
+a-popout-until-its-last-picture	16	released	1.1 0	released 11	free live 2.1/11 live 3.1/11	free	popout
+a-popout-until-its-last-picture	17	released	3.1 0	released 11	free live 2.1/11	free	popout
+a-popout-until-its-last-picture	18	released	2.1 0	released 11	free	free	-
+a-popout-until-its-loan-settles	1	offer	1 popout held 11 51.1 5.7 16x2	1 1.1	1/11/offered+w	free	popout
+a-popout-until-its-loan-settles	2	written	1 refused	freed	free	free	-
+a-popout-until-its-loan-settles	3	offer	1 popout held 11 51.1 5.7 16x2	2 1.1	2/11/offered+w	free	popout
+a-popout-until-its-loan-settles	4	written	2 ok	ok	2/11/offered	free	popout
+a-popout-until-its-loan-settles	5	status	2 1.1 4/11 0	ok	2/11/cancelled	free	popout
+a-popout-until-its-loan-settles	6	release	2 1.1 11	settled 11 cancelled	free	free	-
+a-popout-until-its-loan-settles	7	offer	1 popout held 11 51.1 5.7 16x2	3 1.2	3/11/offered+w	free	popout
+a-popout-until-its-loan-settles	8	status	3 1.2 4/11 0	ok	3/11/cancelled+w	free	popout
+a-popout-until-its-loan-settles	9	release	3 1.2 11	settled 11 cancelled	3/11/released+w	free	popout
+a-popout-until-its-loan-settles	10	written	3 ok	ok	free	free	-
+a-popout-returned-before-its-write-reply	1	offer	2 popout held 12 61.1 5.7 16x2	1 1.1	free	1/12/offered+w	popout
+a-popout-returned-before-its-write-reply	2	request	1 1.1 0,0,16,2 128	ok	free	1/12/requested+w	popout
+a-popout-returned-before-its-write-reply	3	status	1 1.1 2/0 128	ok	free	1/12/accepted+w	popout
+a-popout-returned-before-its-write-reply	4	release	1 1.1 0	settled 12 accepted	free	1/12/released+w live 1.1/12	popout
+a-popout-returned-before-its-write-reply	5	released	1.1 0	released 12	free	1/12/released+w	popout
+a-popout-returned-before-its-write-reply	6	offer	2 popout held 12 61.1 5.7 16x2	refused	free	1/12/released+w	popout
+a-popout-returned-before-its-write-reply	7	written	1 ok	ok	free	free	-
+a-popout-returned-before-its-write-reply	8	offer	2 popout held 12 61.1 5.7 16x2	2 1.2	free	2/12/offered+w	popout
+two-mebibytes-until-the-return	1	offer	1 popout held 11 51.1 5.7 1024x512	1 1.1	1/11/offered+w	free	popout
+two-mebibytes-until-the-return	2	written	1 ok	ok	1/11/offered	free	popout
+two-mebibytes-until-the-return	3	request	1 1.1 0,0,1024,512 2097152	ok	1/11/requested	free	popout
+two-mebibytes-until-the-return	4	status	1 1.1 2/0 2097152	ok	1/11/accepted	free	popout
+two-mebibytes-until-the-return	5	release	1 1.1 0	settled 11 accepted	free live 1.1/11	free	popout
+two-mebibytes-until-the-return	6	offer	2 bar held 12 41.1 5.7 1024x512	2 2.1	free live 1.1/11	2/12/offered+w	popout
+two-mebibytes-until-the-return	7	written	2 ok	ok	free live 1.1/11	2/12/offered	popout
+two-mebibytes-until-the-return	8	request	2 2.1 0,0,1024,512 2097152	ok	free live 1.1/11	2/12/requested	popout
+two-mebibytes-until-the-return	9	status	2 2.1 2/0 2097152	ok	free live 1.1/11	2/12/accepted	popout
+two-mebibytes-until-the-return	10	release	2 2.1 0	settled 12 accepted	free live 1.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	11	offer	1 popout held 11 51.1 5.7 1024x512	3 3.1	3/11/offered+w live 1.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	12	written	3 ok	ok	3/11/offered live 1.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	13	request	3 3.1 0,0,1024,512 2097152	ok	3/11/requested live 1.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	14	status	3 3.1 2/0 2097152	ok	3/11/accepted live 1.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	15	release	3 3.1 0	settled 11 accepted	free live 1.1/11 live 3.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	16	offer	1 popout held 11 51.1 5.7 1024x512	refused	free live 1.1/11 live 3.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	17	released	3.1 0	released 11	free live 1.1/11	free live 2.1/12	popout
+two-mebibytes-until-the-return	18	released	1.1 0	released 11	free	free live 2.1/12	-
+two-mebibytes-until-the-return	19	offer	1 popout held 11 51.1 5.7 1024x512	4 1.2	4/11/offered+w	free live 2.1/12	popout
+two-mebibytes-until-the-return	20	written	4 ok	ok	4/11/offered	free live 2.1/12	popout
+two-mebibytes-until-the-return	21	request	4 1.2 0,0,1024,512 2097152	ok	4/11/requested	free live 2.1/12	popout
+two-mebibytes-until-the-return	22	status	4 1.2 2/0 2097152	ok	4/11/accepted	free live 2.1/12	popout
+two-mebibytes-until-the-return	23	release	4 1.2 0	settled 11 accepted	free live 1.2/11	free live 2.1/12	popout
+only-a-held-row	1	offer	1 popout newer 11 51.1 5.7 16x2	refused	free	free	-
+only-a-held-row	2	offer	1 popout stale 11 51.1 5.7 16x2	refused	free	free	-
+only-a-held-row	3	offer	1 popout retiring 11 51.1 5.7 16x2	refused	free	free	-
+only-a-held-row	4	offer	1 popout ungranted 11 51.1 5.7 16x2	refused	free	free	-
+only-a-held-row	5	offer	1 overlay held 11 81.1 5.7 16x2	refused	free	free	-
+only-a-held-row	6	offer	1 popout held 11 51.1 5.7 16x2	1 1.1	1/11/offered+w	free	popout

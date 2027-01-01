@@ -23,11 +23,16 @@ CPPFLAGS += -DSOPHIA_TARGET_POINTER
 FILES += src/r20/panel.c
 endif
 ifeq ($(OUTPUT_BAR),1)
-ifneq ($(filter install,$(MAKECMDGOALS))$(filter 1,$(TARGET_POINTER)),)
-$(error The private output bar trial cannot be installed or joined with the pointer trial)
+ifeq ($(TARGET_POINTER),1)
+$(error The private output bar trial cannot be joined with the pointer trial)
 endif
-CPPFLAGS += -DSOPHIA_OUTPUT_BAR
-FILES += $(sort $(wildcard src/r22/*.c))
+ifneq ($(filter install,$(MAKECMDGOALS)),)
+ifeq ($(DESTDIR)$(filter-out file default,$(origin PREFIX)),)
+$(error Give the experimental output bar SDK a PREFIX or DESTDIR of its own)
+endif
+endif
+CPPFLAGS += -Isrc/output_bar -DSOPHIA_OUTPUT_BAR
+FILES += $(sort $(wildcard src/r22/*.c src/output_bar/*.c))
 endif
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
@@ -60,7 +65,7 @@ FILE_TESTS += shell_request_stream_test shell_panel_session_test
 FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
 # Draft codecs. Each test includes its source, so no ordinary library contains it.
 # LINKED sources go before the libraries: GNU ld does not search an archive again.
-FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test shell_r22_loans_test shell_r22_record_test shell_r22_client_test
+FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test shell_r22_loans_test shell_r22_record_test shell_r22_client_test shell_r22_requests_test shell_r22_streams_test
 $(BUILD)/shell_r22_bindings_test: src/r22/bindings.c src/r22/bindings.h
 $(BUILD)/shell_r22_selection_test: src/r22/selection.c src/r22/selection.h
 $(BUILD)/shell_r22_allocation_test: src/r22/allocation.c src/r22/allocation.h src/r22/bindings.h
@@ -68,11 +73,15 @@ $(BUILD)/shell_r22_discovery_test: src/r22/discovery.c src/r22/discovery.h
 $(BUILD)/shell_r22_frame_test: src/r22/frame.c src/r22/frame.h src/r22/bindings.h src/tests/shell_r22_frames.tsv
 $(BUILD)/shell_r22_matching_test: LINKED = src/r22/bindings.c src/r22/discovery.c
 $(BUILD)/shell_r22_matching_test: src/r22/matching.c src/r22/matching.h src/r22/bindings.c src/r22/bindings.h src/r22/discovery.c src/r22/discovery.h src/tests/shell_r22_matching.tsv
-$(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/record.h src/r22/matching.h src/r22/selection.h src/tests/shell_r22_loan_records.tsv src/tests/shell_r22_loans.tsv
+$(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/record.h src/r22/matching.h src/r22/selection.h src/tests/shell_r22_loan_records.tsv src/tests/shell_r22_loans.tsv src/tests/shell_r22_names.tsv
 $(BUILD)/shell_r22_record_test: LINKED = src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/loans.c
 $(BUILD)/shell_r22_record_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_records.tsv
 $(BUILD)/shell_r22_client_test: LINKED = src/r22/allocation.c src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/record.c src/r22/loans.c
 $(BUILD)/shell_r22_client_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_joined.tsv src/tests/shell_r22_client.tsv src/tests/shell_r22_identity.tsv src/tests/shell_r22_identity_more.tsv src/tests/shell_r22_held.tsv
+$(BUILD)/shell_r22_requests_test: LINKED = src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/matching.c src/r22/record.c
+$(BUILD)/shell_r22_requests_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_requests.tsv
+$(BUILD)/shell_r22_streams_test: LINKED = src/r22/allocation.c src/r22/bindings.c src/r22/client.c src/r22/discovery.c src/r22/frame.c src/r22/loans.c src/r22/matching.c src/r22/record.c src/r22/requests.c
+$(BUILD)/shell_r22_streams_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_streams.tsv src/tests/shell_r22_input.tsv
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test
@@ -211,11 +220,27 @@ check: check-spec check-files check-panel-pair
 $(BUILD)/local_peer: src/tests/local_peer.c $(BUILD)/libsophia-9p.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ -o $@
 
-install: all
+install: install-files
+.PHONY: install-files
+install-files: all
 	install -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(LIBDIR)/pkgconfig $(DESTDIR)$(INCLUDEDIR)
 	install -m 644 $(LIBRARIES) $(DESTDIR)$(LIBDIR)/
 	install -m 644 $(PUBLIC_HEADERS) $(DESTDIR)$(INCLUDEDIR)/
 	install -m 644 $(addprefix $(BUILD)/,$(addsuffix .pc,$(PACKAGES))) $(DESTDIR)$(LIBDIR)/pkgconfig/
+ifeq ($(OUTPUT_BAR),1)
+# The session struct has another size here. So the staged header carries the setting, with the
+# private headers that its layout needs, and the ordinary SDK is never overwritten.
+.PHONY: own-stage install-output-bar
+own-stage:
+	@test ! -e "$(DESTDIR)$(INCLUDEDIR)/sophia_shell_session.h" || test -e "$(DESTDIR)$(INCLUDEDIR)/sophia_shell_output_bar.h" || { echo "$(DESTDIR)$(INCLUDEDIR) holds the ordinary SDK" >&2; exit 1; }
+install-files: own-stage
+install: install-output-bar
+install-output-bar: install-files
+	sed 's|^#ifdef SOPHIA_OUTPUT_BAR$$|#if 1 /* built with OUTPUT_BAR=1 */|' src/sophia_shell_files_client.h > "$(DESTDIR)$(INCLUDEDIR)/sophia_shell_files_client.h"
+	install -d "$(DESTDIR)$(INCLUDEDIR)/r22" "$(DESTDIR)$(INCLUDEDIR)/shell_files"
+	$(foreach h,$(PAIR_PRIVATE),install -m 644 src/$(h) "$(DESTDIR)$(INCLUDEDIR)/$(h)" &&) true
+	install -m 644 src/output_bar/sophia_shell_output_bar.h "$(DESTDIR)$(INCLUDEDIR)/"
+endif
 clean:
 	rm -rf $(BUILD)
 
@@ -352,8 +377,40 @@ $(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/ap
 
 ifeq ($(OUTPUT_BAR),1)
 .PHONY: check-output-bar
-check-output-bar: $(BUILD)/r22_session_test
+check-output-bar: $(BUILD)/r22_session_test $(BUILD)/r22_sources_test $(BUILD)/r22_bars_test $(BUILD)/r22_change_test bars check-output-bar-install
 	$(BUILD)/r22_session_test
+	$(BUILD)/r22_bars_test
+	$(BUILD)/r22_change_test
+	$(BUILD)/r22_sources_test
+# Programs outside this tree, in C and C++: only the staged headers and libraries, and no
+# define. The second C++ one is built in the tree, and both must see the same sizes.
+CXX ?= c++
+STAGE = $(CURDIR)/$(BUILD)/stage
+OUTSIDE = -Wall -Wextra -Werror -I"$(STAGE)/include/sophia-desktop"
+OUTSIDE_LIBS = -L"$(STAGE)/lib" -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS)
+.PHONY: check-output-bar-install
+check-output-bar-install: all
+	$(MAKE) --no-print-directory OUTPUT_BAR=1 BUILD=$(BUILD) PREFIX="$(STAGE)" DESTDIR= install >/dev/null
+	install -m 644 examples/bars/main.c examples/bars/bars.c examples/bars/bars.h src/tests/output_bar_outside_test.cc "$(STAGE)/"
+	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) main.c bars.c $(OUTSIDE_LIBS) -o bars
+	cd "$(STAGE)" && $(CC) -std=c99 -pedantic $(OUTSIDE) -DBARS_POINTER main.c bars.c $(OUTSIDE_LIBS) -o bars-pointer
+	cd "$(STAGE)" && $(CXX) -std=c++17 $(OUTSIDE) output_bar_outside_test.cc $(OUTSIDE_LIBS) -o outside
+	cd "$(STAGE)" && $(CXX) -std=c++17 -Wall -Wextra -Werror -I"$(CURDIR)/src" -I"$(CURDIR)/src/output_bar" -DSOPHIA_OUTPUT_BAR output_bar_outside_test.cc $(OUTSIDE_LIBS) -o inside
+	cd "$(STAGE)" && ./outside > outside.txt && ./inside > inside.txt && cmp outside.txt inside.txt && cat outside.txt
+# The fixed trial, at each mask.
+BARS = examples/bars/main.c examples/bars/bars.c
+.PHONY: bars
+bars: $(BUILD)/sophia-bars-c $(BUILD)/sophia-bars-pointer-c
+$(BUILD)/sophia-bars-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD)/sophia-bars-pointer-c: $(BARS) examples/bars/bars.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DBARS_POINTER $(BARS) -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+$(BUILD)/r22_bars_test: src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< examples/bars/bars.c -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/r22_change_test: src/tests/r22_change_test.c src/tests/r22_bars_test.c src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_bars.tsv examples/bars/bars.c examples/bars/bars.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< examples/bars/bars.c -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+$(BUILD)/r22_sources_test: src/tests/r22_sources_test.c src/r22/sources.h $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 $(BUILD)/r22_session_test: src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_objects.tsv $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
 endif
@@ -374,7 +431,7 @@ endif
 # Compile against the installable headers and ordinary libraries.
 PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
 # A trial's client also needs its private headers.
-PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),$(addprefix r22/,allocation.h bindings.h client.h discovery.h matching.h record.h selection.h))
+PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),$(addprefix r22/,allocation.h bindings.h client.h discovery.h matching.h record.h requests.h selection.h))
 PAIR_TRIAL = $(foreach h,$(PAIR_PRIVATE),install -d "$$headers/$(dir $(h))" && install -m 644 src/$(h) "$$headers/$(h)" &&)
 .PHONY: check-panel-pair
 check-panel-pair: $(BUILD)/panel-pair-test

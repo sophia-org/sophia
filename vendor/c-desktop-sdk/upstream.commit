@@ -1,18 +1,19 @@
-tree 31568c856b0de106d100eef4c6489930f7b351b9
-parent 0eee43593259d0cb65150bdf36010f344a7338aa
-author Mason Austin Green <mason@greenm01.net> 1798821246 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798821246 -0500
+tree 4bc0e216dec7ccec3e9ab01abae98a3279830220
+parent 5b157d2a40809674ee7df9192fd10631638faf5a
+author Mason Austin Green <mason@greenm01.net> 1798823467 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798823467 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazfVfhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGL9JAD+PWpnzFYBsZpDhuuvpm93
- ESc6i/1Af9DgkYIMFKWRMgUA/jw+BhLutMnV2x48Uuzr8i7lzjO7wyIFRONiQrKP
- meAK
- =6GsE
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazfeLBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLREwD/bfEOClGnnA8jdtIt1mrW
+ gYisnNTHIGAr7OGsPNrqWskA/0mANAbDC02P6sEoOU//dWEoc2bVZbJCkUko6svT
+ kM8B
+ =i8gN
  -----END PGP SIGNATURE-----
 
-Build the revision 22 tests with GCC and GNU ld
+Test the example bars with the two output rows in reverse order (t543)
 
-GNU ld searches an archive once, so sources named after the libraries
-could not reach sophia_sf_decode. Name them first. GCC also refuses to add
-const to the target of an array pointer before C23, so cast it in the test.
+Session sorts its rows, so no client had read a reversed file. A scripted
+Session now lists output 2 first, under the same facts and bindings, while
+it holds a picture of output 2, and later changes the order back. The bar
+asks for nothing new, and each click changes only its own output.

@@ -25,3 +25,4 @@ new_without_default = "allow"
 
 [features]
 experimental-panel-pull = []
+experimental-pixel-sources = ["experimental-panel-pull"]

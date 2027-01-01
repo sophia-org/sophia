@@ -83,13 +83,17 @@ impl FrameStream {
             ));
         }
         let admission = connection.enqueue_frame(&ShellFrameRecord::Open { transaction, key })?;
+        self.opening(transaction, key);
+        Ok(admission)
+    }
+
+    pub(crate) fn opening(&mut self, transaction: TransactionId, key: ShellFrameStreamKey) {
         self.state = FrameStreamState::Opening;
         self.key = Some(key);
         self.opening = Some(transaction);
         self.closing = None;
         self.closed_notice = false;
         self.credit = false;
-        Ok(admission)
     }
 
     /// Queue one whole Commit, reserving the sole credit only on queue acceptance.
@@ -197,13 +201,7 @@ impl FrameStream {
         connection: &mut ShellConnection,
         transaction: TransactionId,
     ) -> Result<Admission, ShellClientError> {
-        if !matches!(
-            self.state,
-            FrameStreamState::Open | FrameStreamState::Closing
-        ) || self.closing.is_some()
-            || self.closed_notice
-            || Some(transaction) == self.opening
-        {
+        if !self.can_close() || Some(transaction) == self.opening {
             return Err(ShellClientError::InvalidArgument(
                 "frame stream cannot close",
             ));
@@ -212,10 +210,51 @@ impl FrameStream {
             "frame stream has no binding",
         ))?;
         let admission = connection.enqueue_frame(&ShellFrameRecord::Close { transaction, key })?;
+        self.closing(transaction);
+        Ok(admission)
+    }
+
+    pub(crate) fn can_close(&self) -> bool {
+        let live = [FrameStreamState::Open, FrameStreamState::Closing].contains(&self.state);
+        live && self.closing.is_none() && !self.closed_notice
+    }
+
+    pub(crate) fn closing(&mut self, transaction: TransactionId) {
         self.state = FrameStreamState::Closing;
         self.credit = false;
         self.closing = Some(transaction);
-        Ok(admission)
+    }
+
+    /// The submit of this request was refused, so Session never saw it. False if
+    /// it is not one of this stream.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-output-bindings"
+    ))]
+    pub(crate) fn not_taken(&mut self, kind: ShellFileKind, transaction: TransactionId) -> bool {
+        let pending = self.pending.as_ref();
+        let (ours, candidate_generation) = match kind {
+            ShellFileKind::FrameStreamOpen => (self.opening, 0),
+            ShellFileKind::FrameStreamClose => (self.closing, 0),
+            _ => (
+                pending.map(|pending| pending.transaction),
+                pending.map_or(0, |pending| pending.generation),
+            ),
+        };
+        let Some(key) = self.key.filter(|_| ours == Some(transaction)) else {
+            return false;
+        };
+        // As if Session had said so. The reason is not looked at.
+        self.apply(&ShellFrameRecord::Refused {
+            transaction,
+            grant: key.grant,
+            output: key.output,
+            stream_id: key.stream_id,
+            candidate_generation,
+            request_kind: kind,
+            reason: 1,
+        })
     }
 
     /// Lose authority without guessing whether a source or frame finished.

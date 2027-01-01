@@ -6,8 +6,8 @@
 //! has `NAMED_OPENINGS`. Carry the field once one does.
 use super::{Checked, require};
 use crate::shell_files::{
-    SHELL_FILE_HEADER_BYTES, ShellFileCodecError, ShellFileHeader, ShellFilePayloadError,
-    ShellFileTransactionRecord, decode_shell_file_allocation_request,
+    SHELL_FILE_HEADER_BYTES, ShellFileCodecError, ShellFileHeader, ShellFileKind,
+    ShellFilePayloadError, ShellFileTransactionRecord, decode_shell_file_allocation_request,
     decode_shell_file_allocation_result, encode_shell_file_allocation_request,
     encode_shell_file_allocation_result,
 };
@@ -29,6 +29,17 @@ pub struct BoundRecord {
 pub fn encode_request(header: ShellFileHeader, record: &BoundRecord) -> Checked<Vec<u8>> {
     let old = encode_shell_file_allocation_request(header, record.value.clone())?;
     extend(old, REQUEST_BYTES, record.binding_generation)
+}
+
+/// Checks the values that [`encode_request`] would refuse.
+pub(super) fn check_request(record: &BoundRecord) -> Checked<()> {
+    let header = ShellFileHeader {
+        kind: ShellFileKind::AllocationRequest,
+        connection_epoch: 1,
+        submission_id: 1,
+        sequence: 0,
+    };
+    encode_request(header, record).map(|_| ())
 }
 
 /// # Errors

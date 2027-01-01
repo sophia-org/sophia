@@ -13,6 +13,7 @@ pub mod allocation;
 pub mod client;
 pub mod discovery;
 pub mod frame;
+pub mod input;
 pub mod loans;
 pub mod matching;
 pub mod record;

@@ -145,25 +145,25 @@ int sf_r22_loans_init(struct sf_r22_loans *l, uint64_t connection_epoch, uint64_
     return 0;
 }
 
-int sf_r22_loans_ready(const struct sf_r22_loans *l, const struct sf_r22_record *r, uint32_t at,
-                       uint64_t id, uint64_t generation)
+static int may_lend(const struct sf_r22_loans *l, const struct sf_r22_record *r, uint32_t at,
+                    uint64_t id, uint64_t generation)
 {
     const struct sf_r22_target *row;
     const struct sf_r22_picture *known = NULL;
     uint64_t highest = 0;
-    uint32_t i, used = 0;
+    uint32_t i, used = 0, names = 0;
     /* Only an accepted record has a usable row. */
     if (!l || !r || at >= r->discovery.count || !(r->usable >> at & 1) ||
         r->sources != l->sources || r->discovery.connection_epoch != l->connection_epoch ||
         r->discovery.content_epoch != l->content_epoch || r->discovery.channel != l->channel)
         return 0;
     row = &r->discovery.rows[at];
-    if (row->role != SF_R22_BAR || !row->source || row->source > l->sources ||
-        l->writing || l->last_number == UINT64_MAX || !id ||
+    if ((row->role != SF_R22_BAR && (row->role != SF_R22_POPOUT || !l->names)) || !row->source ||
+        row->source > l->sources || l->last_number == UINT64_MAX || !id ||
         l->slots[row->source - 1].phase != SF_R22_LOAN_FREE || !fits(row->width, row->height))
         return 0;
-    if (l->slots[row->source - 1].stale_id == row->allocation_id &&
-        l->slots[row->source - 1].stale_generation == row->allocation_generation)
+    if (l->slots[row->source - 1].stale[row->role - 1].id == row->allocation_id &&
+        l->slots[row->source - 1].stale[row->role - 1].generation == row->allocation_generation)
         return 0;
     for (i = 0; i < l->picture_count; i++) {
         const struct sf_r22_picture *p = &l->pictures[i];
@@ -172,6 +172,7 @@ int sf_r22_loans_ready(const struct sf_r22_loans *l, const struct sf_r22_record 
             highest = p->loan.resource_id;
         if (p->loan.resource_id == id)
             known = p;
+        names += p->loan.row.source == row->source && p->loan.row.role == row->role;
         /* The slot moves to another binding only when Session has returned every picture. */
         if (p->live && p->loan.row.source == row->source &&
             p->loan.row.binding_generation != row->binding_generation)
@@ -182,10 +183,49 @@ int sf_r22_loans_ready(const struct sf_r22_loans *l, const struct sf_r22_record 
     if (used >= l->max_live)
         return 0;
     if (!known)
-        return id > highest && generation == 1 && l->picture_count < l->max_ids;
+        return id > highest && generation == 1 && l->picture_count < l->max_ids &&
+               (!l->names || names < l->names);
     return !known->live && known->loan.row.source == row->source &&
-           known->loan.resource_generation != UINT64_MAX &&
+           known->loan.row.role == row->role && known->loan.resource_generation != UINT64_MAX &&
            generation == known->loan.resource_generation + 1;
+}
+
+int sf_r22_loans_ready(const struct sf_r22_loans *l, const struct sf_r22_record *r, uint32_t at,
+                       uint64_t id, uint64_t generation)
+{
+    return l && !l->writing && may_lend(l, r, at, id, generation);
+}
+
+int sf_r22_loans_name(const struct sf_r22_loans *l, const struct sf_r22_record *r, uint32_t at,
+                      uint64_t *id, uint64_t *generation)
+{
+    uint64_t highest = 0;
+    uint32_t i;
+    /* Ids only rise, so the pictures are in their order. */
+    for (i = 0; i < l->picture_count; i++) {
+        const struct sf_r22_loan *v = &l->pictures[i].loan;
+        highest = v->resource_id;
+        if (may_lend(l, r, at, v->resource_id, v->resource_generation + 1)) {
+            *id = v->resource_id;
+            *generation = v->resource_generation + 1;
+            return 1;
+        }
+    }
+    *id = highest + 1;
+    *generation = 1;
+    return may_lend(l, r, at, *id, 1);
+}
+
+int sf_r22_loans_popout(const struct sf_r22_loans *l)
+{
+    uint32_t i;
+    for (i = 0; i < l->sources; i++)
+        if (l->slots[i].phase != SF_R22_LOAN_FREE && l->slots[i].loan.row.role == SF_R22_POPOUT)
+            return 1;
+    for (i = 0; i < l->picture_count; i++)
+        if (l->pictures[i].live && l->pictures[i].loan.row.role == SF_R22_POPOUT)
+            return 1;
+    return 0;
 }
 
 int sf_r22_loans_start(struct sf_r22_loans *l, const struct sf_r22_record *r, uint32_t at,
@@ -221,6 +261,7 @@ static struct sf_r22_picture *spend(struct sf_r22_loans *l, const struct sf_r22_
     if (i == l->picture_count)
         l->picture_count++;
     l->pictures[i].loan = *loan;
+    l->pictures[i].retiring = l->pictures[i].ticket = 0;
     return &l->pictures[i];
 }
 
@@ -240,8 +281,8 @@ int sf_r22_loans_written(struct sf_r22_loans *l, uint64_t number, enum sf_r22_lo
     if (reply == SF_R22_WRITTEN_OK)
         spend(l, loan);
     if (reply == SF_R22_WRITTEN_STALE) {
-        l->slots[at].stale_id = loan->row.allocation_id;
-        l->slots[at].stale_generation = loan->row.allocation_generation;
+        l->slots[at].stale[loan->row.role - 1].id = loan->row.allocation_id;
+        l->slots[at].stale[loan->row.role - 1].generation = loan->row.allocation_generation;
     }
     if (reply != SF_R22_WRITTEN_OK || phase == SF_R22_LOAN_RELEASED)
         l->slots[at].phase = SF_R22_LOAN_FREE;

@@ -49,7 +49,7 @@ impl ShellConnection {
     /// # Errors
     /// Refuses missing r13 authority, or reports closure after buffered events drain.
     pub fn take_frame(&mut self) -> Result<Option<ShellFrameRecord>, ShellClientError> {
-        self.wire.require_frame()?;
+        self.wire.may_receive_frames()?;
         let at = self
             .inbox
             .iter()

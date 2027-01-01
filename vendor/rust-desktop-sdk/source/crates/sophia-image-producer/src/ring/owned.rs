@@ -209,6 +209,13 @@ impl PanelLoans {
             byte_len: bytes,
         })
     }
+    /// Whether `reclaim` would take this fill.
+    #[cfg(feature = "experimental-pixel-sources")]
+    pub fn has_lent(&self, fill: &OwnedRingSlotFill) -> bool {
+        Arc::ptr_eq(&self.identity, &fill.abandoned)
+            && self.source.is_none()
+            && fill.panel.is_some()
+    }
     pub fn reclaim(&mut self, fill: &mut OwnedRingSlotFill) -> bool {
         if !Arc::ptr_eq(&self.identity, &fill.abandoned) || self.source.is_some() {
             return false;

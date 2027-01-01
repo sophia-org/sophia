@@ -778,15 +778,58 @@ the Rust SDK and written without either codec.
 without the codec. Each row names the golden row it comes from, or `-`.
 
 `make OUTPUT_BAR=1 check-output-bar` builds a private session that attaches at
-revision 22 without extensions, accepts `ObjectPublished` of kind 9 and reads
+revision 22, accepts `ObjectPublished` of kind 9 and reads
 `output-bindings`. It tells publications apart by qid, because the facts
 generation can repeat, and requires a higher `bindings_revision` for each new
 qid. A repeated qid with other facts or another revision is refused. A file with a broken layout, another connection or content epoch, other
 facts than announced or an old revision ends the session. Bindings newer than
 the caller's `Outputs` are delivered; the caller waits until the two agree.
 `src/tests/shell_r22_objects.tsv` holds the shared records. The test host is
-scripted: no Sophia host offers revision 22 yet. This build cannot be installed
-and cannot be joined with `TARGET_POINTER=1`.
+scripted. Only Sophia's private trial host offers revision 22. This build cannot be
+joined with `TARGET_POINTER=1`.
+
+### A revision 22 bar in your own program
+
+The installed interface is experimental and can change without notice:
+
+```sh
+make OUTPUT_BAR=1 PREFIX=/path/to/a/stage install
+```
+
+Give it a prefix of its own. The session struct has another size than in the ordinary SDK,
+so the two sets of headers and libraries must not be mixed, and the install refuses a
+directory that holds the ordinary SDK. An ordinary build and install contain none of this.
+
+Include `sophia_shell_output_bar.h` and link `-lsophia-desktop -lsophia-9p`. No define is
+needed, and C++ can include it directly. The staged `r22` and `shell_files` directories only
+complete the layout of the session struct. Do not include them yourself.
+
+The header adds the opaque `struct sophia_ob` to an ordinary session. It covers the offer,
+the pixel sources, bindings, allocations, pictures, frame streams, commits, Actions, pointer
+records with their target flags and acknowledgement, and `sophia_ob_activate` for an
+indicator. An activation follows the answer that consumed the click, once for each of the
+last 16. Session judges its deadline, and its outcome arrives as an ordinary event.
+
+The library reports and the program decides. It tries nothing again, does not wait after a
+lock and has no timer. `examples/bars` shows one policy and uses this header alone.
+`make OUTPUT_BAR=1 check-output-bar` also installs into a stage and builds both example
+programs and a C++ program against only that stage.
+
+The example programs have run against a real Session in a guest, with software composition,
+at the offers `0x430040781` and `0x470040781`. Session answered `0x430040783` and
+`0x470040783`: it adds `WORK_AREA_RESERVATION`.
+
+| Run | C programs | Sophia |
+| --- | --- | --- |
+| Fixed outputs | `8c2a298086` | `3403c0ffc` |
+| Change of outputs | `be0387fb14` | `86610f359` |
+| Layout | `be0387fb14` | `9c30720c3` |
+| Lock, with idle bars | `be0387fb14` | `62ce7eb55` |
+| Moved output | `be0387fb14` | `2060e61c7` |
+
+Only scripted tests cover the programs as they are now, on the installed header, and these
+parts: a cancelled loan, a frame that Session cancels, hover, press, drag, steps and
+activation. Matrix rows m08, m09, m10, m16, m18, m22 to m24 and m26 to m28 are open.
 
 The session tells `src/r22/client.c` of both feeds: each `ObjectPublished` once it is
 decoded, each open when it is requested, and each whole `Outputs` and
@@ -796,18 +839,84 @@ session and the file is not delivered, also when no event announced it. A file t
 was opened before a newer one was published is still valid. The tests send these
 bytes over a 9P socket pair, and the Rust SDK runs the same sequences.
 
-No feed names the pixel channel, so the client has none and judges no `SP2D` record.
-Who gives the channel is not decided. An `ObjectPublished` behind one that the caller
-has not taken is not decoded yet, so take every event before asking.
+The first Linux host uses the content epoch of `Limits` as its pixel channel. The
+session takes it from there and never from `SP2D`. It opens `pixel-pull-v1` once and
+reads `SP2D` after each new bindings file. Connection, grant and channel are each
+compared. A wrong one, a malformed record or any error ends the session, and so does a
+gap in the journal sequence.
 
-The session only reads. It refuses every submission and ends on an event of a
-later slice. Input has no code yet, pixels only the codecs of their frame records,
-and discovery only a decoder.
+`sf_r22_session_may_ask` and `sf_r22_session_may_change` say no while an event waits to
+be taken, while part of one is buffered, or while `SP2D` is to be read. Taking events,
+reading files and acknowledging go on. A publication that has not arrived cannot be
+seen, and Session judges such a request by its binding generation.
+
+`sf_r22_session_request` submits an `AllocationRequest`. The caller names a binding, a
+parent or an allocation, and `src/r22/requests.c` fills in every identity and the request
+id. A new bar, a popout and a change go out at once or are refused as busy. A release may
+queue and waits for no file or event. One popout may be held or asked for on the
+connection. Each `AllocationResult` must answer an unanswered request and repeat what it
+asked for, and status 4 must name a held allocation. Any other result ends the session.
+An image must fit `max_resource_bytes`, which the first Linux host sets to 2 MiB in a
+source of 4 MiB. Each grant makes one read of `SP2D` due.
+`src/tests/shell_r22_requests.tsv` is shared with the Rust SDK.
+
+`sf_r22_sources_parse` reads `SOPHIA_PIXEL_SOURCE_FDS`, one to three inherited descriptors
+in the order of their source numbers, and `sf_r22_sources_map` maps all of them or none.
+One file given twice is refused. `sf_r22_pixels_attach` gives the mappings to the session,
+which ends if their number is not `max_bar_sources`.
+
+Each source has its own loan. The caller names an allocation, paints the whole image and
+offers it, and the SDK picks the picture's id. A target is a source with a role, and has
+two ids for the whole connection. The next picture uses the lowest one that has come back.
+A bar and its popout take turns on one source. Files, events and `SP2D` reads hold no
+offer, but one offer is written at a time. ESTALE ends the offers of that allocation
+generation, and EINVAL and EAGAIN are told to the caller. No other popout can be asked for
+until the last loan of a popout has settled and its last picture has come back.
+`src/tests/shell_r22_names.tsv` is shared with the Rust SDK. Mapping needs Linux.
+
+Each binding has its own frame stream with its own credit. `sf_r22_pixels_open`, `_commit`,
+`_close` and `_retire` in `src/r22/pixels.h` send the records, and `src/r22/streams.c` fills
+in every identity. Stream ids, candidate generations and transactions are three rising
+series of the connection, and a refused number is not used again. A commit changes the bar's
+picture, its popout's or neither, or takes the popout away, and it retires the picture that
+it replaces. A commit that is refused or rejected changes nothing. Files, events and `SP2D`
+reads hold none of these records.
+
+What is shown belongs to the binding, so a new stream goes on from there. A bar that has
+changed needs a new stream, and it cannot change while its popout is shown. A popout that
+was released or ended stays shown until the next commit of its bar, which must take it
+away. A picture that was never shown can be given back alone. Session must answer with every
+identity that was sent, and any other answer ends the session.
+`src/tests/shell_r22_streams.tsv` is shared with the Rust SDK.
+
+`sf_r22_session_hello` offers the base, or the base with `TARGET_POINTER`. At both,
+`src/r22/input.c` judges each `Action`, and with the extension each pointer record, by the
+rules of revision 20. One state serves the connection, because those sequences run across
+all outputs. A record also ends the session if it names an allocation or a candidate that
+never existed, a held allocation with another output, or hover on a second output before the
+first was left. Input for an allocation that has ended can cross and is answered.
+`sf_r22_pixels_answer` and `sf_r22_pixels_ack` wait only for room in the queue. If Session
+refuses an ack, the session ends. `src/tests/shell_r22_input.tsv` is shared with the Rust
+SDK.
+
+The session refuses every other submission and ends on any other event.
+
+`examples/bars` is the program of the fixed trial: a bar of 24 pixels on every output and
+one popout. `make OUTPUT_BAR=1 bars` builds `sophia-bars-c` and, with `TARGET_POINTER`,
+`sophia-bars-pointer-c`. Neither takes arguments. They draw only after a grant or an input.
+`src/tests/r22_bars_test.c` plays a scripted Session against them, and
+`src/tests/shell_r22_bars.tsv` holds the pictures, shared with the Rust SDK.
+`src/tests/r22_change_test.c` plays the sequence of changing outputs: output 2 comes, goes
+with its popout, comes back, goes while its source is lent, comes back and is rescaled.
+It also cancels the loan of a bar that stays bound. The bar keeps its last picture, offers
+the same one once more, and after a second cancellation waits for the next click on it.
+If Session cancels the frame instead, the bar keeps the picture for its next click.
+If Session cancels the frame that takes a popout away, as at a lock, the bar tries again after
+1000 ms, or once sooner after a click on it, as revision 20 sets it.
 
 `src/r22/allocation.c` holds the codecs of `AllocationRequest` and
 `AllocationResult` with `binding_generation`, 176 and 208 bytes with the
-envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. No
-session uses these codecs, so no allocation can be submitted. Each layer has its
+envelope. `src/tests/shell_r22_allocations.tsv` is shared with the Rust SDK. Each layer has its
 own faults:
 
 - The codec refuses a wrong size, a zero binding generation, a nonzero
@@ -822,16 +931,15 @@ The draft settles three points of a request. No wire value changes:
 - Session checks that the request id rises after the grant and before line 1. A
   rising id is used up, whatever is decided then.
 - Operation 2 keeps the allocation id and raises its generation by one. If that
-  cannot rise, the change is refused with Budget. Matching a result to its
-  request waits for the slice that submits requests.
+  cannot rise, the change is refused with Budget.
 
 - Reasons 7, 8 and 12 are the only ones named for status 4. The codec accepts
   any reason up to 12 there, as it does at earlier revisions.
 
 `src/r22/discovery.c` decodes `SP2D`, the record that a read of
 `pixel-pull-v1` returns at revision 22: 40 bytes and 64 for each bar, popout or
-overlay. `src/tests/shell_r22_discovery.tsv` is shared with the Rust SDK. No
-session reads the record yet. The decoder refuses:
+overlay. `src/tests/shell_r22_discovery.tsv` is shared with the Rust SDK. The
+decoder refuses:
 
 - a wrong size, count or reserved word, and a zero identity,
   generation, width or height
@@ -909,8 +1017,7 @@ in `src/tests/`.
 - It sets no time limit, sends nothing and closes nothing. After the end the caller
   closes the connection, and does not reuse a source whose loan had not ended.
 
-No session calls it. Writing `SP1O` and choosing which bar goes first are not
-decided here.
+Choosing which bar goes first is left to the caller.
 
 `src/r22/frame.c` holds the codecs of `FrameStreamOpen`, `FrameStreamClose`,
 `FrameStreamOpened`, `FrameStreamClosed`, `FrameCommit` and `FrameOutcome`. Their
@@ -926,9 +1033,6 @@ Rust SDK.
   need differ. The table has such a pair for each record.
 - A commit is a bar, or a bar and its popout. An overlay or an embedded image is
   refused. `FrameRefused` names no binding and keeps the older codec.
-
-No session submits or accepts these records. Nothing compares an outcome with its
-stream's binding yet.
 
 `src/r22/loans.c` holds the codecs of `SP1O`, `SP1Q` and `SP1R` and the state of
 one pixel loan for each of up to three bars. `SP1O` keeps its layout, but its

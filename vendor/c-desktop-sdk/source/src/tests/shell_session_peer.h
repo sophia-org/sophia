@@ -33,7 +33,7 @@ struct peer {
     uint32_t fids[64];
     uint8_t files[64];
     unsigned fid_count;
-    uint8_t journal[16384];
+    uint8_t journal[65536];
     size_t journal_used;
     uint64_t sequence, acked;
     uint64_t accepted_sequence;
@@ -93,12 +93,19 @@ struct peer {
     uint32_t status_open_error, status_read_error;
     /* owned-ring-v1: every write recorded; ring_error[i] answers write i
      * with Rlerror instead of Rwrite; ring_open_error refuses Tlopen. */
-    uint8_t ring_bytes[16][152];
-    size_t ring_used[16];
-    uint32_t ring_error[16], ring_open_error;
+    uint8_t ring_bytes[32][152];
+    size_t ring_used[32];
+    uint32_t ring_error[32], ring_open_error;
     unsigned ring_writes, ring_walks, ring_clunks;
     /* The panel profile reads 136 bytes and may get 88. Hold its write reply. */
     size_t discovery_bytes;
+    /* Revision 22 instead: each read gets these bytes, and can be held. */
+    const uint8_t *targets;
+    size_t targets_bytes;
+    unsigned target_reads, pull_opens;
+    uint32_t pull_open_error, pull_read_error, pull_iounit;
+    int hold_targets, targets_held;
+    uint16_t targets_tag;
     int hold_ring;
     uint16_t ring_tag;
     /* Every byte the client sent, as a count and an FNV-1a digest. */
@@ -195,8 +202,10 @@ static inline void peer_submitted(struct peer *p, uint64_t id, uint16_t kind)
     struct sophia_sf_record r = {0};
     r.header.kind = SOPHIA_SF_SUBMITTED;
     r.value.submitted.submission_id = id;
-    r.value.submitted.candidate_kind = kind;
+    r.value.submitted.candidate_kind = kind == 283 ? SOPHIA_SF_ACTION_ACK : kind;
     peer_record(p, &r);
+    if (kind == 283) /* PointerAck, which the older codec does not know */
+        peer_put(p->journal + p->journal_used - 8, kind, 2);
     p->accepted_sequence = p->sequence;
 }
 static inline void peer_app_event(struct peer *p)
@@ -295,6 +304,19 @@ static inline void peer_answer_events(struct peer *p)
     memcpy(b + 4, p->journal + p->event_offset, n);
     p->event_held = 0;
     peer_send(p, 117, p->event_tag, b, 4 + n);
+}
+static inline void peer_answer_targets(struct peer *p)
+{
+    uint8_t b[4 + 512];
+    p->targets_held = 0;
+    if (p->pull_read_error) {
+        peer_error(p, p->targets_tag, p->pull_read_error);
+        return;
+    }
+    assert(p->targets_bytes <= 360);
+    peer_put(b, p->targets_bytes, 4);
+    memcpy(b + 4, p->targets, p->targets_bytes);
+    peer_send(p, 117, p->targets_tag, b, 4 + p->targets_bytes);
 }
 static inline void peer_answer_submit(struct peer *p, uint32_t error)
 {
@@ -481,8 +503,14 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             return;
         }
         file = peer_file(p, (uint32_t)peer_get(body, 4));
-        if (file == F_PIXEL_PULL)
-            assert(p->discovery && peer_get(body + 4, 4) == 2);
+        if (file == F_PIXEL_PULL) {
+            assert((p->discovery || p->targets) && peer_get(body + 4, 4) == 2);
+            p->pull_opens++;
+            if (p->pull_open_error) {
+                peer_error(p, tag, p->pull_open_error);
+                return;
+            }
+        }
         if (file == F_OWNED_RING && p->ring_open_error) {
             peer_error(p, tag, p->ring_open_error);
             return;
@@ -510,7 +538,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
         peer_qid(b, file);
         if (peer_object_kind(file) && p->object_qids[peer_object_kind(file)])
             peer_put(b + 5, p->object_qids[peer_object_kind(file)], 8);
-        peer_put(b + 13, file == F_UPLOAD ? p->upload_iounit : file == F_FRAME_SUBMIT ? p->frame_iounit : 0, 4);
+        peer_put(b + 13, file == F_UPLOAD ? p->upload_iounit : file == F_FRAME_SUBMIT ? p->frame_iounit : file == F_PIXEL_PULL ? p->pull_iounit : 0, 4);
         peer_send(p, 13, tag, b, 17);
         return;
     case 120:
@@ -547,6 +575,15 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
                 p->mapped_ring = p->prepared_ring;
                 if (p->control_mode == 3) shutdown(p->fd, SHUT_RDWR);
             }
+            return;
+        }
+        if (file == F_PIXEL_PULL && p->targets) {
+            assert(!p->targets_held && !offset && count == 360);
+            p->target_reads++;
+            p->targets_held = 1;
+            p->targets_tag = tag;
+            if (!p->hold_targets)
+                peer_answer_targets(p);
             return;
         }
         if (file == F_PIXEL_PULL) {
@@ -643,7 +680,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             unsigned i = p->ring_writes++;
             if (file == F_PIXEL_PULL)
                 assert(!p->discovery && count == 128 && !memcmp(body + 16, "SP1O", 4));
-            assert(i < 16 && offset == 0 && count <= sizeof(p->ring_bytes[0]));
+            assert(i < 32 && offset == 0 && count <= sizeof(p->ring_bytes[0]));
             memcpy(p->ring_bytes[i], body + 16, count);
             p->ring_used[i] = count;
             if (p->hold_ring)

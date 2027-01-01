@@ -260,6 +260,14 @@ impl FileWire {
         if self.pull.is_some() && self.event_buf.starts_with(b"SP1") {
             return self.panel_notice();
         }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-output-bindings"
+        ))]
+        if self.bindings.is_some() && self.event_buf.starts_with(b"SP1") {
+            return self.loan_event().inspect_err(|_| self.event_fault = true);
+        }
         if let Err(error) = self.check_record_length(&self.event_buf) {
             self.event_fault = true;
             return Err(error);
@@ -408,7 +416,7 @@ impl FileWire {
     }
 
     /// Whether a later same-feed announcement is already buffered.
-    pub(super) fn superseded(&self, feed: ShellFileKind) -> bool {
+    fn superseded(&self, feed: ShellFileKind) -> bool {
         let mut rest = &self.event_buf[..];
         while let Some(size) = complete_record(rest) {
             let record = &rest[..size];
@@ -631,6 +639,13 @@ impl FileWire {
                 ShellContentRecord::AdmissionRefused(decode_shell_file_refused(record)?),
             )),
             ShellFileKind::AllocationResult => {
+                #[cfg(feature = "experimental-output-bindings")]
+                let value = if self.bindings.is_some() {
+                    sophia_shell_protocol::shell_r22::allocation::decode_result(record)?.value
+                } else {
+                    decode_shell_file_allocation_result(record)?
+                };
+                #[cfg(not(feature = "experimental-output-bindings"))]
                 let value = decode_shell_file_allocation_result(record)?;
                 Event::Inbound(Inbound::Content(value.transaction, value.record))
             }
@@ -719,10 +734,29 @@ impl FileWire {
             return Err(ShellClientError::Protocol("event sequence did not rise"));
         }
         #[cfg(feature = "experimental-output-bindings")]
-        if let Some(bindings) = &mut self.bindings
-            && matches!(event, Event::Published(..))
-        {
-            bindings.announced(&record)?;
+        if let Some(bindings) = &mut self.bindings {
+            match &event {
+                Event::Published(..) => bindings.announced(&record)?,
+                Event::Inbound(Inbound::Content(_, ShellContentRecord::AllocationResult(_))) => {
+                    bindings.answered(&record)?;
+                }
+                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                Event::ResourceStatus(..)
+                | Event::Inbound(Inbound::Content(_, ShellContentRecord::ResourceReleased(_))) => {
+                    bindings.resource(&record, sequence)?;
+                }
+                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                Event::Inbound(Inbound::Frame(frame)) => bindings.frame(frame)?,
+                _ => {}
+            }
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-output-bindings"
+        ))]
+        if let Event::Inbound(Inbound::Pointer(input)) = &event {
+            self.judge_input(input)?;
         }
         #[cfg(feature = "experimental-panel-sheet")]
         if let Some(sheet) = &mut self.sheet {
@@ -771,7 +805,9 @@ impl FileWire {
                 target_arch = "x86_64",
                 feature = "experimental-target-pointer"
             ))]
-            if let Event::Inbound(Inbound::Pointer(input)) = &event {
+            if let Event::Inbound(Inbound::Pointer(input)) = &event
+                && !self.judges_input()
+            {
                 self.follow_pointer(input)?;
             }
             self.retained_event = Some((sequence, event));

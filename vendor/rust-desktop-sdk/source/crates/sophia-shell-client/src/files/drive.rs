@@ -281,6 +281,10 @@ impl FileWire {
             progressed |= self.queue_submit_with_record()?;
             progressed |= self.drive_submit_retry()?;
             progressed |= self.drive_object_fetch()?;
+            #[cfg(feature = "experimental-output-bindings")]
+            {
+                progressed |= self.drive_discovery()?;
+            }
             progressed |= self.drive_image_fetch()?;
             // A deferred re-arm rides behind a request queued this round
             // (the pipeline still holds its bytes) or goes out before a wait.
@@ -366,6 +370,10 @@ impl FileWire {
                 continue;
             }
             if self.on_object_fetch_reply(tag, &reply, inbox)? {
+                continue;
+            }
+            #[cfg(feature = "experimental-output-bindings")]
+            if self.on_discovery_reply(tag, &reply)? {
                 continue;
             }
             if self.on_image_fetch_reply(tag, &reply)? {

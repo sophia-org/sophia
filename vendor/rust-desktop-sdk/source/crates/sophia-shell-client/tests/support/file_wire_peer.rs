@@ -243,6 +243,18 @@ pub struct Peer {
     pub frame_writes: VecDeque<Held>,
     #[cfg(feature = "experimental-panel-sheet")]
     pub offers: VecDeque<Held>,
+    /// What `pixel-pull-v1` holds now. Each read gets the bytes of its time.
+    pub discovery: Vec<u8>,
+    /// The flags of every open of it, which `opens` does not list.
+    pub discovery_opens: Vec<u32>,
+    /// Offset and count of every read of it.
+    pub discovery_reads: Vec<(u64, u32)>,
+    pub hold_discovery_reads: bool,
+    /// Keep each write on `pixel-pull-v1` here until the test answers it.
+    pub hold_pixel_offers: bool,
+    pub pixel_offers: VecDeque<Held>,
+    held_discovery_reads: Vec<(u16, Vec<u8>)>,
+    pub discovery_iounit: u32,
     /// Walk errno per node name, for absent/discovery-error scripting.
     pub error_nodes: HashMap<String, u32>,
 }
@@ -457,6 +469,14 @@ impl Peer {
             held_replies: Vec::new(),
             negotiate: None,
             uploads: HashMap::new(),
+            discovery: Vec::new(),
+            discovery_opens: Vec::new(),
+            discovery_reads: Vec::new(),
+            hold_discovery_reads: false,
+            hold_pixel_offers: false,
+            pixel_offers: VecDeque::new(),
+            held_discovery_reads: Vec::new(),
+            discovery_iounit: 0,
             upload_replies: VecDeque::new(),
             hold_upload_replies: false,
             upload_iounit: 0,
@@ -532,6 +552,10 @@ impl Peer {
         self.walks.iter().filter(|walked| *walked == name).count()
     }
 
+    pub fn epoch(&self) -> u64 {
+        self.profile.epoch()
+    }
+
     /// The sequence the next event will carry.
     pub fn next_sequence(&self) -> u64 {
         self.next_sequence
@@ -602,6 +626,11 @@ impl Peer {
         )
         .expect("an r9 submitted body");
         self.event_image(ShellFileKind::Submitted, &body)
+    }
+
+    /// Whether this is draft revision 22, where a bar has frame streams.
+    pub fn frames(&self) -> bool {
+        self.profile.revision == 22
     }
 
     pub fn submitted(&mut self, submission_id: u64, candidate_kind: ShellFileKind) -> Vec<u8> {
@@ -684,6 +713,15 @@ impl Peer {
     pub fn end_batch(&mut self) {
         if let Some(bytes) = self.batch.take() {
             self.write(&bytes);
+        }
+    }
+
+    /// Answers the held `pixel-pull-v1` reads, and holds no more.
+    #[cfg(feature = "experimental-output-bindings")]
+    pub fn release_discovery_reads(&mut self) {
+        self.hold_discovery_reads = false;
+        for (tag, bytes) in std::mem::take(&mut self.held_discovery_reads) {
+            self.rread(tag, &bytes);
         }
     }
 
@@ -804,7 +842,9 @@ impl Peer {
                     self.handshake_done = self.profile.revision != 13;
                     self.fids.insert(fid, "transaction".into());
                 }
-                let iounit = if node == "frame-submit" {
+                let iounit = if node == "pixel-pull-v1" {
+                    self.discovery_iounit
+                } else if node == "frame-submit" {
                     self.frame_submit.unwrap().iounit
                 } else if node.starts_with("upload/") {
                     self.upload_iounit
@@ -813,7 +853,11 @@ impl Peer {
                 } else {
                     0
                 };
-                self.opens.push((node, u64_at(&reported, 5)));
+                if node == "pixel-pull-v1" {
+                    self.discovery_opens.push(u32_at(&body, 4));
+                } else {
+                    self.opens.push((node, u64_at(&reported, 5)));
+                }
                 let mut reply = reported.to_vec();
                 reply.extend_from_slice(&iounit.to_le_bytes());
                 if held {
@@ -852,6 +896,17 @@ impl Peer {
                             } else {
                                 self.flush_events();
                             }
+                        }
+                    }
+                    "pixel-pull-v1" => {
+                        self.discovery_reads.push((offset, count));
+                        let bytes = self.discovery.clone();
+                        if let Some(errno) = self.read_error_nodes.get(&node).copied() {
+                            self.answer_error(tag, errno);
+                        } else if self.hold_discovery_reads {
+                            self.held_discovery_reads.push((tag, bytes));
+                        } else {
+                            self.serve_bytes(tag, &bytes, offset, count as usize);
                         }
                     }
                     _ if self.pins.contains_key(&fid) => {
@@ -933,6 +988,9 @@ impl Peer {
                     "frame-submit" => {
                         self.log.push(Logged::FrameSubmit);
                         self.frame_writes.push_back(Held { tag, data });
+                    }
+                    "pixel-pull-v1" if self.hold_pixel_offers => {
+                        self.pixel_offers.push_back(Held { tag, data });
                     }
                     "owned-ring-v1" | "pixel-pull-v1" => {
                         self.control_writes.push(data);
