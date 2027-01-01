@@ -7,7 +7,7 @@
 # of these sizes. The last line is SOPHIA_AGENT_RESULT and one JSON object.
 # --bar-matrix SCENARIO PROFILE C_CLIENT RUST_CLIENT WxH WxH LAYOUT runs each client
 # once on two outputs. A host that cannot serve them stops before boot. SCENARIO is
-# fixed, or change or layout where the build runs them, without legacy. PROFILE is
+# fixed, or without legacy change, layout or move. PROFILE is
 # base or pointer (revision 22), or legacy or legacy-off (revision 20, with the
 # output bindings compiled in or left out).
 set -euo pipefail
@@ -35,9 +35,9 @@ elif [[ ${1-} == --agent-bar ]]; then
     features+=,native-session,experimental-target-pointer
     shift
 elif [[ ${1-} == --bar-matrix ]]; then
-    [[ $# == 8 && "$2 $3" =~ ^(fixed (legacy|legacy-off)|(fixed|change|layout) (base|pointer))$ ]] || exit 2
-    # Output 2 is used at scale 2.
-    if [[ $2 != fixed ]]; then [[ $7 =~ ^[0-9]+[02468]x[0-9]+[02468]$ ]] || exit 2; fi
+    [[ $# == 8 && "$2 $3" =~ ^(fixed (legacy|legacy-off)|(fixed|change|layout|move) (base|pointer))$ ]] || exit 2
+    # These use output 2 at scale 2.
+    if [[ $2 == change || $2 == layout ]]; then [[ $7 =~ ^[0-9]+[02468]x[0-9]+[02468]$ ]] || exit 2; fi
     for f in "$4" "$5"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
     if cmp -s "$4" "$5"; then exit 2; fi
     sizes "$6" "$7" "$8"
