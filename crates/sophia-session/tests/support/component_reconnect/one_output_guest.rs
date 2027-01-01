@@ -20,6 +20,29 @@ const GROUPS: &str = "/cg/lab";
 const THICKNESS: u16 = 24;
 const LIMIT: Duration = Duration::from_secs(20);
 
+/// Session's own lines so far. This process runs no other test.
+static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// One write for the whole line, started on a new one. The client writes to the
+/// same console, and could otherwise get in after the newline.
+fn console(line: &str) {
+    use std::io::Write;
+    let line = format!("\n{line}\n");
+    std::io::stdout().write_all(line.as_bytes()).unwrap();
+}
+
+fn session_line(line: &str) {
+    SAID.lock().unwrap().push(line.into());
+    console(line);
+}
+
+/// What Session said of a failure of any kind, or of a start it refused.
+fn failures() -> Vec<String> {
+    let said = SAID.lock().unwrap();
+    let failed = |line: &&String| line.contains("_failed ") || line.contains("=start_refused ");
+    said.iter().filter(failed).cloned().collect()
+}
+
 /// Widths differ, so the client's own request says which output it was told of.
 fn supplied_displays() -> [HeadlessOutput; 2] {
     [(LEFT, 640, 360), (RIGHT, 800, 600)].map(|(id, width, height)| HeadlessOutput {
@@ -305,10 +328,8 @@ impl Desktop {
 #[test]
 #[ignore = "requires sophia-slider-rs, sophia-intake and a fresh /cg/lab in a disposable guest"]
 fn guest_a_real_pull_bar_stays_on_its_connectors_output() {
-    // Session's own words for each end. This process runs no other test. A
-    // client can end in the middle of a line, so each starts a new one.
-    let show = |line: &str| println!("\n{line}");
-    crate::install_session_output(crate::SessionOutput::new(show, show)).unwrap();
+    // Session's own words for each end.
+    crate::install_session_output(crate::SessionOutput::new(session_line, session_line)).unwrap();
     for (leaf, name, right, expected) in [
         (1, "HDMI-A-2", "HDMI-A-2", RIGHT),
         (2, "pci-b/DP-2", "DP-2", RIGHT),
@@ -451,13 +472,11 @@ fn settle(desktop: &mut Desktop) {
 }
 
 /// The connector asked for and the primary are supplied. The other values are
-/// measured, and the checker works out what they must be. Each line starts a new
-/// one, because the client writes to the same console.
+/// measured, and the checker works out what they must be.
 #[test]
 #[ignore = "requires sophia-slider-rs, sophia-intake and a fresh /cg/lab in a disposable guest"]
 fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
-    let show = |line: &str| println!("\n{line}");
-    crate::install_session_output(crate::SessionOutput::new(show, show)).unwrap();
+    crate::install_session_output(crate::SessionOutput::new(session_line, session_line)).unwrap();
     for (leaf, name, expected, other) in
         [(1, "HDMI-A-2", RIGHT, LEFT), (2, "unplugged", LEFT, RIGHT)]
     {
@@ -471,8 +490,8 @@ fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
             format!("{},{},{},{}", area.x, area.y, area.width, area.height)
         });
         assert_eq!(desktop.reserved(), [expected]);
-        println!(
-            "\nagent-bar requested={name} output={} primary={} revision={} bar={width}x{height} \
+        console(&format!(
+            "agent-bar requested={name} output={} primary={} revision={} bar={width}x{height} \
              work_area={} other_work_area={} flips={}",
             output.id,
             LEFT.raw(),
@@ -480,7 +499,7 @@ fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
             areas[0],
             areas[1],
             desktop.flips,
-        );
+        ));
         if expected == LEFT {
             // The bar that stays is told nothing of the output that goes.
             desktop.heads.pop();
@@ -493,21 +512,43 @@ fn guest_an_agent_asks_for_a_bar_on_two_outputs() {
                 desktop.h.owner.phase(desktop.key).unwrap(),
                 ComponentConnectionPhase::Connected
             );
-            println!("\nagent-bar lost={} bar_on={} kept", RIGHT.raw(), output.id);
+            console(&format!(
+                "agent-bar lost={} bar_on={} kept",
+                RIGHT.raw(),
+                output.id
+            ));
         }
         desktop.finish();
     }
 
-    // At revision 20 the loss of its own output ends the bar.
+    // At revision 20 the loss of its own output ends the bar. Session says so and
+    // spaces a retry in that one pass, while the bar was sound before it. A
+    // shutdown also revokes the bar, but does neither.
     let mut desktop = shown_bar(3, "HDMI-A-2", RIGHT);
+    let slot = desktop.key.slot;
+    assert_eq!(
+        desktop.h.owner.phase(desktop.key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    assert!(desktop.h.owner.retry_at[slot].is_none());
+    assert_eq!(failures(), [""; 0]);
     desktop.heads.pop();
     desktop.bounds.pop();
     desktop.service();
+    let lost = "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=1 \
+                content_grant_epoch=1 source=bar stage=idle cause=output_removed";
+    assert_eq!(failures(), [lost]);
+    assert!(desktop.h.owner.retry_at[slot].is_some());
     assert_eq!(
         desktop.h.owner.phase(desktop.key).unwrap(),
         ComponentConnectionPhase::Revoked
     );
     assert!(desktop.reserved().is_empty());
     desktop.finish();
-    println!("\nagent-bar lost={0} bar_on={0} disconnected", RIGHT.raw());
+    // The shutdown that followed failed at nothing.
+    assert_eq!(failures(), [lost]);
+    console(&format!(
+        "agent-bar lost={0} bar_on={0} disconnected",
+        RIGHT.raw()
+    ));
 }
