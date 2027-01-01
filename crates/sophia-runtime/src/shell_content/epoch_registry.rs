@@ -353,6 +353,30 @@ impl ContentEpochRegistry {
             .map(|epoch| &mut epoch.candidates)
     }
 
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        feature = "experimental-panel-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub fn output_frame_routes<'a>(
+        &'a mut self,
+        bindings: &'a super::OutputBindings,
+    ) -> Option<super::OutputFrameRoutes<'a>> {
+        let grant = bindings.snapshot()?.grant;
+        let epoch = self
+            .active
+            .iter_mut()
+            .find(|e| e.resources.grant() == grant)?;
+        (epoch.allocations.routes_current(bindings) && epoch.resources.funds_popout()).then_some(
+            super::OutputFrameRoutes {
+                bindings,
+                allocations: &epoch.allocations,
+                resources: &mut epoch.resources,
+                candidates: &mut epoch.candidates,
+            },
+        )
+    }
+
     pub fn active_parts_mut(
         &mut self,
         grant: ContentGrant,

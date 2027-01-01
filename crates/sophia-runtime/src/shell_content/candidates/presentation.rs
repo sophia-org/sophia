@@ -162,6 +162,12 @@ impl ContentCandidateStore {
             if let Some(shown) = &mut self.streams.shown {
                 *shown = std::array::from_fn(|i| candidate.placements.get(i).map(|p| p.resource));
             }
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                feature = "experimental-panel-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            self.streams.record_output_presentation(&candidate);
             self.response_credits -= 1;
             self.outcome(
                 candidate.transaction,

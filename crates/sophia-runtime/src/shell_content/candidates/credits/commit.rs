@@ -166,7 +166,7 @@ impl ContentCandidateStore {
 
 /// Closing a popout uses the same predecessor rule as replacing its
 /// picture. The earlier resource stays named through a failed scene.
-fn validate_change(
+pub(super) fn validate_change(
     shown: [Option<ContentResourceId>; 2],
     commit: &ContentFrameCommit,
 ) -> Result<(), ContentCandidateError> {

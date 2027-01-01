@@ -375,3 +375,37 @@ fn the_final_response_slots_pay_for_the_whole_resized_binding() {
     }
     assert_eq!(host.submit(replace(9, 2)), Pending);
 }
+
+#[cfg(all(
+    feature = "experimental-native-frame-transaction",
+    feature = "experimental-panel-transfer"
+))]
+#[path = "output_credits.rs"]
+mod credits;
+
+#[test]
+fn a_wrong_grant_channel_or_crossed_allocation_cannot_take_the_source() {
+    let mut host = Host::new();
+    host.panels();
+    let store = host.epochs.allocations(G).unwrap();
+    assert_eq!(
+        store.output_panel_target(&host.table, output(1), 1, allocation(2)),
+        Err(Error::Stale)
+    );
+    let site = store
+        .output_panel_target(&host.table, output(1), 1, allocation(1))
+        .unwrap();
+    let mut wrong = Lane::new(
+        1,
+        &ImageBudget::new(1024 * 1024),
+        EngineInstance::next().unwrap(),
+    );
+    let s = host.epochs.resources_mut(G).unwrap();
+    assert_eq!(
+        wrong.admit(s, &mut host.table, site, 1, k(1, 1)).err(),
+        Some(Failure::Stale)
+    );
+    assert!(s.output_drained(&host.table, site.binding));
+    let (mut a, _, _) = setup();
+    a.complete(s, &mut host.table, site, 1, k(1, 1));
+}

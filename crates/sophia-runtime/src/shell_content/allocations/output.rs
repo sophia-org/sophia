@@ -322,3 +322,40 @@ impl ContentAllocationStore {
         }
     }
 }
+
+#[cfg(any(
+    test,
+    feature = "test-support",
+    feature = "experimental-panel-transfer"
+))]
+impl ContentAllocationStore {
+    /// The file owner supplies the offered identity, never a source or role.
+    /// Repeat before issuing bytes after waiting for destination readers.
+    pub fn output_panel_target(
+        &self,
+        bindings: &crate::OutputBindings,
+        output: ContentOutputId,
+        generation: u64,
+        allocation: ContentAllocationId,
+    ) -> Result<crate::OutputPanelTarget, Error> {
+        if !self.routes_current(bindings) || self.revoked {
+            return Err(Error::Stale);
+        }
+        let binding = bindings.resolve(output, generation)?;
+        let snapshot = self
+            .active
+            .get(&allocation)
+            .filter(|a| a.output == output)
+            .ok_or(Error::Stale)?;
+        let role = match snapshot.role {
+            1 => crate::OutputPanelRole::Bar,
+            2 => crate::OutputPanelRole::Popout,
+            _ => return Err(Error::Malformed),
+        };
+        Ok(crate::OutputPanelTarget {
+            binding,
+            allocation,
+            role,
+        })
+    }
+}

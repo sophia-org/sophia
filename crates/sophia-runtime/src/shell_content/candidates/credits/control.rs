@@ -85,7 +85,7 @@ impl ContentCandidateStore {
         ))
     }
 
-    fn finish_frame_control(
+    pub(super) fn finish_frame_control(
         &mut self,
         transaction: TransactionId,
         key: FrameStreamKey,

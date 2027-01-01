@@ -11,6 +11,12 @@ use super::{
 #[cfg(feature = "experimental-native-frame-transaction")]
 use super::{ContentRetireOnPresent, ContentRetireOwner, ContentRetireToken};
 
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    feature = "experimental-panel-transfer",
+    feature = "experimental-native-frame-transaction"
+))]
+pub use credits::OutputFrameRoutes;
 mod admission;
 #[cfg(feature = "experimental-native-frame-transaction")]
 mod credits;
@@ -62,6 +68,12 @@ pub enum ContentCandidateError {
     Incomplete,
     Timeout,
     AllocationLost,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        feature = "experimental-panel-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    OutputLost,
     RendererFailed,
     ClockRegression,
     Cancelled,
@@ -75,6 +87,12 @@ impl ContentCandidateError {
             Self::Malformed => ContentReason::Malformed,
             Self::Incomplete => ContentReason::Incomplete,
             Self::Timeout => ContentReason::Timeout,
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                feature = "experimental-panel-transfer",
+                feature = "experimental-native-frame-transaction"
+            ))]
+            Self::OutputLost => ContentReason::OutputLost,
             Self::AllocationLost => ContentReason::AllocationLost,
             Self::RendererFailed => ContentReason::RendererFailed,
             Self::ClockRegression => ContentReason::Malformed,

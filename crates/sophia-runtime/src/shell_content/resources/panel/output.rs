@@ -69,6 +69,19 @@ impl ContentResourceStore {
         Ok(store)
     }
 
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        feature = "experimental-panel-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub(in crate::shell_content) fn picture_target(
+        &self,
+        resource: ContentResourceId,
+    ) -> Option<OutputPanelTarget> {
+        self.accepted.get(&resource)?;
+        self.output.targets.get(&resource.id).copied()
+    }
+
     pub(crate) fn funds_popout(&self) -> bool {
         self.output.popout_names.is_some() && !self.revoked
     }
@@ -199,7 +212,11 @@ impl<I: Input> PanelReceiver<I> {
         let binding = target.binding;
         let description = &upload.description;
         let key = description.resource;
-        if store.revoked || binding.grant != store.grant() || !bindings.current(binding) {
+        if store.revoked
+            || binding.grant != store.grant()
+            || !bindings.current(binding)
+            || (store.funds_popout() && self.scope.channel != binding.grant.content_grant_epoch)
+        {
             return Err(Failure::Stale);
         }
         if target.allocation.id == 0
