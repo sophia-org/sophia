@@ -57,7 +57,7 @@ impl Shown {
             "the rows are not tightly packed"
         );
         assert!(
-            bytes.chunks_exact(4).all(|pixel| pixel[3] == 255),
+            bytes.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255),
             "a pixel is not opaque"
         );
         Self {
