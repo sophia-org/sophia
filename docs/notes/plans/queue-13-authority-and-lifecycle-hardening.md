@@ -2489,7 +2489,8 @@ a foreign button, a removed device and synthetic input. On the signed x13
 build, hold the top left button and move a finger on the pad across known
 text in Kitty. Release, copy and paste it, then repeat with the pad alone.
 Record the build, gesture and pasted text match. An interrupted selection
-or a stuck button keeps this task open.
+or a stuck button keeps this task open. The [routing evidence](../investigations/u7chyvgb-text-selection-with-a-trackpoint-button-and-touchpad-motion.md)
+separates the regression tests from the laptop check.
 
 ## t483
 
