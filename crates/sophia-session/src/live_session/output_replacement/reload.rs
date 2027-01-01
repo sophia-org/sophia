@@ -26,7 +26,7 @@ pub(in crate::live_session) fn prepare_output_reload(
     // Inspect the complete admitted inventory, including currently dark heads.
     // A strict refusal leaves the viable owner alone. Rebuild resolves again
     // after suspension, so it never acts on this preflight's stale probes.
-    let discovery = LiveNativeOutputDiscovery::probe(&controller.device_opener(), occupied)?;
+    let discovery = probe_outputs(controller, occupied, profile)?;
     match resolve_probe_policy(discovery.connectors(), profile, previous)? {
         DesktopOutputResolution::Waiting { .. } => Err(
             "reloaded output preferences have no usable output; retaining the live owner".into(),

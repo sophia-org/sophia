@@ -40,6 +40,23 @@ pub(super) struct PreparedOutputReplacement {
     pub realization: DesktopOutputReconciliation,
 }
 
+fn probe_outputs(
+    controller: &sophia_backend_live::LiveSeatController,
+    occupied: &[sophia_backend_live::LiveSilentRoute],
+    profile: &DesktopOutputCandidate,
+) -> io::Result<LiveNativeOutputDiscovery> {
+    let mut discovery = LiveNativeOutputDiscovery::probe(&controller.device_opener(), occupied)?;
+    if profile.enable_unnamed {
+        discovery.require_render_siblings(|connector| {
+            crate::session_println!(
+                "sophia_live_output_resolution schema=1 phase=probe status=unavailable connector={} reason=no_render_sibling",
+                connector
+            );
+        })?;
+    }
+    Ok(discovery)
+}
+
 pub(super) fn resolve_output_replacement(
     discovery: LiveNativeOutputDiscovery,
     profile: &DesktopOutputCandidate,

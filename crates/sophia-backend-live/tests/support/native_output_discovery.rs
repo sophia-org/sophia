@@ -25,6 +25,31 @@ fn request(name: &str) -> LiveNativeOutputRequest {
     }
 }
 
+#[cfg(feature = "drm-hotplug")]
+#[test]
+fn a_card_without_a_render_sibling_leaves_the_panel_usable() {
+    let panel = "pci-0000:01:00.0/eDP-1";
+    let dock = "usb-1/DP-1";
+    let mut probes = [probe(panel), probe(dock)];
+    // Both cards report connector id 1. Card enumeration is the reverse
+    // of the sorted connector list.
+    let cards = BTreeMap::from([(dock.to_owned(), 0), (panel.to_owned(), 1)]);
+    let mut unavailable = Vec::new();
+    filter_render_cards(
+        &mut probes,
+        &cards,
+        |index| Ok(index == 1),
+        |name| {
+            unavailable.push(name.to_owned());
+        },
+    )
+    .unwrap();
+    assert_eq!(unavailable, [dock]);
+    assert!(probes[1].connected && !probes[1].usable);
+    assert!(validate_requests(&probes, vec![request(dock)]).is_err());
+    assert!(validate_requests(&probes, vec![request(panel)]).is_ok());
+}
+
 #[test]
 fn resolved_requests_cannot_add_devices_or_exceed_probed_capabilities() {
     let probes = vec![probe("DP-1")];

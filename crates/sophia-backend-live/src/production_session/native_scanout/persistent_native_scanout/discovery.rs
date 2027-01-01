@@ -142,6 +142,26 @@ impl LiveNativeOutputDiscovery {
         })
     }
 
+    /// Restrict automatic placement to cards with their own render node.
+    /// Keep the physical connection visible for reconciliation and reporting.
+    #[cfg(feature = "drm-hotplug")]
+    pub fn require_render_siblings(&mut self, unavailable: impl FnMut(&str)) -> io::Result<()> {
+        filter_render_cards(
+            &mut self.probes,
+            &self.probe_cards,
+            |index| {
+                let card = self
+                    .cards
+                    .get(index)
+                    .ok_or_else(|| io::Error::other("unknown probe card"))?;
+                card.admitted
+                    .validate_opened(&rustix::fs::fstat(&card.card)?)?;
+                card.admitted.has_render_sibling().map_err(io::Error::other)
+            },
+            unavailable,
+        )
+    }
+
     pub fn connectors(&self) -> &[LiveNativeOutputProbe] {
         &self.probes
     }
@@ -277,6 +297,34 @@ impl LiveNativeOutputDiscovery {
             requests,
         })
     }
+}
+
+#[cfg(feature = "drm-hotplug")]
+fn filter_render_cards(
+    probes: &mut [LiveNativeOutputProbe],
+    cards: &BTreeMap<String, usize>,
+    mut eligible: impl FnMut(usize) -> io::Result<bool>,
+    mut unavailable: impl FnMut(&str),
+) -> io::Result<()> {
+    // Resolve once per card, before publishing any change. Connector IDs are
+    // local to a card and the probe list is sorted independently of the cards.
+    let mut checked = BTreeMap::new();
+    for probe in probes.iter().filter(|probe| probe.usable) {
+        let card = *cards
+            .get(&probe.connector)
+            .ok_or_else(|| io::Error::other("unmapped output probe"))?;
+        if let std::collections::btree_map::Entry::Vacant(entry) = checked.entry(card) {
+            entry.insert(eligible(card)?);
+        }
+    }
+    for probe in probes.iter_mut().filter(|probe| probe.usable) {
+        if !checked[&cards[&probe.connector]] {
+            probe.usable = false;
+            probe.vrr_capable = false;
+            unavailable(&probe.connector);
+        }
+    }
+    Ok(())
 }
 
 fn validate_requests(

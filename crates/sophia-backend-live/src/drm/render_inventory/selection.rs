@@ -22,19 +22,39 @@ pub(super) fn node_device_number(node: &Path) -> Option<u64> {
 }
 
 pub(super) fn render_sibling(root: &Path, physical: &Path) -> Result<Option<RenderCandidate>, E> {
+    render_sibling_with(root, physical, false)
+}
+
+// Existing inventories skip incomplete rows. For automatic output selection
+// a failed lookup must not look like a card known to have no render node.
+pub(super) fn render_sibling_with(
+    root: &Path,
+    physical: &Path,
+    strict: bool,
+) -> Result<Option<RenderCandidate>, E> {
     let mut selected = None;
     for entry in fs::read_dir(root).map_err(|_| E::DiscoveryUnavailable)? {
-        let Ok(entry) = entry else { continue };
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) if strict => return Err(E::DiscoveryUnavailable),
+            Err(_) => continue,
+        };
         if !is_node_name(&entry.file_name(), "renderD") {
             continue;
         }
         let Ok(parent) = fs::canonicalize(entry.path().join("device")) else {
+            if strict {
+                return Err(E::IdentityChanged);
+            }
             continue;
         };
         if parent != physical {
             continue;
         }
         let Some(device_number) = node_device_number(&entry.path()) else {
+            if strict {
+                return Err(E::InvalidDevice);
+            }
             continue;
         };
         if selected.is_some() {
