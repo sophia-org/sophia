@@ -1,14 +1,23 @@
 #!/bin/bash
-# Three native clients, or --bar LOM CONFIG. This command boots the disposable guest.
+# Three native clients, --bar LOM CONFIG, or --agent-windows COLOUR_C COLOUR_RS.
+# The last ends with one SOPHIA_AGENT_RESULT line. This command boots the disposable guest.
 set -euo pipefail
 umask 077
 [[ $# == 3 ]] || exit 2
 mode=()
 flags=()
+build=(cargo-slot sophia cargo)
+# xtask agent-kit runs inside its own slot already. Another would wait for it.
+if [[ ${SOPHIA_AGENT_KIT_SLOT-} == 1 && -n ${CARGO_TARGET_DIR-} ]]; then build=(cargo); fi
 if [[ $1 == --bar ]]; then
     [[ $2 == /* && -f $2 && -x $2 && $3 == /* && -f $3 && -r $3 ]]
     mode=(--bar)
     flags=(-DTEST_BAR)
+elif [[ $1 == --agent-windows ]]; then
+    for f in "$2" "$3"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
+    if cmp -s "$2" "$3"; then exit 2; fi
+    mode=(--agent-windows)
+    flags=(-DTEST_AGENT_WINDOWS)
 else
     for f in "$@"; do [[ $f == /* && -f $f && -x $f ]] || exit 2; done
     if cmp -s "$1" "$2" || cmp -s "$1" "$3" || cmp -s "$2" "$3"; then exit 2; fi
@@ -31,6 +40,10 @@ if [[ $1 == --bar ]]; then
     install -m 644 "$3" "$image/bar.kdl"
     sdk=(usr/bin/lom-pull)
     sha256sum "$image/bar.kdl"
+elif [[ $1 == --agent-windows ]]; then
+    sdk=(usr/bin/colour-c usr/bin/colour-rs)
+    install -m 755 "$2" "$image/usr/bin/colour-c"
+    install -m 755 "$3" "$image/usr/bin/colour-rs"
 else
     sdk=(usr/bin/colour-c usr/bin/colour-rs usr/bin/focus)
     install -m 755 "$1" "$image/usr/bin/colour-c"
@@ -41,7 +54,7 @@ cc -static -O2 -Wall -Wextra -Werror "${flags[@]}" "$here/applications_init.c" -
 printf '#[path="%s"] pub mod groups;\n' "$here/../slot/groups.rs" > "$root/groups.rs"
 rustc --edition=2024 -D warnings --crate-type=rlib --crate-name=t461_slot \
     --cfg t461_slot "$root/groups.rs" -o "$root/libt461_slot.rlib"
-cargo-slot sophia cargo rustc --offline --locked --profile test --lib -p sophia-session \
+"${build[@]}" rustc --offline --locked --profile test --lib -p sophia-session \
     --features native-pixel-pull --message-format=json-render-diagnostics \
     -- --cfg t461_slot --cfg t461_pull --check-cfg 'cfg(t461_pull)' --extern "t461_slot=$root/libt461_slot.rlib" -D warnings >"$root/build"
 exe=$(python3 -c '
@@ -79,5 +92,6 @@ EOF
     find . -print0 | sort -z | cpio --null --quiet -o -H newc --owner=0:0 | gzip -1 >"$root/initrd"
 )
 sha256sum "$root/initrd"
-bash "$here/../boot.sh" "$root"
+# T461_KVM_LOCK serializes guests with other agents. Builds stay outside it.
+${T461_KVM_LOCK:+flock "$T461_KVM_LOCK"} bash "$here/../boot.sh" "$root"
 python3 "$here/applications_check.py" "${mode[@]}" "$root/console"
