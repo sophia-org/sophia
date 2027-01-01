@@ -60,6 +60,8 @@
             && input_delivery.pending.is_empty()
             && wm.shortcuts.as_ref().is_none_or(WmShortcutRouter::shortcut_idle);
         wm.settle_desktop_reload(config, launch_input_idle)?;
+        // Complete the first request before a save can start another replacement.
+        scripting.settle_replacement(wm);
         profile_reload_requested |= profile_watch.changed(
             config.desktop_profile_source.as_deref(), &config.desktop_profile,
         );

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+mod edit;
 mod session_preflight;
 
 use sophia_config::{
@@ -12,6 +13,10 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         return Ok(false);
     }
     let operation = args.get(1).map(String::as_str).unwrap_or("check");
+    if operation == "edit" {
+        edit::run(&args[2..])?;
+        return Ok(true);
+    }
     if operation == "check-session-profile" {
         session_preflight::run(&args[2..])?;
         return Ok(true);
@@ -94,12 +99,35 @@ fn run_desktop_profile(
         sophia_config::load_prepared_desktop_profile(Some(path), ConfigGeneration::INITIAL)?;
     let profile = &prepared.profile;
     match operation {
-        "check" => println!(
-            "valid domain=desktop-profile schema=1 generation={} digest={} sources={} policy_validation=delegated",
-            profile.generation.raw(),
-            profile.digest,
-            profile.sources.len()
-        ),
+        "check" => {
+            let session = &prepared.candidates.session;
+            if prepared.candidates.shortcut.bindings.is_empty() {
+                eprintln!(
+                    "warning: no global bindings, including logout, are inherited from the built-in profile"
+                );
+            }
+            if sophia_config::desktop_profile_shell_gpu_mode(profile)
+                == sophia_config::ShellGpuMode::Direct
+            {
+                eprintln!(
+                    "warning: Session refuses global direct GPU access. Set gpu on the intended shell-component instead"
+                );
+            }
+            for (key, invalid) in [
+                ("agent-access", matches!(session.agent_access, Some(Err(_)))),
+                ("passphrase", matches!(session.passphrase, Some(Err(_)))),
+            ] {
+                if invalid {
+                    eprintln!("warning: session.{key} has invalid settings and will be disabled");
+                }
+            }
+            println!(
+                "valid domain=desktop-profile schema=1 generation={} digest={} sources={} policy_validation=delegated",
+                profile.generation.raw(),
+                profile.digest,
+                profile.sources.len()
+            );
+        }
         "print-effective" | "print-policy" => {
             if operation == "print-effective" {
                 println!("// Source: {path:?}");

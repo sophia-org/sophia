@@ -19,6 +19,9 @@ pub(crate) fn print(verbose: bool) {
         "commands: operator inspect [--json] status|snapshot|watch (connected 9P socket on stdin)"
     );
     println!("commands: operator [--json] api|commands|policy NAME (connected 9P socket on stdin)");
+    println!(
+        "commands: config edit --node=NAME[:INDEX]... (--argument=INDEX|--property=NAME) --value=LITERAL (KDL stdin to stdout)"
+    );
     println!("commands: config check [--config=/absolute/path]");
     println!("commands: config check --wm [--wm-config=/absolute/path]");
     println!("commands: config check --desktop-profile=/absolute/path");

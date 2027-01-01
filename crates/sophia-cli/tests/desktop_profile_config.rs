@@ -298,3 +298,95 @@ fn canonical_session_command_validates_without_entering_hardware() {
             .contains("sophia_live_session_args schema=1 status=accepted")
     );
 }
+
+fn edit_kdl(args: &[&str], source: &str) -> std::process::Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = sophia()
+        .args(["config", "edit"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn editor_uses_source_positions_and_preserves_comments_and_includes() {
+    let source = "schema 1\ninclude \"keys.kdl\"\nsession {\n  wallpaper \"*\" color=\"#123456\"\n  wallpaper \"DP-2\" color=\"#112233\" image=\"/a.png\" // coast\n}\n";
+    let args = [
+        "--node=session",
+        "--node=wallpaper:1",
+        "--property=mode",
+        "--value=\"fit\"",
+    ];
+    let output = edit_kdl(&args, source);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        source.replace(" // coast", " mode=\"fit\" // coast")
+    );
+    let output = edit_kdl(
+        &[
+            "--node=session",
+            "--node=wallpaper:1",
+            "--argument=0",
+            "--value=\"DP-1\"",
+        ],
+        source,
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        source.replace("DP-2", "DP-1")
+    );
+    for args in [
+        [
+            "--node=schema",
+            "--argument=0",
+            "--value=2\nstartup \"program\"",
+        ],
+        ["--node=missing", "--property=mode", "--value=\"fit\""],
+        ["--node=schema", "--argument=0", "--property=foo"],
+    ] {
+        let rejected = edit_kdl(&args, source);
+        assert!(!rejected.status.success());
+        assert!(rejected.stdout.is_empty());
+    }
+}
+
+#[test]
+fn desktop_check_reports_disarmed_options_and_unusable_global_gpu() {
+    let root = temporary_directory();
+    let path = root.join("desktop.kdl");
+    write_profile(
+        &path,
+        "schema 1\nsession { agent-access 0; passphrase 0; }\nshell { gpu \"direct\"; }\n",
+    );
+    let result = sophia()
+        .args([
+            "config",
+            "check",
+            &format!("--desktop-profile={}", path.display()),
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let errors = String::from_utf8(result.stderr).unwrap();
+    for expected in [
+        "agent-access",
+        "passphrase",
+        "no global bindings",
+        "global direct GPU",
+    ] {
+        assert!(errors.contains(expected), "{errors}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

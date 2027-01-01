@@ -61,8 +61,8 @@ shortcut {
   bind "Super+k" "policy:focus-prev"
   bind "Super+l" "policy:focus-next"
   bind "Super+Shift+Tab" "policy:focus-prev"
-  bind "Super+Left" "policy:focus-output-next"
-  bind "Super+Right" "policy:focus-output-prev"
+  bind "Super+Left" "policy:focus-output-prev"
+  bind "Super+Right" "policy:focus-output-next"
   bind "Super+Shift+Left" "policy:move-to-output-prev"
   bind "Super+Shift+Right" "policy:move-to-output-next"
   bind "Super+u" "policy:focus-occupied-workspace-next"
@@ -766,7 +766,7 @@ fn validate_setting(
             "named",
         ]
         .contains(&name),
-        DesktopAuthority::Broker => ["enabled", "capability"].contains(&name),
+        DesktopAuthority::Broker => name == "enabled",
     };
     if !supported {
         return Err(DesktopProfileError::Schema(format!(
@@ -799,7 +799,7 @@ fn validate_setting(
     }
     if authority == DesktopAuthority::Shell && name == "gpu-memory-bytes" {
         return Err(DesktopProfileError::Schema(
-            "shell gpu-memory-bytes was removed; use gpu \"direct\" to grant direct GPU access or gpu \"denied\" to deny it"
+            "shell gpu-memory-bytes was removed. To grant access, use gpu \"direct\" on the selected shell-component"
                 .to_owned(),
         ));
     }
@@ -814,11 +814,14 @@ fn validate_setting(
         }
     }
     if authority == DesktopAuthority::Broker
-        && name == "enabled"
-        && node.get(0).and_then(|value| value.as_bool()) != Some(false)
+        && (node.entries().len() != 1
+            || node.children().is_some()
+            || node.entries()[0].name().is_some()
+            || node.entries()[0].ty().is_some()
+            || node.get(0).and_then(|value| value.as_bool()) != Some(false))
     {
         return Err(DesktopProfileError::Schema(
-            "unavailable capability cannot be enabled".to_owned(),
+            "unavailable capability cannot be enabled, use broker enabled #false".to_owned(),
         ));
     }
     Ok(())
