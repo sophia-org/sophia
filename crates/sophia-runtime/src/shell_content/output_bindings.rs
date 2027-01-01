@@ -396,6 +396,19 @@ impl OutputBindings {
         self.table.sources[usize::from(loan.key.source - 1)].is_some_and(|s| s.loan == Some(loan))
     }
 
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        feature = "experimental-panel-transfer"
+    ))]
+    pub(super) fn loan_free(&self, key: OutputBindingKey) -> bool {
+        self.table
+            .sources
+            .iter()
+            .flatten()
+            .any(|s| s.key == key && s.loan.is_none())
+    }
+
     /// Only after confirmed completion or cancellation before the copy began.
     /// Uncertain completion requires disconnect, never settlement by timeout.
     pub fn settle_loan(&mut self, loan: OutputBindingLoan) -> Result<(), OutputBindingError> {
