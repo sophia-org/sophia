@@ -599,12 +599,12 @@ impl Connection {
         key: ComponentConnectionKey,
         epochs: &mut ContentEpochRegistry,
     ) -> Result<(), ShellTransportError> {
-        let Some(trial) = self.trial.as_mut() else {
+        let Some(_trial) = self.trial.as_mut() else {
             return Ok(());
         };
         let now = Instant::now();
         #[cfg(all(target_os = "linux", feature = "experimental-resident-transfer"))]
-        trial.observe_backing(key);
+        _trial.observe_backing(key);
         #[cfg(all(target_os = "linux", feature = "native-pixel-pull"))]
         let critical = {
             use crate::namespace_launch::pressure::{self, Role};
@@ -626,8 +626,8 @@ impl Connection {
                     c.pixel.height,
                 )
             });
-            if current != trial.popout {
-                for (status, site) in [("withdrawn", trial.popout), ("bound", current)] {
+            if current != _trial.popout {
+                for (status, site) in [("withdrawn", _trial.popout), ("bound", current)] {
                     if let Some((allocation, generation, width, height)) = site {
                         crate::session_eprintln!(
                             "sophia_panel_popout schema=1 status={status} connection_epoch={} allocation={allocation} generation={generation} width={width} height={height}",
@@ -635,7 +635,7 @@ impl Connection {
                         );
                     }
                 }
-                trial.popout = current;
+                _trial.popout = current;
             }
         }
         let step = self

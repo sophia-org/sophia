@@ -103,8 +103,28 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
         PersistentXtermSessionConfig::from_args(args)
     };
     let each = valid.replace("gpu \"direct\"", r#"outputs "each""#);
-    let error = parse(&each, &args).unwrap_err().to_string();
-    assert!(error.contains("outputs"), "{error}");
+    if cfg!(all(
+        feature = "experimental-output-host",
+        target_os = "linux",
+        target_arch = "x86_64"
+    )) {
+        let config = parse(&each, &args).unwrap();
+        assert!(config.shell_process.is_none());
+        assert!(config.applications.startup.is_empty());
+        let entries = &config
+            .session_profile
+            .candidate()
+            .components
+            .shell_components;
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0].each_output && entries[0].preferred_output.is_none());
+        assert_eq!(entries[0].gpu, sophia_config::ShellGpuMode::Denied);
+        assert_eq!(entries[0].pointer, Default::default());
+        assert!(!entries[1].each_output);
+    } else {
+        let error = parse(&each, &args).unwrap_err().to_string();
+        assert!(error.contains("outputs"), "{error}");
+    }
     for text in [
         &valid,
         &source(bar, "panel 32;", "", ""),
@@ -156,6 +176,7 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
         .components
         .shell_components;
     assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|entry| !entry.each_output));
     assert_eq!(entries[0].gpu, sophia_config::ShellGpuMode::Direct);
     assert_eq!(entries[1].gpu, sophia_config::ShellGpuMode::Denied);
     let no_wm: Vec<_> = args
