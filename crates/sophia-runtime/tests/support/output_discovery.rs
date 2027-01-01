@@ -12,9 +12,8 @@ const GRANT: ContentGrant = ContentGrant {
     content_grant_epoch: 33,
 };
 
-fn routes() -> (OutputBindings, [OutputBindingKey; 2]) {
-    let mut bindings = OutputBindings::new(GRANT).unwrap();
-    let facts = ContentOutputFacts {
+fn two_output_facts() -> ContentOutputFacts {
+    ContentOutputFacts {
         grant: GRANT,
         facts_generation: 7,
         outputs: [21, 43]
@@ -27,7 +26,12 @@ fn routes() -> (OutputBindings, [OutputBindingKey; 2]) {
                 scale_generation: 2,
             })
             .to_vec(),
-    };
+    }
+}
+
+fn routes() -> (OutputBindings, [OutputBindingKey; 2]) {
+    let mut bindings = OutputBindings::new(GRANT).unwrap();
+    let facts = two_output_facts();
     bindings
         .publish(&facts, |_| OutputEligibility::Eligible, |_| true)
         .unwrap();
