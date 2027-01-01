@@ -3,13 +3,12 @@
 With PROFILE WxH WxH LAYOUT it prints the result of a made-up good run instead, which
 the agent-kit tests start from.
 """
-from itertools import cycle
 import copy
 import json
 import sys
 
-from bar_matrix_check import (ACTIONS, CLIENTS, EXITED, LIMITS, MIB, PROFILES, SAYS, TEST,
-                              check, legacy as is_legacy)
+from bar_matrix_check import (CLIENTS, EXITED, LIMITS, MIB, PROFILES, SAYS, TEST, check,
+                              legacy as is_legacy)
 
 
 def receipt(client, profile, sizes, layout):
@@ -20,7 +19,7 @@ def receipt(client, profile, sizes, layout):
            "picture": "a" * 64, "presented": "a" * 64}
     two = {"output": 2, "binding": 2, "source": 2, "width": bw, "height": 24,
            "picture": "b" * 64, "presented": "b" * 64}
-    clicks = [{"at": [20, 4], "output": 1, "actions": ACTIONS[client] if legacy else 1,
+    clicks = [{"at": [20, 4], "output": 1, "actions": 0 if legacy else 1,
                "other_actions": 0},
               {"at": [bx + 20, by + 4], "output": 2, "actions": 1, "other_actions": 0}]
     revision, capabilities = PROFILES[profile]
@@ -43,9 +42,8 @@ def receipt(client, profile, sizes, layout):
 
 def transcript(receipts, legacy):
     lines = ["launcher guest=6.18.71_1 uid=1000 lock=67108864", "running 1 test", TEST + " "]
-    # By position, so that an altered receipt is refused for itself.
-    for client, row in zip(cycle(CLIENTS), receipts):
-        lines += SAYS[client] if legacy else []
+    for row in receipts:
+        lines += SAYS if legacy else []
         lines += ["bar-matrix " + json.dumps(row), EXITED + "success"]
     return "\n".join(lines + [
         "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; "
@@ -109,9 +107,9 @@ def controls():
                 count += 1
         swapped = []
         if legacy:
-            said = [line for client in CLIENTS for line in SAYS[client]]
-            swapped = [log.replace(line + "\n", new) for line in said
-                       for new in ("", f"{line}\n{line}\n", "click was stale\n")]
+            # Missing, twice, or ended outside the target, for the first client alone.
+            swapped = [log.replace(line + "\n", new, 1) for line in SAYS
+                       for new in ("", f"{line}\n{line}\n", "r20 end 2\n")]
         else:
             shared = put(good, (0, "bars", 1, "source"), 1)
             crossed = put(good, (0, "clicks", 1, "at"), good[0]["clicks"][0]["at"])

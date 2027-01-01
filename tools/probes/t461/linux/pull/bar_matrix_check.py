@@ -21,10 +21,9 @@ PROFILES = {
     "pointer": (22, "0x470040783"),
 }
 CLIENTS = ("c", "rust")
-# At revision 20 the C panel takes a click as an Action. The Rust one is a slider, whose
-# target gets a press and its end instead. Each says so itself, once.
-ACTIONS = {"c": 1, "rust": 0}
-SAYS = {"c": ["click bar wants popout open"], "rust": ["r20 press A", "r20 end 1"]}
+# Both revision 20 clients are sliders. Their target gets a press and its end inside, and no
+# Action. Each client says so itself, once.
+SAYS = ["r20 press A", "r20 end 1"]
 MIB = 1 << 20
 # One image may take less than its source or destination holds. The older
 # revisions keep what a lone bar is granted today.
@@ -92,7 +91,7 @@ def judge(text, client, profile, sizes, layout):
             [x, y + THICKNESS, w, h - THICKNESS] if n in served else [x, y, w, h]
             for n, (x, y, w, h) in full.items()],
         "clicks": [{"at": click["at"], "output": n,
-                    "actions": ACTIONS[client] if legacy(profile) else 1, "other_actions": 0}
+                    "actions": 0 if legacy(profile) else 1, "other_actions": 0}
                    for n, click in zip(served, row["clicks"])],
         "limits": LIMITS[revision],
         # Mapped sizes: a source and a pair of destinations each for bar and popout.
@@ -129,9 +128,9 @@ def check(log, profile, sizes, layout):
     if legacy(profile):
         # What each client wrote before its own receipt.
         parts = re.split(r"(?m)^bar-matrix .*$", log)
-        for client, part, other in zip(CLIENTS, parts, reversed(CLIENTS)):
-            said = [part.count(line) for line in SAYS[client] + SAYS[other]]
-            if said != [1] * len(SAYS[client]) + [0] * len(SAYS[other]):
+        for client, part in zip(CLIENTS, parts):
+            said = [part.count(line) for line in SAYS]
+            if said != [1] * len(SAYS):
                 raise ValueError(f"{client}: the client did not answer one click: {said}")
     verify(log, TEST, [
         "launcher guest=6.18.71_1 uid=1000 lock=67108864",
