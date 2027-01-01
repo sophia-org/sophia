@@ -239,6 +239,49 @@ fn explicit_path_keeps_guard_liveness_check() {
 }
 
 #[test]
+fn a_managed_guard_cannot_replace_a_different_seat_or_a_manual_check() {
+    for (seat, arming) in [
+        ("--input-seat=fixture-seat", "automatic"),
+        ("--input-seat=seat0", "manual"),
+        ("--input-seat=seat0", "automatic"),
+    ] {
+        let f = Fixture::new();
+        let mut args = ARGS.to_vec();
+        args[6] = seat;
+        // The fixture supplies no login socket. Use the real status reader
+        // for the matching mode, and keep TTY operations simulated.
+        f.script(
+            "python3",
+            r#"
+if [ "$1" = -I ]; then
+    echo reader >> "$HOME/calls"
+    exec /usr/bin/python3 "$@" 9</dev/null
+fi
+printf '%s\n' "$2" >> "$HOME/tty"
+case "$2" in get) echo 0 ;; get-keyboard) echo xlate ;; esac
+"#,
+        );
+        let result = f.run(
+            f.command(&args)
+                .env("SOPHIA_INSTALLED_SESSION", "true")
+                .env("SOPHIA_INPUT_GUARD_ARMING", arming)
+                .env("SOPHIA_INPUT_GUARD_STATUS_FD", "9"),
+        );
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let calls = fs::read_to_string(f.0.join("calls")).unwrap();
+        assert_eq!(
+            calls.lines().any(|call| call == "reader"),
+            seat == "--input-seat=seat0" && arming == "automatic",
+            "{result:?}"
+        );
+        assert!(!f.0.join("guard").exists(), "no fallback to a local guard");
+        assert!(!f.0.join("executed").exists());
+        let tty = fs::read_to_string(f.0.join("tty")).unwrap();
+        assert!(!tty.lines().any(|line| line == "graphics"), "{tty}");
+    }
+}
+
+#[test]
 fn controls_and_stop_accept_the_same_opaque_labels() {
     let f = Fixture::new();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
