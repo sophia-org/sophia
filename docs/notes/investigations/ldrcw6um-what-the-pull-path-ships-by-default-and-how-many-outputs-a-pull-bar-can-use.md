@@ -572,6 +572,48 @@ of the retained manifests are
 * `change-series-2-passed/SHA256SUMS`
   `5cbea015ae656efe4b7f8f2eaa5a91e232de257e9585fe07083332f5b1f2056d`
 
+### Covering and moving the bars
+
+The same change clients ran against signed builds on Crunch, once
+each at base horizontal and pointer vertical with 640 by 360 and
+800 by 600 outputs. The fixture supplied the changes, clicks and
+flips. Neither run exercised physical displays or pointer drags.
+
+* At `62ce7eb55`, Session proved coverage of both heads at lock
+  epoch 1 (m19). Both software images were fully covered. Neither
+  click activated a target under cover. Replaying the old targets
+  during covering, once covered and after unlock produced no activation.
+  Both bars returned with their pictures and allocations, then each
+  repainted on its own click. The fixture supplied an accepted verdict.
+  This case used idle bars and did not exercise the authenticator,
+  the provider, the physical input gate or a frame interrupted by lock.
+* At `2060e61c7`, work areas and clicks followed output 2 as it moved
+  away and back (m15). Its former location no longer activated it.
+  Reversing the input order preserved both bindings, allocations,
+  facts generation and bindings revision. Session sorts its publication
+  by output id. The clients never received a reversed file (m16).
+
+The move exposed an input routing failure. The runtime set indexes
+frames by output id order. Rebuilding input projections in proposal
+order assigned a window to the wrong display when those orders differed.
+With only the change to `native.rs` from `af586dd9f` backed out, the
+reversed proposal test missed the window. The other 19 backend tests
+passed. With the fix all 20 passed, along with nine Session matrix tests.
+The guest received a supplied layout. No physical proposal was observed.
+
+On Crunch under `~/.local/state/sophia/t543-in` the manifest hashes are
+
+* `lock-series-1-passed/SHA256SUMS`
+  `23fc917a6665b2ec627889f0d15bec05c18de8874f3955aaf0180825f0f5aeb5`
+* `move-series-1-passed/SHA256SUMS`
+  `271fecce19af228f6ef2881d509041da9506795b400749d782823e6dd1df8fce`
+
+In a separate scripted check, C `7ad3a0e94` and Rust `f577412d2`
+retained a bar picture and credit after frame outcome 3/11. The next
+click on that bar committed the owed picture before the new one.
+These trials share the first-picture limitation of the cancelled loan
+above. They leave cancellation of a popout removal frame unresolved.
+
 The [two-output exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
 remains open. The remaining guest matrix and physical monitor checks
 are separate.
