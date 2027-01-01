@@ -16,9 +16,7 @@ fn native_colour_clients() {
 }
 
 fn exercise_colour(client: &str, group: &str, parent: &super::image_budget::ImageBudget) {
-    use super::image_service::ImageHost;
     use super::native_windows::NativeWindows;
-    use super::reviewed_programs::ReviewedPrograms;
     use sha2::{Digest, Sha256};
     use sophia_protocol::{
         AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlOutcome, Rect,
@@ -26,42 +24,16 @@ fn exercise_colour(client: &str, group: &str, parent: &super::image_budget::Imag
     };
     use std::sync::atomic::Ordering;
 
-    let mut f = Fixture::new();
-    f.service = NamespaceLaunchService::new(f.service.registry.clone(), f.root.clone())
-        .limit_native(NativeLimits::open("/cg/lab".into()));
-    let deadline = Instant::now() + LIMIT;
-    let exe = PathBuf::from("/usr/bin").join(client);
-    let digest = Sha256::digest(std::fs::read(&exe).unwrap()).into();
-    let engine = sophia_runtime::EngineInstance::next().unwrap();
-    let mut host = ImageHost::for_session(engine, ReviewedPrograms::new(&[digest])).unwrap();
-    host.account = parent.clone();
-    let host = host.for_entry().for_launch(&exe).unwrap();
-    assert_eq!(host.grant.version(), 19);
-    let account = host.account.clone();
-    let launch = ProcessLaunchSpec::new(&exe)
-        .arg("--native")
-        .protection_domain(
-            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
-        );
-    let (mut running, reference) = start(&mut f, launch, deadline);
-    let pid = running.peer_id().unwrap();
-    let limit = running.slot.as_ref().unwrap().limit.as_ref().unwrap();
-    limit.check(pid).unwrap();
-    t461_slot::groups::member(group, pid);
-    assert!(limit.check(running.process_id().unwrap()).is_err());
-    assert!(limit.check(std::process::id()).is_err());
-    let (links, linked) = std::sync::mpsc::channel();
-    let windows = ApplicationWindows {
-        recipe: client.into(),
-        images: ImagePath::Unproved,
-        links,
-        keymap: Arc::from(&b"map"[..]),
-        host: Some(host),
-    };
     let old_epoch = super::images::DRAINED.load(Ordering::Acquire);
-    running
-        .serve_application(&reference, windows, f.wake.notifier())
-        .unwrap();
+    let Launched {
+        mut f,
+        mut running,
+        linked,
+        engine,
+        account,
+        deadline,
+        ..
+    } = launch_colour(client, group, parent);
     let mut queue = sophia_engine::WindowImageQueue::new(engine);
     let mut native = NativeWindows::default();
     let initial = Rect {
@@ -225,3 +197,70 @@ fn exercise_colour(client: &str, group: &str, parent: &super::image_budget::Imag
     drop(held);
     drain(765_952);
 }
+
+struct Launched {
+    f: Fixture,
+    running: RunningNamespaceClient,
+    linked: std::sync::mpsc::Receiver<ApplicationLink>,
+    engine: sophia_runtime::EngineInstance,
+    account: super::image_budget::ImageBudget,
+    max_slot_bytes: u64,
+    deadline: Instant,
+}
+
+/// Starts an unmodified client with the grant of a real launch, in `group`.
+fn launch_colour(client: &str, group: &str, parent: &super::image_budget::ImageBudget) -> Launched {
+    use super::image_service::ImageHost;
+    use super::reviewed_programs::ReviewedPrograms;
+    use sha2::{Digest, Sha256};
+
+    let mut f = Fixture::new();
+    f.service = NamespaceLaunchService::new(f.service.registry.clone(), f.root.clone())
+        .limit_native(NativeLimits::open("/cg/lab".into()));
+    let deadline = Instant::now() + LIMIT;
+    let exe = PathBuf::from("/usr/bin").join(client);
+    let digest = Sha256::digest(std::fs::read(&exe).unwrap()).into();
+    let engine = sophia_runtime::EngineInstance::next().unwrap();
+    let mut host = ImageHost::for_session(engine, ReviewedPrograms::new(&[digest])).unwrap();
+    host.account = parent.clone();
+    let host = host.for_entry().for_launch(&exe).unwrap();
+    assert_eq!(host.grant.version(), 19);
+    let account = host.account.clone();
+    let max_slot_bytes = host.grant.channel().max_slot_bytes;
+    let launch = ProcessLaunchSpec::new(&exe)
+        .arg("--native")
+        .protection_domain(
+            ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::NamespaceClient]).unwrap(),
+        );
+    let (mut running, reference) = start(&mut f, launch, deadline);
+    let pid = running.peer_id().unwrap();
+    let limit = running.slot.as_ref().unwrap().limit.as_ref().unwrap();
+    limit.check(pid).unwrap();
+    t461_slot::groups::member(group, pid);
+    assert!(limit.check(running.process_id().unwrap()).is_err());
+    assert!(limit.check(std::process::id()).is_err());
+    let (links, linked) = std::sync::mpsc::channel();
+    let windows = ApplicationWindows {
+        recipe: client.into(),
+        images: ImagePath::Unproved,
+        links,
+        keymap: Arc::from(&b"map"[..]),
+        host: Some(host),
+    };
+    running
+        .serve_application(&reference, windows, f.wake.notifier())
+        .unwrap();
+    Launched {
+        f,
+        running,
+        linked,
+        engine,
+        account,
+        max_slot_bytes,
+        deadline,
+    }
+}
+
+// Run by applications.sh --agent-windows. What the clients were told is in
+// their own COLOUR lines, which applications_check.py reads.
+include!("native_size_clients.rs");

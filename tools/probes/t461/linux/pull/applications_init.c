@@ -111,6 +111,9 @@ int main(int argc, char **argv)
     group("/cg/lab/p2", "6", "33554432");
 #endif
     group("/cg/lab/p3", "6", "33554432");
+#ifdef TEST_AGENT_WINDOWS
+    group("/cg/lab/p4", "6", "33554432");
+#endif
     group("/cg/lab/owner", "2048", "4294967296");
     put("cgroup.subtree_control", "+memory +pids");
     group("/cg/lab/owner/session", "1536", "3221225472");
@@ -139,6 +142,8 @@ int main(int argc, char **argv)
 #ifdef TEST_BAR
               "shell_component_processes::authentication::tests::native_bar_guest::authenticated_bar",
               "--ignored",
+#elif defined TEST_AGENT_WINDOWS
+              "namespace_launch::tests::window_dispatch::native_size_clients",
 #else
               "namespace_launch::tests::window_dispatch::native_colour_clients",
 #endif
@@ -151,6 +156,9 @@ int main(int argc, char **argv)
     empty("/cg/lab/p1");
     empty("/cg/lab/p2");
     empty("/cg/lab/p3");
+#ifdef TEST_AGENT_WINDOWS
+    empty("/cg/lab/p4");
+#endif
     empty("/cg/lab/owner/session");
     empty("/cg/lab/owner/intake");
     unsigned long tasks = count("pids.peak");
