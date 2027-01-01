@@ -1,7 +1,7 @@
 PREFIX ?= /usr/local
 LIBDIR ?= $(PREFIX)/lib
 INCLUDEDIR ?= $(PREFIX)/include/sophia-desktop
-BUILD ?= $(if $(filter 1,$(TARGET_POINTER)),build/target-pointer,build)
+BUILD ?= $(if $(filter 1,$(TARGET_POINTER)),build/target-pointer,$(if $(filter 1,$(OUTPUT_BAR)),build/output-bar,build))
 VERSION = 0.10.0-dev
 CC ?= cc
 AR ?= ar
@@ -21,6 +21,13 @@ $(error The private pointer trial cannot be installed as the ordinary SDK)
 endif
 CPPFLAGS += -DSOPHIA_TARGET_POINTER
 FILES += src/r20/panel.c
+endif
+ifeq ($(OUTPUT_BAR),1)
+ifneq ($(filter install,$(MAKECMDGOALS))$(filter 1,$(TARGET_POINTER)),)
+$(error The private output bar trial cannot be installed or joined with the pointer trial)
+endif
+CPPFLAGS += -DSOPHIA_OUTPUT_BAR
+FILES += $(sort $(wildcard src/r22/*.c))
 endif
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
@@ -51,6 +58,20 @@ FILE_TESTS = shell_session_attached_test shell_session_status_test sophia_9p_cli
 FILE_TESTS += shell_focused_labels_test
 FILE_TESTS += shell_request_stream_test shell_panel_session_test
 FILE_TESTS += shell_r20_test shell_r20_pointer_test shell_r20_commit_test
+# Draft codecs. Each test includes its source, so no ordinary library contains it.
+FILE_TESTS += shell_r22_bindings_test shell_r22_selection_test shell_r22_allocation_test shell_r22_discovery_test shell_r22_matching_test shell_r22_frame_test shell_r22_loans_test shell_r22_record_test shell_r22_client_test
+$(BUILD)/shell_r22_bindings_test: src/r22/bindings.c src/r22/bindings.h
+$(BUILD)/shell_r22_selection_test: src/r22/selection.c src/r22/selection.h
+$(BUILD)/shell_r22_allocation_test: src/r22/allocation.c src/r22/allocation.h src/r22/bindings.h
+$(BUILD)/shell_r22_discovery_test: src/r22/discovery.c src/r22/discovery.h
+$(BUILD)/shell_r22_frame_test: src/r22/frame.c src/r22/frame.h src/r22/bindings.h src/tests/shell_r22_frames.tsv
+$(BUILD)/shell_r22_matching_test: LDLIBS += src/r22/bindings.c src/r22/discovery.c
+$(BUILD)/shell_r22_matching_test: src/r22/matching.c src/r22/matching.h src/r22/bindings.c src/r22/bindings.h src/r22/discovery.c src/r22/discovery.h src/tests/shell_r22_matching.tsv
+$(BUILD)/shell_r22_loans_test: src/r22/loans.c src/r22/loans.h src/r22/record.h src/r22/matching.h src/r22/selection.h src/tests/shell_r22_loan_records.tsv src/tests/shell_r22_loans.tsv
+$(BUILD)/shell_r22_record_test: LDLIBS += src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/loans.c
+$(BUILD)/shell_r22_record_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_records.tsv
+$(BUILD)/shell_r22_client_test: LDLIBS += src/r22/allocation.c src/r22/bindings.c src/r22/discovery.c src/r22/matching.c src/r22/record.c src/r22/loans.c
+$(BUILD)/shell_r22_client_test: $(wildcard src/r22/*.c src/r22/*.h) src/tests/shell_r22_joined.tsv src/tests/shell_r22_client.tsv src/tests/shell_r22_identity.tsv src/tests/shell_r22_identity_more.tsv src/tests/shell_r22_held.tsv
 FILE_TESTS += panel_client_test shell_launcher_session_test
 $(BUILD)/panel_client_test: examples/panel/main.c
 FILE_TESTS += shell_workspace_wheel_test
@@ -328,6 +349,14 @@ check-app-pull: colour-pull $(BUILD)/application_pull_test
 $(BUILD)/application_pull_test: src/tests/application_client_test.c src/tests/application_pull_cases.h $(APP_PULL_LIBS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -D_GNU_SOURCE -DSOPHIA_APPLICATION_PULL -UNDEBUG $< $(APP_PULL_LIBS) $(LDFLAGS) $(LDLIBS) -o $@
 
+ifeq ($(OUTPUT_BAR),1)
+.PHONY: check-output-bar
+check-output-bar: $(BUILD)/r22_session_test
+	$(BUILD)/r22_session_test
+$(BUILD)/r22_session_test: src/tests/r22_session_test.c src/tests/shell_session_peer.h src/tests/shell_r22_objects.tsv $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p -o $@
+endif
+
 ifeq ($(TARGET_POINTER),1)
 .PHONY: check-target-pointer
 check-target-pointer: $(BUILD)/r20_panel_test $(BUILD)/r20_trial_test $(BUILD)/sophia-slider-c
@@ -343,8 +372,9 @@ endif
 
 # Compile against the installable headers and ordinary libraries.
 PAIR_VECTOR ?= spec/golden/sophia-shell-pull-popout-v1.tsv
-# The trial's client also needs its private header.
-PAIR_TRIAL = $(if $(filter 1,$(TARGET_POINTER)),install -d "$$headers/shell_files" && install -m 644 src/shell_files/r20.h "$$headers/shell_files/" &&)
+# A trial's client also needs its private headers.
+PAIR_PRIVATE = $(if $(filter 1,$(TARGET_POINTER) $(OUTPUT_BAR)),shell_files/r20.h) $(if $(filter 1,$(OUTPUT_BAR)),$(addprefix r22/,allocation.h bindings.h client.h discovery.h matching.h record.h selection.h))
+PAIR_TRIAL = $(foreach h,$(PAIR_PRIVATE),install -d "$$headers/$(dir $(h))" && install -m 644 src/$(h) "$$headers/$(h)" &&)
 .PHONY: check-panel-pair
 check-panel-pair: $(BUILD)/panel-pair-test
 	$< $(PAIR_VECTOR)

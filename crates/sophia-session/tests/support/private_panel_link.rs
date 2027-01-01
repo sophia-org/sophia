@@ -1,6 +1,78 @@
 #![cfg(test)]
 use super::*;
 
+#[cfg(all(
+    feature = "experimental-output-host",
+    not(feature = "experimental-combined-frame-job"),
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+impl ShellComponentConnections {
+    /// The transport itself, for the two-bar guest's copy hold and probe.
+    pub(crate) fn guest_transport(
+        &mut self,
+        key: ComponentConnectionKey,
+    ) -> &mut sophia_runtime::ShellComponentTransport {
+        self.require_phase(key, ComponentConnectionPhase::Connected)
+            .unwrap();
+        &mut self.connections[key.slot].transport
+    }
+}
+
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[test]
+fn independent_bar_turns_have_no_single_request_and_still_report_faults() {
+    use crate::live_session::c_sdk_fixture_process::Scratch;
+    let root = Scratch::new();
+    let mut owner = ShellComponentConnections::new().unwrap();
+    let slot = owner
+        .add(
+            "panel",
+            ShellComponentRole::Bar,
+            &root.0.join("panel"),
+            rustix::process::geteuid().as_raw(),
+        )
+        .unwrap();
+    owner.connections[slot].output_bar = Some(Default::default());
+    let key = owner.reserve_attempt(slot).unwrap();
+    let (grant, _, _) = owner.native_pull_plan(key).unwrap();
+    let connection = &mut owner.connections[slot];
+    let limits = connection.limits.as_ref().unwrap();
+    assert_eq!(grant.capacity, 4 << 20);
+    assert_eq!(limits.max_resource_bytes, 2 << 20);
+    assert_eq!(grant.max_width as u32, limits.max_width_px);
+    assert_eq!(grant.max_height as u32, limits.max_height_px);
+    assert!(grant.max_width >= 5120 && 5120 * 24 * 4 <= limits.max_resource_bytes);
+    connection.trial = Some(Trial::default());
+    let now = Instant::now();
+    for step in [
+        Step::Progress,
+        Step::Progress,
+        Step::Waiting,
+        Step::Complete,
+        Step::Complete,
+    ] {
+        connection
+            .observe_trial_step(key, now, Ok(Some(step)))
+            .unwrap();
+        assert!(connection.trial.as_ref().unwrap().request.is_none());
+    }
+    assert!(
+        connection
+            .observe_trial_step(key, now, Err(sophia_runtime::PanelStop::PeerClosed))
+            .is_err()
+    );
+    assert_eq!(
+        connection.trial.as_ref().unwrap().cause,
+        Some("peer_closed")
+    );
+    owner.close(key).unwrap();
+}
+
 #[test]
 fn bar_selection_cannot_survive_its_grant_or_reach_another_role() {
     let root = std::env::temp_dir().join(format!("trial-reservation-{}", std::process::id()));

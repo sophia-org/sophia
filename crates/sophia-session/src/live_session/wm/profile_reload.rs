@@ -65,6 +65,8 @@ fn output_identity_changed(
 struct PreparedDesktopLaunch {
     profile: sophia_config::DesktopProfileGeneration,
     launch_profile: sophia_config::DesktopSessionCandidate,
+    #[cfg(all(feature = "experimental-output-host", target_os = "linux", target_arch = "x86_64"))]
+    next_bar_output: Option<sophia_config::ShellComponentConfig>,
     applications: SessionApplicationConfig,
     shortcuts: sophia_config::DesktopShortcutCandidate,
     commands: SessionCommandRegistry,
@@ -129,6 +131,15 @@ impl PreparedDesktopLaunch {
             .or_else(|| config.session_profile.slot().candidate())
             .ok_or("desktop reload has no active Session profile")?;
         let requested = candidates.session;
+        let current = config.active_launch_profile.as_ref().unwrap_or(active);
+        let _next_bar_output = metadata_shell::component_launch::validate_output_reload(
+            &active.components.shell_components,
+            &current.components.shell_components,
+            &requested.components.shell_components,
+            config.shell_content_input_enabled
+                && sophia_config::desktop_profile_shell_content_input_enabled(&profile),
+            config.shell_r20,
+        )?;
         let mut session = active.clone();
         session.generation = requested.generation;
         session.digest = requested.digest;
@@ -164,6 +175,8 @@ impl PreparedDesktopLaunch {
         Ok(Self {
             profile,
             launch_profile: requested,
+            #[cfg(all(feature = "experimental-output-host", target_os = "linux", target_arch = "x86_64"))]
+            next_bar_output: _next_bar_output,
             applications,
             shortcuts: candidates.shortcut,
             commands,
@@ -208,6 +221,12 @@ impl LiveWmSession {
             );
         }
         config.applications = launch.applications;
+        // A deferred component edit must not overwrite a validated selector
+        // while its predecessor is still running.
+        #[cfg(all(feature = "experimental-output-host", target_os = "linux", target_arch = "x86_64"))]
+        if let Some(selected) = launch.next_bar_output {
+            config.next_bar_output = Some(selected);
+        }
         config.active_launch_profile = Some(launch.launch_profile);
         config.shortcut_profile_candidate = launch.shortcuts;
         config.dropped_shortcuts.clear();

@@ -108,6 +108,7 @@ impl Desktop {
                 drag: true,
                 ..Default::default()
             },
+            each_output: false,
             preferred_output: Some(connector_name.into()),
         };
         let root = h.root.join("supervised");

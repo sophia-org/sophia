@@ -102,6 +102,39 @@ pub(in crate::live_session) enum LinkedIndicatorAdmission {
 }
 
 impl ContentActionLedger {
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn revoke_output(&mut self, output: sophia_protocol::ContentOutputId) {
+        for pending in self.live.iter_mut().filter(|p| p.action.output == output) {
+            pending.notification = None;
+            if pending.activation == ActivationState::Awaiting {
+                pending.activation = ActivationState::Revoked;
+            }
+        }
+    }
+
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn cancel_output(
+        &mut self,
+        output: sophia_protocol::ContentOutputId,
+        transport: &mut ShellTransportConnection<'_>,
+        transaction: &mut dyn FnMut() -> Result<TransactionId, Box<dyn std::error::Error>>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        for index in 0..self.live.len() {
+            let pending = &self.live[index];
+            if pending.action.output == output
+                && pending.ack == AckState::Awaiting
+                && !pending.cancel_sent
+            {
+                match self.queue_cancellation(index, transaction()?, transport) {
+                    Ok(()) => {}
+                    Err(ShellTransportError::ContentQueueSaturated) => return Ok(false),
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        self.cancel_output_dismissals(output, transport, transaction)
+    }
+
     // Withdraw authority immediately. Unacknowledged events still own their Cancel credit.
     fn revoke_pending(&mut self) {
         for pending in &mut self.live {
@@ -617,6 +650,10 @@ impl super::LiveContentSession {
         transaction: &mut dyn FnMut() -> Result<TransactionId, Box<dyn std::error::Error>>,
     ) -> Result<Option<u64>, Box<dyn std::error::Error>> {
         if !self.input_requested || transport.content_grant() != Some(target.grant) {
+            return Ok(None);
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.revoking_outputs.contains(&target.output) {
             return Ok(None);
         }
         // The shared boundary retains Presented-before-Action for every owner.

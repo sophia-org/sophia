@@ -60,3 +60,18 @@ impl ProtectedFiles for ShellFiles {
         }
     }
 }
+
+impl ShellFiles {
+    pub(in crate::shell_transport) fn bind_connection(&mut self, connection: ConnectionId) {
+        self.connection = Some(connection);
+    }
+
+    pub(in crate::shell_transport) fn attached(&self) -> bool {
+        self.attached
+    }
+
+    /// The next unused logical qid, for the component's following epoch.
+    pub(in crate::shell_transport) fn next_qid(&self) -> u64 {
+        self.next_qid
+    }
+}

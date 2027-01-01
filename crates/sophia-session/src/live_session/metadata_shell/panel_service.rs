@@ -23,7 +23,7 @@ const PLACEMENT_WAIT: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Placement {
     Every,
-    /// A pull bar draws on one output. It is told of none until that is known.
+    /// A single-output pull bar is told of no output until it is chosen.
     Waiting {
         since: Option<Instant>,
     },
@@ -86,6 +86,11 @@ impl PanelComponentService {
         selection: &sophia_config::ShellComponentConfig,
     ) -> Self {
         self.content.component_reservation = selection.reservation;
+        #[cfg(feature = "experimental-output-bindings")]
+        if selection.each_output {
+            self.content.each_output = true;
+            self.placement = Placement::Every;
+        }
         self.preferred_output
             .clone_from(&selection.preferred_output);
         self
@@ -212,6 +217,19 @@ impl PanelComponentService {
             }
         };
         let next = &mut self.next_transaction;
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.content.each_output
+            && !self.content.service_output_bindings(
+                transport,
+                runtime,
+                outputs,
+                #[cfg(feature = "experimental-target-pointer")]
+                &mut self.pointer,
+                &mut || take_shell_transaction(next),
+            )?
+        {
+            return Ok(());
+        }
         self.content.service_on(
             transport,
             runtime,
@@ -254,6 +272,23 @@ impl PanelComponentService {
             only,
             self.content.input_requested(),
             lock,
+            &mut || take_shell_transaction(next),
+        )
+    }
+
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn interrupt_pointer(
+        &mut self,
+        transport: &mut ShellTransportConnection<'_>,
+        reason: u16,
+    ) -> ServiceResult<()> {
+        self.validate(transport)?;
+        let next = &mut self.next_transaction;
+        self.content.interrupt_output_pointer(
+            &mut self.pointer,
+            transport,
+            None,
+            reason,
             &mut || take_shell_transaction(next),
         )
     }

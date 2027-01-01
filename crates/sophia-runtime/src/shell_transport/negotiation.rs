@@ -22,6 +22,33 @@ impl ShellComponentTransport {
         limits: ContentLimits,
         profile: crate::ContentStoreProfile,
     ) -> Result<(), ShellTransportError> {
+        self.reserve_with(epochs, limits, |epochs, limits| {
+            epochs.admit_with_profile(limits, profile)
+        })
+    }
+
+    #[cfg(feature = "experimental-output-bindings")]
+    pub fn reserve_output_bars(
+        &mut self,
+        epochs: &mut crate::ContentEpochRegistry,
+        limits: ContentLimits,
+    ) -> Result<(), ShellTransportError> {
+        self.reserve_with(
+            epochs,
+            limits,
+            crate::ContentEpochRegistry::admit_output_bars,
+        )
+    }
+
+    fn reserve_with(
+        &mut self,
+        epochs: &mut crate::ContentEpochRegistry,
+        limits: ContentLimits,
+        admit: impl FnOnce(
+            &mut crate::ContentEpochRegistry,
+            ContentLimits,
+        ) -> Result<(), ContentStoreError>,
+    ) -> Result<(), ShellTransportError> {
         if self.negotiation.is_some()
             || self.wire.is_some()
             || self.content_grant.is_some()
@@ -33,7 +60,7 @@ impl ShellComponentTransport {
         if limits.grant.connection_epoch <= self.connection_epoch {
             return Err(ShellTransportError::InvalidConnectionEpoch);
         }
-        epochs.admit_with_profile(limits.clone(), profile)?;
+        admit(epochs, limits.clone())?;
         self.store_grant = limits.grant;
         self.reserved_limits = Some(limits);
         Ok(())

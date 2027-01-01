@@ -1,5 +1,5 @@
 //! A direct pull producer always enters the same placement gate as its
-//! wrapped counterpart. Session supplies both the relay and the source.
+//! wrapped counterpart. Session supplies the relay and all sources.
 use super::{Error, ProtectedProcess, failed};
 use crate::supervisor::{
     LaunchChannel, ProcessLaunchSpec, ProtectionBackendKind, ProtectionDomainRole,
@@ -50,11 +50,13 @@ pub(in crate::supervisor::protection) fn shell(
     let channel = channel.ok_or_else(|| failed("shell requires a launch channel"))?;
     let profile = files.profile().map_err(failed)?;
     let reservation = channel.reservation();
-    // The common entry has already rejected reserved environment keys
-    // and any second companion. Only PullPanel can supply this descriptor.
-    let source = channel
-        .panel_source
-        .ok_or_else(|| failed("shell requires pixel source"))?;
+    // The common entry has already rejected reserved environment keys and
+    // any second companion. Only a bar may receive the pair.
+    let has_source =
+        channel.panel_source.is_some() || (files.panel().is_some() && channel.has_panel_sources());
+    if !has_source {
+        return Err(failed("shell requires pixel source"));
+    }
     let mut command = super::command(&profile);
     command
         .arg("--serve")
@@ -62,8 +64,7 @@ pub(in crate::supervisor::protection) fn shell(
         .env(
             super::LAUNCH_AUTH_FD_ENV,
             channel.child.as_raw_fd().to_string(),
-        )
-        .env("SOPHIA_PIXEL_SOURCE_FD", source.as_raw_fd().to_string());
+        );
     if let Some((config, thickness)) = files.panel() {
         command
             .env("SOPHIA_SHELL_CONFIG", config)
@@ -72,8 +73,7 @@ pub(in crate::supervisor::protection) fn shell(
     if files.has_reader() {
         command.env("SOPHIA_SERVICE_9P_SOCKET", "/service-reader.sock");
     }
-    sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, channel.child.into(), Some(source))
-        .map_err(failed)?;
+    channel.inherit(&mut command, None).map_err(failed)?;
     gate.install(&mut command);
     super::start(files.program(), command, domain, profile, Some(reservation))
 }

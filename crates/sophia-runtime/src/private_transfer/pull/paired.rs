@@ -59,6 +59,16 @@ impl PullPanel {
         let mut child = grant;
         child.scope.target = Target::Component(SurfaceId::new(1, 1));
         let [other] = Funding::resident([child], &budget.bytes, Some(&funds.queue))?;
+        Self::start_pair(funds, other, slot, budget)
+    }
+
+    pub(super) fn start_pair(
+        funds: Funding<crate::window_image::disposal::Ticket>,
+        other: Funding<crate::window_image::disposal::Ticket>,
+        slot: Arc<super::super::queue::SourceSlot>,
+        budget: &PanelBudget,
+    ) -> Result<(Self, PullExit), Failure> {
+        let grant = funds.grant;
         let wake = Arc::new(std::sync::OnceLock::<sophia_wake::Notifier>::new());
         let build = |funds| {
             let notify = wake.clone();

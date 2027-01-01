@@ -109,6 +109,7 @@ impl LiveProductionVisualRuntime {
             policy_presentation: None,
             policy_presentation_revocation: None,
             shell_content: BTreeMap::new(),
+            output_bars: BTreeMap::new(),
             covered_candidates: BTreeMap::new(),
             tab_bars: Vec::new(),
             native_tabs_presented: None,

@@ -13,8 +13,10 @@ pub(in crate::live_session) mod actions;
 use actions::ContentActionLedger;
 pub use actions::NativeLauncherActionService;
 
+mod geometry;
 #[path = "content/native_service.rs"]
 mod native_service;
+mod output_publication;
 mod placement;
 mod projection;
 #[cfg(all(
@@ -130,6 +132,8 @@ struct PendingPresentation {
     catalog: Option<sophia_runtime::PersistentCatalogCandidateBinding>,
     grant: sophia_protocol::ContentGrant,
     output: ContentOutputId,
+    #[cfg(feature = "experimental-output-bindings")]
+    binding_generation: u64,
     candidate_generation: u64,
     bands: Vec<WorkAreaClaim>,
     allocations: Vec<sophia_protocol::ContentAllocationId>,
@@ -164,6 +168,14 @@ pub(super) struct LiveContentSession {
     launcher_open: bool,
     panel_limit: Option<u16>,
     pub(super) component_reservation: Option<sophia_config::ShellComponentReservation>,
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) each_output: bool,
+    #[cfg(feature = "experimental-output-bindings")]
+    unsupported_scales: Vec<ContentOutputId>,
+    #[cfg(feature = "experimental-output-bindings")]
+    revoking_outputs: Vec<ContentOutputId>,
+    #[cfg(feature = "experimental-output-bindings")]
+    publication_owed: bool,
     facts_generation: u64,
     published_facts: Vec<sophia_protocol::ContentOutputFactsEntry>,
     next_allocation_id: u64,
@@ -211,6 +223,14 @@ impl LiveContentSession {
             ))]
             sheet_retirement: None,
             component_reservation: None,
+            #[cfg(feature = "experimental-output-bindings")]
+            each_output: false,
+            #[cfg(feature = "experimental-output-bindings")]
+            unsupported_scales: Vec::new(),
+            #[cfg(feature = "experimental-output-bindings")]
+            revoking_outputs: Vec::new(),
+            #[cfg(feature = "experimental-output-bindings")]
+            publication_owed: false,
             facts_generation: 0,
             published_facts: Vec::new(),
             next_allocation_id: 1,
@@ -442,6 +462,14 @@ impl LiveContentSession {
         let handled = false;
         let popouts_closed = self.launcher_open || runtime.session_lock().is_some();
         while !handled && let Some((_, request)) = transport.next_content_allocation_request() {
+            #[cfg(feature = "experimental-output-bindings")]
+            if self.each_output && self.stream_generation(transport, request.output).is_none() {
+                transport.reject_content_allocation(
+                    request.allocation_request_id,
+                    sophia_runtime::ContentAllocationError::Stale,
+                )?;
+                continue;
+            }
             if request.operation == 3 {
                 transport.release_content_allocation(request.allocation_request_id)?;
                 continue;
@@ -493,11 +521,19 @@ impl LiveContentSession {
             transaction,
         )?;
         let allocations = transport.content_allocation_snapshots();
-        let content_outputs = self
+        let contexts = self
             .published_facts
             .iter()
-            .map(|facts| facts.output)
+            .filter_map(|facts| {
+                Some(sophia_runtime::ContentCandidateContext {
+                    output: facts.output,
+                    facts_generation: self.stream_generation(transport, facts.output)?,
+                    interaction_generation: 1,
+                    allocations: &allocations,
+                })
+            })
             .collect::<Vec<_>>();
+        let content_outputs = contexts.iter().map(|c| c.output).collect::<Vec<_>>();
         self.stage = ContentServiceStage::Demands;
         transport.service_content_demands(&content_outputs, &allocations)?;
         while let Some((demand_transaction, demand)) = transport.next_content_demand() {
@@ -514,15 +550,6 @@ impl LiveContentSession {
                 self.now_msec(),
             )?;
         }
-        let contexts = content_outputs
-            .iter()
-            .map(|output| sophia_runtime::ContentCandidateContext {
-                output: *output,
-                facts_generation: self.facts_generation,
-                interaction_generation: 1,
-                allocations: &allocations,
-            })
-            .collect::<Vec<_>>();
         self.stage = ContentServiceStage::Candidates;
         // Expire and submit against one snapshot, at least as recent as every grant.
         let now = self.now_msec();
@@ -648,6 +675,14 @@ impl LiveContentSession {
             .iter()
             .enumerate()
             .find_map(|(index, pending)| {
+                #[cfg(feature = "experimental-output-bindings")]
+                if self.each_output
+                    && (self.revoking_outputs.contains(&pending.output)
+                        || self.stream_generation(transport, pending.output)
+                            != Some(pending.binding_generation))
+                {
+                    return None;
+                }
                 runtime
                     .shell_content_presentation_epoch(
                         OutputId::from_raw(pending.output.id),
@@ -727,6 +762,12 @@ impl LiveContentSession {
             Box<dyn std::error::Error>,
         >,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        // The panel owner has already interrupted affected input and committed
+        // the matching pair before any pending picture could be presented.
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.each_output {
+            return Ok(());
+        }
         let facts = outputs
             .iter()
             .copied()
@@ -844,7 +885,12 @@ impl LiveContentSession {
                 }
                 u32::from(policy.max_thickness).checked_mul(output.scale)
             } else {
-                self.panel_limit.map(u32::from)
+                #[cfg(feature = "experimental-output-bindings")]
+                let scale = if self.each_output { output.scale } else { 1 };
+                #[cfg(not(feature = "experimental-output-bindings"))]
+                let scale = 1;
+                self.panel_limit
+                    .and_then(|n| u32::from(n).checked_mul(scale))
             };
             let thickness = panel_pixel_thickness(pixel, request.edge);
             if limit.is_none_or(|limit| thickness > limit) {
@@ -861,6 +907,10 @@ impl LiveContentSession {
                 .ok_or(sophia_runtime::ContentAllocationError::Budget)?;
             sophia_protocol::ContentAllocationId { id, generation: 1 }
         } else {
+            #[cfg(feature = "experimental-output-bindings")]
+            if self.each_output && request.prior.generation == u64::MAX {
+                return Err(sophia_runtime::ContentAllocationError::Budget);
+            }
             sophia_protocol::ContentAllocationId {
                 id: request.prior.id,
                 generation: request.prior.generation.saturating_add(1),
@@ -888,40 +938,12 @@ impl LiveContentSession {
         &self,
         output: HeadlessOutput,
     ) -> Result<sophia_protocol::ContentOutputFactsEntry, &'static str> {
-        let scale = i32::try_from(output.scale).map_err(|_| "content output scale is too large")?;
-        if scale == 0
-            || output.size.width <= 0
-            || output.size.height <= 0
-            || output.size.width % scale != 0
-            || output.size.height % scale != 0
-        {
+        let (facts, exact) =
+            geometry::logical_output(self.facts_generation, &self.published_facts, output)?;
+        if !exact {
             return Err("content output has no exact integer logical extent");
         }
-        let previous = self
-            .published_facts
-            .iter()
-            .find(|entry| entry.output.id == output.id.raw());
-        // Output and scale each keep the generation of the facts that introduced them.
-        let scale_generation = match previous {
-            Some(entry) if entry.scale_numerator == output.scale => entry.scale_generation,
-            _ => self
-                .facts_generation
-                .checked_add(1)
-                .ok_or("shell content facts generation exhausted")?,
-        };
-        Ok(sophia_protocol::ContentOutputFactsEntry {
-            output: ContentOutputId {
-                id: output.id.raw(),
-                generation: previous.map_or(scale_generation, |entry| entry.output.generation),
-            },
-            local_width: u32::try_from(output.size.width / scale)
-                .map_err(|_| "content output width is not representable")?,
-            local_height: u32::try_from(output.size.height / scale)
-                .map_err(|_| "content output height is not representable")?,
-            scale_numerator: output.scale,
-            scale_denominator: 1,
-            scale_generation,
-        })
+        Ok(facts)
     }
 }
 
@@ -946,24 +968,12 @@ fn candidate_bands(
                 (*output == OutputId::from_raw(allocation.output.id)).then_some(*bounds)
             })
             .ok_or("content reservation lost its output")?;
-        let edge = match surface.edge {
-            1 => sophia_protocol::ShellV1ReservationEdge::Top,
-            2 => sophia_protocol::ShellV1ReservationEdge::Right,
-            3 => sophia_protocol::ShellV1ReservationEdge::Bottom,
-            4 => sophia_protocol::ShellV1ReservationEdge::Left,
-            _ => return Err("content reservation has an invalid edge"),
-        };
-        // The wire extent is physical. WM bounds are logical, so round outwards
-        // using the allocation's acknowledged scale, even after a topology change.
-        if allocation.scale_numerator == 0 || allocation.scale_denominator == 0 {
-            return Err("content reservation has an invalid scale");
-        }
-        let logical = (u64::from(surface.reservation_extent)
-            * u64::from(allocation.scale_denominator))
-        .div_ceil(u64::from(allocation.scale_numerator));
-        let thickness_px =
-            u16::try_from(logical).map_err(|_| "content reservation exceeds protocol range")?;
-        let reservation = sophia_protocol::ShellV1WorkAreaReservation { edge, thickness_px };
+        let reservation = geometry::logical_reservation(
+            surface.edge,
+            surface.reservation_extent,
+            allocation.scale_numerator,
+            allocation.scale_denominator,
+        )?;
         let band = sophia_engine::shell_reservation_band(reservation, root, bounds)
             .ok_or("content reservation cannot fit its output")?;
         bands.push(WorkAreaClaim {

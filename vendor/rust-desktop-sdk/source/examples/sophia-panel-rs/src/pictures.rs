@@ -23,12 +23,26 @@ pub struct Picture {
     pub state: Use,
 }
 
+/// What may end a pause early. The draft of revision 20 sets the rule for a
+/// cancelled cleanup: a frame that only takes the popout away.
+#[derive(Clone, Copy, PartialEq)]
+enum Pause {
+    /// This panel's own choice. Any click or allocation answer ends it.
+    Own,
+    /// A cancelled cleanup. One click on the bar ends it.
+    Cleanup,
+    /// The attempt after that click was cancelled too. Nothing ends it.
+    Full,
+}
+
 pub struct Pictures {
     pub list: Vec<Picture>,
     pub bar_dirty: bool,
     /// Session cancels frames while locked and copies when memory is short.
     /// Try again now and then, not at once.
-    pub retry_at: Option<Instant>,
+    pause: Option<(Instant, Pause)>,
+    /// A click brought the current attempt forward.
+    hurried: bool,
 }
 
 impl Pictures {
@@ -36,7 +50,8 @@ impl Pictures {
         Self {
             list: Vec::new(),
             bar_dirty: true,
-            retry_at: None,
+            pause: None,
+            hurried: false,
         }
     }
 
@@ -47,12 +62,51 @@ impl Pictures {
     }
 
     pub fn waiting(&self, now: Instant) -> bool {
-        self.retry_at.is_some_and(|at| now < at)
+        self.pause.is_some_and(|(at, _)| now < at)
     }
 
-    /// Session did not take a picture or a frame.
+    /// How long the panel may sleep without missing the end of a pause.
+    /// `checked` is a time before the panel last looked for something to do. A
+    /// pause that ended since then may not have been noticed.
+    pub fn sleep(&self, checked: Instant, now: Instant) -> Duration {
+        match self.pause {
+            Some((at, _)) if checked < at => RETRY.min(at.saturating_duration_since(now)),
+            _ => RETRY,
+        }
+    }
+
+    /// Session did not take a picture or a frame. A cleanup's wait stays.
     pub fn turned_down(&mut self, now: Instant) {
-        self.retry_at = Some(now + RETRY);
+        if !self.waiting(now) || matches!(self.pause, Some((_, Pause::Own))) {
+            self.pause = Some((now + RETRY, Pause::Own));
+        }
+    }
+
+    pub fn cleanup_cancelled(&mut self, now: Instant) {
+        let pause = if self.hurried {
+            Pause::Full
+        } else {
+            Pause::Cleanup
+        };
+        self.hurried = false;
+        self.pause = Some((now + RETRY, pause));
+    }
+
+    /// The frame was shown, refused or cancelled for another reason.
+    pub fn attempt_ended(&mut self) {
+        self.hurried = false;
+    }
+
+    /// A click on a live target, or an allocation answer.
+    pub fn resume(&mut self, bar_click: bool, now: Instant) {
+        match self.pause {
+            Some((_, Pause::Own)) => self.pause = None,
+            Some((at, Pause::Cleanup)) if bar_click && now < at => {
+                self.pause = None;
+                self.hurried = true;
+            }
+            _ => {}
+        }
     }
 
     fn named(&mut self, id: ContentResourceId) -> Result<&mut Picture, String> {

@@ -214,6 +214,13 @@ In a [WM session](sophia-operator-security.md#reusing-the-disposable-desktop)
 you can inspect once and use `wait` to observe the next change without
 opening host sockets.
 
+To try [revision 22](sophia-shell-r22.md) on Linux x86-64, use the
+[bar matrix guest](../tools/probes/t461/README.md#one-bar-connection-on-two-outputs).
+The trial uses the `experimental-output-host` Session feature and
+`outputs "each"` on a CPU bar. It runs the C and Rust examples on the same
+two supplied outputs. Choose `base` for activation alone or `pointer` for
+the target pointer extension. Both clients must offer the selected profile.
+
 `session { control "host-admin"; }` explicitly enables the startup-only listener;
 the default is disabled. The [administrative files](sophia-admin-files.md) support
 independent clients with one pending invocation per connection (up to eight

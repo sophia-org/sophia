@@ -9,6 +9,10 @@ use sophia_protocol::{
 #[path = "pointer_interruption.rs"]
 mod pointer_interruption;
 
+#[cfg(feature = "experimental-output-bindings")]
+#[path = "pointer_output_bindings.rs"]
+mod pointer_output_bindings;
+
 #[derive(Default)]
 struct Peer {
     free: usize,

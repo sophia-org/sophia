@@ -20,6 +20,22 @@ impl ShellFiles {
             Ok(Inbound::Content(value.transaction, Box::new(value.record)))
         };
         let inbound = match kind {
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::FrameStreamOpen
+            | ShellFileKind::FrameStreamClose
+            | ShellFileKind::FrameCommit
+                if self.bindings.is_some() =>
+            {
+                self.decode_output_frame_record(kind, bytes)?
+            }
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::FrameDemand
+            | ShellFileKind::FrameDemandCancel
+            | ShellFileKind::Candidate
+                if self.bindings.is_some() =>
+            {
+                return Err(Errno::EACCES);
+            }
             #[cfg(feature = "experimental-target-pointer")]
             ShellFileKind::FrameCommit if self.shell_r20 => self.decode_r20_commit(bytes)?,
             #[cfg(feature = "experimental-native-frame-transaction")]
@@ -40,6 +56,12 @@ impl ShellFiles {
                 decode_shell_file_negotiate(bytes)
                     .map(Inbound::Negotiate)
                     .map_err(|_| Errno::EINVAL)?
+            }
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::AllocationRequest if self.bindings.is_some() => {
+                let value = sophia_protocol::shell_r22::allocation::decode_request(bytes)
+                    .map_err(|_| Errno::EINVAL)?;
+                Inbound::BoundAllocation(Box::new(value))
             }
             ShellFileKind::AllocationRequest => {
                 content(decode_shell_file_allocation_request(bytes))?

@@ -52,8 +52,23 @@ pub struct LaunchChannel {
         feature = "experimental-resident-transfer"
     ))]
     pub(crate) panel_source: Option<OwnedFd>,
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer",
+        feature = "experimental-output-bindings"
+    ))]
+    pub(crate) panel_sources: Option<[OwnedFd; 2]>,
     pub(super) reservation: LaunchReservation,
 }
+
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-resident-transfer",
+    feature = "experimental-output-bindings"
+))]
+mod panel_sources;
 
 /// Parent-only identity of one socketpair reservation. Equal numeric launch
 /// generations in different owners cannot stand in for this exact handoff.
@@ -75,8 +90,24 @@ impl PartialEq for LaunchReservation {
 impl Eq for LaunchReservation {}
 
 impl LaunchChannel {
-    /// The issuer, a private role stream, a pixel source and the host's network
-    /// socket share one slot. A native provider owns one typed handoff.
+    #[cfg(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        feature = "experimental-resident-transfer"
+    ))]
+    pub(super) fn has_panel_sources(&self) -> bool {
+        #[cfg(feature = "experimental-output-bindings")]
+        {
+            self.panel_sources.is_some()
+        }
+        #[cfg(not(feature = "experimental-output-bindings"))]
+        {
+            false
+        }
+    }
+
+    /// The issuer, a private role stream, a shell's pixel sources and the host's
+    /// network socket share one slot. A native provider owns one typed handoff.
     /// Its network socket is never an independent second companion.
     pub(crate) fn companion_count(&self) -> usize {
         let count = usize::from(self.issuer.is_some()) + usize::from(self.host_network.is_some());
@@ -95,8 +126,40 @@ impl LaunchChannel {
             target_arch = "x86_64",
             feature = "experimental-resident-transfer"
         ))]
-        let count = count + usize::from(self.panel_source.is_some());
+        let count = count
+            + usize::from(self.panel_source.is_some())
+            + usize::from(self.has_panel_sources());
         count
+    }
+
+    /// Both protected shell backends use the same source names and descriptor
+    /// order. The supervisor has checked the role and exclusive companion.
+    pub(super) fn inherit(
+        self,
+        command: &mut std::process::Command,
+        extra: Option<OwnedFd>,
+    ) -> io::Result<()> {
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-resident-transfer",
+            feature = "experimental-output-bindings"
+        ))]
+        if let Some(sources) = self.panel_sources {
+            return panel_sources::inherit(command, self.child.into(), sources);
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            feature = "experimental-resident-transfer"
+        ))]
+        let extra = if let Some(source) = self.panel_source {
+            command.env("SOPHIA_PIXEL_SOURCE_FD", source.as_raw_fd().to_string());
+            Some(source)
+        } else {
+            extra
+        };
+        sophia_linux_peer::inherit_launch_fds_on_exec(command, self.child.into(), extra)
     }
 
     /// Session reserves the monotonic generation before calling this. The first
@@ -138,6 +201,13 @@ impl LaunchChannel {
                     feature = "experimental-resident-transfer"
                 ))]
                 panel_source: None,
+                #[cfg(all(
+                    target_os = "linux",
+                    target_arch = "x86_64",
+                    feature = "experimental-resident-transfer",
+                    feature = "experimental-output-bindings"
+                ))]
+                panel_sources: None,
                 reservation,
             },
         ))

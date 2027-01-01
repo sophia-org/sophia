@@ -171,6 +171,7 @@ impl LiveProductionVisualRuntime {
         self.backgrounds
             .retain_native(&descriptors, &resumed_outputs);
         self.outputs = resumed_outputs;
+        self.reproject_output_bars();
         self.native_suspended = false;
         self.resume_input_projections()?;
         let batches = self.retained_output_head_composition_frames(scene, native_scanout)?;

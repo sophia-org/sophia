@@ -40,6 +40,7 @@ mod mirrored_composition_test_target;
 #[path = "../tests/support/native_submission_ownership.rs"]
 mod native_submission_ownership_tests;
 mod ordinary_repaint;
+mod output_bars;
 mod output_composition;
 mod policy_presentation;
 mod preview_custody;
@@ -530,6 +531,7 @@ pub struct LiveProductionVisualRuntime {
     session_notice: Option<session_notice::Installed>,
     policy_presentation_revocation: Option<LivePolicyPresentationRevocation>,
     shell_content: BTreeMap<ShellContentKey, AdmittedShellContent>,
+    output_bars: BTreeMap<OutputId, output_bars::OutputBar>,
     /// At most one renderer result per output and layer. A retry must name
     /// the same grant, output generation and candidate, even after unlock.
     covered_candidates: BTreeMap<ShellContentKey, CoveredCandidate>,

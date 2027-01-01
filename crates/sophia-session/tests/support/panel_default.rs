@@ -13,6 +13,7 @@ fn bar() -> ShellComponentConfig {
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
         executable: "/opt/release/bin/bar".into(),
         config: None,

@@ -35,6 +35,7 @@ fn connected_worker_adopts_exact_child_and_revocation_prevents_old_execution() {
                 services: Vec::new(),
                 service_actions: Vec::new(),
                 pointer: Default::default(),
+                each_output: false,
                 preferred_output: None,
             });
         config.session_profile = PreparedSessionProfile::new(selected).unwrap();

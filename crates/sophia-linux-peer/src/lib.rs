@@ -649,6 +649,20 @@ pub fn inherit_launch_fds_on_exec(
     inherit_descriptors(command, descriptor, companion, None)
 }
 
+/// Two ordered panel sources accompany one authenticated shell launch.
+#[cfg(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "experimental-resident-transfer"
+))]
+pub fn inherit_panel_sources_on_exec(
+    command: &mut std::process::Command,
+    launch: OwnedFd,
+    [first, second]: [OwnedFd; 2],
+) -> io::Result<()> {
+    inherit_descriptors(command, launch, Some(first), Some(second))
+}
+
 /// The network provider receives its authenticated role and a single
 /// host route socket. Other callers keep the one-companion interface.
 #[cfg(all(target_os = "linux", feature = "experimental-linux-direct"))]
@@ -665,12 +679,12 @@ fn inherit_descriptors(
     command: &mut std::process::Command,
     descriptor: OwnedFd,
     companion: Option<OwnedFd>,
-    network: Option<OwnedFd>,
+    second: Option<OwnedFd>,
 ) -> io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     if std::iter::once(&descriptor)
         .chain(&companion)
-        .chain(&network)
+        .chain(&second)
         .any(|fd| fd.as_raw_fd() < 3)
     {
         return Err(io::Error::new(
@@ -686,7 +700,7 @@ fn inherit_descriptors(
             mark_non_stdio_cloexec()?;
             for fd in std::iter::once(&descriptor)
                 .chain(&companion)
-                .chain(&network)
+                .chain(&second)
             {
                 if libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());

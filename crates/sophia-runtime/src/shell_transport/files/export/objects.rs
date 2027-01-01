@@ -12,6 +12,8 @@ impl Node {
             Self::Api => 1,
             Self::Limits => 2,
             Self::Outputs => 3,
+            #[cfg(feature = "experimental-output-bindings")]
+            Self::OutputBindings => 30,
             Self::Events => 4,
             Self::Transaction => 5,
             Self::Submit => 6,
@@ -60,6 +62,8 @@ impl Node {
     pub(super) fn object_kind(self) -> Option<ShellFileKind> {
         match self {
             Self::Outputs => Some(ShellFileKind::Outputs),
+            #[cfg(feature = "experimental-output-bindings")]
+            Self::OutputBindings => Some(ShellFileKind::OutputBindings),
             Self::Catalog => Some(ShellFileKind::Catalog),
             Self::Indicators => Some(ShellFileKind::Indicators),
             Self::Descriptors => Some(ShellFileKind::Descriptors),
@@ -73,6 +77,12 @@ impl Node {
 }
 
 impl ShellFiles {
+    pub(super) fn allocate_qid(&mut self) -> Result<u64, Errno> {
+        let qid = self.next_qid;
+        self.next_qid = qid.checked_add(1).ok_or(Errno::ENOSPC)?;
+        Ok(qid)
+    }
+
     pub(super) fn supports_descriptor_kind(&self, kind: ShellFileKind) -> bool {
         use sophia_protocol::*;
         let needed = match kind {
@@ -159,6 +169,10 @@ impl ShellFiles {
         if self.ring_eligible() {
             entries.push((b"control-ring-v1", Node::RingBarrier));
         }
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.bindings.is_some() {
+            entries.push((b"output-bindings", Node::OutputBindings));
+        }
         if self.descriptor && !self.content {
             entries.retain(|(_, node)| !matches!(node, Node::Limits | Node::Outputs));
         }
@@ -221,6 +235,8 @@ impl ShellFiles {
             ShellFileKind::ImageLimits => Some(&self.image_limits),
             ShellFileKind::ImageFormats => Some(&self.image_formats),
             ShellFileKind::Outputs => Some(&self.outputs),
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::OutputBindings => Some(&self.output_bindings),
             ShellFileKind::Catalog => Some(&self.catalog),
             ShellFileKind::Indicators => Some(&self.indicators),
             ShellFileKind::Descriptors => Some(&self.descriptors),
@@ -235,6 +251,8 @@ impl ShellFiles {
             ShellFileKind::ImageLimits => Some(&mut self.image_limits),
             ShellFileKind::ImageFormats => Some(&mut self.image_formats),
             ShellFileKind::Outputs => Some(&mut self.outputs),
+            #[cfg(feature = "experimental-output-bindings")]
+            ShellFileKind::OutputBindings => Some(&mut self.output_bindings),
             ShellFileKind::Catalog => Some(&mut self.catalog),
             ShellFileKind::Indicators => Some(&mut self.indicators),
             ShellFileKind::Descriptors => Some(&mut self.descriptors),
@@ -255,6 +273,13 @@ impl ShellFiles {
     ) -> Result<bool, Errno> {
         if self.revoked {
             return Err(Errno::ESTALE);
+        }
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.bindings.is_some()
+            && matches!(kind, ShellFileKind::Outputs | ShellFileKind::OutputBindings)
+        {
+            // Only the joint publication path may replace either feed.
+            return Err(Errno::EINVAL);
         }
         if self.object_slot(kind).is_none() {
             return Err(Errno::EINVAL);

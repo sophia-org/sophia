@@ -55,6 +55,17 @@ impl ShellComponentTransport {
                 .ok_or(ShellTransportError::MissingCapability)?;
             let outcome = match &record {
                 ShellContentRecord::ResourceCancel(value) => store.cancel(transaction, value),
+                #[cfg(feature = "experimental-output-bindings")]
+                ShellContentRecord::ResourceRetire(value)
+                    if super::negotiation_panel::output_bar(self.capabilities) =>
+                {
+                    let bindings = self
+                        .wire
+                        .as_ref()
+                        .and_then(|wire| wire.export().output_owner())
+                        .ok_or(ShellTransportError::WrongContentGrant)?;
+                    store.retire_output_request(transaction, value, bindings)
+                }
                 ShellContentRecord::ResourceRetire(value) => store.retire(transaction, value),
                 _ => return Err(ShellTransportError::WrongContentRecord),
             };

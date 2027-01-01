@@ -1,20 +1,29 @@
-tree 95bdbcdc95f2b3c73f568ffb3253916e07c967da
-parent 7c38cc38d19e2e3642f58e1d46d2ab9ef3004578
-parent cc287e42221e070146b7e4d2d2ff8df8122e5e73
-author Mason Austin Green <mason@greenm01.net> 1798749750 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798749750 -0500
+tree ebb4c5474c00af56b572ce644b77c157b7f1c6c0
+parent 089c2defd7b8c54d43ea34db43855302b40b2487
+author Mason Austin Green <mason@greenm01.net> 1798777656 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798777656 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaza+NxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIN5AEA59WNJQxiCvLZTGe27GsC
- 4UBBCr4LrtOJWng9HHocRAgA/iaZM9KoynttnsM5luNrHftozDUHQX+P1Wn4R9CN
- CQ0L
- =Ku9V
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazcrOBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGKxsQD9EApvFKrNrvvkXqsFeG70
+ R5yBJtQlDnEnlciL+AORd0EBAIWs6e6wKg6TnYOoBivrzJMVDAY8GZnG9FW2nPbS
+ mVcO
+ =H2gx
  -----END PGP SIGNATURE-----
 
-Merge shared launcher pixels and the pointer trial with the ticket fix
+Join Outputs and OutputBindings in the revision 22 trial session
 
-The first parent changed took() in the example panel to receive the ticket's
-address. The pointer trial includes that file and calls took() for its
-acknowledgement, so the merge passes an address there too. Nothing else was
-changed by hand.
+The OUTPUT_BAR=1 session now tells the client state of every ObjectPublished
+once it is decoded, of each open when it is requested, and of each whole file
+before the caller gets it. A new bar may be asked for only while both files are
+read, agree and are the last announced. A contradiction ends the session and
+the file is not delivered. A file opened before a newer publication is valid.
+
+An open is told at its request, because an announcement can cross it. A new
+open replaces one that failed.
+
+No feed names the pixel channel. The client now takes 0 for a channel that is
+not known, and then every SP2D record is foreign and ends it.
+
+Two older tests had a host that contradicts itself and were corrected. Nothing
+is submitted, and the ordinary build is unchanged.

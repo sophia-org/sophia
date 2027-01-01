@@ -68,15 +68,20 @@ impl Profile {
         match self.revision {
             16 | 17 => 6,
             // The pull profile keeps the revision 13 records.
-            19..=21 => 13,
+            19..=22 => 13,
             revision => revision,
         }
+    }
+
+    /// The bytes that both SDKs share for revision 22 name this epoch.
+    fn epoch(&self) -> u64 {
+        if self.revision == 22 { 17 } else { EPOCH }
     }
 
     pub fn welcome(&self) -> ShellV1ServerWelcome {
         ShellV1ServerWelcome {
             selected_revision: self.revision,
-            connection_epoch: EPOCH,
+            connection_epoch: self.epoch(),
             capabilities: self.capabilities,
             max_descriptors: 16,
             max_label_bytes: 128,
@@ -396,7 +401,7 @@ impl Peer {
         let mut limits = encode_shell_file_limits(
             ShellFileHeader {
                 kind: ShellFileKind::Limits,
-                connection_epoch: EPOCH,
+                connection_epoch: profile.epoch(),
                 submission_id: 0,
                 sequence: 0,
             },
@@ -549,7 +554,7 @@ impl Peer {
         encode_shell_file_record_at_revision(
             ShellFileHeader {
                 kind,
-                connection_epoch: EPOCH,
+                connection_epoch: self.profile.epoch(),
                 submission_id: 0,
                 sequence,
             },
@@ -561,7 +566,7 @@ impl Peer {
 
     /// One whole event record with the next sequence, in this attach's epoch.
     pub fn event(&mut self, kind: ShellFileKind, body: &[u8]) -> Vec<u8> {
-        self.event_in(EPOCH, kind, body)
+        self.event_in(self.profile.epoch(), kind, body)
     }
 
     /// One whole event record with the next sequence, in `epoch`.
@@ -779,6 +784,15 @@ impl Peer {
                     self.answer_error(tag, errno);
                     return;
                 }
+                // One pin for each feed: a second open waits for the first clunk.
+                if self
+                    .pins
+                    .keys()
+                    .any(|held| self.fids.get(held) == Some(&node))
+                {
+                    self.answer_error(tag, 16);
+                    return;
+                }
                 let reported = self.qid_of(&node);
                 if let Some(object) = self.objects.get(&node) {
                     self.pins.insert(fid, object.clone());
@@ -819,8 +833,9 @@ impl Peer {
                 match node.as_str() {
                     "api" => {
                         let line = format!(
-                            "sophia-shell-files version=1 role={} epoch={EPOCH} fd_transfer=none\n",
-                            self.profile.role
+                            "sophia-shell-files version=1 role={} epoch={} fd_transfer=none\n",
+                            self.profile.role,
+                            self.profile.epoch()
                         );
                         self.serve_bytes(tag, line.as_bytes(), offset, count as usize);
                     }
@@ -894,7 +909,10 @@ impl Peer {
                         decode_shell_file_negotiate(self.negotiate.as_ref().unwrap())
                             .expect("a Negotiate record");
                         let submit = decode_shell_file_submit(&data).expect("a submit");
-                        assert_eq!((submit.connection_epoch, submit.submission_id), (EPOCH, 1));
+                        assert_eq!(
+                            (submit.connection_epoch, submit.submission_id),
+                            (self.profile.epoch(), 1)
+                        );
                         if self.fragmented_startup {
                             if let Some(first) = &self.startup_submit {
                                 assert_eq!(first, &data);
@@ -945,7 +963,7 @@ impl Peer {
                     }
                     "ack" => {
                         let ack = decode_shell_file_ack(&data).expect("an ack");
-                        assert_eq!(ack.connection_epoch, EPOCH, "ack epoch");
+                        assert_eq!(ack.connection_epoch, self.profile.epoch(), "ack epoch");
                         self.acks.push(Ack {
                             sequence: ack.sequence,
                             after_reads: self.object_reads.len(),
@@ -987,7 +1005,7 @@ impl Peer {
         let negotiated = encode_shell_file_negotiated(
             ShellFileHeader {
                 kind: ShellFileKind::Negotiated,
-                connection_epoch: EPOCH,
+                connection_epoch: self.profile.epoch(),
                 submission_id: 0,
                 sequence,
             },
@@ -1073,7 +1091,7 @@ impl Peer {
             return;
         }
         self.stream.set_nonblocking(false).unwrap();
-        self.stream.set_write_timeout(Some(WAIT)).unwrap();
+        keep_timeout(self.stream.set_write_timeout(Some(WAIT)));
         if self.stream.write_all(frame).is_err() {
             self.closed = true;
         }
@@ -1099,7 +1117,7 @@ impl Peer {
                 self.stream.set_nonblocking(true).unwrap();
             } else {
                 self.stream.set_nonblocking(false).unwrap();
-                self.stream.set_read_timeout(Some(left)).unwrap();
+                keep_timeout(self.stream.set_read_timeout(Some(left)));
             }
             let mut chunk = [0u8; 16384];
             let limit = if wait.is_zero() && self.read_budget > 0 {
@@ -1133,5 +1151,13 @@ impl Peer {
                 }
             }
         }
+    }
+}
+
+/// macOS refuses a timeout on a socket whose client has gone. It needs none:
+/// the next read or write returns at once.
+fn keep_timeout(result: std::io::Result<()>) {
+    if let Err(error) = result {
+        assert_eq!(error.kind(), ErrorKind::InvalidInput, "{error}");
     }
 }

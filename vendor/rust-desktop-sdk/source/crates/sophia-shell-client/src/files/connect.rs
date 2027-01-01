@@ -315,6 +315,8 @@ impl FileWire {
         options.validate_welcome(descriptor, native_launcher, &negotiated)?;
 
         let mut inbox = VecDeque::new();
+        #[cfg(feature = "experimental-output-bindings")]
+        let mut bindings = None;
         #[cfg(all(
             target_os = "linux",
             target_arch = "x86_64",
@@ -369,6 +371,14 @@ impl FileWire {
                 feature = "experimental-target-pointer"
             )))]
             let own = None;
+            #[cfg(feature = "experimental-output-bindings")]
+            let own = if super::bindings::offered(options) {
+                let (state, limits) = super::bindings::Bindings::new(&data)?;
+                bindings = Some(state);
+                Some(limits)
+            } else {
+                own
+            };
             let limits: ContentLimits = match own {
                 Some(limits) => limits,
                 None => decode_shell_file_limits(&data)?,
@@ -443,6 +453,8 @@ impl FileWire {
                 feature = "experimental-target-pointer"
             ))]
             pointer,
+            #[cfg(feature = "experimental-output-bindings")]
+            bindings,
             pipeline,
             epoch: connection_epoch,
             capabilities: welcome.capabilities,
@@ -452,6 +464,8 @@ impl FileWire {
                 (19, 0x1004_0783 | 0x3004_0783)
             ) || cfg!(feature = "experimental-target-pointer")
                 && (welcome.selected_revision, welcome.capabilities) == (20, 0x7004_0783)
+                || cfg!(feature = "experimental-output-bindings")
+                    && (welcome.selected_revision, welcome.capabilities) == (22, 0x4_3004_0783)
             {
                 SHELL_FRAME_REVISION
             } else if (welcome.selected_revision, welcome.capabilities) == (19, 0x1000_09a0) {

@@ -62,7 +62,7 @@ impl ContentPointerPermissions {
 }
 
 #[cfg(feature = "experimental-target-pointer")]
-fn r20_limits(
+pub(crate) fn r20_limits(
     limits: &ContentLimits,
     pointer: ContentPointerPermissions,
 ) -> sophia_protocol::shell_r20::Limits {

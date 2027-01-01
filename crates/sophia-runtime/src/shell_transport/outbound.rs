@@ -34,6 +34,8 @@ pub(super) enum OutboundRecord {
     Frame(sophia_protocol::shell_files::ShellFrameRecord),
     Descriptor(sophia_protocol::shell_files::ShellFileDescriptorRecord),
     Content(TransactionId, ShellContentRecord),
+    #[cfg(feature = "experimental-output-bindings")]
+    BoundAllocation(sophia_protocol::shell_r22::allocation::BoundRecord),
     NativeLauncher(TransactionId, ShellNativeLauncherRecord),
     CatalogAction(TransactionId, ShellCatalogActionRecord),
     IndicatorOutcome(TransactionId, ShellIndicatorActivationOutcome),
@@ -129,6 +131,24 @@ impl OutboundRecord {
                     .map_err(refused)
             }
             Self::Content(transaction, record) => content_body(*transaction, record),
+            #[cfg(feature = "experimental-output-bindings")]
+            Self::BoundAllocation(value) => {
+                use sophia_protocol::shell_files::{SHELL_FILE_HEADER_BYTES, ShellFileHeader};
+                let ShellContentRecord::AllocationResult(result) = &value.value.record else {
+                    return Err(ShellTransportError::WrongContentRecord);
+                };
+                let header = ShellFileHeader {
+                    kind: ShellFileKind::AllocationResult,
+                    connection_epoch: result.grant.connection_epoch,
+                    submission_id: 0,
+                    sequence: 1,
+                };
+                let mut encoded =
+                    sophia_protocol::shell_r22::allocation::encode_result(header, value)
+                        .map_err(|_| ShellTransportError::WrongContentRecord)?;
+                encoded.drain(..SHELL_FILE_HEADER_BYTES);
+                Ok((header.kind, encoded))
+            }
             Self::NativeLauncher(transaction, record) => {
                 let value = ShellFileNativeLauncherRecord {
                     transaction: *transaction,

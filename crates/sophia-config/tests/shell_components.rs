@@ -407,7 +407,20 @@ fn only_a_bar_may_prefer_one_output_connector() {
         );
         load_prepared_desktop_profile(Some(&fixture.write(&body, true)), ConfigGeneration::INITIAL)
     };
+    let each = r#"outputs "each""#;
+    for role in ["application-launcher", "descriptor", "dock", "edge"] {
+        assert!(load(role, each).is_err(), "{role}");
+    }
+    if cfg!(feature = "experimental-output-bindings") {
+        let profile = load("bar", each).unwrap();
+        let bar = &profile.candidates.session.components.shell_components[0];
+        assert!(bar.each_output);
+        assert_eq!(bar.preferred_output, None);
+    } else {
+        assert!(load("bar", each).is_err());
+    }
     let default = load("bar", "gpu \"denied\"").unwrap();
+    assert!(!default.candidates.session.components.shell_components[0].each_output);
     assert_eq!(
         default.candidates.session.components.shell_components[0].preferred_output,
         None
@@ -417,6 +430,7 @@ fn only_a_bar_may_prefer_one_output_connector() {
         let profile = load("bar", &setting).unwrap();
         let bar = &profile.candidates.session.components.shell_components[0];
         assert_eq!(bar.preferred_output.as_deref(), Some(name));
+        assert!(!bar.each_output);
         for role in ["application-launcher", "descriptor", "dock", "edge"] {
             assert!(load(role, &setting).is_err(), "{role}");
         }
@@ -432,7 +446,18 @@ fn only_a_bar_may_prefer_one_output_connector() {
         r#"output (connector)"DP-1""#,
         r#"output "DP-1" {}"#,
         r#"output "DP-1"; output "DP-2""#,
-        r#"outputs "each""#,
+        r#"outputs "each"; outputs "each""#,
+        r#"output "DP-1"; outputs "each""#,
+        r#"outputs "each"; output "DP-1""#,
+        "outputs",
+        "outputs 1",
+        r#"outputs "all""#,
+        r#"outputs "Each""#,
+        r#"outputs "each" "each""#,
+        r#"outputs name="each""#,
+        r#"outputs (selector)"each""#,
+        r#"(selector)outputs "each""#,
+        r#"outputs "each" {}"#,
     ] {
         assert!(load("bar", invalid).is_err(), "{invalid}");
     }
@@ -453,4 +478,33 @@ fn a_shared_profile_names_settings_below_any_home() {
             .as_deref(),
         Some(Path::new("~/.config/lom.kdl"))
     );
+}
+
+#[cfg(feature = "experimental-output-bindings")]
+#[test]
+fn each_selects_only_the_bar_and_preserves_its_other_settings() {
+    let fixture = Profile::new();
+    let entry = r#"shell-component "panel" "bar" {
+        executable "/opt/panel"
+        outputs "each"
+        reservation "top" 24
+        pointer-hover #true
+    };"#;
+    let path = fixture.write(&format!("{entry} {LAUNCHER}"), true);
+    let profile = load_prepared_desktop_profile(Some(&path), ConfigGeneration::INITIAL).unwrap();
+    let [bar, launcher] = profile
+        .candidates
+        .session
+        .components
+        .shell_components
+        .as_slice()
+    else {
+        panic!("expected one bar and one launcher")
+    };
+    assert!(bar.each_output);
+    assert!(bar.pointer.hover);
+    assert!(!bar.pointer.press && !bar.pointer.drag);
+    assert_eq!(bar.reservation.unwrap().max_thickness, 24);
+    assert!(!launcher.each_output);
+    assert_eq!(launcher.preferred_output, None);
 }

@@ -39,6 +39,10 @@ impl ShellComponentTransport {
             .ok_or(ShellTransportError::MissingCapability)?
             .expire(now_msec)?;
         self.flush_content_frame_events(epochs, now_msec)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        if super::negotiation_panel::output_bar(self.capabilities) {
+            return self.accept_output_frames(epochs, maximum, now_msec);
+        }
         let mut processed = 0;
         while processed < maximum {
             let request = self
@@ -172,6 +176,10 @@ impl ShellComponentTransport {
             .as_ref()
             .expect("control service checked limits")
             .max_frames_per_service_tick as usize;
+        #[cfg(feature = "experimental-output-bindings")]
+        if super::negotiation_panel::output_bar(self.capabilities) {
+            return self.finish_output_frames(epochs, contexts, processed, maximum, now_msec);
+        }
         epochs
             .active_candidates_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?

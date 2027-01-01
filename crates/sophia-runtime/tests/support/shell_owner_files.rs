@@ -38,7 +38,6 @@ impl Peer {
         profile: Option<ContentStoreProfile>,
         revision: u16,
     ) -> Self {
-        let (local, remote) = UnixStream::pair().unwrap();
         let (role, bounds) = role_bounds(profile);
         let mut export = ShellFiles::awaiting_negotiation(
             t.connection_epoch,
@@ -103,6 +102,15 @@ impl Peer {
         } else {
             export.complete_negotiation(limits, t.capabilities).unwrap();
         }
+        Self::attach_export(t, export, revision)
+    }
+
+    pub(in crate::shell_transport) fn attach_export(
+        t: &mut ShellComponentTransport,
+        export: ShellFiles,
+        revision: u16,
+    ) -> Self {
+        let (local, remote) = UnixStream::pair().unwrap();
         t.wire = Some(Box::new(
             ShellFileWire::adopt(local, export, None, false).unwrap(),
         ));
@@ -117,7 +125,7 @@ impl Peer {
         peer
     }
 
-    fn drive<R: Send>(
+    pub(in crate::shell_transport) fn drive<R: Send>(
         &mut self,
         t: &mut ShellComponentTransport,
         operation: impl FnOnce(&mut raw::Peer) -> R + Send,

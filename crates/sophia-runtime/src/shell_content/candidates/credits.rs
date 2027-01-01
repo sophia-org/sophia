@@ -13,8 +13,18 @@ pub use copy::FrameCandidateState;
 pub use copy::FrameCopyBinding;
 pub(crate) use copy::FrameCopyState;
 mod intake;
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    feature = "experimental-panel-transfer"
+))]
+mod output;
 pub(super) use events::CandidateEvents;
 pub use intake::ContentFrameRequestAdmission;
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    feature = "experimental-panel-transfer"
+))]
+pub use output::OutputFrameRoutes;
 
 /// Stream outcome identity and optional server-committed terminal replenishment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,6 +69,11 @@ pub(super) struct CreditStreams {
     pub(super) entries: BTreeMap<ContentOutputId, Entry>,
     last_stream_id: u64,
     poisoned: bool,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        feature = "experimental-panel-transfer"
+    ))]
+    pub(super) outputs: [Option<output::Shown>; 2],
     // Present only for an owner-selected, two-target bar.
     pub(super) shown: Option<[Option<ContentResourceId>; 2]>,
 }
@@ -88,7 +103,13 @@ impl ContentCandidateStore {
     }
 
     fn allowed_surface_count(&self, n: usize) -> bool {
-        n == 1 || (self.streams.shown.is_some() && n == 2)
+        let paired = self.streams.shown.is_some();
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            feature = "experimental-panel-transfer"
+        ))]
+        let paired = paired || self.streams.outputs.iter().any(Option::is_some);
+        n == 1 || (paired && n == 2)
     }
 
     /// Open the native CPU profile with exactly one outstanding-frame credit.

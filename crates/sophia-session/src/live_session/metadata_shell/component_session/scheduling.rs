@@ -290,6 +290,14 @@ impl ShellComponentSession {
         let count = self.plans.len();
         for offset in 0..count {
             let slot = (self.start_cursor + offset) % count;
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            if self.processes.output_launch_suspended(slot) {
+                continue;
+            }
             #[cfg(feature = "experimental-panel-transfer")]
             if self.pilot_blocked(slot) {
                 continue;

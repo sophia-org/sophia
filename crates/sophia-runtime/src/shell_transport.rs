@@ -42,6 +42,8 @@ mod catalog_responses;
 mod content_actions;
 mod content_admission;
 mod content_allocations;
+#[cfg(feature = "experimental-output-bindings")]
+mod content_bindings;
 mod content_candidates;
 mod content_resources;
 mod control_budget;
@@ -49,6 +51,8 @@ mod descriptor;
 mod descriptor_files;
 mod descriptor_state;
 mod files;
+#[cfg(feature = "experimental-output-bindings")]
+mod output_frames;
 #[cfg(all(
     feature = "experimental-panel-loan",
     target_os = "linux",
@@ -63,6 +67,27 @@ mod frame_controls;
 #[cfg(feature = "experimental-native-frame-transaction")]
 mod frame_events;
 pub use files::{ShellPollRole, ShellReadinessObservation, ShellReadinessSubscription};
+
+/// Isolated guest observations in inherited source order. Each destination
+/// total includes both the bar pair and the popout pair.
+#[cfg(all(
+    feature = "test-support",
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OutputPullProbe {
+    pub grant: sophia_protocol::ContentGrant,
+    pub source_bytes: [u64; 2],
+    pub destination_bytes: [u64; 2],
+    pub first_discovery_count: Option<u32>,
+    pub first_discovery: Option<Vec<u8>>,
+    pub issued: [Option<u64>; 2],
+    pub settled: [u64; 2],
+    pub held: [bool; 2],
+}
+
 // G3-5d d-2b3d, test-support only: read-only transport, journal and store facts.
 #[cfg(any(test, feature = "test-support"))]
 mod observe;
@@ -632,8 +657,11 @@ impl ShellComponentTransport {
         mut resources: Option<&mut crate::ContentResourceStore>,
     ) -> Result<bool, ShellTransportError> {
         while let Some(queued) = output.front() {
+            let needs_store = files.export().image_channel_access().is_some();
+            #[cfg(feature = "experimental-output-bindings")]
+            let needs_store = needs_store || files.export().output_owner().is_some();
             if resources.is_none()
-                && files.export().image_channel_access().is_some()
+                && needs_store
                 && matches!(
                     &queued.record,
                     outbound::OutboundRecord::Content(
@@ -707,8 +735,26 @@ impl ShellComponentTransport {
         now: std::time::Instant,
         resources: Option<&mut crate::ContentResourceStore>,
     ) -> Result<(bool, bool), ShellTransportError> {
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        let mut resources = resources;
         if serve_input {
-            match files.turn() {
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            let turn = files.turn_with_output_store(resources.as_deref_mut());
+            #[cfg(not(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            )))]
+            let turn = files.turn();
+            match turn {
                 Err(ShellTransportError::NotConnected) => {
                     files.stop_stall_clock();
                     return Ok((true, false));

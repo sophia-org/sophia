@@ -65,7 +65,7 @@ fn route_on_two_outputs(
     )
 }
 
-fn route_presented_outputs(
+pub(in crate::live_session) fn route_presented_outputs<'a>(
     events: Vec<InputEventPacket>,
     state: &mut ApplicationRouteLeaseState,
     pointer: &mut SessionPointerPlacement,
@@ -75,7 +75,7 @@ fn route_presented_outputs(
         &[sophia_backend_live::LivePresentedInputProjection],
     ),
     mode: PhysicalInputRoutingMode,
-    captures: Option<&mut sophia_engine::ContentCaptureState>,
+    content: impl Into<ContentRouting<'a>>,
 ) -> TwoOutputBatch {
     let primary = projections
         .iter()
@@ -116,7 +116,7 @@ fn route_presented_outputs(
         Some(state),
         Some(&mut sophia_engine::ChromeCaptureState::default()),
         Some(&mut sophia_engine::PresentedChromeCaptureState::default()),
-        captures,
+        content,
         Some(&release_sender),
         Some(primary.output),
         primary.epoch,

@@ -131,6 +131,94 @@ areas only. It does not project pixels or route input at the vertical
 offset. Revision 22 bindings, removal during a copy on a
 shared connection and physical hotplug still need separate coverage.
 
+#### One bar connection on two outputs
+
+`--bar-matrix` is the harness for [revision 22](../../../docs/sophia-shell-r22.md).
+The launcher asks the build it made whether the host serves the request. If
+it does not, the command stops with status 3 before it makes a guest or opens
+KVM.
+
+```sh
+cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
+    "$bar_c" "$bar_rs" 640x360 800x600 vertical
+```
+
+`fixed` keeps both outputs side by side or stacked. `layout` sets them apart
+and out of line, one from a negative position, with output 2 at scale 2.
+`change` and `lock` are described below. Those three take `base` or `pointer`
+only. The sizes and layouts are those of `--bar`. The two clients come from the
+C and Rust SDKs and run in turn, one launch each.
+
+| Profile | Revision and mask that the client negotiates | What the build contains |
+| --- | --- | --- |
+| `base` | 22, `0x430040783`, without `TARGET_POINTER` | the two-output host, which brings the pointer code |
+| `pointer` | 22, `0x470040783`, with `TARGET_POINTER` | the same |
+| `legacy` | 20, `0x70040783` | the output bindings and the pointer code |
+| `legacy-off` | 20, `0x70040783` | the pointer code, no output bindings |
+
+Pointer code in a build is not a grant. In `base` the client does not ask for
+`TARGET_POINTER` and the profile grants no pointer input. In `pointer` the
+profile grants press and drag. The checker compares the mask that the guest
+negotiated. In both legacy profiles the bar's entry does not ask for every
+output.
+
+A result names the rows of the
+[test matrix](../../../docs/notes/decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
+it covers in `cases`, by their numbers in `protocol/golden`, and every other
+row in `not_run`. Run the checker's controls alone with
+
+```sh
+python3 -B tools/probes/t461/linux/pull/bar_matrix_controls.py
+```
+
+They alter made-up transcripts and are not evidence of a bar.
+
+The two legacy profiles are measured. They need each SDK's revision 20 client:
+`sophia-slider-c`, built with `TARGET_POINTER=1`, and `sophia-panel-rs`, built
+with `experimental-target-pointer`. `sophia-panel-c` offers revision 19 in
+either build, and Session refuses it here. Both clients are sliders, so a click
+gives a press and no `Action`. A bar's `presented` is the digest of what its output
+shows in the bar's place after the last completed flip. The fixture composes
+that picture in software, so it is not evidence of scanout.
+
+The revision 22 clients are the two SDKs' trial bars, one program for each
+profile. Each paints a different pattern on each output and has two targets on
+each bar. Target 1, the left half, repaints that bar once. Target 2 opens a
+popout of 200x120. The guest clicks target 1 on each bar alone. It then holds
+the copy for output 1 and clicks output 2 twice, and output 2 must show both
+new pictures before the held copy is let go. Last, output 1 opens its popout
+and a press on output 2 must close it and do nothing else. Session's own
+content pass does all of this. `bar_sources` and `bar_source_bytes` are read
+from the reserved sources, not from the `limits` file, whose decoding the
+clients check.
+
+In `change` output 1 keeps its bar and output 2 does not. Output 2 comes, goes
+with its popout open, returns, goes while its copy is held, returns, and is
+rescaled from 1 to 2 with the same pixels, so its size must be even. The
+fixture puts each new set of outputs to the runtime in the order of Session's
+own rebuild: pause, settle, rebind, resume. No display is added or removed, and
+nothing here shows that a real one would be noticed. Bar 1 must keep its
+binding, source and allocation in all ten steps and change its picture only
+for a click. A client's lines must match one exact list, in order.
+
+The rows it can claim are limited. `m12` is a removal with an open popout.
+Whether a commit was in flight then is not checked. `m13` is its confirmed
+half only. `m14` sends no record with an old binding. `m17` is a rescale, not a
+new mode. Its checker and controls are `bar_matrix_change.py` and
+`bar_matrix_change_controls.py`.
+
+`lock` covers two bars that are ready and idle, and brings them back (`m19`).
+Session's lock state, cover, revocation and proof of coverage are the real
+ones. The fixture supplies the flips, the clicks and the accepted verdict, so
+no password, authenticator or lock screen takes part. While locked, every pixel
+of both outputs must be the cover. A click on each bar, and the targets of the
+old pictures offered again, must activate nothing before, during or after.
+Both bars must return with the same picture, binding and allocation and then
+take one click each. Real input never comes this far, because a locked Session
+keeps it. That gate is not part of this guest. Nor is a popout, a repaint or a
+pointer press that the lock interrupts. The files are `bar_matrix_lock.py` and
+`bar_matrix_lock_controls.py`.
+
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies
 layout sizes directly. A first request for 1266×1396 would need 7,069,344

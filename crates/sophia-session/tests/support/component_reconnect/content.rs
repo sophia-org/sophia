@@ -66,10 +66,23 @@ pub(in crate::live_session) fn prepare_on(
         catalog: None,
         grant,
         output: bundle.output,
+        #[cfg(feature = "experimental-output-bindings")]
+        binding_generation: content.stream_generation(transport, bundle.output).unwrap(),
         candidate_generation: bundle.candidate_generation,
         bands,
         allocations: bundle.surfaces.iter().map(|s| s.allocation).collect(),
     });
+}
+
+/// How many outputs this connection was told of.
+#[cfg(all(
+    feature = "native-pixel-popout",
+    feature = "native-session",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(in crate::live_session) fn told_outputs(content: &LiveContentSession) -> usize {
+    content.published_facts.len()
 }
 
 /// The ordinary projection of `bundle`, as `prepare` admits it. Its only

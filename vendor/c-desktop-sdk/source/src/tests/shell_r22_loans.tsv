@@ -1,0 +1,358 @@
+# Two pixel sources at draft revision 22: each step, its result and both sources after it.
+# The answers were written by hand from the draft, not taken from an implementation.
+# A source lists the accepted pictures that Session has not released yet, as live ID.GENERATION/BINDING in id order.
+# limits gives max_resource_ids and max_live_resources. Without that step both are 64.
+# case, step, action, arguments, result, source 1, source 2
+both-crossed	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+both-crossed	2	written	1 ok	ok	1/11/offered	free
+both-crossed	3	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+both-crossed	4	written	2 ok	ok	1/11/offered	2/12/offered
+both-crossed	5	request	2 201.1 0,0,32,4 512	ok	1/11/offered	2/12/requested
+both-crossed	6	request	1 101.1 0,0,64,2 512	ok	1/11/requested	2/12/requested
+both-crossed	7	status	1 101.1 2/0 512	ok	1/11/accepted	2/12/requested
+both-crossed	8	status	2 201.1 2/0 512	ok	1/11/accepted	2/12/accepted
+both-crossed	9	release	2 201.1 0	settled 12 accepted	1/11/accepted	free live 201.1/12
+both-crossed	10	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free live 201.1/12
+one-loan-for-each-source	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+one-loan-for-each-source	2	written	1 ok	ok	1/11/offered	free
+one-loan-for-each-source	3	start	1 bar held 11 21.1 5.7 64x2 102.1	refused	1/11/offered	free
+one-loan-for-each-source	4	start	1 bar held 11 31.1 5.7 16x2 301.1	refused	1/11/offered	free
+one-loan-for-each-source	5	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+one-write-at-a-time	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+one-write-at-a-time	2	start	2 bar held 12 22.1 6.7 32x4 201.1	refused	1/11/offered+w	free
+one-write-at-a-time	3	written	1 ok	ok	1/11/offered	free
+one-write-at-a-time	4	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+only-a-held-row	1	start	1 bar newer 13 23.1 5.7 64x2 101.1	refused	free	free
+only-a-held-row	2	start	1 bar retiring 11 21.1 5.7 64x2 101.1	refused	free	free
+only-a-held-row	3	start	1 bar stale 11 21.1 5.7 64x2 101.1	refused	free	free
+only-a-held-row	4	start	1 bar ungranted 11 21.1 5.7 64x2 101.1	refused	free	free
+only-a-held-row	5	start	1 bar mismatch 11 21.1 5.7 64x2 101.1	refused	free	free
+only-a-held-row	6	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+resource-already-on-loan	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+resource-already-on-loan	2	written	1 ok	ok	1/11/offered	free
+resource-already-on-loan	3	start	2 bar held 12 22.1 6.7 32x4 101.1	refused	1/11/offered	free
+resource-already-on-loan	4	start	2 bar held 12 22.1 6.7 32x4 101.2	refused	1/11/offered	free
+resource-already-on-loan	5	start	2 bar held 12 22.1 6.7 32x4 0.1	refused	1/11/offered	free
+resource-already-on-loan	6	start	2 bar held 12 22.1 6.7 32x4 201.0	refused	1/11/offered	free
+resource-already-on-loan	7	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+retired-before-the-request	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+retired-before-the-request	2	written	1 ok	ok	1/11/offered	free
+retired-before-the-request	3	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+retired-before-the-request	4	written	2 ok	ok	1/11/offered	2/12/offered
+retired-before-the-request	5	start	1 bar retiring 11 21.1 5.7 64x2 101.2	refused	1/11/offered	2/12/offered
+retired-before-the-request	6	request	2 201.1 0,0,32,4 512	ok	1/11/offered	2/12/requested
+retired-before-the-request	7	status	1 101.1 4/11 0	ok	1/11/cancelled	2/12/requested
+retired-before-the-request	8	release	1 101.1 11	settled 11 cancelled	free	2/12/requested
+retired-before-the-request	9	status	2 201.1 2/0 512	ok	free	2/12/accepted
+retired-before-the-request	10	release	2 201.1 0	settled 12 accepted	free	free live 201.1/12
+retired-after-the-request	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+retired-after-the-request	2	written	1 ok	ok	1/11/offered	free
+retired-after-the-request	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+retired-after-the-request	4	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/requested	2/12/offered+w
+retired-after-the-request	5	written	2 ok	ok	1/11/requested	2/12/offered
+retired-after-the-request	6	status	1 101.1 4/11 0	ok	1/11/cancelled	2/12/offered
+retired-after-the-request	7	request	2 201.1 0,0,32,4 512	ok	1/11/cancelled	2/12/requested
+retired-after-the-request	8	release	1 101.1 11	settled 11 cancelled	free	2/12/requested
+retired-after-the-request	9	status	2 201.1 2/0 512	ok	free	2/12/accepted
+retired-after-the-request	10	release	2 201.1 0	settled 12 accepted	free	free live 201.1/12
+recycled-source-read-early	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+recycled-source-read-early	2	written	1 ok	ok	1/11/offered	free
+recycled-source-read-early	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+recycled-source-read-early	4	start	1 bar held 13 23.1 5.7 64x2 301.1	refused	1/11/requested	free
+recycled-source-read-early	5	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/requested	2/12/offered+w
+recycled-source-read-early	6	written	2 ok	ok	1/11/requested	2/12/offered
+recycled-source-read-early	7	status	1 101.1 4/11 0	ok	1/11/cancelled	2/12/offered
+recycled-source-read-early	8	start	1 bar held 13 23.1 5.7 64x2 301.1	refused	1/11/cancelled	2/12/offered
+recycled-source-read-early	9	release	1 101.1 11	settled 11 cancelled	free	2/12/offered
+recycled-source-read-early	10	start	1 bar held 13 23.1 5.7 64x2 301.1	3	3/13/offered+w	2/12/offered
+recycled-source-read-early	11	written	3 ok	ok	3/13/offered	2/12/offered
+recycled-source-read-early	12	request	3 301.1 0,0,64,2 512	ok	3/13/requested	2/12/offered
+recycled-source-read-early	13	request	2 201.1 0,0,32,4 512	ok	3/13/requested	2/12/requested
+recycled-source-read-early	14	status	3 301.1 2/0 512	ok	3/13/accepted	2/12/requested
+recycled-source-read-early	15	release	3 301.1 0	settled 13 accepted	free live 301.1/13	2/12/requested
+old-loan-accepted-after-the-new-binding	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+old-loan-accepted-after-the-new-binding	2	written	1 ok	ok	1/11/offered	free
+old-loan-accepted-after-the-new-binding	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+old-loan-accepted-after-the-new-binding	4	start	1 bar held 13 23.1 5.7 64x2 301.1	refused	1/11/requested	free
+old-loan-accepted-after-the-new-binding	5	status	1 101.1 2/0 512	ok	1/11/accepted	free
+old-loan-accepted-after-the-new-binding	6	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free
+old-loan-accepted-after-the-new-binding	7	start	1 bar held 13 23.1 5.7 64x2 301.1	refused	free live 101.1/11	free
+old-loan-accepted-after-the-new-binding	8	start	2 bar held 12 22.1 6.7 32x4 201.1	2	free live 101.1/11	2/12/offered+w
+old-loan-accepted-after-the-new-binding	9	written	2 ok	ok	free live 101.1/11	2/12/offered
+old-loan-accepted-after-the-new-binding	10	released	101.1 0	released 11	free	2/12/offered
+old-loan-accepted-after-the-new-binding	11	start	1 bar held 13 23.1 5.7 64x2 301.1	3	3/13/offered+w	2/12/offered
+source-goes-to-another-output	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+source-goes-to-another-output	2	written	1 ok	ok	1/11/offered	free
+source-goes-to-another-output	3	start	1 bar held 14 24.1 9.1 16x4 104.1	refused	1/11/offered	free
+source-goes-to-another-output	4	status	1 101.1 4/11 0	ok	1/11/cancelled	free
+source-goes-to-another-output	5	release	1 101.1 11	settled 11 cancelled	free	free
+source-goes-to-another-output	6	start	1 bar held 14 24.1 9.1 16x4 104.1	2	2/14/offered+w	free
+source-goes-to-another-output	7	request	2 104.1 0,0,16,4 256	ok	2/14/requested+w	free
+late-request-on-a-recycled-source	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+late-request-on-a-recycled-source	2	written	1 ok	ok	1/11/offered	free
+late-request-on-a-recycled-source	3	status	1 101.1 4/11 0	ok	1/11/cancelled	free
+late-request-on-a-recycled-source	4	release	1 101.1 11	settled 11 cancelled	free	free
+late-request-on-a-recycled-source	5	start	1 bar held 13 23.1 5.7 64x2 103.1	2	2/13/offered+w	free
+late-request-on-a-recycled-source	6	written	2 ok	ok	2/13/offered	free
+late-request-on-a-recycled-source	7	request	1 101.1 0,0,64,2 512	fault	2/13/offered	free
+late-status-on-a-recycled-source	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+late-status-on-a-recycled-source	2	written	1 ok	ok	1/11/offered	free
+late-status-on-a-recycled-source	3	status	1 101.1 4/11 0	ok	1/11/cancelled	free
+late-status-on-a-recycled-source	4	release	1 101.1 11	settled 11 cancelled	free	free
+late-status-on-a-recycled-source	5	start	1 bar held 13 23.1 5.7 64x2 103.1	2	2/13/offered+w	free
+late-status-on-a-recycled-source	6	status	1 101.1 4/11 0	fault	2/13/offered+w	free
+late-release-on-a-recycled-source	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+late-release-on-a-recycled-source	2	written	1 ok	ok	1/11/offered	free
+late-release-on-a-recycled-source	3	status	1 101.1 4/11 0	ok	1/11/cancelled	free
+late-release-on-a-recycled-source	4	release	1 101.1 11	settled 11 cancelled	free	free
+late-release-on-a-recycled-source	5	start	1 bar held 13 23.1 5.7 64x2 103.1	2	2/13/offered+w	free
+late-release-on-a-recycled-source	6	status	2 103.1 4/11 0	ok	2/13/cancelled+w	free
+late-release-on-a-recycled-source	7	release	1 101.1 11	fault	2/13/cancelled+w	free
+late-write-reply	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+late-write-reply	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+late-write-reply	3	status	1 101.1 2/0 512	ok	1/11/accepted+w	free
+late-write-reply	4	release	1 101.1 0	settled 11 accepted	1/11/released+w live 101.1/11	free
+late-write-reply	5	start	1 bar held 11 21.1 5.7 64x2 102.1	refused	1/11/released+w live 101.1/11	free
+late-write-reply	6	start	2 bar held 12 22.1 6.7 32x4 201.1	refused	1/11/released+w live 101.1/11	free
+late-write-reply	7	written	1 ok	ok	free live 101.1/11	free
+late-write-reply	8	start	1 bar held 11 21.1 5.7 64x2 102.1	2	2/11/offered+w live 101.1/11	free
+late-write-reply-to-a-cancelled-loan	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+late-write-reply-to-a-cancelled-loan	2	status	1 101.1 4/11 0	ok	1/11/cancelled+w	free
+late-write-reply-to-a-cancelled-loan	3	release	1 101.1 11	settled 11 cancelled	1/11/released+w	free
+late-write-reply-to-a-cancelled-loan	4	start	1 bar held 13 23.1 5.7 64x2 103.1	refused	1/11/released+w	free
+late-write-reply-to-a-cancelled-loan	5	written	1 ok	ok	free	free
+stale-beside-a-healthy-source	1	start	2 bar held 12 22.1 6.7 32x4 51.1	1	free	1/12/offered+w
+stale-beside-a-healthy-source	2	written	1 ok	ok	free	1/12/offered
+stale-beside-a-healthy-source	3	start	1 bar held 11 21.1 5.7 64x2 101.1	2	2/11/offered+w	1/12/offered
+stale-beside-a-healthy-source	4	request	1 51.1 0,0,32,4 512	ok	2/11/offered+w	1/12/requested
+stale-beside-a-healthy-source	5	written	2 stale	freed	free	1/12/requested
+stale-beside-a-healthy-source	6	start	1 bar held 13 23.1 5.7 64x2 103.1	3	3/13/offered+w	1/12/requested
+stale-beside-a-healthy-source	7	written	3 ok	ok	3/13/offered	1/12/requested
+stale-beside-a-healthy-source	8	status	1 51.1 2/0 512	ok	3/13/offered	1/12/accepted
+stale-beside-a-healthy-source	9	release	1 51.1 0	settled 12 accepted	3/13/offered	free live 51.1/12
+invalid-and-again-free-the-source	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+invalid-and-again-free-the-source	2	written	1 invalid	freed	free	free
+invalid-and-again-free-the-source	3	start	1 bar held 11 21.1 5.7 64x2 101.1	2	2/11/offered+w	free
+invalid-and-again-free-the-source	4	written	2 again	freed	free	free
+invalid-and-again-free-the-source	5	start	1 bar held 11 21.1 5.7 64x2 101.1	3	3/11/offered+w	free
+event-for-a-refused-write	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+event-for-a-refused-write	2	written	1 stale	freed	free	free
+event-for-a-refused-write	3	status	1 101.1 4/11 0	fault	free	free
+refused-after-the-request	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+refused-after-the-request	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+refused-after-the-request	3	written	1 stale	fault	1/11/requested+w	free
+refused-after-the-status	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+refused-after-the-status	2	status	1 101.1 4/11 0	ok	1/11/cancelled+w	free
+refused-after-the-status	3	written	1 again	fault	1/11/cancelled+w	free
+refused-after-the-release	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+refused-after-the-release	2	status	1 101.1 4/11 0	ok	1/11/cancelled+w	free
+refused-after-the-release	3	release	1 101.1 11	settled 11 cancelled	1/11/released+w	free
+refused-after-the-release	4	written	1 stale	fault	1/11/released+w	free
+write-reply-twice	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+write-reply-twice	2	written	1 ok	ok	1/11/offered	free
+write-reply-twice	3	written	1 ok	fault	1/11/offered	free
+write-reply-for-another-number	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+write-reply-for-another-number	2	written	2 ok	fault	1/11/offered+w	free
+reply-before-any-offer	1	request	1 101.1 0,0,64,2 512	fault	free	free
+reply-from-the-future	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+reply-from-the-future	2	request	2 101.1 0,0,64,2 512	fault	1/11/offered+w	free
+request-names-the-neighbours-resource	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-names-the-neighbours-resource	2	written	1 ok	ok	1/11/offered	free
+request-names-the-neighbours-resource	3	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+request-names-the-neighbours-resource	4	request	1 201.1 0,0,32,4 512	fault	1/11/offered	2/12/offered+w
+request-for-another-generation	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-for-another-generation	2	request	1 101.2 0,0,64,2 512	fault	1/11/offered+w	free
+request-for-a-part	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-for-a-part	2	request	1 101.1 0,0,64,1 256	fault	1/11/offered+w	free
+request-outside-the-image	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-outside-the-image	2	request	1 101.1 0,1,64,2 512	fault	1/11/offered+w	free
+request-beyond-the-integer-range	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-beyond-the-integer-range	2	request	1 101.1 2147483647,0,1,1 4	fault	1/11/offered+w	free
+request-empty	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-empty	2	request	1 101.1 0,0,0,2 0	fault	1/11/offered+w	free
+request-byte-count	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-byte-count	2	request	1 101.1 0,0,64,1 512	fault	1/11/offered+w	free
+request-twice	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+request-twice	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+request-twice	3	request	1 101.1 0,0,64,2 512	fault	1/11/requested+w	free
+accepted-without-a-request	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+accepted-without-a-request	2	status	1 101.1 2/0 512	fault	1/11/offered+w	free
+accepted-in-part	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+accepted-in-part	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+accepted-in-part	3	status	1 101.1 2/0 256	fault	1/11/requested+w	free
+status-three-is-a-fault	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+status-three-is-a-fault	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+status-three-is-a-fault	3	status	1 101.1 3/11 0	fault	1/11/requested+w	free
+cancelled-with-another-reason	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+cancelled-with-another-reason	2	status	1 101.1 4/7 0	fault	1/11/offered+w	free
+status-twice	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+status-twice	2	status	1 101.1 4/11 0	ok	1/11/cancelled+w	free
+status-twice	3	status	1 101.1 4/11 0	fault	1/11/cancelled+w	free
+status-for-the-neighbours-resource	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+status-for-the-neighbours-resource	2	written	1 ok	ok	1/11/offered	free
+status-for-the-neighbours-resource	3	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+status-for-the-neighbours-resource	4	status	2 101.1 4/11 0	fault	1/11/offered	2/12/offered+w
+release-before-the-status	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+release-before-the-status	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+release-before-the-status	3	release	1 101.1 0	fault	1/11/requested+w	free
+release-with-the-other-reason	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+release-with-the-other-reason	2	status	1 101.1 4/11 0	ok	1/11/cancelled+w	free
+release-with-the-other-reason	3	release	1 101.1 0	fault	1/11/cancelled+w	free
+accepted-then-released-as-cancelled	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+accepted-then-released-as-cancelled	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+accepted-then-released-as-cancelled	3	status	1 101.1 2/0 512	ok	1/11/accepted+w	free
+accepted-then-released-as-cancelled	4	release	1 101.1 11	fault	1/11/accepted+w	free
+release-twice	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+release-twice	2	status	1 101.1 4/11 0	ok	1/11/cancelled+w	free
+release-twice	3	release	1 101.1 11	settled 11 cancelled	1/11/released+w	free
+release-twice	4	release	1 101.1 11	fault	1/11/released+w	free
+bars-only	1	start	1 popout held 11 31.1 5.7 16x2 301.1	refused	free	free
+bars-only	2	start	1 overlay held 11 41.1 5.7 16x2 401.1	refused	free	free
+bars-only	3	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+two-pictures-in-turn	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+two-pictures-in-turn	2	written	1 ok	ok	1/11/offered	free
+two-pictures-in-turn	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+two-pictures-in-turn	4	status	1 101.1 2/0 512	ok	1/11/accepted	free
+two-pictures-in-turn	5	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free
+two-pictures-in-turn	6	start	1 bar held 11 21.1 5.7 64x2 101.2	refused	free live 101.1/11	free
+two-pictures-in-turn	7	start	1 bar held 11 21.1 5.7 64x2 102.1	2	2/11/offered+w live 101.1/11	free
+two-pictures-in-turn	8	written	2 ok	ok	2/11/offered live 101.1/11	free
+two-pictures-in-turn	9	request	2 102.1 0,0,64,2 512	ok	2/11/requested live 101.1/11	free
+two-pictures-in-turn	10	released	101.1 0	released 11	2/11/requested	free
+two-pictures-in-turn	11	status	2 102.1 2/0 512	ok	2/11/accepted	free
+two-pictures-in-turn	12	release	2 102.1 0	settled 11 accepted	free live 102.1/11	free
+two-pictures-in-turn	13	start	1 bar held 11 21.1 5.7 64x2 101.1	refused	free live 102.1/11	free
+two-pictures-in-turn	14	start	1 bar held 11 21.1 5.7 64x2 101.3	refused	free live 102.1/11	free
+two-pictures-in-turn	15	start	1 bar held 11 21.1 5.7 64x2 101.2	3	3/11/offered+w live 102.1/11	free
+both-pictures-before-a-new-binding	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+both-pictures-before-a-new-binding	2	written	1 ok	ok	1/11/offered	free
+both-pictures-before-a-new-binding	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+both-pictures-before-a-new-binding	4	status	1 101.1 2/0 512	ok	1/11/accepted	free
+both-pictures-before-a-new-binding	5	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free
+both-pictures-before-a-new-binding	6	start	1 bar held 11 21.1 5.7 64x2 102.1	2	2/11/offered+w live 101.1/11	free
+both-pictures-before-a-new-binding	7	written	2 ok	ok	2/11/offered live 101.1/11	free
+both-pictures-before-a-new-binding	8	request	2 102.1 0,0,64,2 512	ok	2/11/requested live 101.1/11	free
+both-pictures-before-a-new-binding	9	status	2 102.1 2/0 512	ok	2/11/accepted live 101.1/11	free
+both-pictures-before-a-new-binding	10	release	2 102.1 0	settled 11 accepted	free live 101.1/11 live 102.1/11	free
+both-pictures-before-a-new-binding	11	released	102.1 7	released 11	free live 101.1/11	free
+both-pictures-before-a-new-binding	12	start	1 bar held 14 24.1 9.1 16x4 102.2	refused	free live 101.1/11	free
+both-pictures-before-a-new-binding	13	released	101.1 7	released 11	free	free
+both-pictures-before-a-new-binding	14	start	1 bar held 14 24.1 9.1 16x4 102.2	3	3/14/offered+w	free
+the-id-stays-with-its-source	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+the-id-stays-with-its-source	2	written	1 ok	ok	1/11/offered	free
+the-id-stays-with-its-source	3	status	1 101.1 4/11 0	ok	1/11/cancelled	free
+the-id-stays-with-its-source	4	release	1 101.1 11	settled 11 cancelled	free	free
+the-id-stays-with-its-source	5	start	2 bar held 12 22.1 6.7 32x4 101.2	refused	free	free
+the-id-stays-with-its-source	6	start	2 bar held 12 22.1 6.7 32x4 101.1	refused	free	free
+the-id-stays-with-its-source	7	start	1 bar held 14 24.1 9.1 16x4 101.1	refused	free	free
+the-id-stays-with-its-source	8	start	1 bar held 14 24.1 9.1 16x4 101.2	2	2/14/offered+w	free
+a-refused-id-stays-unused	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+a-refused-id-stays-unused	2	written	1 again	freed	free	free
+a-refused-id-stays-unused	3	start	1 bar held 11 21.1 5.7 64x2 101.2	refused	free	free
+a-refused-id-stays-unused	4	start	2 bar held 12 22.1 6.7 32x4 101.1	2	free	2/12/offered+w
+first-generation-is-one	1	start	1 bar held 11 21.1 5.7 64x2 101.2	refused	free	free
+first-generation-is-one	2	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+stale-stops-that-allocation-only	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+stale-stops-that-allocation-only	2	written	1 stale	freed	free	free
+stale-stops-that-allocation-only	3	start	1 bar held 11 21.1 5.7 64x2 101.1	refused	free	free
+stale-stops-that-allocation-only	4	start	1 bar held 11 21.2 5.7 64x2 101.1	2	2/11/offered+w	free
+stale-stops-that-allocation-only	5	written	2 ok	ok	2/11/offered	free
+stale-stops-that-allocation-only	6	start	2 bar held 12 22.1 6.7 32x4 201.1	3	2/11/offered	3/12/offered+w
+returned-before-the-write-reply	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+returned-before-the-write-reply	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+returned-before-the-write-reply	3	status	1 101.1 2/0 512	ok	1/11/accepted+w	free
+returned-before-the-write-reply	4	release	1 101.1 0	settled 11 accepted	1/11/released+w live 101.1/11	free
+returned-before-the-write-reply	5	released	101.1 0	released 11	1/11/released+w	free
+returned-before-the-write-reply	6	start	1 bar held 13 23.1 5.7 64x2 101.2	refused	1/11/released+w	free
+returned-before-the-write-reply	7	written	1 ok	ok	free	free
+returned-before-the-write-reply	8	start	1 bar held 13 23.1 5.7 64x2 101.2	2	2/13/offered+w	free
+returned-before-the-release	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+returned-before-the-release	2	request	1 101.1 0,0,64,2 512	ok	1/11/requested+w	free
+returned-before-the-release	3	status	1 101.1 2/0 512	ok	1/11/accepted+w	free
+returned-before-the-release	4	released	101.1 0	fault	1/11/accepted+w	free
+returned-twice	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+returned-twice	2	written	1 ok	ok	1/11/offered	free
+returned-twice	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+returned-twice	4	status	1 101.1 2/0 512	ok	1/11/accepted	free
+returned-twice	5	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free
+returned-twice	6	released	101.1 0	released 11	free	free
+returned-twice	7	released	101.1 0	fault	free	free
+returned-with-another-generation	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+returned-with-another-generation	2	written	1 ok	ok	1/11/offered	free
+returned-with-another-generation	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+returned-with-another-generation	4	status	1 101.1 2/0 512	ok	1/11/accepted	free
+returned-with-another-generation	5	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free
+returned-with-another-generation	6	released	101.2 0	fault	free live 101.1/11	free
+returned-after-a-cancel	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+returned-after-a-cancel	2	written	1 ok	ok	1/11/offered	free
+returned-after-a-cancel	3	status	1 101.1 4/11 0	ok	1/11/cancelled	free
+returned-after-a-cancel	4	release	1 101.1 11	settled 11 cancelled	free	free
+returned-after-a-cancel	5	released	101.1 11	fault	free	free
+a-new-id-is-above-every-accepted-one	1	start	2 bar held 12 22.1 6.7 32x4 201.1	1	free	1/12/offered+w
+a-new-id-is-above-every-accepted-one	2	written	1 ok	ok	free	1/12/offered
+a-new-id-is-above-every-accepted-one	3	start	1 bar held 11 21.1 5.7 64x2 101.1	refused	free	1/12/offered
+a-new-id-is-above-every-accepted-one	4	start	1 bar held 11 21.1 5.7 64x2 202.1	2	2/11/offered+w	1/12/offered
+an-event-accepts-the-offer	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+an-event-accepts-the-offer	2	status	1 101.1 4/11 0	ok	1/11/cancelled+w	free
+an-event-accepts-the-offer	3	release	1 101.1 11	settled 11 cancelled	1/11/released+w	free
+an-event-accepts-the-offer	4	written	1 ok	ok	free	free
+an-event-accepts-the-offer	5	start	1 bar held 11 21.1 5.7 64x2 101.1	refused	free	free
+an-event-accepts-the-offer	6	start	1 bar held 11 21.1 5.7 64x2 101.2	2	2/11/offered+w	free
+the-same-id-under-a-new-binding	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+the-same-id-under-a-new-binding	2	written	1 ok	ok	1/11/offered	free
+the-same-id-under-a-new-binding	3	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+the-same-id-under-a-new-binding	4	status	1 101.1 2/0 512	ok	1/11/accepted	free
+the-same-id-under-a-new-binding	5	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free
+the-same-id-under-a-new-binding	6	start	1 bar held 13 23.1 5.7 64x2 101.2	refused	free live 101.1/11	free
+the-same-id-under-a-new-binding	7	start	2 bar held 12 22.1 6.7 32x4 201.1	2	free live 101.1/11	2/12/offered+w
+the-same-id-under-a-new-binding	8	written	2 ok	ok	free live 101.1/11	2/12/offered
+the-same-id-under-a-new-binding	9	request	2 201.1 0,0,32,4 512	ok	free live 101.1/11	2/12/requested
+the-same-id-under-a-new-binding	10	released	101.1 7	released 11	free	2/12/requested
+the-same-id-under-a-new-binding	11	start	1 bar held 13 23.1 5.7 64x2 101.2	3	3/13/offered+w	2/12/requested
+the-same-id-under-a-new-binding	12	written	3 ok	ok	3/13/offered	2/12/requested
+the-same-id-under-a-new-binding	13	status	2 201.1 2/0 512	ok	3/13/offered	2/12/accepted
+the-same-id-under-a-new-binding	14	release	2 201.1 0	settled 12 accepted	3/13/offered	free live 201.1/12
+settles-while-the-neighbour-writes	1	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+settles-while-the-neighbour-writes	2	written	1 ok	ok	1/11/offered	free
+settles-while-the-neighbour-writes	3	start	2 bar held 12 22.1 6.7 32x4 201.1	2	1/11/offered	2/12/offered+w
+settles-while-the-neighbour-writes	4	status	1 101.1 4/11 0	ok	1/11/cancelled	2/12/offered+w
+settles-while-the-neighbour-writes	5	release	1 101.1 11	settled 11 cancelled	free	2/12/offered+w
+settles-while-the-neighbour-writes	6	start	1 bar held 13 23.1 5.7 64x2 101.2	refused	free	2/12/offered+w
+settles-while-the-neighbour-writes	7	written	2 ok	ok	free	2/12/offered
+settles-while-the-neighbour-writes	8	start	1 bar held 13 23.1 5.7 64x2 101.2	3	3/13/offered+w	2/12/offered
+live-pictures-and-open-loans-count	1	limits	8 2	ok	free	free
+live-pictures-and-open-loans-count	2	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+live-pictures-and-open-loans-count	3	written	1 ok	ok	1/11/offered	free
+live-pictures-and-open-loans-count	4	request	1 101.1 0,0,64,2 512	ok	1/11/requested	free
+live-pictures-and-open-loans-count	5	status	1 101.1 2/0 512	ok	1/11/accepted	free
+live-pictures-and-open-loans-count	6	release	1 101.1 0	settled 11 accepted	free live 101.1/11	free
+live-pictures-and-open-loans-count	7	start	2 bar held 12 22.1 6.7 32x4 201.1	2	free live 101.1/11	2/12/offered+w
+live-pictures-and-open-loans-count	8	written	2 ok	ok	free live 101.1/11	2/12/offered
+live-pictures-and-open-loans-count	9	start	1 bar held 11 21.1 5.7 64x2 301.1	refused	free live 101.1/11	2/12/offered
+live-pictures-and-open-loans-count	10	status	2 201.1 4/11 0	ok	free live 101.1/11	2/12/cancelled
+live-pictures-and-open-loans-count	11	start	1 bar held 11 21.1 5.7 64x2 301.1	refused	free live 101.1/11	2/12/cancelled
+live-pictures-and-open-loans-count	12	release	2 201.1 11	settled 12 cancelled	free live 101.1/11	free
+live-pictures-and-open-loans-count	13	start	1 bar held 11 21.1 5.7 64x2 301.1	3	3/11/offered+w live 101.1/11	free
+live-pictures-and-open-loans-count	14	written	3 again	freed	free live 101.1/11	free
+live-pictures-and-open-loans-count	15	start	2 bar held 12 22.1 6.7 32x4 201.2	4	free live 101.1/11	4/12/offered+w
+live-pictures-and-open-loans-count	16	written	4 ok	ok	free live 101.1/11	4/12/offered
+live-pictures-and-open-loans-count	17	start	1 bar held 11 21.1 5.7 64x2 301.1	refused	free live 101.1/11	4/12/offered
+live-pictures-and-open-loans-count	18	released	101.1 0	released 11	free	4/12/offered
+live-pictures-and-open-loans-count	19	start	1 bar held 11 21.1 5.7 64x2 301.1	5	5/11/offered+w	4/12/offered
+an-id-counts-once-accepted	1	limits	2 2	ok	free	free
+an-id-counts-once-accepted	2	start	1 bar held 11 21.1 5.7 64x2 101.1	1	1/11/offered+w	free
+an-id-counts-once-accepted	3	written	1 ok	ok	1/11/offered	free
+an-id-counts-once-accepted	4	status	1 101.1 4/11 0	ok	1/11/cancelled	free
+an-id-counts-once-accepted	5	release	1 101.1 11	settled 11 cancelled	free	free
+an-id-counts-once-accepted	6	start	1 bar held 11 21.1 5.7 64x2 102.1	2	2/11/offered+w	free
+an-id-counts-once-accepted	7	written	2 again	freed	free	free
+an-id-counts-once-accepted	8	start	1 bar held 11 21.1 5.7 64x2 103.1	3	3/11/offered+w	free
+an-id-counts-once-accepted	9	written	3 ok	ok	3/11/offered	free
+an-id-counts-once-accepted	10	start	2 bar held 12 22.1 6.7 32x4 201.1	refused	3/11/offered	free
+an-id-counts-once-accepted	11	status	3 103.1 4/11 0	ok	3/11/cancelled	free
+an-id-counts-once-accepted	12	release	3 103.1 11	settled 11 cancelled	free	free
+an-id-counts-once-accepted	13	start	1 bar held 11 21.1 5.7 64x2 104.1	refused	free	free
+an-id-counts-once-accepted	14	start	2 bar held 12 22.1 6.7 32x4 201.1	refused	free	free
+an-id-counts-once-accepted	15	start	1 bar held 11 21.1 5.7 64x2 101.2	4	4/11/offered+w	free
+an-id-counts-once-accepted	16	written	4 invalid	freed	free	free
+an-id-counts-once-accepted	17	start	1 bar held 11 21.1 5.7 64x2 101.2	5	5/11/offered+w	free

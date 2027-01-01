@@ -299,6 +299,19 @@ impl ShellComponentTransport {
             } else {
                 super::files::role_bounds(profile)
             };
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            let bounds = if matches!(
+                pending.panel,
+                Some(super::negotiation_panel::Profile::Outputs(_))
+            ) {
+                super::files::journal_bounds(sophia_protocol::shell_r22::allocation::RESULT_BYTES)
+            } else {
+                bounds
+            };
             // The launcher/dock profile discloses `catalog`; the bar's Legacy
             // profile never does, no matter which capabilities it negotiates.
             let catalog_allowed = matches!(
@@ -398,6 +411,24 @@ impl ShellComponentTransport {
                                 welcome.capabilities,
                                 pointer,
                             )
+                            .map(|bytes| (bytes, limits.clone()))
+                            .map_err(|_| ShellTransportError::WrongContentRecord);
+                        }
+                        #[cfg(feature = "experimental-output-bindings")]
+                        if super::negotiation_panel::output_revision(welcome.selected_revision) {
+                            use sophia_protocol::shell_files::{ShellFileHeader, ShellFileKind};
+                            use sophia_protocol::shell_r22::selection;
+                            let header = ShellFileHeader {
+                                kind: ShellFileKind::Limits,
+                                connection_epoch: epoch,
+                                submission_id: 0,
+                                sequence: 0,
+                            };
+                            return selection::Limits {
+                                base: crate::panel_r20::r20_limits(limits, pointer),
+                                max_bar_sources: 2,
+                            }
+                            .encode(header, welcome.capabilities & selection::TARGET_POINTER)
                             .map(|bytes| (bytes, limits.clone()))
                             .map_err(|_| ShellTransportError::WrongContentRecord);
                         }

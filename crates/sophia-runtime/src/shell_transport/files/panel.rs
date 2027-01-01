@@ -3,6 +3,12 @@
 //! bounded visit. A change of allocation, topology or custody ends the trial.
 #[cfg(target_os = "linux")]
 pub(super) mod listener;
+#[cfg(all(
+    feature = "experimental-output-bindings",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+pub(super) mod output;
 pub use super::export::transfer::TransferFault as PanelFault;
 use super::export::transfer::{Site, Supplied, SupplyError};
 use super::*;
@@ -457,6 +463,26 @@ impl ShellTransportConnection<'_> {
         let Some(wire) = self.state.wire.as_mut() else {
             return Ok(None);
         };
+        #[cfg(all(
+            feature = "experimental-output-bindings",
+            target_os = "linux",
+            target_arch = "x86_64"
+        ))]
+        if wire.output_lanes.is_some() {
+            let peer = self
+                .state
+                .endpoint
+                .active_peer()
+                .filter(|_| !self.state.peer_closed);
+            return wire.service_output_lanes(
+                self.content_epochs,
+                grant,
+                peer,
+                now,
+                ms,
+                restricted,
+            );
+        }
         #[cfg(all(
             feature = "native-pixel-pull",
             target_os = "linux",

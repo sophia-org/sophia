@@ -40,6 +40,8 @@ pub(in crate::shell_transport) use image::{
 mod inbound;
 mod negotiation;
 mod objects;
+#[cfg(feature = "experimental-output-bindings")]
+mod output_bindings;
 #[cfg(feature = "experimental-target-pointer")]
 mod pointer;
 #[cfg(all(
@@ -90,6 +92,8 @@ pub(in crate::shell_transport) enum Node {
     Api,
     Limits,
     Outputs,
+    #[cfg(feature = "experimental-output-bindings")]
+    OutputBindings,
     Events,
     Transaction,
     TransactionReuse,
@@ -200,6 +204,8 @@ pub(in crate::shell_transport) enum Inbound {
     Negotiate(ShellV1ClientHello),
     ImageBegin(ShellImageMetadata),
     Content(TransactionId, Box<ShellContentRecord>),
+    #[cfg(feature = "experimental-output-bindings")]
+    BoundAllocation(Box<sophia_protocol::shell_r22::allocation::BoundRecord>),
     /// One whole candidate; its parts reach the owner in wire order.
     Candidate(Box<ShellFileCandidate>),
     NativeAllocation(TransactionId, Box<NativeLauncherAllocationRequest>),
@@ -286,6 +292,24 @@ pub(in crate::shell_transport) struct ShellFiles {
     image_limits: ObjectSlot,
     image_formats: ObjectSlot,
     outputs: ObjectSlot,
+    #[cfg(feature = "experimental-output-bindings")]
+    output_bindings: ObjectSlot,
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) bindings: Option<crate::OutputBindings>,
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) discovery: Option<transfer::discovery::OutputDiscovery>,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) output_transfer: Option<Box<transfer::output::OutputTransfer>>,
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    pub(super) output_visit_store: Option<Box<crate::ContentResourceStore>>,
     catalog: ObjectSlot,
     indicators: ObjectSlot,
     /// The lock epoch whose activation interval is open; each accepted activation copies it.
@@ -385,19 +409,6 @@ impl ShellFiles {
     pub(in crate::shell_transport) fn has_sheet(&self) -> bool {
         self.sheet.is_some()
     }
-    pub(in crate::shell_transport) fn bind_connection(&mut self, connection: ConnectionId) {
-        self.connection = Some(connection);
-    }
-
-    pub(in crate::shell_transport) fn attached(&self) -> bool {
-        self.attached
-    }
-
-    /// The next unused logical qid, for the component's following epoch.
-    pub(in crate::shell_transport) fn next_qid(&self) -> u64 {
-        self.next_qid
-    }
-
     pub(in crate::shell_transport) fn revoke(&mut self) {
         self.revoked = true;
         #[cfg(any(test, feature = "experimental-panel-transfer"))]
@@ -429,25 +440,14 @@ impl ShellFiles {
         body: &[u8],
         credited: bool,
     ) -> Result<u64, Errno> {
-        if shell_file_descriptor_max_bytes(kind).is_some() {
-            if !self.supports_descriptor_kind(kind)
-                || shell_file_class(kind) != ShellFileClass::Event
-            {
-                return Err(Errno::EACCES);
-            }
-            let record = encode_shell_file_record(
-                ShellFileHeader {
-                    kind,
-                    connection_epoch: self.epoch,
-                    submission_id: 0,
-                    sequence: 1,
-                },
-                body,
-            )
-            .map_err(|_| Errno::EINVAL)?;
-            decode_shell_file_descriptor(&record, kind).map_err(|_| Errno::EINVAL)?;
+        let descriptor = shell_file_descriptor_max_bytes(kind).is_some();
+        if descriptor
+            && (!self.supports_descriptor_kind(kind)
+                || shell_file_class(kind) != ShellFileClass::Event)
+        {
+            return Err(Errno::EACCES);
         }
-        if kind == ShellFileKind::ResourceStatus {
+        if descriptor || kind == ShellFileKind::ResourceStatus {
             let record = encode_shell_file_record(
                 ShellFileHeader {
                     kind,
@@ -458,7 +458,11 @@ impl ShellFiles {
                 body,
             )
             .map_err(|_| Errno::EINVAL)?;
-            decode_shell_file_resource_status(&record).map_err(|_| Errno::EINVAL)?;
+            if descriptor {
+                decode_shell_file_descriptor(&record, kind).map_err(|_| Errno::EINVAL)?;
+            } else {
+                decode_shell_file_resource_status(&record).map_err(|_| Errno::EINVAL)?;
+            }
         }
         let sequence = self.journal.append(kind, body, credited)?;
         match kind {
@@ -509,12 +513,6 @@ impl ShellFiles {
             self.staging = None;
             self.reuse_writer = None;
         }
-    }
-
-    fn allocate_qid(&mut self) -> Result<u64, Errno> {
-        let qid = self.next_qid;
-        self.next_qid = qid.checked_add(1).ok_or(Errno::ENOSPC)?;
-        Ok(qid)
     }
 }
 

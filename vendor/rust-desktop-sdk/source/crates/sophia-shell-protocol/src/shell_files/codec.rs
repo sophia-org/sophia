@@ -22,6 +22,8 @@ pub(super) fn u64_at(bytes: &[u8], offset: usize) -> Result<u64, ShellFileCodecE
 
 pub fn shell_file_class(kind: ShellFileKind) -> ShellFileClass {
     match kind {
+        #[cfg(feature = "experimental-shell-r22")]
+        ShellFileKind::OutputBindings => ShellFileClass::Object,
         ShellFileKind::Limits
         | ShellFileKind::Outputs
         | ShellFileKind::Catalog
@@ -287,6 +289,10 @@ pub(super) fn kind_at_revision(
     // ObjectPublished must not acquire new vocabulary through this addition.
     // The same image lifecycle records serve r9 ISB and optional r10 DMA-BUF.
     // Negotiated source-kind admission belongs to the role owner, not the codec.
+    #[cfg(feature = "experimental-shell-r22")]
+    if (revision, value) == (crate::shell_r22::selection::REVISION, 9) {
+        return Ok(ShellFileKind::OutputBindings);
+    }
     if revision == 10 {
         match value {
             8 => return Ok(ShellFileKind::FocusedLabels),

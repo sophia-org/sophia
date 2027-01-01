@@ -22,6 +22,25 @@ mod supervisor_process;
 mod supervisor_exit_wait;
 
 #[test]
+fn only_the_supervisor_can_name_inherited_pixel_sources() {
+    let domain =
+        ProtectionDomainSpec::linux_namespace([ProtectionDomainRole::MetadataShell]).unwrap();
+    for key in ["SOPHIA_PIXEL_SOURCE_FD", "SOPHIA_PIXEL_SOURCE_FDS"] {
+        let launch = ProcessLaunchSpec::new("/absent")
+            .env(key, "3,4")
+            .protection_domain(domain.clone());
+        let mut owner = ProcessSupervisor::new(SupervisedProcessKind::Shell, launch);
+        let (_, channel) = sophia_runtime::LaunchChannel::reserve(1).unwrap();
+        assert!(matches!(
+            owner.start_with_launch_channel(channel),
+            Err(ProcessSupervisorError::ProtectionDomainFailed { message, .. })
+                if message.contains("ReservedEnvironment")
+        ));
+        assert!(owner.child_id().is_none() && owner.protection_evidence().is_none());
+    }
+}
+
+#[test]
 fn session_runtime_reducer_runs_one_continuous_tick() {
     let state = SessionRuntimeState::default();
 

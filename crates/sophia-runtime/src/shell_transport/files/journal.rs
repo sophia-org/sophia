@@ -127,6 +127,47 @@ impl Journal {
         limits
     }
 
+    /// Both announcements must fit before either object gets a qid.
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn publications_fit(&self, count: usize) -> bool {
+        let limit = self.append_limits(false);
+        let used = self.custody.position();
+        count <= limit.records.saturating_sub(used.records)
+            && count * super::OBJECT_PUBLISHED_RECORD_BYTES
+                <= limit.bytes.saturating_sub(used.bytes)
+    }
+
+    #[cfg(feature = "experimental-output-bindings")]
+    pub(super) fn publish_outputs(
+        &mut self,
+        publications: &[sophia_protocol::shell_files::ShellFileObjectPublished],
+    ) -> Result<(), Errno> {
+        use sophia_protocol::shell_files::encode_shell_file_object_published_body_at_revision;
+        use sophia_protocol::shell_r22::selection::REVISION;
+        let mut records = Vec::with_capacity(publications.len());
+        for &publication in publications {
+            let body = encode_shell_file_object_published_body_at_revision(publication, REVISION)
+                .map_err(|_| Errno::EINVAL)?;
+            let header = ShellFileHeader {
+                kind: ShellFileKind::ObjectPublished,
+                connection_epoch: self.custody.epoch(),
+                submission_id: 0,
+                sequence: self
+                    .custody
+                    .next_sequence()
+                    .checked_add(records.len() as u64)
+                    .ok_or(Errno::ENOSPC)?,
+            };
+            records.push(
+                encode_shell_file_record_at_revision(header, &body, self.revision)
+                    .map_err(|_| Errno::EINVAL)?,
+            );
+        }
+        let bounds = self.append_limits(false);
+        self.custody.prepare_batch(records, bounds)?.commit();
+        Ok(())
+    }
+
     /// Holds one future event's capacity. All holds together must fit the
     /// terminal reserve, which also protects them from uncredited appends.
     pub(in crate::shell_transport) fn hold_reservation(

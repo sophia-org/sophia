@@ -611,6 +611,9 @@ impl PersistentXtermSessionConfig {
             sophia_config::desktop_profile_shell_content_enabled(&desktop_profile);
         let shell_content_input_enabled =
             sophia_config::desktop_profile_shell_content_input_enabled(&desktop_profile);
+        metadata_shell::component_launch::validate_output_profile(
+            &components.shell_components, shell_content_input_enabled, shell_r20,
+        )?;
         let global_gpu_mode = sophia_config::desktop_profile_shell_gpu_mode(&desktop_profile);
         if descriptor_component.is_some() && global_gpu_mode != sophia_config::ShellGpuMode::Denied {
             return Err("descriptor GPU grants must be declared per component".into());
@@ -901,6 +904,8 @@ impl PersistentXtermSessionConfig {
             application_catalog,
             session_profile,
             active_launch_profile: None,
+            #[cfg(all(feature = "experimental-output-host", target_os = "linux", target_arch = "x86_64"))]
+            next_bar_output: None,
             max_ticks,
             inject_text,
             expect_physical_text,

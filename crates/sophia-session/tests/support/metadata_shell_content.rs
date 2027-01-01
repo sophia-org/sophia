@@ -15,6 +15,9 @@ mod frame_commit_projection;
 #[allow(clippy::duplicate_mod)]
 #[path = "../../../sophia-runtime/tests/support/content_isb.rs"]
 mod isb;
+#[cfg(feature = "experimental-output-bindings")]
+#[path = "metadata_shell_output_geometry.rs"]
+mod output_geometry;
 #[path = "metadata_shell_popout.rs"]
 mod popout;
 

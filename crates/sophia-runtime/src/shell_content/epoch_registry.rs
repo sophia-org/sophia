@@ -42,7 +42,11 @@ struct ContentEpoch {
 }
 
 impl ContentEpoch {
-    fn new(limits: ContentLimits, profile: ContentStoreProfile) -> Result<Self, ContentStoreError> {
+    fn new(
+        limits: ContentLimits,
+        profile: ContentStoreProfile,
+        resources: impl FnOnce(ContentLimits) -> Result<ContentResourceStore, ContentStoreError>,
+    ) -> Result<Self, ContentStoreError> {
         let reserved_bytes =
             limits.max_staging_bytes + limits.max_resident_bytes + limits.max_retiring_bytes;
         let reserved_backing_bytes = limits.max_resident_bytes + limits.max_retiring_bytes;
@@ -52,7 +56,7 @@ impl ContentEpoch {
                 .map_err(|_| ContentStoreError::Malformed)?,
             allocations: ContentAllocationStore::with_profile(limits.clone(), profile)
                 .map_err(|_| ContentStoreError::Malformed)?,
-            resources: ContentResourceStore::new(limits)?,
+            resources: resources(limits)?,
             reserved_bytes,
             reserved_backing_bytes,
             source_bytes: Default::default(),
@@ -146,6 +150,69 @@ impl ContentEpochRegistry {
         limits: ContentLimits,
         profile: ContentStoreProfile,
     ) -> Result<(), ContentStoreError> {
+        self.admit_stores(limits, profile, ContentResourceStore::new)
+    }
+
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        any(
+            test,
+            feature = "test-support",
+            feature = "experimental-panel-transfer"
+        )
+    ))]
+    pub fn admit_output_bars(&mut self, limits: ContentLimits) -> Result<(), ContentStoreError> {
+        if limits.max_panels_per_output != 1 {
+            return Err(ContentStoreError::Malformed);
+        }
+        if limits.max_outputs < 2
+            || limits.max_allocations_total < 3
+            || limits.max_allocations_per_output < 2
+            || limits.max_popouts_per_output == 0
+            || limits.max_pending_allocation_requests < 3
+            || limits.max_open_candidates_total < 2
+            || limits.max_pending_candidates_total < 2
+        {
+            return Err(ContentStoreError::Budget);
+        }
+        self.admit_stores(
+            limits,
+            ContentStoreProfile::Legacy,
+            ContentResourceStore::new_two_bars_with_popout,
+        )
+    }
+
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        any(
+            test,
+            feature = "test-support",
+            feature = "experimental-panel-transfer"
+        )
+    ))]
+    pub fn request_output_allocation(
+        &mut self,
+        bindings: &super::OutputBindings,
+        input: super::OutputAllocationRequest,
+        parents: &[(sophia_protocol::ContentAllocationId, u64)],
+        now: u64,
+    ) -> Result<super::OutputAllocationAdmission, super::ContentAllocationError> {
+        let epoch = self
+            .active
+            .iter_mut()
+            .find(|epoch| epoch.resources.grant() == input.request.grant)
+            .ok_or(super::ContentAllocationError::Stale)?;
+        epoch
+            .allocations
+            .request_output(bindings, &epoch.resources, input, parents, now)
+    }
+
+    fn admit_stores(
+        &mut self,
+        limits: ContentLimits,
+        profile: ContentStoreProfile,
+        resources: impl FnOnce(ContentLimits) -> Result<ContentResourceStore, ContentStoreError>,
+    ) -> Result<(), ContentStoreError> {
         self.collect();
         if self.active.len() == self.max_active_epochs
             || self.active.len() + self.retired.len() >= Self::MAX_RETAINED_EPOCHS
@@ -182,7 +249,7 @@ impl ContentEpochRegistry {
             return Err(ContentStoreError::Budget);
         }
         let grant = limits.grant;
-        let epoch = ContentEpoch::new(limits, profile)?;
+        let epoch = ContentEpoch::new(limits, profile, resources)?;
         // All fallible construction precedes publication or watermark change.
         self.active.push(epoch);
         self.last_grant = grant;
@@ -284,6 +351,30 @@ impl ContentEpochRegistry {
             .iter_mut()
             .find(|epoch| epoch.resources.grant() == grant)
             .map(|epoch| &mut epoch.candidates)
+    }
+
+    #[cfg(all(
+        feature = "experimental-output-bindings",
+        feature = "experimental-panel-transfer",
+        feature = "experimental-native-frame-transaction"
+    ))]
+    pub fn output_frame_routes<'a>(
+        &'a mut self,
+        bindings: &'a super::OutputBindings,
+    ) -> Option<super::OutputFrameRoutes<'a>> {
+        let grant = bindings.snapshot()?.grant;
+        let epoch = self
+            .active
+            .iter_mut()
+            .find(|e| e.resources.grant() == grant)?;
+        (epoch.allocations.routes_current(bindings) && epoch.resources.funds_popout()).then_some(
+            super::OutputFrameRoutes {
+                bindings,
+                allocations: &epoch.allocations,
+                resources: &mut epoch.resources,
+                candidates: &mut epoch.candidates,
+            },
+        )
     }
 
     pub fn active_parts_mut(

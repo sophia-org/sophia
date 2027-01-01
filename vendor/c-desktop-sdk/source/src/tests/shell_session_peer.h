@@ -16,7 +16,7 @@
 enum { F_NONE, F_ROOT, F_API, F_EVENTS, F_TX, F_SUBMIT, F_ACK, F_LIMITS, F_OUTPUTS, F_UPLOAD,
        F_CATALOG, F_INDICATORS, F_DESCRIPTORS, F_TABS, F_SHORTCUTS, F_IMAGE_CHANNEL,
        F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_STATUS, F_OWNED_RING, F_FRAME_SUBMIT, F_CONTROL_RING,
-       F_FOCUSED_LABELS, F_PIXEL_PULL };
+       F_FOCUSED_LABELS, F_PIXEL_PULL, F_OUTPUT_BINDINGS };
 /* ACCEPT: Rwrite then Submitted. SILENT: Rwrite only. HOLD: no reply.
  * ERROR: Rlerror. CUSTODY: Submitted journaled while the Rwrite is held. */
 enum { P_ACCEPT, P_SILENT, P_HOLD, P_ERROR, P_CUSTODY };
@@ -67,11 +67,17 @@ struct peer {
     struct sophia_sf_record held_negotiated;
     const char *api_override;
     const struct sophia_sf_negotiated *welcome_override;
-    const uint8_t *object_data[9];
-    size_t object_bytes[9];
-    uint64_t object_qids[9];
-    unsigned object_walks[9];
-    unsigned object_eofs[9];
+    const uint8_t *object_data[10];
+    size_t object_bytes[10];
+    uint64_t object_qids[10];
+    unsigned object_walks[10];
+    unsigned object_eofs[10];
+    /* output-bindings: absent until shown; an open pins the bytes of then, and
+     * a second open answers EBUSY until the clunk. */
+    int bindings_shown;
+    const uint8_t *pin_data;
+    size_t pin_bytes;
+    unsigned pins, pin_opens;
     /* Image adapter tests: the negotiated codec revision for journalled
      * records (0: plain), and the three image discovery files with an
      * optional walk Rlerror each. */
@@ -110,6 +116,7 @@ static inline unsigned peer_object_kind(uint8_t file)
     case F_TABS: return SOPHIA_SF_TABS;
     case F_SHORTCUTS: return SOPHIA_SF_SHORTCUTS;
     case F_FOCUSED_LABELS: return SOPHIA_SF_FOCUSED_LABELS;
+    case F_OUTPUT_BINDINGS: return 9;
     default: return 0;
     }
 }
@@ -367,7 +374,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
                                         "catalog", "indicators", "descriptors", "tabs", "shortcuts",
                                         "image-channel", "image-limits", "image-formats", "status",
                                         "owned-ring-v1", "frame-submit", "control-ring-v1",
-                                        "focused-labels", "pixel-pull-v1"};
+                                        "focused-labels", "pixel-pull-v1", "output-bindings"};
     uint8_t type = m[4], b[16384], file;
     uint16_t tag = (uint16_t)peer_get(m + 5, 2);
     const uint8_t *body = m + 7;
@@ -434,6 +441,10 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
         }
         if (peer_object_kind(file))
             p->object_walks[peer_object_kind(file)]++;
+        if (file == F_OUTPUT_BINDINGS && !p->bindings_shown) {
+            peer_error(p, tag, 2);
+            return;
+        }
         if (peer_object_kind(file) && p->object_error) {
             peer_error(p, tag, p->object_error);
             return;
@@ -484,6 +495,16 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             peer_error(p, tag, p->frame_open_error);
             return;
         }
+        if (file == F_OUTPUT_BINDINGS) {
+            if (p->pins) {
+                peer_error(p, tag, 16);
+                return;
+            }
+            p->pins = 1;
+            p->pin_opens++;
+            p->pin_data = p->object_data[9];
+            p->pin_bytes = p->object_bytes[9];
+        }
         if (file == F_TX)
             p->tx_opens++;
         peer_qid(b, file);
@@ -505,6 +526,8 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             p->staged_used = 0;
             p->tx_clunks++;
         }
+        if (peer_file(p, (uint32_t)peer_get(body, 4)) == F_OUTPUT_BINDINGS)
+            p->pins = 0;
         peer_unbind(p, (uint32_t)peer_get(body, 4));
         peer_send(p, 121, tag, NULL, 0);
         return;
@@ -563,14 +586,15 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
             memcpy(b + 4, api, n);
         } else if (p->object_data[peer_object_kind(file)]) {
             unsigned kind = peer_object_kind(file);
-            size_t bytes = p->object_bytes[kind];
+            const uint8_t *data = kind == 9 ? p->pin_data : p->object_data[kind];
+            size_t bytes = kind == 9 ? p->pin_bytes : p->object_bytes[kind];
             size_t full = bytes + !!p->object_trailing;
             n = offset >= full ? 0 : full - (size_t)offset;
             if (n > count) n = count;
             if (p->object_read_max && n > p->object_read_max) n = p->object_read_max;
             assert(n <= sizeof(b) - 4);
             for (size_t at = 0; at < n; at++)
-                b[4 + at] = offset + at < bytes ? p->object_data[kind][offset + at] : 0xee;
+                b[4 + at] = offset + at < bytes ? data[offset + at] : 0xee;
             if (!n) p->object_eofs[kind]++;
             peer_put(b, n, 4);
             peer_send(p, 117, tag, b, 4 + n);

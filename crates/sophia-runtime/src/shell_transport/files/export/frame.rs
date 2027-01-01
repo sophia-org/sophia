@@ -54,7 +54,9 @@ impl ShellFiles {
                 || !matches!(self.trial, transfer::Pilot::Eligible)
                 || limits.is_none_or(|l| {
                     l.grant.connection_epoch != self.epoch
-                        || if revision == crate::shell_transport::negotiation_panel::R20_REVISION {
+                        || if revision == crate::shell_transport::negotiation_panel::R20_REVISION
+                            || crate::shell_transport::negotiation_panel::output_revision(revision)
+                        {
                             !crate::panel_r20::limits_valid(l)
                         } else {
                             l.validate().is_err()

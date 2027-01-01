@@ -240,6 +240,7 @@ impl LiveProductionVisualRuntime {
         self.retained_projection_retirements
             .retain(|_, owner| *owner != grant);
         let mut removed = before.saturating_sub(self.retained_projection_retirements.len());
+        removed += self.revoke_output_bars(grant);
         self.queued_shell_retirements.retain(|_, claims| {
             let before = claims.len();
             claims.retain(|_, owner| *owner != grant);
@@ -254,6 +255,40 @@ impl LiveProductionVisualRuntime {
     pub fn drop_shell_bars_beside(&mut self, output: OutputId) {
         self.stop_recomposing(|(shown, layer), _| {
             *layer == LiveShellContentLayer::Shell && *shown != output
+        });
+    }
+
+    /// Session has cancelled the submitted picture for this retiring bar.
+    /// Forget only its presentation obligations. Native readers still own
+    /// their resource leases until their normal completion.
+    pub fn retire_shell_bar(
+        &mut self,
+        grant: sophia_protocol::ContentGrant,
+        output: sophia_protocol::ContentOutputId,
+    ) {
+        let key = (OutputId::from_raw(output.id), LiveShellContentLayer::Shell);
+        if self
+            .output_bars
+            .get(&key.0)
+            .is_some_and(|bar| bar.matches(grant, output))
+        {
+            self.output_bars.remove(&key.0);
+        }
+        if self
+            .shell_content
+            .get(&key)
+            .is_some_and(|owned| owned.frame.grant != grant || owned.frame.content_output != output)
+        {
+            return;
+        }
+        self.stop_recomposing(|shown, owner| *shown == key && owner == grant);
+        self.covered_candidates
+            .retain(|shown, (owner, id, _)| *shown != key || *owner != grant || *id != output);
+        self.retained_projection_retirements
+            .retain(|shown, owner| *shown != key || *owner != grant);
+        self.queued_shell_retirements.retain(|_, claims| {
+            claims.retain(|shown, owner| *shown != key || *owner != grant);
+            !claims.is_empty()
         });
     }
 
@@ -281,9 +316,8 @@ impl LiveProductionVisualRuntime {
         }
     }
 
-    /// Drops content whose output disappeared or changed pixel size after a
-    /// quiescent topology replacement. An output number alone cannot make an
-    /// old allocation valid. Its presentation claims must first be revoked.
+    /// Only a registered bar can retain an incompatible frame and claim
+    /// outside composition. A claim bound to a native frame must drain first.
     pub(in crate::production_visual_runtime) fn retain_shell_content_outputs(
         &mut self,
         outputs: &[HeadlessOutput],
@@ -294,6 +328,14 @@ impl LiveProductionVisualRuntime {
                 .find(|output| output.id == key.0)
                 .is_some_and(|output| {
                     self.shell_content.get(key).is_none_or(|owned| {
+                        if key.1 == LiveShellContentLayer::Shell
+                            && self
+                                .output_bars
+                                .get(&key.0)
+                                .is_some_and(|bar| bar.incompatible(owned, *output))
+                        {
+                            return false;
+                        }
                         owned
                             .frame
                             .images
@@ -304,8 +346,8 @@ impl LiveProductionVisualRuntime {
         };
         if self
             .retained_projection_retirements
-            .keys()
-            .any(|key| !compatible(key))
+            .iter()
+            .any(|(key, grant)| !compatible(key) && !self.can_hold_output_bar(*key, *grant))
             || self
                 .queued_shell_retirements
                 .iter()
@@ -320,15 +362,19 @@ impl LiveProductionVisualRuntime {
         }
         let retained: BTreeSet<_> = self
             .shell_content
-            .keys()
-            .filter(|key| compatible(key))
-            .copied()
+            .iter()
+            .filter_map(|(key, owned)| {
+                (compatible(key) || self.can_hold_output_bar(*key, owned.frame.grant))
+                    .then_some(*key)
+            })
             .collect();
         let before = self.shell_content.len();
         self.shell_content.retain(|key, _| retained.contains(key));
+        let dropped = before.saturating_sub(self.shell_content.len());
+        self.hold_changed_output_bars(outputs);
         self.covered_candidates
             .retain(|key, _| outputs.iter().any(|output| output.id == key.0));
-        Ok(before.saturating_sub(self.shell_content.len()))
+        Ok(dropped)
     }
 
     /// A completed cover, not absence of content, proves this candidate
@@ -386,6 +432,9 @@ impl LiveProductionVisualRuntime {
 
 #[path = "shell_content/removal.rs"]
 mod removal;
+
+#[path = "../../../tests/support/shell_output_retirement.rs"]
+mod output_retirement;
 
 /// Why a combined accept did not happen. Nothing changed in any case: the
 /// frame comes back, and the facade still holds its result for disposal.

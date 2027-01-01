@@ -85,7 +85,8 @@ def verify(log, test=TEST, expected=EXPECTED):
     # libtest can put the first uncaptured line after the test name.
     lines = log.replace(test + " ", test + "\n").splitlines()
     rows = [line.rstrip() for line in lines
-            if line.startswith(("launcher ", "running ", "test ", "pull-bar ", "agent-bar "))
+            if line.startswith(("launcher ", "running ", "test ", "pull-bar ", "agent-bar ",
+                                "bar-matrix "))
             or END.match(line)]
     rows = [re.sub(r"^(test result: ok\.) 1 passed; 0 failed; 0 ignored; .*", r"\1", row)
             for row in rows]

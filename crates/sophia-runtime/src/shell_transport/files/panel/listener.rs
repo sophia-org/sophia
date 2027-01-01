@@ -173,6 +173,10 @@ impl ShellComponentTransport {
     ) -> Result<(), ShellTransportError> {
         let refused = || ShellTransportError::WrongContentGrant;
         let grant = self.content_grant().ok_or_else(refused)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        if crate::shell_transport::negotiation_panel::output_bar(self.capabilities) {
+            return Err(refused());
+        }
         if !crate::shell_transport::negotiation_panel::pull_profile(self.capabilities)
             || lane.supports_popout()
                 != crate::shell_transport::negotiation_panel::paired_bar(self.capabilities)
@@ -199,6 +203,52 @@ impl ShellComponentTransport {
             budget,
             report,
         });
+        Ok(())
+    }
+
+    /// Revision 22 only. Both already funded helpers join the same
+    /// protected connection before either source can receive a request.
+    #[cfg(all(feature = "experimental-output-bindings", target_arch = "x86_64"))]
+    pub fn arm_output_pull(
+        &mut self,
+        budget: PanelBudget,
+        report: SyncSender<PanelFault>,
+        panels: crate::private_transfer::OutputPullPanels,
+    ) -> Result<(), ShellTransportError> {
+        let refused = || ShellTransportError::WrongContentGrant;
+        if !crate::shell_transport::negotiation_panel::output_bar(self.capabilities)
+            || !self.authentication_required
+            || !self.endpoint.has_panel_listener()
+            || self.peer_closed
+        {
+            return Err(refused());
+        }
+        let grant = self.content_grant().ok_or_else(refused)?;
+        let expected = self.endpoint.active_peer().ok_or_else(refused)?;
+        let wire = self.wire.as_mut().ok_or_else(refused)?;
+        if wire.image.is_some()
+            || wire.panel.is_some()
+            || wire.listener.is_some()
+            || wire.output_lanes.is_some()
+            || !wire.export().disclose_transfer()
+            || wire.export().output_owner().is_none()
+        {
+            return Err(refused());
+        }
+        let admission = wire
+            .server
+            .export_mut()
+            .check_side_channel(wire.connection, Instant::now())
+            .map_err(|_| refused())?;
+        wire.output_lanes = Some(super::output::OutputLanes::bind(
+            wire.export_mut(),
+            grant,
+            expected,
+            admission,
+            &budget,
+            report,
+            panels,
+        )?);
         Ok(())
     }
 

@@ -101,6 +101,12 @@ impl std::error::Error for ComponentConnectionError {}
 
 struct Connection {
     #[cfg(all(
+        feature = "experimental-output-bindings",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    output_bar: Option<sophia_runtime::ContentPointerPermissions>,
+    #[cfg(all(
         any(test, feature = "experimental-linux-shell"),
         feature = "native-pixel-pull",
         target_os = "linux",
@@ -322,6 +328,10 @@ impl ShellComponentConnections {
         pointer: sophia_runtime::ContentPointerPermissions,
     ) -> Result<(), ComponentConnectionError> {
         self.require_unstarted_bar()?;
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.connections.iter().any(|c| c.output_bar.is_some()) {
+            return Err(ComponentConnectionError::InvalidSelection);
+        }
         self.shell_r20 = Some(pointer);
         Ok(())
     }
@@ -402,6 +412,12 @@ impl ShellComponentConnections {
         let slot = self.connections.len();
         self.connections_have_dock |= role == ShellComponentRole::Dock;
         self.connections.push(Connection {
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            output_bar: None,
             #[cfg(all(
                 any(test, feature = "experimental-linux-shell"),
                 feature = "native-pixel-pull",
@@ -528,6 +544,10 @@ impl ShellComponentConnections {
             if self.shell_r20.is_some() && connection.role == ShellComponentRole::Bar {
                 limits::raise_to_r20(&mut nominal);
             }
+            #[cfg(feature = "experimental-output-bindings")]
+            if connection.output_bar.is_some() {
+                limits::set_output_bar_limits(&mut nominal);
+            }
             nominal
         };
         self.epochs.collect();
@@ -536,6 +556,20 @@ impl ShellComponentConnections {
         let result = select_reconnect_limits(&nominal, budget)
             .map_err(ShellTransportError::from)
             .and_then(|limits| {
+                #[cfg(all(
+                    feature = "experimental-output-bindings",
+                    target_os = "linux",
+                    target_arch = "x86_64"
+                ))]
+                if connection.output_bar.is_some() {
+                    if limits != nominal || connection.role != ShellComponentRole::Bar {
+                        return Err(ShellTransportError::ContentStore(ContentStoreError::Budget));
+                    }
+                    connection
+                        .transport
+                        .reserve_output_bars(&mut self.epochs, limits.clone())?;
+                    return Ok(limits);
+                }
                 connection.transport.reserve_content_with_profile(
                     &mut self.epochs,
                     limits.clone(),

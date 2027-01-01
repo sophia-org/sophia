@@ -242,6 +242,12 @@ impl Connecting {
     }
 }
 fn validate(options: ShellClientOptions, now: u64, deadline: u64) -> Result<(), ShellClientError> {
+    // shortcut: this path cannot read the Limits of revision 22. Teach it when
+    // a caller needs that revision without blocking.
+    #[cfg(feature = "experimental-output-bindings")]
+    if super::bindings::offered(&options) {
+        return Err(ShellClientError::UnsupportedOnWire);
+    }
     #[cfg(feature = "experimental-panel-transfer")]
     crate::panel_trial::request(&options)?;
     #[cfg(feature = "experimental-panel-sheet")]
@@ -679,6 +685,8 @@ impl Handshake {
                 feature = "experimental-target-pointer"
             ))]
             pointer: None,
+            #[cfg(feature = "experimental-output-bindings")]
+            bindings: None,
             pipeline: self.pipeline,
             epoch: self.epoch,
             capabilities: welcome.capabilities,

@@ -265,6 +265,12 @@ pub(super) fn service_components(
     if presentation == ComponentPresentation::Active {
         components.sheet_start_outputs(outputs);
     }
+    #[cfg(all(
+        feature = "experimental-output-host",
+        target_os = "linux",
+        target_arch = "x86_64"
+    ))]
+    components.refresh_bar_output(config.next_bar_output.as_ref())?;
     if let Err(error) = components.start_next(Instant::now(), |role| {
         // A covered desktop cannot present a replacement. Keep servicing and reaping existing roles.
         presentation == ComponentPresentation::Active
@@ -273,14 +279,8 @@ pub(super) fn service_components(
                 sophia_config::ShellComponentRole::Bar | sophia_config::ShellComponentRole::Edge
             ) || catalog.ready())
     }) {
-        // `slot` is already an approved field for this record; without it a
-        // retained start failure reduces to schema and status alone and cannot
-        // name the component that failed. A failure raised before any slot was
-        // selected has none to report.
-        // `reason` is free text and reduction drops it, so the refusal also
-        // carries an approved code. Without one a retained record says that a
-        // start failed and never why, which cost 841 records and a
-        // configuration change to answer once.
+        // Reduction drops the free-text reason. Keep the cause and the
+        // selected slot, if any, so retained records still explain failures.
         let cause = crate::component_start_cause::classify(&error.to_string()).as_str();
         match components.last_start_slot() {
             Some(slot) => crate::session_eprintln!(

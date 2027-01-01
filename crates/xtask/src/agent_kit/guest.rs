@@ -1,6 +1,6 @@
 //! Host-selected, disposable Linux fixtures for role files outside the WM agent's grants.
 //! The client executables and guest builders must come from the trusted operator.
-use super::{USAGE, disposable};
+use super::{USAGE, bar_matrix, disposable};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use serde::Deserialize;
 use std::io::{ErrorKind, Read};
@@ -12,21 +12,26 @@ const RESULT: &str = "SOPHIA_AGENT_RESULT ";
 const MAX_TRANSCRIPT: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
-struct Output {
-    id: u32,
-    width: u32,
-    height: u32,
+pub(super) struct Output {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Deserialize, PartialEq)]
-struct WorkArea {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
+pub(super) struct WorkArea {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
-fn work_area(outputs: &[Output; 2], index: usize, direction: &str, top: u32) -> WorkArea {
+pub(super) fn work_area(
+    outputs: &[Output; 2],
+    index: usize,
+    direction: &str,
+    top: u32,
+) -> WorkArea {
     let (x, y) = match (index, direction) {
         (1, "horizontal") => (outputs[0].width, 0),
         (1, "vertical") => (0, outputs[0].height),
@@ -71,6 +76,12 @@ enum Check<'a> {
         outputs: [Output; 2],
         layout: &'a str,
     },
+    BarMatrix {
+        scenario: &'a str,
+        profile: bar_matrix::Profile,
+        outputs: [Output; 2],
+        layout: &'a str,
+    },
     NativeWindows,
 }
 
@@ -86,6 +97,23 @@ impl<'a> Check<'a> {
                     layout,
                 })
             }
+            [flag, scenario, profile, c, rust, a, b, layout]
+                if flag == "--bar-matrix"
+                    && c != rust
+                    && matches!(layout.as_str(), "horizontal" | "vertical") =>
+            {
+                let profile = bar_matrix::Profile::parse(profile).ok_or(USAGE)?;
+                let outputs = [output(1, a)?, output(2, b)?];
+                bar_matrix::validate_request(scenario, profile, &outputs)?;
+                executable(c)?;
+                executable(rust)?;
+                Ok(Self::BarMatrix {
+                    scenario,
+                    profile,
+                    outputs,
+                    layout,
+                })
+            }
             [flag, c, rust] if flag == "--native-windows" && c != rust => {
                 executable(c)?;
                 executable(rust)?;
@@ -98,6 +126,7 @@ impl<'a> Check<'a> {
     fn launcher(&self) -> (&'static str, &'static str) {
         match self {
             Self::Bar { .. } => ("launcher.sh", "--agent-bar"),
+            Self::BarMatrix { .. } => ("launcher.sh", "--bar-matrix"),
             Self::NativeWindows => ("applications.sh", "--agent-windows"),
         }
     }
@@ -183,6 +212,15 @@ impl<'a> Check<'a> {
                     }
                 }
             }
+            (
+                Self::BarMatrix {
+                    scenario,
+                    profile,
+                    outputs,
+                    layout,
+                },
+                Case::BarMatrix(result),
+            ) => result.check(scenario, *profile, outputs, layout)?,
             _ => return Err("guest result does not match the requested check".into()),
         }
         Ok(json)
@@ -209,6 +247,7 @@ enum Case {
         output_bindings: String,
         loss: Loss,
     },
+    BarMatrix(bar_matrix::Matrix),
     NativeWindows {
         max_slot_bytes: u64,
         clients: [Client; 2],

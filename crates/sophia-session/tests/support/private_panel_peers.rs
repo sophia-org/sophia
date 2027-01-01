@@ -159,6 +159,9 @@ fn prepare_pull(
     )
     .unwrap();
     let trial = connection.trial.as_mut().unwrap();
+    #[cfg(feature = "native-pixel-pull")]
+    let lane =
+        crate::launch_authentication::startup::preparation::NativePull::Single(Box::new(lane));
     trial.pull = Some(lane);
     trial.retained = retained;
     (key, exit)

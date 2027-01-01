@@ -2,6 +2,9 @@
 //! Native devices and completion events come from the deterministic target.
 use super::*;
 
+#[path = "topology_bars.rs"]
+mod bars;
+
 fn settle(
     runtime: &mut LiveProductionVisualRuntime,
     target: &mut MirroredTarget,

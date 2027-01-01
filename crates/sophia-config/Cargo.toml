@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+experimental-output-bindings = []
+
 [dependencies]
 kdl.workspace = true
 rustix = { workspace = true, features = ["std"] }

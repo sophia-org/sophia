@@ -648,6 +648,7 @@ fn joined_launcher_evidence_requires_exact_current_negotiation() {
         services: Vec::new(),
         service_actions: Vec::new(),
         pointer: Default::default(),
+        each_output: false,
         preferred_output: None,
     };
     let mut owner = ShellComponentSession::prepare(

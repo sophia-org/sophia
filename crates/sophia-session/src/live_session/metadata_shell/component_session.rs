@@ -20,6 +20,8 @@ use sophia_runtime::{
 use std::path::Path;
 
 mod options;
+#[cfg(feature = "experimental-output-bindings")]
+mod output_pause;
 mod policy;
 mod polling;
 #[cfg(feature = "experimental-panel-transfer")]
@@ -106,6 +108,8 @@ pub struct ShellComponentSession {
     panel_limit: u16,
     policy: ShellContentAdmissionPolicy,
     available: bool,
+    #[cfg(feature = "experimental-output-bindings")]
+    output_pause: Option<ComponentConnectionKey>,
     stopping: bool,
     #[cfg(feature = "experimental-panel-transfer")]
     pilot: Option<private_panel::Pilot>,
@@ -283,15 +287,17 @@ impl ShellComponentSession {
             return Err("component session requires one through four selected roles".into());
         }
         sophia_config::validate_shell_component_reservations(selections)?;
-        if selections
-            .iter()
-            .any(|s| s.role == ShellComponentRole::Edge)
-            && !matches!(
-                policy,
-                ShellContentAdmissionPolicy::Granted {
-                    discrete_input: true
-                }
-            )
+        let input = matches!(
+            policy,
+            ShellContentAdmissionPolicy::Granted {
+                discrete_input: true
+            }
+        );
+        super::component_launch::validate_output_profile(selections, input, false)?;
+        if !input
+            && selections
+                .iter()
+                .any(|s| s.role == ShellComponentRole::Edge)
         {
             return Err("edge providers require content-input".into());
         }
@@ -300,7 +306,7 @@ impl ShellComponentSession {
         let plans = selections
             .iter()
             .map(|selection| {
-                ShellComponentLaunch::new(
+                ShellComponentLaunch::for_session(
                     selection.clone(),
                     Some(panel_limit),
                     (selection.gpu == ShellGpuMode::Direct)
@@ -319,6 +325,14 @@ impl ShellComponentSession {
                 rustix::process::geteuid().as_raw(),
                 selected.transport,
             )?;
+            #[cfg(all(
+                feature = "experimental-output-bindings",
+                target_os = "linux",
+                target_arch = "x86_64"
+            ))]
+            if selected.each_output {
+                processes.select_bar_output(slot, selected)?;
+            }
             // Only a role granted the render node may be offered DMA-BUF.
             #[cfg(feature = "experimental-shell-capture")]
             processes
@@ -371,6 +385,8 @@ impl ShellComponentSession {
             sheet_attempted: false,
             portal_edge: None,
             available: false,
+            #[cfg(feature = "experimental-output-bindings")]
+            output_pause: None,
             stopping: false,
             #[cfg(feature = "experimental-panel-transfer")]
             pilot: private_panel::Pilot::configured(selections, policy),
@@ -691,6 +707,10 @@ impl ShellComponentSession {
     /// reap retained processes; failure never changes stopping into available.
     pub fn set_presentation_available(&mut self, available: bool) -> Result<()> {
         self.available = available && !self.stopping;
+        #[cfg(feature = "experimental-output-bindings")]
+        if self.available {
+            self.output_pause = None;
+        }
         if !self.available {
             self.stop_all()?;
         }
@@ -699,6 +719,10 @@ impl ShellComponentSession {
     pub fn request_shutdown(&mut self) -> Result<()> {
         self.stopping = true;
         self.available = false;
+        #[cfg(feature = "experimental-output-bindings")]
+        {
+            self.output_pause = None;
+        }
         self.stop_all()
     }
     fn stop_all(&mut self) -> Result<()> {
@@ -712,8 +736,14 @@ impl ShellComponentSession {
         self.portal_edge = None;
         let mut first = None;
         for slot in 0..self.plans.len() {
-            if let Some(key) = self.processes.attempt(slot)
-                && let Err(error) = self.stop(key)
+            let Some(key) = self.processes.attempt(slot) else {
+                continue;
+            };
+            #[cfg(feature = "experimental-output-bindings")]
+            if self.output_pause == Some(key) && !self.stopping {
+                continue;
+            }
+            if let Err(error) = self.stop(key)
                 && first.is_none()
             {
                 first = Some(error);
@@ -729,6 +759,8 @@ impl ShellComponentSession {
     fn revoke_attempt(&mut self, key: ComponentConnectionKey) -> Result<()> {
         // Do not let a stale caller fill the cleanup inventory for a successor.
         self.processes.phase(key)?;
+        #[cfg(feature = "experimental-output-bindings")]
+        self.output_pause.take_if(|paused| *paused == key);
         #[cfg(all(
             feature = "experimental-panel-loan",
             target_os = "linux",

@@ -27,6 +27,7 @@ vendored snapshots retain their historical contracts and evidence.
 | 20 | 31 (`CONTENT_OVERLAY`, `0x80000000`) | [Input-transparent overlay](../docs/notes/decisions/k3v8qd2m-admit-an-input-transparent-overlay-and-raise-two-component-content-limits.md) (t537 stage 1) | Reserved for the revision 20 bar with surface role 4 |
 | 21 | 32 (`NAMED_OPENINGS`, `0x100000000`) | [Named openings](../docs/notes/decisions/ei8cndcv-let-a-key-or-a-granted-caller-ask-a-component-for-a-named-opening.md) (t540) | Reserved for the revision 21 draft |
 | 21 | 33 (`POPOUT_KEYS`, `0x200000000`) | [Keys in a popout](../docs/notes/decisions/207bij6b-let-a-popout-hold-the-keys-while-the-user-types-in-it.md) (t536) | Reserved for a presented bar popout |
+| 22 | 34 (`MULTI_OUTPUT_BAR`, `0x400000000`) | [One bar connection for every logical output](../docs/notes/decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md) (t543) | Reserved for the revision 22 draft |
 
 Revision 11 / bit 16 remains owned by draw even while t341 is deferred. Its
 DrawSettled event kind 54 also remains assigned to draw. Deferral does not make
@@ -332,3 +333,26 @@ to denied. The launcher keeps its own records.
 
 These identifiers reserve space for the draft. The administrative catalog
 has its own version and limits. Its existing grammar stays unchanged.
+
+## One bar connection for several outputs, 2026-12-31
+
+Reserve revision 22 and bit 34 for the retained bar under the explicit
+multi-output launch selection. Both ends of the revision range are 22.
+Bit 34 is required even when only one output is attached. Let `E` be
+any subset of bits 30 through 33, as in revision 21. The required mask
+is exactly `0x430040781 | E` and the welcome mask is exactly
+`0x430040783 | E`. With all four extensions these are `0x7f0040781`
+and `0x7f0040783`. Both masks remain unsigned 64-bit values.
+
+Session selects the source set from the trusted profile before launch.
+The offer must match that selection. Neither peer may drop a required
+bit or retry with the other launch selection. The bit gives no grant and
+promises no particular number of funded outputs. Earlier revisions and
+the launcher keep their existing selections.
+
+Reserve object kind 9 for `OutputBindings` under revision 22 and bit 34.
+The existing `ObjectPublished` event (19) may name kind 9 only in that
+profile. Earlier revisions keep their existing checks. Reserve the read-only
+root name `output-bindings` for that profile after negotiation. It follows
+the pinning rules for `outputs`. The envelope version stays unchanged. The draft layout and cases are in
+[revision 22](../docs/sophia-shell-r22.md#the-bindings-object).

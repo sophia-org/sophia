@@ -1,29 +1,32 @@
-tree 24b859e412bc433bbd6a5b08a4a9721c8a45f2a2
-parent e3317360b687e8a7ea404b04e175810faad019c4
-author Mason Austin Green <mason@greenm01.net> 1798750522 -0500
-committer Mason Austin Green <mason@greenm01.net> 1798750522 -0500
+tree 6360e05ac087a91dc02d0f55e3884a06fd73b179
+parent dce0fcb918441f58a92e642d7131f20b1f53efca
+author Mason Austin Green <mason@greenm01.net> 1798777848 -0500
+committer Mason Austin Green <mason@greenm01.net> 1798777848 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazbBOhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGLcigEAvh6msczhxiHq2awbYA5P
- 1tDRiNW8MFSPppshOdFFraoA/3m78ikQ0aDqv4uPufCN2uGJZW7+GdLn3r2tK5BY
- rXgF
- =EHqg
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCazcr+RsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQVxhLtiqAAGIZgwEAoE3KD9NfBxMN89SBZi2Y
+ c8e29MEwPSIJAzHam59kN0UBAKsbLqtLJmMdErEnsJ1h+10t4pLYjIhXkucHpRs4
+ JzIM
+ =e/ZW
  -----END PGP SIGNATURE-----
 
-Start the revision 20 panel with the limits Session offers
+Judge both revision 22 files on a live connection before delivery (t543)
 
-Session offers 128 targets and a 2048 pixel popout at revision 20. The
-trial panel checked them with ContentLimits::validate, and so did
-ContentLifecycle::new. Both stop at the revision 19 ceilings of 64 and 1024,
-so the panel ended with InvalidRecord("content limits") before it asked for
-its bar.
+The trial connection read Outputs and OutputBindings apart from each other. Now
+their announcements, opens and whole files go through client::Client before
+anything is delivered. A contradiction ends the connection, also in a file that
+the caller asked for. An older file that was open when a newer one was announced
+is still good.
 
-shell_r20::Limits::validate applies every revision 19 rule except those two
-ceilings, and the rules of the added fields. ContentLifecycle takes the
-connection's pointer limits through with_pointer_limits, only with
-experimental-target-pointer. The revision 19 check, constructor and panel
-path are unchanged.
+may_ask_for_bar says whether the newest announced files are read and agree, and
+the binding is Bound. An announcement that is received and not handled yet
+already blocks it.
 
-The C SDK checks these limits only in its revision 20 codec and has no
-counterpart to ContentLifecycle, so it needs no change.
+The pixel channel is optional in the client state, since neither file names it.
+Without one every SP2D is refused.
+
+The tests attach first and use from_attached: with the default features
+connect_files refuses this revision on x86_64 Linux, so 15 of them failed there.
+
+Off by default. The connection still reads only.

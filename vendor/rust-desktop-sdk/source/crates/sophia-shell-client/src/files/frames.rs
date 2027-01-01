@@ -122,6 +122,8 @@ impl FileWire {
         &mut self,
         value: &ShellFrameRecord,
     ) -> Result<Vec<Vec<u8>>, ShellClientError> {
+        #[cfg(feature = "experimental-output-bindings")]
+        self.refuse_submission()?;
         self.check_frame(value)?;
         let header = self.next_header(value.kind());
         #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "panel-pull"))]

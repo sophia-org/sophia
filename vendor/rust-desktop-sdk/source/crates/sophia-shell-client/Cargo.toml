@@ -29,6 +29,8 @@ default = ["panel-pull"]
 panel-pull = ["sophia-shell-protocol/experimental-pixel-records", "sophia-image-producer/experimental-panel-pull"]
 # Private trial of pointer events by target, draft shell revision 20.
 experimental-target-pointer = ["panel-pull", "sophia-shell-protocol/experimental-shell-r20"]
+# Reads the output-bindings object of draft shell revision 22. It can draw nothing yet.
+experimental-output-bindings = ["sophia-shell-protocol/experimental-shell-r22"]
 experimental-panel-sheet = []
 experimental-panel-transfer = ["dep:sophia-pixel-transfer"]
 experimental-panel-st1 = ["sophia-shell-protocol/experimental-pixel-records", "rustix/net", "rustix/process"]

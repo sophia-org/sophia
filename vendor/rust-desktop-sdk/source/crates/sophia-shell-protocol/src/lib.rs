@@ -21,3 +21,7 @@ pub mod pixel_records;
 #[cfg(feature = "experimental-shell-r20")]
 #[doc(hidden)]
 pub mod shell_r20;
+
+#[cfg(feature = "experimental-shell-r22")]
+#[doc(hidden)]
+pub mod shell_r22;

@@ -75,6 +75,15 @@ pub(super) fn launch(
         .pull
         .as_mut()
         .unwrap();
+    #[cfg(feature = "native-pixel-pull")]
+    let lane = {
+        use crate::launch_authentication::startup::preparation::NativePull;
+        match lane {
+            NativePull::Single(panel) => panel,
+            #[cfg(feature = "experimental-output-bindings")]
+            NativePull::Outputs(_) => panic!("expected one test panel"),
+        }
+    };
     let (relay, channel, fd, writer) = lane.reserve_launch(attempt as u64).unwrap();
     assert!(lane.reserve_launch(attempt as u64).is_err());
     let (tx, stdin) = UnixStream::pair().unwrap();

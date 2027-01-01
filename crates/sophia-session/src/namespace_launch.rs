@@ -631,23 +631,18 @@ impl PendingNamespaceClient {
         } else {
             startup
                 .poll(launches, wake.clone(), now)?
-                .map(ApplicationStartup::Authenticated)
+                .map(ApplicationStartup::from)
         };
         let Some(started) = started else {
             return Ok(None);
         };
         let mut resources = self.resources.take().expect("prepared resources");
-        let (supervisor, diagnostic, lease, factory) = match started {
-            ApplicationStartup::Authenticated(started) => (
-                started.supervisor,
-                started.diagnostic,
-                started.lease,
-                Some(started.factory),
-            ),
-            ApplicationStartup::ProtocolUnavailable(started) => {
-                (started.supervisor, started.diagnostic, started.lease, None)
-            }
-        };
+        let ApplicationStartup {
+            supervisor,
+            diagnostic,
+            lease,
+            factory,
+        } = started;
         // Install retirement custody before any fallible endpoint binding.
         let mut running = RunningNamespaceClient {
             x_application: resources.x_application,

@@ -29,6 +29,10 @@ int sf_descriptor_offer(const struct sophia_sf_negotiate *offer)
 }
 int sf_session_candidate_allowed(const struct sophia_sf_client *c, uint16_t kind)
 {
+#ifdef SOPHIA_OUTPUT_BAR
+    if (sf_session_output_bar(c)) /* It only reads. */
+        return 0;
+#endif
     if (kind >= SOPHIA_SFT_OPEN && kind <= SOPHIA_SFT_COMMIT)
         return sf_session_frame(c);
 #ifdef SOPHIA_TARGET_POINTER
@@ -50,6 +54,10 @@ int sf_session_candidate_allowed(const struct sophia_sf_client *c, uint16_t kind
 }
 int sf_session_event_allowed(const struct sophia_sf_client *c, const struct sophia_sf_record *r)
 {
+#ifdef SOPHIA_OUTPUT_BAR
+    if (sf_session_output_bar(c))
+        return sf_r22_bar_event_allowed(r);
+#endif
     if (r->header.kind >= SOPHIA_SFT_OPENED && r->header.kind <= SOPHIA_SFT_OUTCOME)
         return sf_session_frame(c) &&
             !(r->header.kind == SOPHIA_SFT_OUTCOME && r->value.frame.outcome.candidate.kind == 1 &&
