@@ -202,7 +202,9 @@ static void state(char **f)
             rows[j][1] = number(&s);
         }
         assert(!sf_r22_client_opened(&c, OUTPUTS));
-        (void)sf_r22_client_read(&c, OUTPUTS, b, outputs_bytes(b, facts, rows, j), 1001);
+        /* C before C23 does not add const to what an array pointer points at. */
+        (void)sf_r22_client_read(&c, OUTPUTS, b,
+                                 outputs_bytes(b, facts, (const uint64_t (*)[2])rows, j), 1001);
     }
     if ((n = unhex(f[11], b)) && !sf_r22_client_opened(&c, BINDINGS))
         (void)sf_r22_client_read(&c, BINDINGS, b, n, 1002);

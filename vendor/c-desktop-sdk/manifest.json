@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "repository": "https://github.com/sophia-org/sophia-desktop-sdk-c",
-  "revision": "0eee43593259d0cb65150bdf36010f344a7338aa",
+  "revision": "c4417b03524fb050ff1782f38c4f7251ae79e592",
   "files": {
     ".gitignore": "020c2606e8ed484089c2083e0be438b9d0736bee1558a6b76af0d58bd23f69cf",
     "AGENTS.md": "bcc572031ec4d2baf10d135e1842346522190898a92332843512a24a1f030531",
-    "GNUmakefile": "e21361b1c6f1a4a9217a4264b611d8abbf0d2f1670d8ef43c5dfdee1a8c3f132",
+    "GNUmakefile": "a44f2a4cdad31e46d1dc801ea7fd147bef52c6bba96acb3c566717657917e4e0",
     "LICENSE": "228b91bbd88e49222e09ac364642da29cd39ca2ce1acdc3c91f950948aaee2c5",
     "README.md": "7194ba14763edf35cb2cf0b6c0bf42f86f16ed28d8085cb9026819b0b218c66d",
     "compatibility.json": "2d9dbe11aec8e42a93d33d2f7159b76784b996752a9c820e59cfa23574eaf65e",
@@ -566,7 +566,7 @@
     "src/tests/shell_r22_bindings.tsv": "d086e0619e33a58de8bca3a63440e63c7e1a10de9984cf332bbaa820067ecd00",
     "src/tests/shell_r22_bindings_test.c": "fce37b9273d9387d75b7933e276baecd63091f57e1a91a418b96c20b3cd5d978",
     "src/tests/shell_r22_client.tsv": "36b0c4d083bdcb4620f1fc2a476389ec6d27be08d3f4483e93ba90556c241ac4",
-    "src/tests/shell_r22_client_test.c": "52a12bc3b55e3449ada73801be9dc205f64a4f8c3e54ecbaec783ace79436670",
+    "src/tests/shell_r22_client_test.c": "4655f5f08994d0ff176b194d8f77f04e86bfc17df5d074d824f9482422a1b721",
     "src/tests/shell_r22_discovery.tsv": "cbee4f402b8e22109f582137d03288928e4355735fd2ab8cc6cbad17ebdf19f0",
     "src/tests/shell_r22_discovery_test.c": "d2e292fdef055d0d699fce2d3f01b07e4b7a680226eb7876a4cd1d4513e65409",
     "src/tests/shell_r22_frame_test.c": "48a34c070d8572648188a766e3a2c9dab9cda15b1350bfa89d189f26b1f2e6b4",
