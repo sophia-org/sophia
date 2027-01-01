@@ -190,6 +190,15 @@ impl ContentAllocationStore {
             return Err(Error::Stale);
         }
         let output = binding.output;
+        // Rejecting pending requests converts their existing response credits
+        // to events. Each live allocation also needs its own invalidation.
+        // Check the whole batch before spending even the first request.
+        let endings = self.active.values().filter(|a| a.output == output).count();
+        if self.events.len() + self.response_credits + endings
+            > self.limits.max_control_records as usize
+        {
+            return Err(Error::Budget);
+        }
         while let Some((&id, _)) = self
             .pending
             .iter()

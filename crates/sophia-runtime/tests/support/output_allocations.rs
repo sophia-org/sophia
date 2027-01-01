@@ -76,8 +76,11 @@ struct Host {
 }
 impl Host {
     fn new() -> Self {
+        Self::with_limits(limits())
+    }
+    fn with_limits(limits: ContentLimits) -> Self {
         let mut epochs = ContentEpochRegistry::new(64 << 20).unwrap();
-        epochs.admit_output_bars(limits()).unwrap();
+        epochs.admit_output_bars(limits).unwrap();
         let mut host = Self {
             epochs,
             table: OutputBindings::new(G).unwrap(),
@@ -237,23 +240,7 @@ fn retire_only_the_old_binding_and_preserve_queued_results_across_return() {
     host.panels();
     let a = host.table.resolve(output(1), 1).unwrap();
     let b = host.table.resolve(output(2), 2).unwrap();
-    let mut c = panel(1, 3);
-    c.role = 2;
-    c.parent = allocation(1);
-    c.anchor_parent_rect = child(3, 1).request.anchor_parent_rect;
-    c.logical = ContentLogicalRect {
-        x: 10,
-        y: 20,
-        width: 50,
-        height: 40,
-    };
-    c.pixel = ContentPixelRect {
-        x: 10,
-        y: 20,
-        width: 50,
-        height: 40,
-    };
-    c.allowed_reservation_extent = 0;
+    let mut c = popout();
     assert_eq!(host.submit(child(3, 1)), Pending);
     assert_eq!(host.submit(child(4, 2)), Refused(Error::Budget));
     host.result(2, 4, 2, ContentReason::Budget);
@@ -311,4 +298,80 @@ fn retire_only_the_old_binding_and_preserve_queued_results_across_return() {
     host.result(3, 8, 1, ContentReason::None);
     host.result(2, 7, 1, ContentReason::None);
     assert!(host.store().take_event().is_none());
+}
+
+fn popout() -> ContentAllocationSnapshot {
+    let mut c = panel(1, 3);
+    c.role = 2;
+    c.parent = allocation(1);
+    c.anchor_parent_rect = child(3, 1).request.anchor_parent_rect;
+    c.logical = ContentLogicalRect {
+        x: 10,
+        y: 20,
+        width: 50,
+        height: 40,
+    };
+    c.pixel = ContentPixelRect {
+        x: 10,
+        y: 20,
+        width: 50,
+        height: 40,
+    };
+    c.allowed_reservation_extent = 0;
+    c
+}
+
+#[test]
+fn the_final_response_slots_pay_for_the_whole_resized_binding() {
+    let mut host = Host::with_limits(ContentLimits {
+        max_control_records: 8,
+        ..limits()
+    });
+    host.panels();
+    let a = host.table.resolve(output(1), 1).unwrap();
+    assert_eq!(host.submit(child(3, 1)), Pending);
+    host.store()
+        .grant(3, popout(), &[(allocation(1), 7)])
+        .unwrap();
+    host.result(1, 3, 1, ContentReason::None);
+    let mut change = child(4, 1);
+    change.request.operation = 2;
+    change.request.prior = allocation(3);
+    assert_eq!(host.submit(change), Pending);
+    for id in 5..9 {
+        assert_eq!(host.submit(child(id, 2)), Refused(Error::Budget));
+    }
+    assert_eq!(host.epochs.accounting().response_records, 8);
+    assert_eq!(
+        host.submit(replace(9, 2)),
+        OutputAllocationAdmission::Deferred
+    );
+    host.facts.facts_generation += 1;
+    host.facts.outputs[0].local_width += 1;
+    let store = host.epochs.allocations_mut(G).unwrap();
+    host.table
+        .publish(
+            &host.facts,
+            |_| OutputEligibility::Eligible,
+            |rows| {
+                store
+                    .install_output_facts(&host.facts, rows, || true)
+                    .is_ok()
+            },
+        )
+        .unwrap();
+    host.store().retire_output_binding(tx(44), a).unwrap();
+    assert_eq!(host.epochs.accounting().response_records, 8);
+    for id in 5..9 {
+        host.result(2, id, 2, ContentReason::Budget);
+    }
+    host.result(1, 4, 2, ContentReason::Stale);
+    for id in [3, 1] {
+        assert_eq!(
+            host.result(1, 0, 4, ContentReason::AllocationLost)
+                .allocation,
+            allocation(id)
+        );
+    }
+    assert_eq!(host.submit(replace(9, 2)), Pending);
 }
