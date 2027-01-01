@@ -11,6 +11,8 @@ mod change;
 
 #[path = "bar_matrix_layout.rs"]
 mod layout;
+#[path = "bar_matrix_lock.rs"]
+mod lock;
 
 /// The popout that the trial client opens.
 const POPOUT: (i32, i32) = (200, 120);
@@ -190,6 +192,7 @@ pub(super) fn measure(asked: &Request, leaf: usize, name: &str, client: &str) {
         "fixed" => fixed(asked, leaf, name, client),
         "change" => change::measure(asked, leaf, name, client),
         "layout" => layout::measure(asked, leaf, name, client),
+        "lock" => lock::measure(asked, leaf, name, client),
         other => panic!("{other}"),
     }
 }

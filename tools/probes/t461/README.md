@@ -145,7 +145,8 @@ cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
 
 `fixed` keeps both outputs side by side or stacked. `layout` sets them apart
 and out of line, one from a negative position, with output 2 at scale 2.
-`change` is described below. Those two take `base` or `pointer` only. The sizes and layouts are those of `--bar`. The two clients come from the
+`change` and `lock` are described below. Those three take `base` or `pointer`
+only. The sizes and layouts are those of `--bar`. The two clients come from the
 C and Rust SDKs and run in turn, one launch each.
 
 | Profile | Revision and mask that the client negotiates | What the build contains |
@@ -205,6 +206,18 @@ Whether a commit was in flight then is not checked. `m13` is its confirmed
 half only. `m14` sends no record with an old binding. `m17` is a rescale, not a
 new mode. Its checker and controls are `bar_matrix_change.py` and
 `bar_matrix_change_controls.py`.
+
+`lock` covers two bars that are ready and idle, and brings them back (`m19`).
+Session's lock state, cover, revocation and proof of coverage are the real
+ones. The fixture supplies the flips, the clicks and the accepted verdict, so
+no password, authenticator or lock screen takes part. While locked, every pixel
+of both outputs must be the cover. A click on each bar, and the targets of the
+old pictures offered again, must activate nothing before, during or after.
+Both bars must return with the same picture, binding and allocation and then
+take one click each. Real input never comes this far, because a locked Session
+keeps it. That gate is not part of this guest. Nor is a popout, a repaint or a
+pointer press that the lock interrupts. The files are `bar_matrix_lock.py` and
+`bar_matrix_lock_controls.py`.
 
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies

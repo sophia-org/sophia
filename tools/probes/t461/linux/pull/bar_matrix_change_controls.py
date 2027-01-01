@@ -36,11 +36,11 @@ def receipt(client, profile, sizes, layout):
                  "settled_while_held": 0, "settled": 1}}
 
 
-def transcript(receipts):
+def transcript(receipts, says=SAYS, steps=STEPS):
     lines = ["launcher guest=6.18.71_1 uid=1000 lock=67108864", "running 1 test", TEST + " "]
     for row in receipts:
-        lines += [f"r22 {line}" for line in SAYS]
-        lines += [f"change-step {step[0]} done" for step in STEPS]
+        lines += [f"r22 {line}" for line in says]
+        lines += [f"change-step {step[0]} done" for step in steps]
         lines += ["bar-matrix " + json.dumps(row), EXITED + "success"]
     return "\n".join(lines + [
         "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; "
