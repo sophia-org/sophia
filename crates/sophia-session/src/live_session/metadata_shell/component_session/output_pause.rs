@@ -15,8 +15,12 @@ impl ShellComponentSession {
             let ShellComponentService::Bar(bar) = &ready.service else {
                 return None;
             };
+            #[cfg(feature = "experimental-output-bindings")]
+            let each_output = bar.content.each_output;
+            #[cfg(not(feature = "experimental-output-bindings"))]
+            let each_output = false;
             // If its own output changed, a one-row bar ends at the next pass.
-            ((bar.content.each_output || matches!(bar.placement, Placement::On(_)))
+            ((each_output || matches!(bar.placement, Placement::On(_)))
                 && self.processes.phase(ready.key).ok()
                     == Some(ComponentConnectionPhase::Connected))
             .then_some(ready.key)
@@ -77,6 +81,8 @@ impl ShellComponentSession {
         if reason == 8 {
             bar.content.revoke_pending_actions();
         }
+        // Without target pointers the client was never sent a press to end.
+        #[cfg(feature = "experimental-target-pointer")]
         if self
             .processes
             .with_connection(key, |transport| bar.interrupt_pointer(transport, reason))?

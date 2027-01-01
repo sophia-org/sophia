@@ -202,7 +202,6 @@ impl ShellComponentSession {
             // Keep draining submitted image validation. A bar retained across
             // a topology pause still owns a wire, so a failure must revoke it.
             for (key, error) in turn(&mut self.processes).into_iter().flatten() {
-                #[cfg(feature = "experimental-output-bindings")]
                 if self.output_pause == Some(key) {
                     self.stop_after_failure(key)?;
                 }

@@ -29,10 +29,7 @@ fn change(h: &mut Harness, from: &[HeadlessOutput], to: &[HeadlessOutput]) {
     let hotplug = LiveOutputTopologyPhase::Quarantined(LiveOutputTopologyQuarantine::Hotplug);
     let waiting = ComponentPresentation::for_turn(true, hotplug, false, false);
     h.service_at(from, &places(from), waiting);
-    #[cfg(feature = "experimental-output-bindings")]
     h.owner.pause_presentation(true).unwrap();
-    #[cfg(not(feature = "experimental-output-bindings"))]
-    h.owner.set_presentation_available(false).unwrap();
     h.owner
         .settle_revocations(Some(h.backend.runtime_mut()))
         .unwrap();
@@ -104,7 +101,6 @@ fn a_shown_bar_ends_with_its_output_and_the_next_launch_selects_again() {
     }
 }
 
-#[cfg(feature = "experimental-output-bindings")]
 fn target(
     h: &Harness,
     output: OutputId,
@@ -123,7 +119,6 @@ fn target(
     binding.targets[0].clone()
 }
 
-#[cfg(feature = "experimental-output-bindings")]
 fn press(h: &mut Harness, target: &sophia_engine::PresentedContentTarget) -> Option<u64> {
     component_service::issue_component_activation(
         &mut h.owner,
@@ -136,7 +131,6 @@ fn press(h: &mut Harness, target: &sophia_engine::PresentedContentTarget) -> Opt
 
 /// Clicks the picture on screen. The action must be the client's next record,
 /// so a change before it published nothing.
-#[cfg(feature = "experimental-output-bindings")]
 fn click(
     h: &mut Harness,
     key: ComponentConnectionKey,
@@ -163,7 +157,6 @@ fn click(
 
 /// m33: another output comes, changes and goes. The client is sent nothing, its
 /// facts, allocation, reservation and picture stay, and it still takes input.
-#[cfg(feature = "experimental-output-bindings")]
 #[test]
 fn changes_to_another_output_leave_a_shown_bar_as_it_was() {
     for (own, other) in [(LEFT, RIGHT), (RIGHT, LEFT)] {
@@ -233,7 +226,6 @@ fn changes_to_another_output_leave_a_shown_bar_as_it_was() {
 }
 
 /// The pause keeps the bar only until Session compares its own row.
-#[cfg(feature = "experimental-output-bindings")]
 #[test]
 fn a_change_to_its_own_output_still_ends_a_shown_bar() {
     let mut taller = head(LEFT);
@@ -260,7 +252,6 @@ fn a_change_to_its_own_output_still_ends_a_shown_bar() {
     }
 }
 
-#[cfg(feature = "experimental-output-bindings")]
 #[test]
 fn a_pause_keeps_only_a_placed_bar_and_seat_loss_still_ends_it() {
     let mut h = Harness::new();
@@ -276,7 +267,6 @@ fn a_pause_keeps_only_a_placed_bar_and_seat_loss_still_ends_it() {
 }
 
 /// A lock during the rebuild ends what the old picture could still do.
-#[cfg(feature = "experimental-output-bindings")]
 #[test]
 fn a_lock_during_a_rebuild_leaves_a_shown_bar_only_fresh_input() {
     let alone = [head(LEFT)];
@@ -287,6 +277,15 @@ fn a_lock_during_a_rebuild_leaves_a_shown_bar_only_fresh_input() {
     h.wm = Some(wm);
     let (key, mut peer) = launch(&mut h, &alone, LEFT);
     let before = target(&h, LEFT, key);
+    let issued = press(&mut h, &before).expect("the shown target takes input");
+    let action = |h: &mut Harness, peer: &mut ShellConnection| {
+        let record = h.owner.with_service(key, |_, t| wire::read(t, peer).1);
+        let ShellContentRecord::Action(action) = record.unwrap() else {
+            panic!("action")
+        };
+        (action.event_id, action.kind)
+    };
+    assert_eq!(action(&mut h, &mut peer), (issued, 1));
 
     h.owner.pause_presentation(true).unwrap();
     assert_eq!(press(&mut h, &before), None);
@@ -297,6 +296,7 @@ fn a_lock_during_a_rebuild_leaves_a_shown_bar_only_fresh_input() {
     flip(&mut h, &both);
     h.service_at(&both, &places(&both), ComponentPresentation::Covered);
     assert_eq!(press(&mut h, &before), None);
+    assert_eq!(action(&mut h, &mut peer), (issued, 3));
 
     h.backend.queue_lock(None);
     flip(&mut h, &both);
