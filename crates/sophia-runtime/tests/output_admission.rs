@@ -446,3 +446,35 @@ mod two_bar_budget;
 
 #[path = "support/output_allocations.rs"]
 mod output_allocations;
+
+#[test]
+fn issue_starts_a_fresh_two_second_copy_without_extending_the_wait() {
+    let (mut a, mut b, mut s) = setup();
+    let (mut t, ka, kb) = bindings();
+    let start = Instant::now();
+    let wait_end = start + Duration::from_secs(2);
+    let mut offer = Lane::upload(1, k(1, 1));
+    offer.offer.deadline = wait_end;
+    let ticket = a.rx.admit_output(&mut s, &mut t, ka, offer, start).unwrap();
+    let mut late = Lane::upload(2, k(2, 1));
+    late.offer.deadline = wait_end;
+    let expired = b.rx.admit_output(&mut s, &mut t, kb, late, start).unwrap();
+    let issued = wait_end - Duration::from_millis(1);
+    a.rx.issue_output(&mut s, &t, ka, &ticket, issued, 1999)
+        .unwrap();
+    assert_eq!(
+        b.rx.issue_output(&mut s, &t, kb, &expired, wait_end, 2000)
+            .err(),
+        Some(Failure::Deadline)
+    );
+    let cancelled = b.rx.cancel_output(&mut s, &expired).unwrap();
+    t.settle_loan(cancelled).unwrap();
+    let due = issued + Duration::from_secs(2);
+    assert_eq!(a.rx.read(&mut s, a.scope, wait_end), Ok(Step::Waiting));
+    assert_eq!(
+        a.rx.read(&mut s, a.scope, due - Duration::from_nanos(1)),
+        Ok(Step::Waiting)
+    );
+    assert_eq!(a.rx.read(&mut s, a.scope, due), Err(Failure::Deadline));
+    assert!(!s.output_drained(&t, ka.binding));
+}
