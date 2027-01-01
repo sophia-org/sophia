@@ -35,9 +35,18 @@ pub(super) struct Lock {
 }
 
 #[derive(Deserialize)]
-struct Allocations {
-    before: [[u64; 2]; 2],
+pub(super) struct Allocations {
+    pub(super) before: [[u64; 2]; 2],
     after: [[u64; 2]; 2],
+}
+
+impl Allocations {
+    /// Each bar has one of its own and keeps it.
+    pub(super) fn kept(&self) -> bool {
+        self.before == self.after
+            && self.before[0][0] != self.before[1][0]
+            && self.before.iter().flatten().all(|&n| n != 0)
+    }
 }
 
 #[derive(Deserialize)]
@@ -63,9 +72,7 @@ impl Lock {
         let held = &self.allocations.before;
         let lock = &self.lock;
         let replay = &lock.replayed;
-        if held != &self.allocations.after
-            || held[0][0] == held[1][0]
-            || held.iter().flatten().any(|&n| n == 0)
+        if !self.allocations.kept()
             || (lock.epoch, lock.outputs, lock.heads) != (1, 2, 2)
             || lock.cover != cover.full
             || lock.dismissed != 0

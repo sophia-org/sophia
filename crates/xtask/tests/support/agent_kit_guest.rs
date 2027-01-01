@@ -303,6 +303,11 @@ fn a_bar_matrix_request_is_complete_before_anything_is_built() {
     assert!(parses(&moved));
     moved[6] = moved[5];
     assert!(!parses(&moved));
+    let mut pressure = good;
+    pressure[1] = "pressure";
+    assert!(parses(&pressure));
+    pressure[2] = "legacy";
+    assert!(!parses(&pressure));
     for scenario in ["layout", "change"] {
         let mut request = good;
         request[1] = scenario;
@@ -366,6 +371,108 @@ fn both_bars_must_be_covered_and_return_without_input() {
         let changed = result.replacen(was, wrong, 1);
         assert_ne!(result, changed);
         assert!(check.receipt(changed.as_bytes()).is_err());
+    }
+}
+
+#[test]
+fn a_cancelled_bar_is_retried_once_while_the_other_bar_goes_on() {
+    let _serial = crate::m3_acceptance::tests::PROCESS_TEST.lock().unwrap();
+    let mut python = Command::new("python3");
+    python
+        .current_dir(Path::new(PROBE).parent().unwrap())
+        .args([
+            "-B",
+            "bar_matrix_pressure_controls.py",
+            "pointer",
+            "640x360",
+            "800x600",
+            "vertical",
+        ]);
+    let result = String::from_utf8(capture(&mut python).unwrap()).unwrap();
+    let asked = |scenario, profile| Check::BarMatrix {
+        scenario,
+        profile,
+        outputs: [output(1, "640x360").unwrap(), output(2, "800x600").unwrap()],
+        layout: "vertical",
+    };
+    let check = asked("pressure", bar_matrix::Profile::Pointer);
+    check.receipt(result.as_bytes()).unwrap();
+    for other in [
+        asked("lock", bar_matrix::Profile::Pointer),
+        asked("pressure", bar_matrix::Profile::Base),
+    ] {
+        assert!(other.receipt(result.as_bytes()).is_err());
+    }
+    let refuses = |wrong: &str| {
+        let wrong = format!("SOPHIA_AGENT_RESULT {wrong}");
+        assert!(check.receipt(wrong.as_bytes()).is_err(), "{wrong}");
+    };
+    let good: serde_json::Value =
+        serde_json::from_str(result.trim().strip_prefix("SOPHIA_AGENT_RESULT ").unwrap()).unwrap();
+    for (place, wrong) in [
+        ("/held_request", serde_json::json!(false)),
+        ("/cases", serde_json::json!(["m19"])),
+        ("/clients/1/pressure/source", serde_json::json!(1)),
+        // None, one on the other source, and a second one.
+        (
+            "/clients/0/pressure/counts/0/cancelled",
+            serde_json::json!([0, 0]),
+        ),
+        (
+            "/clients/0/pressure/counts/0/cancelled",
+            serde_json::json!([1, 0]),
+        ),
+        (
+            "/clients/1/pressure/counts/2/cancelled",
+            serde_json::json!([0, 2]),
+        ),
+        // No retry, and a second one.
+        (
+            "/clients/0/pressure/counts/0/requests",
+            serde_json::json!([0, 0]),
+        ),
+        (
+            "/clients/1/pressure/counts/2/requests",
+            serde_json::json!([1, 2]),
+        ),
+        (
+            "/clients/0/pressure/counts/2/settled",
+            serde_json::json!([1, 3]),
+        ),
+        (
+            "/clients/0/pressure/counts/1/shown",
+            serde_json::json!([1, 1]),
+        ),
+        (
+            "/clients/0/pressure/counts/1/waiting",
+            serde_json::json!([false, false]),
+        ),
+        ("/clients/0/steps/3/actions", serde_json::json!([0, 1])),
+        ("/clients/0/steps/3/bars/1/binding", serde_json::json!(3)),
+        ("/clients/1/allocations/after/1/1", serde_json::json!(2)),
+    ] {
+        let mut bad = good.clone();
+        *bad.pointer_mut(place).unwrap() = wrong;
+        assert_ne!(bad, good, "{place}");
+        refuses(&bad.to_string());
+    }
+    // The picture of a bar in one step where that of another step belongs.
+    for (bar, step, from) in [
+        (1, 1, 3),
+        (1, 2, 3),
+        (1, 3, 0),
+        (0, 1, 2),
+        (0, 2, 0),
+        (0, 3, 0),
+    ] {
+        let mut bad = good.clone();
+        for key in ["picture", "presented"] {
+            let at = |step| format!("/clients/0/steps/{step}/bars/{bar}/{key}");
+            let other = good.pointer(&at(from)).unwrap().clone();
+            *bad.pointer_mut(&at(step)).unwrap() = other;
+        }
+        assert_ne!(bad, good);
+        refuses(&bad.to_string());
     }
 }
 

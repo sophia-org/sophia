@@ -85,6 +85,8 @@ pub struct OutputPullProbe {
     pub first_discovery: Option<Vec<u8>>,
     pub issued: [Option<u64>; 2],
     pub settled: [u64; 2],
+    /// Settled cancellations caused by the guest's one-shot pressure request.
+    pub cancelled: [u64; 2],
     pub held: [bool; 2],
 }
 

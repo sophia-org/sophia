@@ -61,7 +61,7 @@ fn replayed(h: &mut Harness, old: &[PresentedContentTarget]) -> usize {
 }
 
 impl Bars {
-    fn allocations(&mut self) -> Vec<[u64; 2]> {
+    pub(super) fn allocations(&mut self) -> Vec<[u64; 2]> {
         let mut rows = self.desktop.allocated();
         rows.sort_by_key(|row| row.output.id);
         rows.iter()

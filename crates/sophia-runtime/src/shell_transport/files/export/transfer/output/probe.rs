@@ -15,13 +15,47 @@ impl ShellComponentTransport {
             .hold_output_pull(source, hold)
     }
 
+    /// Supply pressure for one eligible waiting offer, before any SP1Q.
+    /// The normal cancellation path writes both terminal records.
+    pub fn cancel_next_waiting_output(&mut self, source: u16) -> Result<(), ShellTransportError> {
+        self.wire
+            .as_mut()
+            .filter(|_| !self.peer_closed)
+            .ok_or(ShellTransportError::NotConnected)?
+            .export_mut()
+            .cancel_next_waiting_output(source)
+    }
+
     /// No read, poll, acknowledgement or journal consumption.
     pub fn output_pull_probe(&self) -> Option<OutputPullProbe> {
         self.wire.as_ref()?.export().output_pull_probe()
     }
 }
 
+fn source_index(source: u16) -> Result<usize, ShellTransportError> {
+    match source {
+        1 | 2 => Ok(usize::from(source - 1)),
+        _ => Err(ShellTransportError::WrongContentRecord),
+    }
+}
+
 impl ShellFiles {
+    pub(in crate::shell_transport) fn cancel_next_waiting_output(
+        &mut self,
+        source: u16,
+    ) -> Result<(), ShellTransportError> {
+        let owner = self
+            .output_transfer
+            .as_mut()
+            .ok_or(ShellTransportError::MissingCapability)?;
+        let index = source_index(source)?;
+        if owner.cancel_waiting.is_some() || owner.sources[index].held.is_some() {
+            return Err(ShellTransportError::ContentQueueSaturated);
+        }
+        owner.cancel_waiting = Some(index);
+        Ok(())
+    }
+
     pub(in crate::shell_transport) fn hold_output_pull(
         &mut self,
         source: u16,
@@ -31,10 +65,7 @@ impl ShellFiles {
             .output_transfer
             .as_mut()
             .ok_or(ShellTransportError::MissingCapability)?;
-        let index = match source {
-            1 | 2 => usize::from(source - 1),
-            _ => return Err(ShellTransportError::WrongContentRecord),
-        };
+        let index = source_index(source)?;
         if hold && owner.probe.held[1 - index] {
             return Err(ShellTransportError::ContentQueueSaturated);
         }

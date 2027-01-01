@@ -145,8 +145,8 @@ cargo-slot sophia cargo xtask agent-kit --bar-matrix fixed base \
 
 `fixed` keeps both outputs side by side or stacked. `layout` sets them apart
 and out of line, one from a negative position, with output 2 at scale 2.
-`change` and `lock` are described below. Those three take `base` or `pointer`
-only. The sizes and layouts are those of `--bar`. The two clients come from the
+`move` shifts output 2 and reverses Session's list of outputs. `change`, `lock`
+and `pressure` are described below. All but `fixed` take `base` or `pointer` only. The sizes and layouts are those of `--bar`. The two clients come from the
 C and Rust SDKs and run in turn, one launch each.
 
 | Profile | Revision and mask that the client negotiates | What the build contains |
@@ -218,6 +218,17 @@ take one click each. Real input never comes this far, because a locked Session
 keeps it. That gate is not part of this guest. Nor is a popout, a repaint or a
 pointer press that the lock interrupts. The files are `bar_matrix_lock.py` and
 `bar_matrix_lock_controls.py`.
+
+`pressure` cancels one picture of bar 2, as Session does when it is short of
+memory, and requires the client to offer it again by itself (`m20`). The
+fixture supplies the cancellation. No memory is used up, and nothing here shows
+when Session would cancel under a real load. One click on bar 2 starts it. The
+first offer is cancelled before Session asks for the copy. The copy for the
+second offer is held, and bar 1 takes a click and repaints once meanwhile.
+After the release bar 2 must show the picture of that one click, without a
+second click or a third offer. The checker computes every picture from the
+trial bars' colours. The files are `bar_matrix_pressure.py` and
+`bar_matrix_pressure_controls.py`.
 
 `--native-windows` takes the two native pull Colour clients from the
 three-client guest. Each client starts in its own group. The fixture supplies

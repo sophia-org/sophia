@@ -86,7 +86,13 @@ impl ShellFiles {
         };
         let bindings = self.bindings.as_mut().ok_or(Errno::ESTALE)?;
         let discovery = self.discovery.as_ref().ok_or(Errno::ESTALE)?;
-        if !restricted && now < held.deadline && current(bindings, discovery, held.target) {
+        let eligible =
+            !restricted && now < held.deadline && current(bindings, discovery, held.target);
+        #[cfg(feature = "test-support")]
+        let supplied = eligible && owner.cancel_waiting == Some(index);
+        #[cfg(feature = "test-support")]
+        let eligible = eligible && !supplied;
+        if eligible {
             match dest
                 .rx
                 .issue_output(store, bindings, held.target, ticket, now, ms)
@@ -119,6 +125,10 @@ impl ShellFiles {
         #[cfg(feature = "test-support")]
         {
             owner.probe.settled[index] += 1;
+            if supplied {
+                owner.cancel_waiting = None;
+                owner.probe.cancelled[index] += 1;
+            }
         }
         dest.baseline = None;
         source.held = None;

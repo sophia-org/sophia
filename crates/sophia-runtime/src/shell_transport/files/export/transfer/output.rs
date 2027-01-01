@@ -43,6 +43,8 @@ pub(in crate::shell_transport) struct OutputTransfer {
     sources: [Source; 2],
     #[cfg(feature = "test-support")]
     probe: crate::OutputPullProbe,
+    #[cfg(feature = "test-support")]
+    cancel_waiting: Option<usize>,
 }
 
 impl OutputTransfer {
@@ -154,6 +156,8 @@ impl ShellFiles {
             report,
             sources,
             #[cfg(feature = "test-support")]
+            cancel_waiting: None,
+            #[cfg(feature = "test-support")]
             probe: crate::OutputPullProbe {
                 grant,
                 source_bytes: measured.map(|m| m[0]),
@@ -162,6 +166,7 @@ impl ShellFiles {
                 first_discovery: None,
                 issued: [None; 2],
                 settled: [0; 2],
+                cancelled: [0; 2],
                 held: [false; 2],
             },
         }));

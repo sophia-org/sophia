@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 mod lock;
 mod movement;
+mod pressure;
 
 const THICKNESS: u32 = 24;
 
@@ -54,7 +55,7 @@ pub(super) fn validate_request(
     let [first, second] = outputs;
     match scenario {
         "fixed" => return Ok(()),
-        "lock" if profile.bars() == 2 => return Ok(()),
+        "lock" | "pressure" if profile.bars() == 2 => return Ok(()),
         "move" if profile.bars() == 2 => {
             if (first.width, first.height) == (second.width, second.height) {
                 return Err("move needs outputs of different sizes".into());
@@ -112,6 +113,9 @@ enum Run {
     Move {
         clients: Box<[Client<movement::Move>; 2]>,
         golden_differs: movement::Difference,
+    },
+    Pressure {
+        clients: Box<[Client<pressure::Pressure>; 2]>,
     },
 }
 
@@ -231,13 +235,17 @@ impl Matrix {
                 both(clients, profile, |client| client.moved(outputs, layout))?;
                 vec!["m15"]
             }
+            (Run::Pressure { clients }, "pressure") => {
+                both(clients, profile, |client| client.retried(outputs, layout))?;
+                vec!["m20"]
+            }
             _ => return Err("guest did not run the requested bar scenario".into()),
         };
         let left: Vec<_> = (1..=33)
             .map(|n| format!("m{n:02}"))
             .filter(|case| !expected.contains(&case.as_str()))
             .collect();
-        let held = profile.bars() == 2 && matches!(scenario, "fixed" | "change");
+        let held = profile.bars() == 2 && matches!(scenario, "fixed" | "change" | "pressure");
         if self.cases != expected || self.not_run != left || self.held_request != held {
             return Err("guest result claims other matrix rows than this run covers".into());
         }
