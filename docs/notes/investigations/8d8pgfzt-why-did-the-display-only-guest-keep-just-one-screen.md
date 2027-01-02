@@ -259,23 +259,112 @@ file already has local handles.
 
 This is a defect visible in the source. The first physical trial
 did not log the failing stage. Run 19 stopped earlier in rendering.
-Test a real worker lease inside the donor owner before the next
-package. Keep the primary card path and the existing admission rules.
+A test with a real worker lease in the donor owner reproduced the
+missing export. At `88041759a` a worker rendering for another card
+sends the plane files with the frame. The lease returns duplicates.
 
 Run 20 tested only the trial script for `niltempus-a58ba4fd2a4fd551354b`.
 The guest restored the prior release after a timed stop and after
-early logout. A prior login worked after each restoration. A new
-package needs its own script pins and rehearsal. The SHA-256 of
+early logout. A prior login worked after each restoration. The SHA-256 of
 `run20/SHA256SUMS` is
 `620d1431a5a30dea22a48de5504210b27d857ffc7976bb670deb63c8069ae139`.
 
+### Second physical dock login
+
+On 2027-01-01 the production exporter and worker at `154f1eafb` ran on
+the x13's AMD `renderD128` with host Mesa 26.2.8. The donor admitted a linear
+1920×1080 XR24 frame with one plane, stride 7680 and offset 0. The file
+still held 8,294,400 bytes after the lease ended. This off-screen check
+measured size only. Run 21 rehearsed the timed stop and rollback in a
+guest whose second renderer still failed at allocation.
+
+On the same revision, `niltempus-2cd03c34f15399a49c9b` started a
+managed x13 session with two outputs and no adjustments. The kernel
+reported both connectors enabled. Mason saw an extended desktop,
+moved the pointer onto the Dell and opened a window there after
+switching focus. This build had just one bar. At 180 seconds the timer
+stopped the login and the script verified restoration of the previous
+release. The trial did not measure tearing or frame freshness.
+
+### Cursor and reconnect on the x13
+
+On `niltempus-c672f4c2799074ba8082` Mason saw no pointer on the Dell
+with the lid closed. Session routed 223 pointer events in 20 seconds
+without identifying the input device. Later, after lid and cable changes,
+Session stopped with `preview_image_pending`. The fatal record identifies
+neither the client nor the call site.
+
+On 2027-01-02 the x13 ran `niltempus-f5a316d87b2afdbd9aab` with
+Sophia `7231040bd` and Niltempus `f076c0433`. Sophia used an atomic
+cursor plane on the laptop and drew the pointer into the Dell's frame.
+Mason saw the pointer on the Dell with the lid closed. In 10.039 seconds
+on the Dell alone, Session admitted 583 cursor changes. The desktop
+repainted 10.96% of the combined target area across 622 frames. This
+includes application updates and says nothing about GPU time or USB
+latency.
+
+One login committed five layouts in order. Both screens started, the
+Dell remained when the lid closed, both returned when it opened, the
+panel remained after unplugging, and both returned after reconnect.
+Mason confirmed the pointer worked after reconnect. The kernel showed
+`card0-eDP-1` and `card1-DVI-I-1` enabled. The Dell used a timer with a
+16,666 µs minimum period because the sequence query was unsupported.
+
+After the final commit, the sample through 13:31:43 UTC counted 136
+scanouts and 136 retirements in aggregate. The delivery log reached
+its detail quota. No runtime fatal or image migration record appeared.
+The departing display owners drained. The login was still running.
+
+### What the software tests cover
+
+At `7231040bd` a pending image delays the affected repaint or software
+Present. Injecting that condition failed both regression tests before
+the fix. In a separate stress test, two Presents retired once each
+after 512 deferrals. The other output stayed queued during 512 deferred
+ordinary repaints. The physical reconnect did not establish that this
+race occurred again.
+
+Guest 14 used the same desktop package with a test profile and one
+virtual card. A window on workspace 5 kept drawing through repeated
+changes. Across five removals and four returns the workspace followed
+the surviving screen and returned to the second screen. Interaction,
+single-screen lock and teardown passed. The separate strict checker
+refused the planned launcher replacement as a premature shell exit.
+Both cursors used the legacy hardware path. No image migration or
+borrowed renderer ran in this guest.
+
+### Evidence digests
+
+| SHA-256 list | Digest of the list |
+| --- | --- |
+| `donor-native-run1/SEAL` | `385d49a61f85add620533ff2e56e9f399bc0e1b2f41e63a93cd6168612bfdd97` |
+| `run21/SHA256SUMS` | `04b276d656bc4313584c7be5aed5cba39ab62b71830a263d5bd2f88dc5082534` |
+| `dock-trial2/SHA256SUMS` | `9ab6427b24a71edbe5a7c0576defbdf4074a2681f07ad6d56afa9afcb3ce4b5c` |
+| `guest14/SHA256SUMS` | `609fd89b4d25b1025f15bebdd0aa00bb10fb08d27b3ae1fcdc38d32627b72d34` |
+| `display-review-7231040bd/receipt/RECEIPT.sha256` | `03d4ee56735c88b213dee53a5011bd3a8c456f6a1e030bae5894b543a260be37` |
+
+The last receipt includes the package manifest, the regression logs
+and `reconnect-check.log`. Its `baseline-c672.log` and
+`actual-7231040bd.log` cover different logins.
+
 ## Validation and remaining work
 
-Keep [t552](../../../todo.md) open. AMD export worked off screen.
-Only the renderer failure has been captured in a running guest.
-The first dock trial had no corresponding renderer failure. Use the
-ordinary log to identify the stage on the next supervised trial.
-The managed session still has to import the buffer on the real dock,
-present a distinct picture on each screen, move the pointer between
-them, cover both on lock and handle unplug and reconnect. Record
-whether the first flip needs a retry.
+On `7231040bd` the Linux `cargo xtask check` in `bean.log` passed
+these tests with simulated devices and errors.
+
+- `no_gpu_or_several_leave_a_display_only_card_without_a_renderer`
+- `excluded_gpu_is_not_inspected_even_after_card_renumbering`
+- `a_refused_import_gives_the_slot_back_and_leaves_nothing_on_the_card`
+- `display_cursor_cannot_leak_onto_the_first_lock_cover`
+
+Run 19 exercised a real allocation failure on the software renderer.
+
+### Current resumption
+
+Keep [t552](../plans/cmoaia7z-complete-adaptive-output-policy-and-gpu-admission-t310.md#t552)
+open. On one signed release, show distinct pictures and a bar on each
+screen, move the pointer across them and verify both lock covers.
+Unplug, use the panel, reconnect and repeat the two-screen check.
+Record the active modes, rendering and display cards, buffer path,
+completed flips per screen, any first-flip retry and final logout
+cleanup. Verify that login without the dock leaves the panel usable.

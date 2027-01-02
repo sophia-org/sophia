@@ -453,13 +453,13 @@ performance measurement and 9P qualification keep their own task exits.
 
 **DisplayLink and other display-only cards.** On 2027-01-01 Mason
 requested the dock display on the x13. The laptop has a rendering GPU
-and a connected evdi card without its own render node. The generic
-profile currently leaves the dock dark. Mason added the dock to the
+and a connected evdi card without its own render node. The original
+profile left the dock dark. Mason added the dock to the
 installed-session checks for [Sophia 0.1](queue-01-critical-path.md#sophia-01).
 
-The Linux backend owns buffer allocation and scanout. First check whether
-an admitted rendering GPU can supply a linear buffer that the display
-card can import and present. Keep render eligibility and connector
+The Linux backend owns buffer allocation and scanout. An admitted
+rendering GPU supplies a linear buffer for the display card to import
+and present. Keep render eligibility and connector
 eligibility distinct. Respect the session's device selection. If no
 eligible renderer, compatible allocation or working test commit exists,
 report the reason and keep the laptop panel usable.
@@ -473,12 +473,12 @@ that the external picture and pointer return and both screens lock.
 Record the devices, modes, buffer path and cleanup. A missing or
 incompatible dock must leave a working login and a working panel.
 
-The [first managed guest trial](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md)
-records the second renderer's allocation failure and single-screen recovery.
-On the [first physical dock login](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md#first-physical-dock-login)
-the laptop kept its picture and the external monitor stayed blank.
-The normal release was restored. Identify the refused preparation step
-before another trial.
+The [second physical dock login](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md#second-physical-dock-login)
+showed a working external desktop. A later [login on `7231040bd`](../investigations/8d8pgfzt-why-did-the-display-only-guest-keep-just-one-screen.md#cursor-and-reconnect-on-the-x13)
+survived a cable cycle. The pointer worked with the lid closed and
+after reconnect. The signed-package check still needs lock coverage on
+both screens before and after reconnect, per-screen flip evidence and
+a clean end to the login.
 
 ## Connections
 
