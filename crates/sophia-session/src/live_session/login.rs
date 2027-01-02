@@ -4,10 +4,20 @@ use std::time::Duration;
 use zbus::blocking::{Connection, Proxy, connection::Builder};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Structure};
 
+// Until the owner loop starts it, only the tests use the lid source.
+#[allow(dead_code)]
+mod lid;
+#[allow(unused_imports)]
+pub(super) use lid::{LidState, LidWatch};
+
 const NAME: &str = "org.freedesktop.login1";
 const SESSION: &str = "org.freedesktop.login1.Session";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 const ROOT: &str = "/org/freedesktop/login1";
+// Never consult DBUS_SYSTEM_BUS_ADDRESS: an untrusted bus may answer
+// with made-up login facts. The host bus authenticates the caller.
+const BUS: &str = "/run/dbus/system_bus_socket";
+const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(super) struct Login(Connection);
 
@@ -32,10 +42,8 @@ pub(super) struct Observation {
 
 impl Login {
     pub(super) fn connect() -> Result<Self, String> {
-        // Never consult DBUS_SYSTEM_BUS_ADDRESS: an untrusted bus may answer
-        // with made-up login facts. The host bus authenticates the caller.
-        Builder::address("unix:path=/run/dbus/system_bus_socket")
-            .and_then(|builder| builder.method_timeout(Duration::from_secs(2)).build())
+        Builder::address(format!("unix:path={BUS}").as_str())
+            .and_then(|builder| builder.method_timeout(CALL_TIMEOUT).build())
             .map(Self)
             .map_err(|error| format!("login system bus: {error}"))
     }
