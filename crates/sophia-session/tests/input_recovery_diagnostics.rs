@@ -198,3 +198,24 @@ fn first_flip_records_are_kept_whole_or_not_at_all() {
     }
     assert_eq!(reduced_record("sophia_native_first_flip"), None);
 }
+
+#[test]
+fn native_display_records_keep_only_path_and_counts() {
+    let cursor = "sophia_live_display_cursor schema=1 path=composed output=1 head=2 admitted=10 coalesced=18 max_wait_usec=255";
+    for line in [
+        cursor.to_owned(),
+        cursor.replace("composed", "legacy_ioctl"),
+        cursor.replace("composed", "atomic_plane"),
+        "sophia_live_image_migration schema=1 deferred=3 ready=2 refused=1".to_owned(),
+    ] {
+        assert_eq!(reduced_record(&line).as_deref(), Some(line.as_str()));
+        assert_eq!(reduced_record(&format!("{line} x=7")), None);
+        assert_eq!(reduced_record(&line.replace("schema=1", "schema=2")), None);
+        assert_eq!(reduced_record(&line.replace("=1", "=bad")), None);
+        assert_eq!(reduced_record(line.rsplit_once(' ').unwrap().0), None);
+    }
+    assert_eq!(
+        reduced_record(&cursor.replace("composed", "/private")),
+        None
+    );
+}

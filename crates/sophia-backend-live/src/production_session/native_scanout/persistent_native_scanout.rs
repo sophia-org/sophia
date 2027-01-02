@@ -83,6 +83,7 @@ pub(crate) use mirror_completion::{MirrorCompletionWitness, complete_mirror_head
 pub(crate) use renderer_images::LiveProductionHeadCompositionContent;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use settled_mirror::{SettledMirrorHead, settled_mirror_checksum};
+include!("persistent_native_scanout/composed_cursor.rs");
 mod composition_queue;
 mod cursor;
 mod frame_damage;
@@ -408,6 +409,7 @@ pub struct LiveProductionNativeHead {
     /// the plane went without reaching an accepted desired state, not how
     /// recently the newest mouse packet arrived.
     pub pending_cursor_since: Option<Instant>,
+    composed_cursor: ComposedCursor,
     cursor_flight: Option<cursor_fence::CursorFlight>,
     cursor_fence_property: Option<::drm::control::property::Handle>,
     /// What this head is currently showing, so a redundant commit can be

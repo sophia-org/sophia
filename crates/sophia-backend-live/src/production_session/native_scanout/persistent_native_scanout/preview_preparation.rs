@@ -24,7 +24,11 @@ impl LiveProductionNativeScanout {
         let stores = self.cold_image_stores();
         let progress = self.renderer_storage_progress();
         let exporters = &mut self.exporters;
-        prepare_cold_images(
+        let outstanding = |images: &PreviewImages| {
+            images.cold_misses.values().map(|outputs| outputs.len() as u64).sum::<u64>()
+        };
+        let before = outstanding(&self.preview_images);
+        let refused = prepare_cold_images(
             &mut self.preview_images.cold_misses,
             &mut self.preview_images.owners,
             &stores,
@@ -39,7 +43,13 @@ impl LiveProductionNativeScanout {
                     Ok(exporters[target].try_export_promoted_renderer_image(image)?.is_some())
                 })
             },
-        )
+        )?;
+        // Count distinct image/output requests, never service-loop iterations.
+        let state = &mut self.preview_images;
+        let done = before.saturating_sub(outstanding(state));
+        state.cold_ready = state.cold_ready.saturating_add(done.saturating_sub(refused.len() as u64));
+        state.cold_refused = state.cold_refused.saturating_add(refused.len() as u64);
+        Ok(refused)
     }
 
     pub(crate) fn cold_preparation_ready(&self) -> bool {

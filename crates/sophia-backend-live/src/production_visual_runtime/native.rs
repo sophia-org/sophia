@@ -674,9 +674,6 @@ impl LiveProductionVisualRuntime {
             .outputs
             .output_index(selected_output)
             .ok_or("frame service selected an unknown output")?;
-        if !native_scanout.pending_frame(selected_output) {
-            self.stage_software_present_frame(native_scanout, selected_output)?;
-        }
         // Both views of the scene are taken after staging, from the same moment.
         // Reading the templates first let staging change the committed set
         // underneath them, and a template whose surface no longer matches its

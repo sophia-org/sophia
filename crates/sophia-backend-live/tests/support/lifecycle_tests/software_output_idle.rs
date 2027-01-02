@@ -447,7 +447,7 @@ fn software_present_idle_proof_refuses_changed_cursor_scene_and_target() {
                     .output_damage_snapshot
                     .as_mut()
                     .unwrap()
-                    .software_cursor = Some(rect(1, 1, 2, 2));
+                    .software_cursor = Some(rect(1, 1, 2, 2).into());
             }
             4 => {
                 frames[0]

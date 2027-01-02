@@ -215,6 +215,7 @@ impl LiveProductionNativeScanout {
         for (output, frames) in &batches {
             self.validate_head_composition_frames(*output, frames)?;
         }
+        self.compose_display_cursors(&mut batches)?;
         self.attach_preview_custody(&mut batches, recovery.is_none())
             .map_err(|refusal| -> Box<dyn std::error::Error> {
                 if recovery.is_some() {
@@ -314,6 +315,7 @@ impl LiveProductionNativeScanout {
         self.preview_images.frame_sources.extend(sources);
         // Queue evidence follows the complete owned transfer, never preparation.
         for output in admitted.keys() {
+            self.settle_cursor_repaint(*output);
             let generation = self
                 .deferred_mirror_generations
                 .get(*output)

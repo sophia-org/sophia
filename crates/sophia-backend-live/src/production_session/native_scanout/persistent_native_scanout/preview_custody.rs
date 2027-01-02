@@ -50,6 +50,9 @@ pub(super) struct PreviewImages {
     // Store identities are process-unique, not head indices or Arc addresses.
     pub owners: BTreeMap<Image, BTreeSet<u64>>,
     pub snapshots: BTreeMap<(Image, usize), Snapshot>,
+    pub cold_deferred: u64,
+    pub cold_ready: u64,
+    pub cold_refused: u64,
     pub cold_misses: BTreeMap<Image, BTreeSet<OutputId>>,
     /// Cold misses waiting on a full store, keyed to the storage progress at
     /// which they were last refused (REVIEW-CODEX-05 R2, -06 R1).
@@ -72,6 +75,9 @@ impl Default for PreviewImages {
             reads: Default::default(),
             owners: BTreeMap::new(),
             snapshots: BTreeMap::new(),
+            cold_deferred: 0,
+            cold_ready: 0,
+            cold_refused: 0,
             cold_misses: BTreeMap::new(),
             cold_gate: BTreeMap::new(),
             demand_sources: BTreeMap::new(),
@@ -250,11 +256,10 @@ impl LiveProductionNativeScanout {
                     if !self.preview_images.preview_on_output(image, *output) && owners.is_some() {
                         // The ordinary surface's one-shot store migration is
                         // still waiting for a donor or recipient worker.
-                        self.preview_images
-                            .cold_misses
-                            .entry(image)
-                            .or_default()
-                            .insert(*output);
+                        let state = &mut self.preview_images;
+                        if state.cold_misses.entry(image).or_default().insert(*output) {
+                            state.cold_deferred = state.cold_deferred.saturating_add(1);
+                        }
                         return Err(LivePreviewImageRefusal::Pending { image });
                     }
                     let group = self.heads[index].group;

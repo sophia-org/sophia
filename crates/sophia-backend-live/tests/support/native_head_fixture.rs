@@ -5,6 +5,10 @@
 
 use super::*;
 
+#[cfg(test)]
+#[path = "display_cursor.rs"]
+mod display_cursor;
+
 /// A 640x480 head for `output`.
 #[cfg(test)]
 pub(super) fn head(
@@ -89,6 +93,7 @@ pub(super) fn head_for(
         last_submit_report: None,
         pending_cursor: None,
         pending_cursor_since: None,
+        composed_cursor: Default::default(),
         cursor_flight: None,
         cursor_fence_property: None,
         committed_cursor: None,

@@ -274,7 +274,7 @@ fn mirror_damage_projection_preserves_identity_and_targets_each_head() {
             y: 1280,
             width: 32,
             height: 32,
-        }),
+        }.into()),
     };
 
     let projected = project_mirror_output_damage_snapshot(
@@ -320,7 +320,7 @@ fn mirror_damage_projection_preserves_identity_and_targets_each_head() {
     );
     assert_eq!(border.inner, projected.surfaces[0].geometry);
     assert_eq!(
-        projected.software_cursor,
+        projected.software_cursor.map(|cursor| cursor.geometry),
         Some(Rect {
             x: 1800,
             y: 1020,
@@ -394,7 +394,7 @@ fn mirror_projection_snapshot(
                 },
             })],
         },
-        software_cursor: Some(geometry),
+        software_cursor: Some(geometry.into()),
     }
 }
 
@@ -431,7 +431,7 @@ fn mirror_damage_cover_projection_preserves_the_negative_crop_origin() {
     };
 
     assert_eq!(projected.surfaces[0].geometry, crop);
-    assert_eq!(projected.software_cursor, Some(crop));
+    assert_eq!(projected.software_cursor.map(|cursor| cursor.geometry), Some(crop));
     assert_eq!(snapshot_border(&projected).outer, crop);
     assert_eq!(snapshot_border(&projected).inner, crop);
 }
@@ -506,7 +506,7 @@ fn mirror_damage_projection_keeps_tiny_rectangles_that_round_to_zero() {
     };
 
     assert_eq!(projected.surfaces[0].geometry, rounded);
-    assert_eq!(projected.software_cursor, Some(rounded));
+    assert_eq!(projected.software_cursor.map(|cursor| cursor.geometry), Some(rounded));
     assert_eq!(snapshot_border(&projected).outer, rounded);
     assert_eq!(snapshot_border(&projected).inner, rounded);
 }

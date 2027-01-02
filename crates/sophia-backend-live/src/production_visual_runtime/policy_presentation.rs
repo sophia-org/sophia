@@ -579,15 +579,7 @@ impl LiveProductionVisualRuntime {
         let Some(refusal) = error.downcast_ref::<crate::LivePreviewImageRefusal>() else {
             return false;
         };
-        if matches!(
-            refusal,
-            crate::LivePreviewImageRefusal::Pending { .. }
-                | crate::LivePreviewImageRefusal::Renderer {
-                    detail: crate::LiveRendererScanoutBufferExportDetail::WorkerPending
-                        | crate::LiveRendererScanoutBufferExportDetail::WorkerQueueFull,
-                    ..
-                }
-        ) {
+        if preview_custody::image_pending(error) {
             return true;
         }
         // Budget/identity refusal is publication-local. A real renderer or

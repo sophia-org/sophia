@@ -253,7 +253,9 @@
             && cursor_updates.dirty_since.is_some()
             && native_scanout
                 .as_ref()
-                .is_some_and(|native| native.pending_atomic_cursor_count() == 0)
+                .is_some_and(|native| {
+                    native.pending_atomic_cursor_count() == 0 && !native.composed_cursor_pending()
+                })
         {
             pointer_pixel_change |= metrics.physical_pointer_routed > 0;
             if let Some(started) = cursor_updates.dirty_since.take() {
@@ -262,7 +264,12 @@
             }
             if !cursor_visible_reported {
                 crate::session_println!(
-                    "sophia_live_session_pointer schema=2 status=visible source=hardware_cursor"
+                    "sophia_live_session_pointer schema=2 status=visible source={}",
+                    if native_scanout.as_ref().is_some_and(|native| native.has_composed_pointer()) {
+                        "composed_cursor"
+                    } else {
+                        "hardware_cursor"
+                    }
                 );
                 cursor_visible_reported = true;
             }
@@ -326,8 +333,10 @@
             if !session_lock_cursor_hidden
                 && let (Some(native), Some(runtime)) = (native_scanout.as_mut(), runtime.as_ref())
             {
-                session_lock_cursor_hidden =
-                    native.hide_hardware_cursor(&runtime.logical_viewports()).is_ok();
+                session_lock_cursor_hidden = matches!(
+                    native.hide_hardware_cursor(&runtime.logical_viewports()),
+                    Ok(update) if update != ClassicHardwareCursorUpdate::Deferred
+                );
             }
             cursor_updates.dirty = false;
         } else if session_lock_cursor_hidden {
@@ -351,7 +360,12 @@
                     cursor_updates.dirty = false;
                     if !cursor_visible_reported {
                         crate::session_println!(
-                            "sophia_live_session_pointer schema=2 status=visible source=hardware_cursor"
+                            "sophia_live_session_pointer schema=2 status=visible source={}",
+                            if native_scanout.has_composed_pointer() {
+                                "composed_cursor"
+                            } else {
+                                "hardware_cursor"
+                            }
                         );
                         cursor_visible_reported = true;
                     }
@@ -752,6 +766,9 @@
                 crate::session_println!(
                     "sophia_live_cursor_path schema=2 status=selected requested={requested} path={path}"
                 );
+                for record in native.display_path_records() {
+                    crate::session_println!("{record}");
+                }
             }
         }
         include!("startup_watchdog.rs");

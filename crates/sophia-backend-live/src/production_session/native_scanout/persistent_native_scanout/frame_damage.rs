@@ -129,9 +129,13 @@ pub fn project_mirror_output_damage_snapshot(
             }
             _ => true,
         });
-    projected.software_cursor = projected
-        .software_cursor
-        .map(|cursor| crate::project_mirror_child_rect(cursor, source, target));
+    projected.software_cursor =
+        projected
+            .software_cursor
+            .map(|cursor| sophia_engine::SoftwareCursorDamage {
+                geometry: crate::project_mirror_child_rect(cursor.geometry, source, target),
+                ..cursor
+            });
     Ok(projected)
 }
 

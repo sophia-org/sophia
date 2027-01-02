@@ -11,6 +11,13 @@ pub(crate) struct IdleNativePresentation<'a> {
 
 pub(crate) trait NativeCompositionTarget {
     fn frame_owner(&self) -> crate::NativeFrameOwner;
+    fn output_cursor_damage(
+        &self,
+        _output: OutputId,
+        _size: sophia_protocol::Size,
+    ) -> Option<sophia_engine::SoftwareCursorDamage> {
+        None
+    }
     fn frame_service_available(&self) -> bool;
     fn head_targets(&self, output: OutputId) -> Vec<HeadRenderTarget>;
     fn has_in_flight_direct(&self) -> bool;
@@ -96,6 +103,13 @@ impl PolicyPresentationTarget for LiveProductionNativeScanout {
 }
 
 impl NativeCompositionTarget for LiveProductionNativeScanout {
+    fn output_cursor_damage(
+        &self,
+        output: OutputId,
+        size: sophia_protocol::Size,
+    ) -> Option<sophia_engine::SoftwareCursorDamage> {
+        self.output_cursor_damage(output, size)
+    }
     fn frame_owner(&self) -> crate::NativeFrameOwner {
         self.frame_owner()
     }

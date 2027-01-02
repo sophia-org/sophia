@@ -166,6 +166,11 @@ impl RealAtomicScanoutPageFlipSession {
     }
 
     #[cfg(feature = "gbm-probe")]
+    pub(crate) fn cursor_asset(&self) -> &sophia_engine::CursorAsset {
+        &self.cursor_asset
+    }
+
+    #[cfg(feature = "gbm-probe")]
     pub const fn hardware_cursor_hotspot(&self) -> (u32, u32) {
         self.cursor_asset.hotspot()
     }
@@ -345,17 +350,14 @@ impl RealAtomicScanoutPageFlipSession {
 
     #[cfg(feature = "gbm-probe")]
     pub fn classic_hardware_cursor_initialized(&self) -> bool {
+        if self.render_donor().is_some() {
+            return self.cursor_crtcs_sanitized;
+        }
         self.cursor_controller.is_initialized()
     }
 
-    #[cfg(feature = "gbm-probe")]
-    /// The cursor's planes, dimensions, and pixels -- everything both paths
-    /// need before either can show one.
-    ///
-    /// Split out of legacy initialization because the probe used to live
-    /// inside it, which meant the capability check would have stopped running
-    /// the moment a session drove the atomic path instead: it would have
-    /// disappeared exactly when it started mattering.
+    /// Clear stale planes on every card. Only cards rendering their own
+    /// frames need a cursor buffer and a probe for the atomic path.
     #[cfg(feature = "gbm-probe")]
     pub fn prepare_hardware_cursor(&mut self) -> io::Result<()> {
         use drm::{Device as _, control::Device as _};
@@ -370,6 +372,11 @@ impl RealAtomicScanoutPageFlipSession {
                 .ok_or_else(|| io::Error::other("atomic cursor planes disappeared"))?;
             self.detach_atomic_cursor_planes(planes)?;
             self.cursor_crtcs_sanitized = true;
+        }
+        // A display-only card needs its old planes detached, but never
+        // allocates or installs a cursor buffer of its own.
+        if self.render_donor().is_some() {
+            return Ok(());
         }
         if self.cursor_dimensions.is_none() {
             let width = self
@@ -420,6 +427,9 @@ impl RealAtomicScanoutPageFlipSession {
             return Ok(());
         }
         self.prepare_hardware_cursor()?;
+        if self.render_donor().is_some() {
+            return Ok(());
+        }
 
         let crtcs = self
             .selections

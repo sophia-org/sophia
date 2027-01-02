@@ -74,12 +74,15 @@ fn cancellation_discards_rendering_damage_without_publishing_or_losing_pending()
     let presented = head.output_frames.presented().cloned();
     prepared_worker(&mut head, 31);
     let mut next = snapshot(&head);
-    next.software_cursor = Some(sophia_protocol::Rect {
-        x: 8,
-        y: 0,
-        width: 8,
-        height: 8,
-    });
+    next.software_cursor = Some(
+        sophia_protocol::Rect {
+            x: 8,
+            y: 0,
+            width: 8,
+            height: 8,
+        }
+        .into(),
+    );
     head.output_frames.queue(next.clone()).unwrap();
     head.pending_content = Some(content(32));
 

@@ -347,7 +347,9 @@ impl LiveProductionVisualRuntime {
             outputs,
             presentation_queued,
             software_frame_waiting: software_frame_waiting.is_some(),
-            preparation_pending: native_scanout.cold_preparation_ready()
+            preparation_pending: (!self.native_publication_blocked()
+                && native_scanout.cursor_repaint_due())
+                || native_scanout.cold_preparation_ready()
                 || self.pending_renderer_images_due(native_scanout),
         })
     }
@@ -429,7 +431,13 @@ impl LiveProductionVisualRuntime {
                     ticks.push(self.drive_gpu_presentation(scene, Some(native_scanout))?);
                 }
                 OutputFrameServiceEffect::SubmitPendingFrame { output } => {
-                    ticks.push(self.run_native_pending_output(native_scanout, output)?);
+                    // The reducer offers a waiting software Present once per pass.
+                    // An image still migrating has no native frame to tick yet.
+                    if native_scanout.pending_frame(output)
+                        || self.stage_software_present_frame(native_scanout, output)?
+                    {
+                        ticks.push(self.run_native_pending_output(native_scanout, output)?);
+                    }
                 }
             }
         }
@@ -446,6 +454,12 @@ impl LiveProductionVisualRuntime {
         }
         let mut retired_software_presents = Vec::new();
         self.drain_retired_software_presents_into(&mut retired_software_presents)?;
+        // Give client frames first chance to carry the latest pointer.
+        // On an idle screen queue one replacement, never one per motion.
+        if !self.native_publication_blocked() && native_scanout.cursor_repaint_due() {
+            native_scanout.schedule_cursor_repaints(&mut self.ordinary_repaints_pending);
+            self.service_ordinary_repaints(scene, native_scanout)?;
+        }
         native_scanout.service_idle_atomic_cursors()?;
         Ok(LiveProductionNativeServiceReport {
             ticks,

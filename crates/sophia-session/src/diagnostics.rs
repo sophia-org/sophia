@@ -5,6 +5,7 @@ pub mod application;
 pub(crate) mod assistant;
 mod capture;
 mod commands;
+mod display_path;
 mod event_reader;
 mod flight;
 #[cfg(feature = "native-session")]

@@ -203,7 +203,10 @@ fn frame_session_lock(
     output: OutputId,
     frame: &OutputFrameDamageSnapshot,
 ) -> Option<SessionLockEpoch> {
-    if !frame.surfaces.is_empty() || frame.compositor_display_list.output != output {
+    if frame.software_cursor.is_some()
+        || !frame.surfaces.is_empty()
+        || frame.compositor_display_list.output != output
+    {
         return None;
     }
     // Only the opaque cover and a single lock-owned bar and line. Regular

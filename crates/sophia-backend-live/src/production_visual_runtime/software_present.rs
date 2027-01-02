@@ -175,7 +175,11 @@ impl LiveProductionVisualRuntime {
         {
             native_scanout.start_present_clock(output);
         }
-        let frames = native_scanout.queue_software_batch(batches)?;
+        let frames = match native_scanout.queue_software_batch(batches) {
+            Ok(frames) => frames,
+            Err(error) if preview_custody::image_pending(error.as_ref()) => return Ok(false),
+            Err(error) => return Err(error),
+        };
         let output_count = frames.len();
         let root = frames
             .values()

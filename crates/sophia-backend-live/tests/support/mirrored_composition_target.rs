@@ -50,6 +50,7 @@ pub(super) struct MirroredTarget {
     /// Refuse every batch at queueing, as a target whose repaint cannot be
     /// admitted does.
     pub(super) refuse_queue: bool,
+    pub(super) image_refusal: Option<crate::LivePreviewImageRefusal>,
     /// Refuse every batch after this many were queued: a replacement that
     /// presents some outputs and then fails, partway through a resume.
     pub(super) refuse_queue_after: Option<usize>,
@@ -142,6 +143,7 @@ impl MirroredTarget {
             wrong_target: None,
             refuse_reservation: false,
             refuse_queue: false,
+            image_refusal: None,
             refuse_queue_after: None,
             queued_batches: 0,
             installed_heads: 0,
@@ -682,6 +684,9 @@ impl MirroredTarget {
         content: crate::LiveProductionHeadCompositionContent,
     ) -> Result<BTreeMap<OutputId, crate::LiveProductionNativeFrameId>, Box<dyn std::error::Error>>
     {
+        if let Some(refusal) = self.image_refusal.take() {
+            return Err(refusal.into());
+        }
         if self.refuse_queue
             || self
                 .refuse_queue_after

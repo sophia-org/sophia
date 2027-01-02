@@ -46,6 +46,17 @@ fn native_software_retirement_uses_primary_clock_and_exact_candidate() {
                 }],
             )
             .unwrap();
+        let image = sophia_renderer_live::LiveRendererImageId::from_raw(765);
+        target.image_refusal = Some(crate::LivePreviewImageRefusal::Pending { image });
+        assert!(
+            !runtime
+                .stage_software_present_frame(&mut target, output)
+                .unwrap()
+        );
+        assert_eq!(runtime.software_present_frames_waiting.len(), 1);
+        assert!(runtime.software_present_frames_bound.is_empty());
+        assert!(!target.queue.pending(output));
+        assert!(runtime.retired_software_presents.is_empty());
         assert!(
             runtime
                 .stage_software_present_frame(&mut target, output)
@@ -104,5 +115,54 @@ fn native_software_retirement_uses_primary_clock_and_exact_candidate() {
             "retirement is consumed once"
         );
     }
+    target.teardown();
+}
+
+#[test]
+fn image_pending_defers_only_the_affected_repaint() {
+    let outputs = outputs();
+    let [a, b] = outputs;
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let scene = LiveProductionCpuScene::new(a.size);
+    let mut target = MirroredTarget::new(&outputs);
+    let image = sophia_renderer_live::LiveRendererImageId::from_raw(765);
+    for output in outputs {
+        runtime.outputs.mark_native_initialized(output.id).unwrap();
+    }
+    let mut batches = runtime
+        .retained_output_head_composition_frames(&scene, &target)
+        .unwrap()
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    target.image_refusal = Some(crate::LivePreviewImageRefusal::Pending { image });
+    let pending = &mut runtime.ordinary_repaints_pending;
+    assert_eq!(
+        ordinary_repaint::admit(pending, &mut target, a.id, batches.remove(&a.id).unwrap())
+            .unwrap(),
+        None
+    );
+    assert!(!target.queue.pending(a.id));
+    assert!(
+        ordinary_repaint::admit(pending, &mut target, b.id, batches.remove(&b.id).unwrap())
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(*pending, BTreeSet::from([a.id]));
+    assert!(target.queue.pending(b.id));
+    runtime
+        .service_ordinary_repaints(&scene, &mut target)
+        .unwrap();
+    assert!(target.queue.pending(a.id));
+    assert!(runtime.ordinary_repaints_pending.is_empty());
+    target.image_refusal = Some(crate::LivePreviewImageRefusal::Missing { image });
+    assert!(
+        ordinary_repaint::admit(
+            &mut runtime.ordinary_repaints_pending,
+            &mut target,
+            a.id,
+            vec![]
+        )
+        .is_err()
+    );
     target.teardown();
 }

@@ -292,6 +292,11 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             if let Some(shell) = metadata_shell.as_ref() {
                 shell.record_content_accounting();
             }
+            if let Some(native) = native_scanout.as_ref() {
+                for record in native.display_path_records() {
+                    crate::session_println!("{record}");
+                }
+            }
             let native_resources = native_scanout.as_ref().map_or_else(
                 sophia_backend_live::LivePersistentRenderMetrics::default,
                 LiveProductionNativeScanout::persistent_render_metrics,

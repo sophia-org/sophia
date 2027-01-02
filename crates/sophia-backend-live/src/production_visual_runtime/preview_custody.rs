@@ -1,6 +1,23 @@
 //! Prepare the currently displayed sources before a publication needs them.
 use super::*;
 
+/// Admission has not transferred a frame yet. Native service prepares the
+/// missing retained image or preview before trying the same work again.
+pub(super) fn image_pending(error: &(dyn std::error::Error + 'static)) -> bool {
+    use crate::LivePreviewImageRefusal as Refusal;
+    use crate::LiveRendererScanoutBufferExportDetail as Detail;
+    matches!(
+        error.downcast_ref::<Refusal>(),
+        Some(
+            Refusal::Pending { .. }
+                | Refusal::Renderer {
+                    detail: Detail::WorkerPending | Detail::WorkerQueueFull,
+                    ..
+                }
+        )
+    )
+}
+
 type PreviewPresentFrames = (
     TransactionId,
     sophia_renderer_live::LiveRendererImageId,

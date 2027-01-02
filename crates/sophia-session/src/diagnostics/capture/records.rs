@@ -28,6 +28,9 @@ pub fn reduced_record(line: &str) -> Option<String> {
     if name == "sophia_native_stall" {
         return super::native_stall::reduce(fields);
     }
+    if matches!(name, "sophia_live_display_cursor" | "sophia_live_image_migration") {
+        return super::display_path::reduce(line);
+    }
     if name == "sophia_native_first_flip" {
         return first_flip(line);
     }

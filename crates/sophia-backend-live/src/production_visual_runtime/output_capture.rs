@@ -62,7 +62,11 @@ impl LiveProductionVisualRuntime {
             (sources.scene_generation, None),
             &sources.sources,
         )?;
-        let queued = native.queue_ordinary_head_composition_batch(vec![(output, frames)])?;
+        let queued = match native.queue_ordinary_head_composition_batch(vec![(output, frames)]) {
+            Ok(queued) => queued,
+            Err(error) if preview_custody::image_pending(error.as_ref()) => return Ok(None),
+            Err(error) => return Err(error),
+        };
         let Some(frame) = queued.get(&output).copied() else {
             return Ok(None);
         };

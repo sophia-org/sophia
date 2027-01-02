@@ -215,6 +215,10 @@ impl CursorAsset {
         self.digest
     }
 
+    pub fn shared_pixels(&self) -> Arc<[u8]> {
+        Arc::clone(&self.pixels)
+    }
+
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }

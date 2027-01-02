@@ -21,6 +21,22 @@ pub struct OutputFrameSurfaceState {
     pub source_size: Size,
 }
 
+/// A cursor can change shape without moving or changing extent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SoftwareCursorDamage {
+    pub geometry: Rect,
+    pub generation: u64,
+}
+
+impl From<Rect> for SoftwareCursorDamage {
+    fn from(geometry: Rect) -> Self {
+        Self {
+            geometry,
+            generation: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OutputFrameDamageSnapshot {
     pub damage_history:
@@ -28,7 +44,7 @@ pub struct OutputFrameDamageSnapshot {
     pub output: HeadlessOutput,
     pub surfaces: Vec<OutputFrameSurfaceState>,
     pub compositor_display_list: CompositorDamageList,
-    pub software_cursor: Option<Rect>,
+    pub software_cursor: Option<SoftwareCursorDamage>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -124,7 +140,7 @@ pub fn output_frame_damage_snapshot(
         output,
         surfaces,
         compositor_display_list: compositor_display_list.into(),
-        software_cursor,
+        software_cursor: software_cursor.map(Into::into),
     })
 }
 
@@ -248,10 +264,10 @@ pub(crate) fn reduce_output_frame_damage(
     if previous.software_cursor != current.software_cursor {
         causes.insert(C::Cursor);
         if let Some(before) = previous.software_cursor {
-            damage.push(before);
+            damage.push(before.geometry);
         }
         if let Some(after) = current.software_cursor {
-            damage.push(after);
+            damage.push(after.geometry);
         }
     }
     Ok((damage, causes))

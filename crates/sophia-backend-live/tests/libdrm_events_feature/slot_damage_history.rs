@@ -399,7 +399,7 @@ fn stable_geometry_cohort_is_independent_of_client_damage_and_buffer_age() {
             1 => changed.surfaces[0].logical_geometry.x += 1,
             2 => changed.surfaces[0].source_size.width *= 2,
             3 => changed.surfaces.swap(0, 1),
-            4 => changed.software_cursor = Some(tile(0)),
+            4 => changed.software_cursor = Some(tile(0).into()),
             5 => changed.output.scale = 2,
             _ => unreachable!(),
         }

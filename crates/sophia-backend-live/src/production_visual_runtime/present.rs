@@ -592,7 +592,15 @@ impl LiveProductionVisualRuntime {
         // The clearing repaint reaches the heads, so its chrome is observed
         // as the Present turn's view of the scene.
         self.record_focus_ring_observation(candidate, LiveChromeObservationSource::Present, false)?;
-        native_scanout.queue_retained_batch(output_head_frames, &BTreeSet::new())?;
+        if let Err(error) =
+            native_scanout.queue_retained_batch(output_head_frames, &BTreeSet::new())
+        {
+            if preview_custody::image_pending(error.as_ref()) {
+                // The clearing repaint and the skip must settle together.
+                return Ok(());
+            }
+            return Err(error);
+        }
         self.skip_unpresentable(
             present.transaction,
             present.candidate,

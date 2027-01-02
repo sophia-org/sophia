@@ -857,7 +857,10 @@ pub fn head_output_damage_snapshot(plan: &HeadCompositionPlan) -> OutputFrameDam
         output,
         surfaces,
         compositor_display_list: display_list.into(),
-        software_cursor: plan.cursor.map(|cursor| cursor.geometry),
+        software_cursor: plan.cursor.map(|cursor| crate::SoftwareCursorDamage {
+            geometry: cursor.geometry,
+            generation: cursor.generation,
+        }),
     }
 }
 

@@ -75,7 +75,7 @@ impl LiveProductionVisualRuntime {
         }
         let sources = self.retained_composition_source_set(scene, None)?;
         let mut frames = Vec::new();
-        for output in due {
+        for &output in &due {
             let Some(viewport) = self.outputs.logical_viewport(output) else {
                 self.translation_deadlines.remove(&output);
                 continue;
@@ -114,7 +114,14 @@ impl LiveProductionVisualRuntime {
                 );
             }
         }
-        native.queue_retained_output_head_composition_frames(frames)?;
+        if let Err(error) = native.queue_retained_output_head_composition_frames(frames) {
+            if !preview_custody::image_pending(error.as_ref()) {
+                return Err(error);
+            }
+            // The last animation tick may already have removed its deadline.
+            // Repaint from the latest scene when the image becomes available.
+            self.ordinary_repaints_pending.extend(due);
+        }
         Ok(())
     }
 }

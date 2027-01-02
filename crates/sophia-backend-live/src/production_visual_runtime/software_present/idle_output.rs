@@ -55,6 +55,19 @@ impl LiveProductionVisualRuntime {
         let Some(after) = frame.frame.output_damage_snapshot.as_ref() else {
             return false;
         };
+        // Composition appends the pointer at admission, after this idle
+        // decision. Predict its damage here so a stationary pointer does
+        // not force a dock repaint for every unrelated laptop Present.
+        let with_cursor;
+        let after = if let Some(cursor) = native.output_cursor_damage(output, after.output.size) {
+            with_cursor = OutputFrameDamageSnapshot {
+                software_cursor: Some(cursor),
+                ..after.clone()
+            };
+            &with_cursor
+        } else {
+            after
+        };
         let samples_present = |snapshot: &OutputFrameDamageSnapshot| {
             submissions.iter().any(|submission| {
                 snapshot

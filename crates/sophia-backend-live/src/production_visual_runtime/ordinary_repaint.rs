@@ -8,8 +8,11 @@ pub(super) fn admit<T: NativeCompositionTarget>(
     output: OutputId,
     frames: Vec<crate::LiveProductionHeadCompositionFrame>,
 ) -> Result<Option<crate::LiveProductionNativeFrameId>, Box<dyn std::error::Error>> {
-    let queued = native.queue_ordinary_batch(vec![(output, frames)])?;
-    let frame = queued.get(&output).copied();
+    let frame = match native.queue_ordinary_batch(vec![(output, frames)]) {
+        Ok(queued) => queued.get(&output).copied(),
+        Err(error) if preview_custody::image_pending(error.as_ref()) => None,
+        Err(error) => return Err(error),
+    };
     if frame.is_some() {
         pending.remove(&output);
     } else {

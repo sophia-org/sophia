@@ -19,12 +19,15 @@ fn snapshot(
         output: head.output,
         surfaces: Vec::new(),
         compositor_display_list: sophia_engine::CompositorDamageList::empty(head.output.id),
-        software_cursor: Some(sophia_protocol::Rect {
-            x: cursor_x,
-            y: 0,
-            width: 8,
-            height: 8,
-        }),
+        software_cursor: Some(
+            sophia_protocol::Rect {
+                x: cursor_x,
+                y: 0,
+                width: 8,
+                height: 8,
+            }
+            .into(),
+        ),
     }
 }
 

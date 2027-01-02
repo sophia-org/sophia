@@ -46,13 +46,23 @@ impl LiveProductionNativeScanout {
     /// keeps the legacy ioctl, which archive `0004` proved works over
     /// directly scanned frames, so there is nothing to gain by insisting.
     pub fn use_atomic_cursor_plane(&mut self) -> crate::HardwareCursorPath {
-        let groups_usable = !self.groups.is_empty()
-            && self.groups.iter().all(|group| {
-                group.session.cursor_plane_probe() == Some(crate::CursorPlaneProbe::Accepted)
-                    && group.session.atomic_cursor_resources().is_some()
-            });
+        let groups_usable = self
+            .groups
+            .iter()
+            .any(|group| group.session.render_donor().is_none())
+            && self
+                .groups
+                .iter()
+                .filter(|group| group.session.render_donor().is_none())
+                .all(|group| {
+                    group.session.cursor_plane_probe() == Some(crate::CursorPlaneProbe::Accepted)
+                        && group.session.atomic_cursor_resources().is_some()
+                });
         let mut heads_usable = !self.heads.is_empty();
         for index in 0..self.heads.len() {
+            if self.exporters[index].borrows_renderer() {
+                continue;
+            }
             let Some(plane) = self.heads[index].selection.cursor_plane() else {
                 heads_usable = false;
                 continue;
@@ -72,9 +82,8 @@ impl LiveProductionNativeScanout {
             self.heads[index].cursor_properties = properties;
             heads_usable &= properties.is_some();
         }
-        // Atomic is a topology-wide decision. Mixing it with legacy updates
-        // leaves one card's cursor state outside the transaction owner and
-        // makes cross-head motion impossible to reason about.
+        // All hardware cursors share one transaction owner. Display-only
+        // heads have no cursor plane work after initial detachment.
         self.cursor_path = if groups_usable && heads_usable {
             crate::HardwareCursorPath::AtomicPlane
         } else {
@@ -218,18 +227,38 @@ impl LiveProductionNativeScanout {
                 let cursor_x = head_x.saturating_sub(hotspot_x);
                 let cursor_y = head_y.saturating_sub(hotspot_y);
                 head_positions.insert(head_index, (cursor_x, cursor_y));
+                if self.exporters[head_index].borrows_renderer() {
+                    continue;
+                }
                 targets
                     .entry(head.group)
                     .or_default()
                     .push((head.selection, cursor_x, cursor_y));
             }
         }
+        // The pointer has a single owner, including when it crosses cards.
+        // A former target gets an explicit hide even on a static desktop.
+        let mut visible = false;
+        for (index, head) in self.heads.iter_mut().enumerate() {
+            if !self.exporters[index].borrows_renderer() {
+                continue;
+            }
+            let at = head_positions.get(&index).copied();
+            visible |= at.is_some();
+            let asset = self
+                .deferred_cursor_asset
+                .as_ref()
+                .unwrap_or_else(|| self.groups[head.group].session.cursor_asset());
+            head.composed_cursor.place(at, asset);
+        }
         if self.cursor_path == crate::HardwareCursorPath::AtomicPlane {
             return self.commit_atomic_cursor(&head_positions);
         }
 
-        let mut visible = false;
         for (group_index, group) in self.groups.iter_mut().enumerate() {
+            if group.session.render_donor().is_some() {
+                continue;
+            }
             let group_targets = targets.get(&group_index).map_or(&[][..], Vec::as_slice);
             match group.session.update_classic_hardware_cursors(group_targets) {
                 Ok(crate::ClassicHardwareCursorUpdate::Visible) => visible = true,
@@ -254,6 +283,10 @@ impl LiveProductionNativeScanout {
             self.legacy_cursor_updates_primary_in_flight = self
                 .legacy_cursor_updates_primary_in_flight
                 .saturating_add(1);
+        }
+        if self.composed_cursor_pending() {
+            self.cursor_updates_queued = self.cursor_updates_queued.saturating_add(1);
+            return Ok(crate::ClassicHardwareCursorUpdate::Queued);
         }
         if visible {
             self.cursor_updates = self.cursor_updates.saturating_add(1);
@@ -543,6 +576,9 @@ impl LiveProductionNativeScanout {
         self.cursor_path = crate::HardwareCursorPath::LegacyIoctl;
         self.cursor_legacy_fallbacks = self.cursor_legacy_fallbacks.saturating_add(1);
         for group_index in 0..self.groups.len() {
+            if self.groups[group_index].session.render_donor().is_some() {
+                continue;
+            }
             let targets = self
                 .heads
                 .iter()
@@ -585,7 +621,7 @@ impl LiveProductionNativeScanout {
         head_positions: &BTreeMap<usize, (i32, i32)>,
     ) -> Result<crate::ClassicHardwareCursorUpdate, Box<dyn std::error::Error>> {
         let update_started = Instant::now();
-        let mut visible = false;
+        let visible = !head_positions.is_empty();
         for index in 0..self.heads.len() {
             let Some((framebuffer, width, height)) = self.groups[self.heads[index].group]
                 .session
@@ -603,7 +639,6 @@ impl LiveProductionNativeScanout {
                         width,
                         height,
                     });
-            visible |= placement.is_some();
             self.queue_atomic_cursor(index, placement);
         }
         // The visual runtime services this cell after it has routed ready
@@ -611,7 +646,7 @@ impl LiveProductionNativeScanout {
         // frame the first chance to carry the cursor for free and prevents a
         // blocking cursor-only ioctl from delaying X Present's display clock.
         self.max_cursor_update = self.max_cursor_update.max(update_started.elapsed());
-        if self.pending_atomic_cursor_count() > 0 {
+        if self.pending_atomic_cursor_count() > 0 || self.composed_cursor_pending() {
             self.cursor_updates_queued = self.cursor_updates_queued.saturating_add(1);
             return Ok(crate::ClassicHardwareCursorUpdate::Queued);
         }
