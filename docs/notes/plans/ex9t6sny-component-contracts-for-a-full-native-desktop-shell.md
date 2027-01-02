@@ -407,6 +407,13 @@ contract states the bounds on senders and live notices, what a presenter
 learns about the sender, and what happens with no presenter. History and
 do-not-disturb stay client features unless a contract is needed for them.
 
+Follow [the Konche interaction target](../milestones/fscc1gbq-select-konche-for-the-niltempus-bar-and-launcher.md#how-notices-work).
+Show two notices from the same application. Click an action on one and
+verify that only that notice settles. A click outside both cards must
+reach the application. Check replacement, expiry and a late click.
+Post during lock and verify that no text or action is exposed until
+unlock. Present only notices that are still current.
+
 ### t542
 
 **A window list for a granted bar.** The

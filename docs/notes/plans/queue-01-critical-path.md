@@ -64,13 +64,16 @@ change so neither waits for the other to close first.
 
 ### First two-output candidate
 
-The [C and Rust guests](../investigations/0bs396sd-what-the-two-output-bar-tests-prove-across-unplug-and-return.md)
-passed the combined unplug sequence. On private pins,
+The [12 guests on public Sophia](../investigations/0bs396sd-what-the-two-output-bar-tests-prove-across-unplug-and-return.md#public-sophia-repeat)
+passed the unplug and single-output checks with the public C and Rust
+SDKs. On private integration pins,
 [one Konche panel process served both bars through a connector change](../investigations/dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md#packaged-return-and-second-launcher-opening).
-The strict checker refused the planned launcher replacement. The next
-software checkpoint is to verify the public pins, including Konche's
-Quickshell and SDK inputs, and repeat the unplug pair and the
-single-output checks on the final sources.
+The strict checker refused the planned launcher replacement.
+
+Verify the selected Niltempus package and the Quickshell and SDK
+revisions inside its Konche build. Repeat the visible sequence below
+on that package. If Session, Runtime or either SDK changes, rerun the
+[affected bar checks](ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543).
 
 Use one connection and two independent bar sources. Start on A, add B,
 then remove B during a copy with its popout open. A must still take a click

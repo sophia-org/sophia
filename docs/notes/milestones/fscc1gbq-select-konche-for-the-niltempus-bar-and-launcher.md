@@ -26,6 +26,17 @@ and PureDarwin. Share the UI and role contracts. Keep platform services,
 process isolation and installation specific to the host. Linux x86-64
 remains the [0.1 release target](../plans/queue-01-critical-path.md#sophia-01).
 
+## How notices work
+
+Konche brings Omarchy Quatro's desktop interactions to Sophia. For
+[application notices](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t541),
+users can click actions directly on the visible card. The cards reserve
+no workspace, take no keyboard focus and let clicks outside them pass
+through. Session keeps them below the launcher and the lock cover.
+
+Hold incoming notices while locked. After unlock, check each notice
+again before showing it. A withdrawn or expired notice stays gone.
+
 ## Evidence and remaining checks
 
 The [first native login on Crunch](../investigations/uen9g46f-which-linux-dependencies-block-a-portable-sophia-session.md#first-native-login-on-crunch)
