@@ -136,6 +136,11 @@
     if let Some(wm) = wm_session.as_mut() {
         wm.profile_report.silent_monitors(silent_monitors.since());
     }
+    // A lid event shares the rescan and deferral path without inventing a
+    // kernel sequence number. The most recent state also applies on seat return.
+    if laptop_panel.changed() {
+        output_topology_owner.lid_changed();
+    }
     let polled_monitor_notice = output_topology_monitor
         .as_mut()
         .map(sophia_backend_live::LiveDrmTopologyMonitor::poll_notice)
@@ -314,6 +319,7 @@
                 &config.cursor_resolution.asset,
                 output_recovery,
                 &silent_monitors,
+                &mut laptop_panel,
                 &native_retirement.outputs,
             ),
             None => output_replacement::RuntimeOutputReplacement::Refused(

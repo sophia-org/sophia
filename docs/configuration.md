@@ -968,6 +968,16 @@ at startup, reload and each display change. It skips a card without one
 and reports `reason=no_render_sibling`. A connected monitor on such a card
 can therefore remain dark even when other monitors work.
 
+On Linux, an adaptive desktop follows the lid state reported by
+logind. With the lid closed and an external screen available, Session
+tries the layout without the laptop panels (eDP, LVDS or DSI). It
+keeps the ordinary choice if that would leave no usable screen.
+Opening the lid, unplugging the monitor or losing the lid signal
+restores the ordinary profile choice. A hardware refusal can still
+bring back the panel. Strict profiles keep their configured layout.
+The host decides whether closing the lid suspends the laptop and
+where to show the login prompt.
+
 With no eligible output, adaptive startup waits before launching the WM and
 applications. Host-admin control can still request logout. Probe retries after
 a notice are bounded; a new topology or seat event starts another attempt.

@@ -20,6 +20,7 @@ pub(in crate::live_session) fn wait_for_startup_output(
     monitor: &mut LiveDrmTopologyMonitor,
     profile: &DesktopOutputCandidate,
     control: &mut LiveControlState,
+    panel: &mut LaptopPanel,
     wake: &OwnerWake,
     mapping: sophia_protocol::OutputHeadMapping,
     cursor: &sophia_engine::CursorAsset,
@@ -57,7 +58,8 @@ pub(in crate::live_session) fn wait_for_startup_output(
                 LiveSeatDisableOutcome::Acknowledged
             );
         }
-        if monitor.poll_notice()?.is_some() {
+        let panel_changed = panel.changed();
+        if monitor.poll_notice()?.is_some() || panel_changed {
             attempts = 0;
             recovery = OutputRecovery::default();
             retry_at = Some(Instant::now());
@@ -71,7 +73,7 @@ pub(in crate::live_session) fn wait_for_startup_output(
                 profile,
                 |borrowing| {
                     attempt_startup_output(
-                        controller, profile, recovery, borrowing, mapping, cursor,
+                        controller, profile, panel, recovery, borrowing, mapping, cursor,
                     )
                 },
                 |refusal| refusal.construction && is_borrowed_refusal(refusal.error.as_ref()),
@@ -174,6 +176,7 @@ impl std::fmt::Display for StartupRefusal {
 fn attempt_startup_output(
     controller: &LiveSeatController,
     profile: &DesktopOutputCandidate,
+    panel: &mut LaptopPanel,
     recovery: OutputRecovery,
     borrowing: LiveRendererBorrowing,
     mapping: sophia_protocol::OutputHeadMapping,
@@ -188,7 +191,7 @@ fn attempt_startup_output(
     let decision = probe_outputs_borrowing(controller, &[], profile, borrowing)
         .map_err(|error| Box::new(error) as Box<dyn Error>)
         .and_then(|discovery| {
-            resolve_output_replacement(discovery, profile, None, recovery, borrowing)
+            resolve_output_replacement(discovery, profile, None, panel, recovery, borrowing)
         })
         .map_err(refused(false))?;
     let OutputReplacementDecision::Active(prepared) = decision else {

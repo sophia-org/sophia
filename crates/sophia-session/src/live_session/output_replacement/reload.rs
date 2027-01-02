@@ -22,12 +22,20 @@ pub(in crate::live_session) fn prepare_output_reload(
     native: &LiveProductionNativeScanout,
     snapshot: &OutputAuthoritySnapshot,
     occupied: &[sophia_backend_live::LiveSilentRoute],
+    panel: &mut LaptopPanel,
 ) -> Result<ReloadOutputReplacement, Box<dyn Error>> {
     // Inspect the complete admitted inventory, including currently dark heads.
     // A strict refusal leaves the viable owner alone. Rebuild resolves again
     // after suspension, so it never acts on this preflight's stale probes.
     let discovery = probe_outputs(controller, occupied, profile)?;
-    match resolve_probe_policy(discovery.connectors(), profile, previous)? {
+    let resolution = resolve_probe_policy(discovery.connectors(), profile, previous)?;
+    match panel.select(
+        resolution,
+        discovery.connectors(),
+        profile,
+        previous,
+        OutputRecovery::Desired,
+    ) {
         DesktopOutputResolution::Waiting { .. } => Err(
             "reloaded output preferences have no usable output; retaining the live owner".into(),
         ),

@@ -93,6 +93,7 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
     cursor: &sophia_engine::CursorAsset,
     recovery: OutputRecovery,
     silent: &SilentMonitors,
+    panel: &mut LaptopPanel,
     outputs: &std::collections::BTreeMap<String, sophia_protocol::OutputId>,
 ) -> RuntimeOutputReplacement {
     if recovery == OutputRecovery::Exhausted {
@@ -102,7 +103,8 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
         renderer_borrowing(display_only_scanout_enabled(), recovery),
         profile,
         |borrowing| match attempt_runtime_output_replacement(
-            controller, profile, previous, mapping, cursor, recovery, silent, outputs, borrowing,
+            controller, profile, previous, mapping, cursor, recovery, silent, panel, outputs,
+            borrowing,
         ) {
             RuntimeOutputReplacement::Refused(refusal) => Err(refusal),
             replacement => Ok(replacement),
@@ -121,6 +123,7 @@ fn attempt_runtime_output_replacement(
     cursor: &sophia_engine::CursorAsset,
     recovery: OutputRecovery,
     silent: &SilentMonitors,
+    panel: &mut LaptopPanel,
     outputs: &std::collections::BTreeMap<String, sophia_protocol::OutputId>,
     borrowing: LiveRendererBorrowing,
 ) -> RuntimeOutputReplacement {
@@ -136,6 +139,13 @@ fn attempt_runtime_output_replacement(
             silent.leave_out(resolution, discovery.connectors(), profile, previous)
         })
         .and_then(|resolution| {
+            let resolution = panel.select(
+                resolution,
+                discovery.connectors(),
+                profile,
+                previous,
+                recovery,
+            );
             prepare_output_replacement(discovery, profile, recovery, resolution, borrowing)
         });
     match resolution {

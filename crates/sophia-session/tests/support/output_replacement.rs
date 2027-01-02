@@ -20,6 +20,7 @@ pub(super) fn probe(name: &str) -> LiveNativeOutputProbe {
         connector: name.into(),
         gpu_identity: Some("pci-0000:03:00.0".into()),
         connector_id: 1,
+        built_in: false,
         connected: true,
         usable: true,
         vrr_capable: false,

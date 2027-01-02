@@ -15,11 +15,13 @@ use sophia_config::{
 use std::error::Error;
 use std::io;
 
+mod panel;
 mod recovery;
 mod reload;
 mod runtime;
 mod silent;
 mod startup;
+pub(super) use panel::LaptopPanel;
 pub(super) use recovery::OutputRecovery;
 pub(super) use reload::{ReloadOutputReplacement, prepare_output_reload};
 pub(super) use runtime::{
@@ -113,6 +115,7 @@ pub(super) fn resolve_output_replacement(
     discovery: LiveNativeOutputDiscovery,
     profile: &DesktopOutputCandidate,
     previous: Option<&DesktopOutputReconciliation>,
+    panel: &mut LaptopPanel,
     recovery: OutputRecovery,
     borrowing: LiveRendererBorrowing,
 ) -> Result<OutputReplacementDecision, Box<dyn Error>> {
@@ -120,6 +123,13 @@ pub(super) fn resolve_output_replacement(
         return Ok(OutputReplacementDecision::Waiting);
     }
     let resolution = resolve_probe_policy(discovery.connectors(), profile, previous)?;
+    let resolution = panel.select(
+        resolution,
+        discovery.connectors(),
+        profile,
+        previous,
+        recovery,
+    );
     prepare_output_replacement(discovery, profile, recovery, resolution, borrowing)
 }
 

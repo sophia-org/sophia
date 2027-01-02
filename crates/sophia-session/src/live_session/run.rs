@@ -118,6 +118,13 @@ fn run_session(
     if let Some(monitor) = output_topology_monitor.as_mut() {
         monitor.initialize_render_inventory()?;
     }
+    let mut laptop_panel = if seat_controller.is_some()
+        && config.output_profile.current().availability == sophia_config::DesktopOutputAvailability::Adaptive
+    {
+        output_replacement::LaptopPanel::start(owner_wake.notifier())
+    } else {
+        output_replacement::LaptopPanel::default()
+    };
     let (mut native_scanout, startup_realization, activation, initial_output_recovery) =
         if let Some(controller) = seat_controller.as_mut() {
             let Some(startup) = output_replacement::wait_for_startup_output(
@@ -127,6 +134,7 @@ fn run_session(
                     .expect("native startup subscribed to topology"),
                 config.output_profile.current(),
                 &mut scripting,
+                &mut laptop_panel,
                 &owner_wake,
                 initial_head_mapping,
                 &config.cursor_resolution.asset,
@@ -801,6 +809,7 @@ fn run_session(
             output_namespace,
             initial_output_realization: startup_realization,
             initial_output_recovery,
+            laptop_panel,
             output_topology_monitor,
             client_render_devices,
             xauthority: xauthority.path(),

@@ -7,6 +7,7 @@ fn probe(name: &str) -> LiveNativeOutputProbe {
         connector: name.into(),
         gpu_identity: None,
         connector_id: 1,
+        built_in: false,
         connected: true,
         modes: vec![LibdrmNativeOutputTiming::new(1920, 1080, 60_000)],
         preferred_mode: Some(LibdrmNativeOutputTiming::new(1920, 1080, 60_000)),
@@ -151,4 +152,15 @@ fn resolved_mirrors_require_one_enabled_primary_and_consistent_settings() {
     let mut cycle = primary;
     cycle.mirror_of = Some("DP-2".into());
     assert!(validate_requests(&probes, vec![cycle, member]).is_err());
+}
+
+#[test]
+fn only_internal_interfaces_are_panels() {
+    use ::drm::control::connector::Interface::*;
+    for internal in [EmbeddedDisplayPort, LVDS, DSI] {
+        assert!(is_panel(internal));
+    }
+    for other in [DisplayPort, DVII, HDMIA, USB, Unknown] {
+        assert!(!is_panel(other));
+    }
 }

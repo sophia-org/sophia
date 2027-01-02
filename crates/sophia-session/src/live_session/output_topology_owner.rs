@@ -125,6 +125,12 @@ impl LiveOutputTopologyOwner {
             .ok_or("output topology notice sequence exhausted")
     }
 
+    /// Coalesce a lid change with hotplug and defer it under the same
+    /// preparation barrier. Kernel notice numbers belong to DRM alone.
+    fn lid_changed(&mut self) {
+        self.monitor_notice_pending = true;
+    }
+
     fn take_monitor_notice(
         &mut self,
         polled: Option<u64>,

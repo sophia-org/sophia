@@ -8,11 +8,21 @@ pub struct LiveNativeOutputProbe {
     pub connector: String,
     pub gpu_identity: Option<String>,
     pub connector_id: u32,
+    /// The connector interface identifies the panel independently of its name.
+    pub built_in: bool,
     pub connected: bool,
     pub modes: Vec<LibdrmNativeOutputTiming>,
     pub preferred_mode: Option<LibdrmNativeOutputTiming>,
     pub usable: bool,
     pub vrr_capable: bool,
+}
+
+fn is_panel(interface: ::drm::control::connector::Interface) -> bool {
+    use ::drm::control::connector::Interface;
+    matches!(
+        interface,
+        Interface::EmbeddedDisplayPort | Interface::LVDS | Interface::DSI
+    )
 }
 
 struct ProbedCard {
@@ -139,6 +149,7 @@ impl LiveNativeOutputDiscovery {
                     connector,
                     gpu_identity: card.gpu_identity().map(str::to_owned),
                     connector_id,
+                    built_in: is_panel(info.interface()),
                     connected,
                     modes,
                     preferred_mode,

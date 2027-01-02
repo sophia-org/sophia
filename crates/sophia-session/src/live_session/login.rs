@@ -4,10 +4,7 @@ use std::time::Duration;
 use zbus::blocking::{Connection, Proxy, connection::Builder};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Structure};
 
-// Until the owner loop starts it, only the tests use the lid source.
-#[allow(dead_code)]
 mod lid;
-#[allow(unused_imports)]
 pub(super) use lid::{LidState, LidWatch};
 
 const NAME: &str = "org.freedesktop.login1";

@@ -897,3 +897,20 @@ fn startup_transaction_blocks_shell_before_execution_is_dispatched() {
         true, false, None, false
     ));
 }
+
+#[test]
+fn lid_changes_wait_for_preparation_and_share_one_rescan_with_hotplug() {
+    let mut owner = owner();
+    owner.lid_changed();
+    assert_eq!(owner.take_monitor_notice(None, true), Ok(None));
+    owner.lid_changed();
+    let first = owner.take_monitor_notice(None, false).unwrap().unwrap();
+    assert!(owner.begin_rescan(first).unwrap());
+    assert_eq!(owner.take_monitor_notice(None, false), Ok(None));
+    owner.lid_changed();
+    let next = owner.take_monitor_notice(Some(1), false).unwrap().unwrap();
+    assert_eq!(next, first + 1);
+    assert!(!owner.begin_rescan(next).unwrap());
+    assert_eq!(owner.take_monitor_notice(Some(1), false), Ok(None));
+    assert_eq!(owner.take_monitor_notice(None, false), Ok(None));
+}

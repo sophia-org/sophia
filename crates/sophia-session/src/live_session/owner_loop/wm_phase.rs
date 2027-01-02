@@ -851,6 +851,7 @@
                         native,
                         &snapshot,
                         &silent_monitors.occupied,
+                        &mut laptop_panel,
                     ) {
                         Ok(output_replacement::ReloadOutputReplacement::Candidate {candidate, realization}) => {
                             if wm.admit_reloaded_output_topology(*candidate)? {
