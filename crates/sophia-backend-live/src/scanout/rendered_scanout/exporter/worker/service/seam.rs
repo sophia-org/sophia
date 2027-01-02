@@ -97,6 +97,7 @@ pub(super) fn render_deterministic(
             descriptor,
             lease_id,
             slot_token,
+            files: None,
         },
         Err(detail) => WorkerOutcome::Failed(detail),
     }

@@ -1,7 +1,9 @@
+use super::first_flip::{BusyFirstFlip, flip_while_busy};
 use crate::prelude::*;
 use std::{
     cell::Cell,
     os::fd::{BorrowedFd, OwnedFd},
+    time::Instant,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,6 +38,8 @@ pub(crate) struct TargetPropertyDevice<'a, D> {
     cache: &'a NativePrimaryPropertyCache,
     device_identity: u64,
     generation: u64,
+    repeat_busy_flip: bool,
+    busy_flip: Cell<Option<BusyFirstFlip>>,
 }
 
 impl<'a, D> TargetPropertyDevice<'a, D> {
@@ -50,7 +54,39 @@ impl<'a, D> TargetPropertyDevice<'a, D> {
             cache,
             device_identity,
             generation,
+            repeat_busy_flip: false,
+            busy_flip: Cell::new(None),
         }
+    }
+
+    /// Repeats this visit's page flip for a short time while the driver calls
+    /// it busy. Only for the first flip of a screen that borrows its renderer.
+    pub(crate) fn repeat_busy_flip(mut self, repeat: bool) -> Self {
+        self.repeat_busy_flip = repeat;
+        self
+    }
+
+    /// How the repeated flip went, if the driver called it busy.
+    pub(crate) fn busy_flip(&self) -> Option<BusyFirstFlip> {
+        self.busy_flip.get()
+    }
+
+    /// A test or a modeset is never repeated. The request is kept without its
+    /// fence slot, so every attempt gets its own.
+    fn commit<T>(
+        &self,
+        flags: drm::control::AtomicCommitFlags,
+        request: drm::control::atomic::AtomicModeReq,
+        submit: impl Fn(drm::control::atomic::AtomicModeReq) -> io::Result<T>,
+    ) -> io::Result<T> {
+        use drm::control::AtomicCommitFlags as Flags;
+        if !self.repeat_busy_flip || flags != (Flags::NONBLOCK | Flags::PAGE_FLIP_EVENT) {
+            return self.observed(submit(request));
+        }
+        let (result, busy) =
+            flip_while_busy(|| submit(request.clone()), Instant::now, std::thread::sleep);
+        self.busy_flip.set(busy);
+        self.observed(result)
     }
 
     fn observed<T>(&self, result: io::Result<T>) -> io::Result<T> {
@@ -85,6 +121,7 @@ impl<D: LibdrmNativePropertyLookupDevice> LibdrmNativePropertyLookupDevice
             return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
                 status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::Discovered,
                 properties: Some(properties),
+                errno: None,
             };
         }
         // Never let a failed replacement leave an older target reusable.
@@ -232,7 +269,9 @@ impl<D: LibdrmNativeAtomicCommitDevice> LibdrmNativeAtomicCommitDevice
         flags: drm::control::AtomicCommitFlags,
         request: drm::control::atomic::AtomicModeReq,
     ) -> io::Result<()> {
-        self.observed(self.device.submit_atomic_commit(flags, request))
+        self.commit(flags, request, |request| {
+            self.device.submit_atomic_commit(flags, request)
+        })
     }
     fn submit_atomic_commit_with_out_fence(
         &self,
@@ -241,10 +280,10 @@ impl<D: LibdrmNativeAtomicCommitDevice> LibdrmNativeAtomicCommitDevice
         crtc: drm::control::crtc::Handle,
         property: drm::control::property::Handle,
     ) -> io::Result<Option<OwnedFd>> {
-        self.observed(
+        self.commit(flags, request, |request| {
             self.device
-                .submit_atomic_commit_with_out_fence(flags, request, crtc, property),
-        )
+                .submit_atomic_commit_with_out_fence(flags, request, crtc, property)
+        })
     }
 }
 

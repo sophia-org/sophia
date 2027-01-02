@@ -7,6 +7,18 @@ use super::{
 pub struct LibdrmNativePrimaryPlanePropertyDiscoveryResult {
     pub status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus,
     pub properties: Option<LibdrmNativePrimaryPlanePropertyHandles>,
+    /// From the property read that failed.
+    pub errno: Option<i32>,
+}
+
+impl LibdrmNativePrimaryPlanePropertyDiscoveryResult {
+    fn read_failed(error: &std::io::Error) -> Self {
+        Self {
+            status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::ReadFailed,
+            properties: None,
+            errno: error.raw_os_error(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,24 +51,21 @@ pub(super) fn discover_primary_plane_properties_uncached<D>(
 where
     D: LibdrmNativePropertyLookupDevice + ?Sized,
 {
-    let Ok(connector_properties) = device.connector_property_handles(connector) else {
-        return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
-            status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::ReadFailed,
-            properties: None,
-        };
+    let connector_properties = match device.connector_property_handles(connector) {
+        Ok(properties) => properties,
+        Err(error) => return LibdrmNativePrimaryPlanePropertyDiscoveryResult::read_failed(&error),
     };
     let Some(connector_crtc_id) = connector_properties.get("CRTC_ID") else {
         return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
             status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::MissingConnectorProperty,
             properties: None,
+            errno: None,
         };
     };
 
-    let Ok(crtc_properties) = device.crtc_property_handles(crtc) else {
-        return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
-            status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::ReadFailed,
-            properties: None,
-        };
+    let crtc_properties = match device.crtc_property_handles(crtc) {
+        Ok(properties) => properties,
+        Err(error) => return LibdrmNativePrimaryPlanePropertyDiscoveryResult::read_failed(&error),
     };
     let (Some(crtc_mode_id), Some(crtc_active)) = (
         crtc_properties.get("MODE_ID"),
@@ -65,14 +74,13 @@ where
         return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
             status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::MissingCrtcProperty,
             properties: None,
+            errno: None,
         };
     };
 
-    let Ok(plane_properties) = device.plane_property_handles(plane) else {
-        return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
-            status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::ReadFailed,
-            properties: None,
-        };
+    let plane_properties = match device.plane_property_handles(plane) {
+        Ok(properties) => properties,
+        Err(error) => return LibdrmNativePrimaryPlanePropertyDiscoveryResult::read_failed(&error),
     };
     let (
         Some(plane_fb_id),
@@ -101,6 +109,7 @@ where
         return LibdrmNativePrimaryPlanePropertyDiscoveryResult {
             status: LibdrmNativePrimaryPlanePropertyDiscoveryStatus::MissingPlaneProperty,
             properties: None,
+            errno: None,
         };
     };
 
@@ -126,6 +135,7 @@ where
             .with_crtc_out_fence_ptr(crtc_properties.get("OUT_FENCE_PTR"))
             .with_plane_in_formats(plane_properties.get("IN_FORMATS")),
         ),
+        errno: None,
     }
 }
 

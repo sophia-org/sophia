@@ -1,8 +1,14 @@
 mod bootstrap;
 #[cfg(all(feature = "libdrm-events", feature = "experimental-combined-frame-job"))]
 mod combined;
+#[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+mod donor;
 #[cfg(feature = "experimental-sustained-panel")]
 mod panel;
+#[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+pub use donor::DonorScanoutFrame;
+#[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
+mod import_devices;
 mod preview_custody;
 #[cfg(all(feature = "libdrm-events", feature = "experimental-shell-capture"))]
 mod shell_capture;
@@ -63,6 +69,8 @@ where
     context_open_attempts: usize,
     export_attempts: usize,
     preferred_modifiers: Vec<u64>,
+    /// Set when another card's render device draws for this output.
+    donor_frame: Option<crate::DonorFramePlan>,
     pub(super) last_target: Option<LiveGbmEglFrameTargetRecord>,
     last_target_lifecycle: Option<LiveGbmEglFrameTargetLifecycleReport>,
     pub(super) last_export_status: Option<LiveRendererScanoutBufferExportStatus>,
@@ -157,6 +165,8 @@ pub enum NativeGbmRenderedScanoutOwner {
     /// branch that imports descriptors into the KMS file rather than handing
     /// over a GEM handle that only the renderer's file knows.
     Direct(sophia_renderer_live::LiveDirectScanoutBuffer),
+    /// A frame that another card's render device drew.
+    Donor(DonorScanoutFrame),
     #[cfg(feature = "experimental-sustained-panel")]
     Panel(crate::drm::panel_flip::PanelBuffers),
 }
@@ -187,6 +197,7 @@ where
             context_open_attempts: 0,
             export_attempts: 0,
             preferred_modifiers: Vec::new(),
+            donor_frame: None,
             last_target: None,
             last_target_lifecycle: None,
             last_export_status: None,
@@ -280,7 +291,7 @@ where
             self.discovery.open_render_device(),
             import_devices,
         )?;
-        self.worker = Some(core.attach(self.output));
+        self.worker = Some(core.attach_output(self.output, self.borrows_renderer()));
         self.retain_context_gl_identity();
         self.context = None;
         self.context_status = None;
@@ -295,38 +306,10 @@ where
         }
         self.invalidate_layout_probe();
         self.context_open_attempts = self.context_open_attempts.saturating_add(1);
-        self.worker = Some(core.attach(self.output));
+        self.worker = Some(core.attach_output(self.output, self.borrows_renderer()));
         self.retain_context_gl_identity();
         self.context = None;
         self.context_status = None;
-    }
-
-    pub fn request_image_import_device_replacement(
-        &self,
-        generation: u64,
-        devices: Vec<std::os::fd::OwnedFd>,
-    ) -> std::io::Result<()> {
-        self.worker
-            .as_ref()
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::Unsupported,
-                    "renderer worker is not enabled",
-                )
-            })?
-            .request_image_import_device_replacement(generation, devices)
-    }
-
-    pub fn poll_image_import_device_replacement(&self) -> std::io::Result<Option<u64>> {
-        self.worker
-            .as_ref()
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::Unsupported,
-                    "renderer worker is not enabled",
-                )
-            })?
-            .poll_image_import_device_replacement()
     }
 
     pub fn with_preferred_modifiers(mut self, preferred_modifiers: impl Into<Vec<u64>>) -> Self {
@@ -745,7 +728,7 @@ impl<R> NativeGbmRenderedScanoutBufferDiscoveryExporter<R>
 where
     R: RenderDeviceDiscoveryBackend,
 {
-    pub(super) fn export_rendered_scanout_buffer_measured(
+    fn export_from_renderer(
         &mut self,
         target: LiveGbmEglFrameTargetRecord,
     ) -> LiveRenderedScanoutBufferExport<NativeGbmRenderedScanoutOwner> {
@@ -779,8 +762,8 @@ where
             );
         }
 
-        if self.direct_cpu_bootstrap_armed {
-            self.direct_cpu_bootstrap_armed = false;
+        // Its frame may state no layout, which another card could not read.
+        if std::mem::take(&mut self.direct_cpu_bootstrap_armed) && self.donor_frame.is_none() {
             self.direct_cpu_bootstrap_attempts =
                 self.direct_cpu_bootstrap_attempts.saturating_add(1);
             let correlation = self
@@ -834,10 +817,14 @@ where
         // because it needs neither: no render happens, no target slot is
         // acquired, and the buffer that reaches the plane is the client's.
         #[cfg(feature = "experimental-sustained-panel")]
-        if let Some(export) = self.export_panel(target) {
+        if self.donor_frame.is_none()
+            && let Some(export) = self.export_panel(target)
+        {
             return export;
         }
-        if let Some(export) = self.try_direct_scanout_export(target, continuing_episode) {
+        if self.donor_frame.is_none()
+            && let Some(export) = self.try_direct_scanout_export(target, continuing_episode)
+        {
             return export;
         }
 

@@ -1,3 +1,20 @@
+/// Keep only the exact line Engine writes. Anything else in it refuses it all.
+fn first_flip(line: &str) -> Option<String> {
+    let mut fields = line
+        .strip_prefix("sophia_native_first_flip schema=1 status=busy ")?
+        .split(' ');
+    for key in ["output", "head", "retries", "waited_usec"] {
+        let value = fields.next()?.strip_prefix(key)?.strip_prefix('=')?;
+        // One spelling for each number, so none can carry other text.
+        if value.parse::<u64>().ok()?.to_string() != value {
+            return None;
+        }
+    }
+    let end = fields.next()?.strip_prefix("end=")?;
+    (matches!(end, "Accepted" | "StillBusy" | "Failed") && fields.next().is_none())
+        .then(|| line.to_owned())
+}
+
 /// The source is Sophia's own evidence callback, never a mixed child-output
 /// pipe. Keep numeric measurements and a small vocabulary; reject payload fields.
 pub fn reduced_record(line: &str) -> Option<String> {
@@ -11,11 +28,17 @@ pub fn reduced_record(line: &str) -> Option<String> {
     if name == "sophia_native_stall" {
         return super::native_stall::reduce(fields);
     }
+    if name == "sophia_native_first_flip" {
+        return first_flip(line);
+    }
     if super::agent_access::record(name) {
         return Some(super::agent_access::reduce(name, fields));
     }
     if super::renderer_worker::record(name) {
         return super::renderer_worker::reduce(name, fields);
+    }
+    if super::scanout_prepare::record(name) {
+        return super::scanout_prepare::reduce(fields);
     }
     if super::output_resolution::record(name) {
         return super::output_resolution::reduce(name, fields);

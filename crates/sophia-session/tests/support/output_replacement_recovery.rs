@@ -123,3 +123,23 @@ fn recovery_never_invents_a_sixty_hertz_mode_and_keeps_fallback_key_unique() {
         recovered
     );
 }
+
+#[test]
+fn the_reduced_try_lights_the_panel_when_the_dock_sorts_first() {
+    let mut dock = probe("DVI-I-1");
+    let panel = probe("eDP-1");
+    let mut profile = profile();
+    profile.enable_unnamed = true;
+    profile.fallback_policy_key = None;
+    let lit = |probes: &[LiveNativeOutputProbe]| {
+        let desired = resolve(probes, &profile);
+        let reduced = conservative_realization(probes, &profile, desired).unwrap();
+        let requests = resolved_requests(probes, &reduced).unwrap();
+        assert_eq!(requests.len(), 1);
+        requests[0].connector.clone()
+    };
+    // Why the reduced try borrows last: alone, it would keep the dock.
+    assert_eq!(lit(&[dock.clone(), panel.clone()]), "DVI-I-1");
+    dock.usable = false;
+    assert_eq!(lit(&[dock, panel]), "eDP-1");
+}

@@ -118,6 +118,7 @@ fn register_claim(
             reply: reply.into(),
             frame_slot_metrics: super::LiveRendererFrameSlotMetricsHandle::default(),
             claim,
+            exports_files: false,
         })
         .expect("worker accepts a registration");
     results
@@ -198,6 +199,7 @@ fn a_render_result_rings_the_attached_owner_wake() {
             reply: sophia_wake::SignalSender::new(reply, slot),
             frame_slot_metrics: super::LiveRendererFrameSlotMetricsHandle::default(),
             claim: std::sync::Arc::new(super::OutputClaim::default()),
+            exports_files: false,
         })
         .expect("worker accepts a registration");
     let now = std::time::Instant::now();
@@ -325,4 +327,8 @@ include!(concat!(
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/support/renderer_worker_capture.rs"
+));
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/support/renderer_worker_files.rs"
 ));

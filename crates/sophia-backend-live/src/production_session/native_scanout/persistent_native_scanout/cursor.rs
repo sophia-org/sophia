@@ -407,7 +407,8 @@ impl LiveProductionNativeScanout {
             let Some(placement) = self.heads[index].pending_cursor else {
                 continue;
             };
-            if self.heads[index].cursor_flight.is_some()
+            if self.heads[index].first_flip_refused()
+                || self.heads[index].cursor_flight.is_some()
                 || self.heads[index].prepared_scanout.is_some()
                 || self.exporters[index].pending_frame()
                 || self.exporters[index].worker_in_flight()

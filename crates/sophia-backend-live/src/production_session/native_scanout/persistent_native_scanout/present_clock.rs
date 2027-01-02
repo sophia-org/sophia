@@ -172,16 +172,69 @@ impl LiveProductionNativeScanout {
         }
         match sophia_drm_clock::query(card, key.crtc_id) {
             Ok(sample) => self.present_clocks.observe(key, sample),
-            Err(error) => match crate::unsupported_sequence_errno(&error) {
+            Err(error) => match unclocked_errno(
+                &error,
+                key.crtc_id,
+                self.exporters[index].borrows_renderer(),
+                || active_route(card, target.selection).ok(),
+            ) {
                 Some(errno) => self.present_clocks.observe_unsupported(
                     key,
                     crate::LiveNativeUnclockedReason::SequenceUnsupported { errno },
                     minimum_period,
                 ),
-                // EINVAL included: the kernel also gives it while a CRTC's
-                // vblank is off, so it is asked again.
+                // EINVAL mostly included: the kernel also gives it while a
+                // CRTC's vblank is off, so it is asked again.
                 None => self.present_clocks.lose_head(head, QueryFailed),
             },
         }
     }
 }
+
+/// The errno that says this head scans out without a counter.
+///
+/// EINVAL alone does not: an inactive CRTC answers the same. It does for a
+/// screen that borrows its renderer, once the kernel confirms that the screen
+/// shows a picture now.
+pub(super) fn unclocked_errno(
+    error: &std::io::Error,
+    crtc: u32,
+    borrowed: bool,
+    route: impl FnOnce() -> Option<std::collections::BTreeMap<String, u64>>,
+) -> Option<i32> {
+    let errno = error.raw_os_error()?;
+    if errno != rustix::io::Errno::INVAL.raw_os_error() {
+        return crate::unsupported_sequence_errno(error);
+    }
+    if !borrowed || crtc == 0 {
+        return None;
+    }
+    let state = route()?;
+    let crtc = u64::from(crtc);
+    (*state.get("connector.CRTC_ID")? == crtc
+        && *state.get("crtc.ACTIVE")? == 1
+        && *state.get("plane.CRTC_ID")? == crtc
+        && *state.get("plane.FB_ID")? != 0)
+        .then_some(errno)
+}
+
+fn active_route(
+    card: &impl ::drm::control::Device,
+    selection: LibdrmNativePrimaryPlaneSelection,
+) -> std::io::Result<std::collections::BTreeMap<String, u64>> {
+    use super::topology_readback::read_properties;
+    let connector = selection.connector_handle();
+    if card.get_connector(connector, false)?.state() != ::drm::control::connector::State::Connected
+    {
+        return Err(std::io::Error::other("connector is not connected"));
+    }
+    let (crtc, plane) = (selection.crtc_handle(), selection.plane_handle());
+    let mut state = std::collections::BTreeMap::new();
+    read_properties(card, connector, "connector", &["CRTC_ID"], &[], &mut state)?;
+    read_properties(card, crtc, "crtc", &["ACTIVE"], &[], &mut state)?;
+    read_properties(card, plane, "plane", &["CRTC_ID", "FB_ID"], &[], &mut state)?;
+    Ok(state)
+}
+
+#[path = "../../../../tests/support/borrowed_present_clock.rs"]
+mod borrowed_tests;

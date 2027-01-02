@@ -117,6 +117,7 @@ impl NativeGbmRendererWorker {
                         descriptor,
                         lease_id,
                         slot_token,
+                        files,
                     } => {
                         self.metrics.completions = self.metrics.completions.saturating_add(1);
                         #[cfg(feature = "experimental-combined-frame-job")]
@@ -130,6 +131,7 @@ impl NativeGbmRendererWorker {
                             descriptor,
                             lease_id,
                             slot_token,
+                            files,
                             command_sender: self.core.command_sender.clone(),
                             release_enqueue_failures: Arc::clone(
                                 &self.core.release_enqueue_failures,

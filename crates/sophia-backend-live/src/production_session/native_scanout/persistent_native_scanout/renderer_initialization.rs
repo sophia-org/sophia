@@ -145,10 +145,14 @@ impl LiveProductionNativeScanout {
             if !self.heads[index].enabled {
                 continue;
             }
-            self.enable_head_renderer_worker(index)?;
-            if !self.exporters[index].worker_enabled() {
-                return Err("native renderer worker was not established".into());
-            }
+            let started = self.enable_head_renderer_worker(index).and_then(|()| {
+                if self.exporters[index].worker_enabled() {
+                    Ok(())
+                } else {
+                    Err("native renderer worker was not established".into())
+                }
+            });
+            self.blame_renderer_start(index, started)?;
             enabled = enabled.saturating_add(1);
         }
         Ok(enabled)

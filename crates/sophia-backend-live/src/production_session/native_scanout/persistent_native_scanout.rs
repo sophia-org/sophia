@@ -15,11 +15,18 @@ pub struct LiveNativeOutputRequest {
     pub mirror_of: Option<String>,
 }
 
+mod borrowed_screen;
+pub use borrowed_screen::{LiveBorrowedPictureRefusal, LiveBorrowedScreenRefusal};
+mod first_flip;
+use borrowed_screen::blame_borrowed;
+use first_flip::first_flip_was_refused;
+pub use first_flip::{LiveBorrowedFlipRefusal, LiveHeadFirstFlip};
 #[cfg(feature = "seat-control")]
 mod discovery;
 #[cfg(feature = "seat-control")]
 pub use discovery::{
-    LiveNativeOutputDiscovery, LiveNativeOutputProbe, LiveResolvedOutputReplacement,
+    LiveNativeOutputDiscovery, LiveNativeOutputProbe, LiveRendererBorrowing,
+    LiveResolvedOutputReplacement,
 };
 
 mod completion_wait;
@@ -88,6 +95,7 @@ mod output_capabilities;
 #[path = "../../../tests/support/output_installed_rollback.rs"]
 mod output_installed_rollback_tests;
 mod render_devices;
+pub(crate) use render_devices::DonorFramePlan;
 pub use render_devices::{
     LiveOutputAllocationContext, LiveOutputAllocationFormatPreference,
     LiveOutputAllocationPreference, LiveRenderDeviceNodeIdentity,
@@ -438,6 +446,8 @@ pub struct LiveProductionNativeHead {
     pub submitted_at: Option<Instant>,
     /// The `submitted_at` of the overdue frame the session goes on without.
     pub left_out_since: Option<Instant>,
+    /// Only a screen that borrows its renderer ever has it refused.
+    pub first_flip: LiveHeadFirstFlip,
     /// Clock incarnation retained by this exact KMS submission, never rebound.
     pub submitted_clock_source: Option<crate::LiveNativePresentClockSource>,
     pub submitted_ust_usec: Option<u64>,

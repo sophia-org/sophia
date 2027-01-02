@@ -3,6 +3,8 @@ use std::fs::File;
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod donor_frame;
+pub(crate) use donor_frame::DonorFramePlan;
 mod identity;
 
 /// Identity of the retained render node after physical card-to-render mapping.
@@ -66,6 +68,8 @@ fn allocation_format_preferences(
 
 pub(super) struct LiveRenderDeviceState {
     group_devices: Vec<Option<LiveRenderDeviceNodeIdentity>>,
+    /// Groups whose render device belongs to another card.
+    donor_groups: BTreeSet<usize>,
     context_generation: Option<u64>,
     pub(super) generation: u64,
     pub(super) pending: BTreeMap<usize, u64>,
@@ -90,6 +94,7 @@ impl LiveRenderDeviceState {
     pub(super) fn new() -> Self {
         Self {
             group_devices: Vec::new(),
+            donor_groups: BTreeSet::new(),
             context_generation: next_allocation_context(&NEXT_ALLOCATION_CONTEXT),
             generation: 0,
             pending: BTreeMap::new(),
@@ -138,6 +143,11 @@ impl LiveRenderDeviceState {
         if members.next().is_some() {
             return None;
         }
+        // No client buffer reaches a borrowed card uncomposed, so its plane
+        // must not decide how clients allocate on the donor.
+        if self.donor_groups.contains(&head.group) {
+            return None;
+        }
         let identity = self.group_identity(head.group)?;
         let formats = allocation_format_preferences(&head.format_capabilities.snapshot);
         if formats.is_empty() {
@@ -167,6 +177,11 @@ fn physical_device(file: &File) -> Option<(LiveRenderDeviceNodeIdentity, std::pa
     ))
 }
 
+/// The physical device of an opened card.
+pub(super) fn card_device(card: &crate::RealAtomicScanoutCard) -> Option<std::path::PathBuf> {
+    Some(physical_device(&card.try_clone_file().ok()?)?.1)
+}
+
 impl LiveProductionNativeScanout {
     pub(super) fn refresh_allocation_devices(&mut self) {
         self.invalidate_layout_probes();
@@ -179,12 +194,17 @@ impl LiveProductionNativeScanout {
             .groups
             .iter()
             .map(|group| {
-                let card = group.session.card().try_clone_file().ok()?;
-                let (_, physical) = physical_device(&card)?;
+                let physical = match group.session.render_donor() {
+                    Some(donor) => donor.to_owned(),
+                    None => card_device(group.session.card())?,
+                };
                 let mut matching = render_devices.iter().filter(|(_, path)| *path == physical);
                 let device = matching.next()?.0;
                 matching.next().is_none().then_some(device)
             })
+            .collect();
+        self.render_devices.donor_groups = (0..self.groups.len())
+            .filter(|&group| self.groups[group].session.render_donor().is_some())
             .collect();
     }
 

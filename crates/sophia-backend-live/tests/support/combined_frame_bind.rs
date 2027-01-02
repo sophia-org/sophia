@@ -260,7 +260,8 @@ fn damage_snapshot() -> sophia_engine::OutputFrameDamageSnapshot {
 /// export, so an invalidation is visible in its history and its counter.
 pub(super) fn production() -> WorkerOutputState {
     let (facade, _commands, reply) = correlated_facade();
-    let mut state = WorkerOutputState::new(reply, Default::default(), Arc::clone(&facade.claim));
+    let mut state =
+        WorkerOutputState::new(reply, Default::default(), Arc::clone(&facade.claim), false);
     // The production default reads one opt-out variable; tests pin it on.
     state.slot_damage = WorkerSlotDamage::with_enabled(true);
     for index in 0..3 {

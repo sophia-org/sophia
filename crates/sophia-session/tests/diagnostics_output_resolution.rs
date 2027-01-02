@@ -157,3 +157,19 @@ fn runtime_refusal_retains_its_boundary_and_code_without_error_text() {
         );
     }
 }
+
+#[test]
+fn a_monitor_without_a_renderer_is_recorded_without_its_name() {
+    let line = "sophia_live_output_resolution schema=1 phase=probe status=unavailable connector=private/DVI-I-1 reason=no_render_sibling";
+    let kept = "sophia_live_output_resolution schema=1 phase=probe status=unavailable reason=no_render_sibling";
+    assert_eq!(reduced_record(line).as_deref(), Some(kept));
+    for other in [
+        line.replace("no_render_sibling", "private"),
+        line.replace("unavailable", "resolved"),
+        line.replace("schema=1", "schema=2"),
+        line.replace("phase=probe", "phase=private"),
+        line.replace("phase=probe", "phase=startup"),
+    ] {
+        assert_eq!(reduced_record(&other), None, "{other}");
+    }
+}

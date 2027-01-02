@@ -59,6 +59,10 @@ pub struct LiveRenderedPrimaryPlaneScanoutPrepareResult<Owner> {
     pub resources: Option<LibdrmNativePrimaryPlaneResourceCreateStatus>,
     pub framebuffer: Option<LibdrmNativePrimaryPlaneFramebufferCreateDetail>,
     pub framebuffer_rejection: Option<LibdrmNativeFramebufferRejection>,
+    /// Why a frame that another card drew was not handed over.
+    pub donor_refusal: Option<sophia_renderer_live::LiveScanoutRefusalReason>,
+    /// From the call that failed, when it gave a number.
+    pub errno: Option<i32>,
     pub request: Option<LibdrmNativeAtomicRequestBuildStatus>,
     pub submit: Option<LibdrmNativePrimaryPlaneScanoutSubmitStatus>,
     pub request_scope: Option<LibdrmNativeAtomicCommitRequestScope>,
@@ -101,6 +105,8 @@ impl<Owner> LiveRenderedPrimaryPlaneScanoutPrepareResult<Owner> {
             resources: None,
             framebuffer: None,
             framebuffer_rejection: None,
+            donor_refusal: None,
+            errno: None,
             request: None,
             submit: None,
             request_scope: None,
@@ -255,6 +261,7 @@ where
             Some(export.status),
         );
         result.export_detail = Some(export.detail);
+        result.donor_refusal = export.donor_refusal;
         return result;
     }
     let (Some(descriptor), Some(owner)) = (export.descriptor, export.owner) else {
@@ -272,8 +279,15 @@ where
         return result;
     };
     let shares_kms_drm_file = owner.shares_kms_drm_file();
+    let mut export_errno = None;
     let prime_fds = (!shares_kms_drm_file)
-        .then(|| owner.export_scanout_dma_buf_fds().ok().flatten())
+        .then(|| {
+            owner
+                .export_scanout_dma_buf_fds()
+                .map_err(|error| export_errno = error.raw_os_error())
+                .ok()
+                .flatten()
+        })
         .flatten();
     if !shares_kms_drm_file && prime_fds.is_none() {
         let mut result = LiveRenderedPrimaryPlaneScanoutPrepareResult::stopped(
@@ -283,6 +297,7 @@ where
             Some(export.status),
         );
         result.export_detail = Some(LiveRendererScanoutBufferExportDetail::InvalidBufferDescriptor);
+        result.errno = export_errno;
         return result;
     }
     #[cfg(feature = "experimental-sustained-panel")]
@@ -391,6 +406,8 @@ where
         resources: native.resources,
         framebuffer: native.framebuffer,
         framebuffer_rejection: native.framebuffer_rejection,
+        donor_refusal: None,
+        errno: native.errno,
         request: native.request,
         submit,
         request_scope: native.request_scope,

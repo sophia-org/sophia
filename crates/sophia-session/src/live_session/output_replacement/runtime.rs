@@ -24,6 +24,7 @@ pub(in crate::live_session) struct RuntimeOutputRefusal {
     pub code: &'static str,
     pub errno: u32,
     pub validation: &'static str,
+    borrowed_screen: bool,
     message: String,
 }
 
@@ -48,11 +49,13 @@ impl RuntimeOutputRefusal {
     pub fn new(stage: &'static str, error: &(dyn Error + 'static)) -> Self {
         let mut code = "unclassified";
         let mut errno = 0;
+        let mut borrowed_screen = false;
         let mut source = Some(error);
         // Typed causes can sit below a contextual wrapper. Bound traversal
         // even for an erroneous Error::source cycle, and keep only fixed codes.
         for _ in 0..16 {
             let Some(cause) = source else { break };
+            borrowed_screen |= is_borrowed_refusal(cause);
             if code == "unclassified" {
                 code = crate::diagnostics::failure_code(cause);
             }
@@ -70,6 +73,7 @@ impl RuntimeOutputRefusal {
             code,
             errno,
             validation: "not_attempted",
+            borrowed_screen,
             message: error.to_string(),
         }
     }
@@ -94,7 +98,34 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
     if recovery == OutputRecovery::Exhausted {
         return RuntimeOutputReplacement::Waiting;
     }
-    let discovery = match probe_outputs(controller, &silent.occupied, profile) {
+    let resolved = without_refused_borrowing(
+        renderer_borrowing(display_only_scanout_enabled(), recovery),
+        profile,
+        |borrowing| match attempt_runtime_output_replacement(
+            controller, profile, previous, mapping, cursor, recovery, silent, outputs, borrowing,
+        ) {
+            RuntimeOutputReplacement::Refused(refusal) => Err(refusal),
+            replacement => Ok(replacement),
+        },
+        |refusal| refusal.borrowed_screen,
+    );
+    resolved.unwrap_or_else(RuntimeOutputReplacement::Refused)
+}
+
+/// One attempt of the function above, which adds only what it may borrow.
+fn attempt_runtime_output_replacement(
+    controller: &LiveSeatController,
+    profile: &DesktopOutputCandidate,
+    previous: Option<&DesktopOutputReconciliation>,
+    mapping: sophia_protocol::OutputHeadMapping,
+    cursor: &sophia_engine::CursorAsset,
+    recovery: OutputRecovery,
+    silent: &SilentMonitors,
+    outputs: &std::collections::BTreeMap<String, sophia_protocol::OutputId>,
+    borrowing: LiveRendererBorrowing,
+) -> RuntimeOutputReplacement {
+    let discovery = match probe_outputs_borrowing(controller, &silent.occupied, profile, borrowing)
+    {
         Ok(discovery) => discovery,
         Err(error) => {
             return RuntimeOutputReplacement::Refused(RuntimeOutputRefusal::new("probe", &error));
@@ -105,7 +136,7 @@ pub(in crate::live_session) fn resolve_runtime_output_replacement(
             silent.leave_out(resolution, discovery.connectors(), profile, previous)
         })
         .and_then(|resolution| {
-            prepare_output_replacement(discovery, profile, recovery, resolution)
+            prepare_output_replacement(discovery, profile, recovery, resolution, borrowing)
         });
     match resolution {
         Ok(OutputReplacementDecision::Waiting) => RuntimeOutputReplacement::Waiting,

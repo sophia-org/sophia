@@ -8,7 +8,9 @@
 //! statuses is dropped whole, so request chatter cannot ride this route. In an
 //! admitted record anything else -- a repeated key, a private field, a Debug
 //! rendering that is not a variant name -- is dropped, never copied.
-use sophia_renderer_live::LiveRendererScanoutBufferExportDetail as Detail;
+use sophia_renderer_live::{
+    LiveRendererScanoutBufferExportDetail as Detail, LiveScanoutAttemptStage as Stage,
+};
 
 const WORKER: &str = "sophia_renderer_worker";
 const PRESENT_DEFER: &str = "sophia_live_present_defer";
@@ -48,7 +50,12 @@ fn status_allowed(name: &str, value: &str) -> bool {
     match name {
         WORKER => matches!(
             value,
-            "soft_stall" | "hard_stall" | "stall_recovered" | "failed" | "result_misrouted"
+            "soft_stall"
+                | "hard_stall"
+                | "stall_recovered"
+                | "failed"
+                | "attempt_refused"
+                | "result_misrouted"
         ),
         PRESENT_DEFER => value == "output_busy",
         _ => false,
@@ -74,7 +81,20 @@ fn worker_field(status: &str, key: &str, value: &str) -> bool {
         }
         "abandon_after_ms" => status == "hard_stall" && integer(value),
         "expected" | "observed" => status == "result_misrouted" && integer(value),
-        "detail" => status == "failed" && detail_name(value),
+        "detail" => matches!(status, "failed" | "attempt_refused") && detail_name(value),
+        _ if status == "attempt_refused" => attempt_field(key, value),
+        _ => false,
+    }
+}
+
+fn attempt_field(key: &str, value: &str) -> bool {
+    match key {
+        "attempt" | "attempts" | "errno" | "format" | "usage" => {
+            integer(value) && value.parse::<u32>().is_ok()
+        }
+        "frame" => matches!(value, "cpu" | "dmabuf" | "mixed"),
+        "stage" => STAGE_NAMES.contains(&value),
+        "modifiers" => matches!(value, "Unstated" | "Linear" | "Listed"),
         _ => false,
     }
 }
@@ -98,20 +118,32 @@ fn integer(value: &str) -> bool {
 /// compile when the renderer adds a variant this list does not name, so the
 /// admitted vocabulary cannot drift from the enum the producer formats. The
 /// enum's derived Debug prints a unit variant's name, which `stringify!` gives.
-macro_rules! details {
-    ($($(#[$attr:meta])* $variant:ident),* $(,)?) => {
-        const DETAIL_NAMES: &[&str] = &[$($(#[$attr])* stringify!($variant)),*];
+macro_rules! names {
+    ($names:ident, $listed:ident, $kind:ident: $($(#[$attr:meta])* $variant:ident),* $(,)?) => {
+        const $names: &[&str] = &[$($(#[$attr])* stringify!($variant)),*];
 
         #[allow(dead_code)]
-        fn listed(detail: &Detail) {
-            match detail {
-                $( $(#[$attr])* Detail::$variant => {}, )*
+        fn $listed(value: &$kind) {
+            match value {
+                $( $(#[$attr])* $kind::$variant => {}, )*
             }
         }
     };
 }
 
-details!(
+names!(
+    STAGE_NAMES, listed_stage, Stage:
+    CpuBuffer,
+    KeptTarget,
+    Config,
+    Target,
+    Draw,
+    ImageBridge,
+    CaptureTarget,
+);
+
+names!(
+    DETAIL_NAMES, listed_detail, Detail:
     Exported,
     WorkerPending,
     WorkerQueueFull,
@@ -158,6 +190,6 @@ details!(
 );
 
 /// Whether `value` is exactly the Debug name of a detail variant.
-fn detail_name(value: &str) -> bool {
+pub(super) fn detail_name(value: &str) -> bool {
     DETAIL_NAMES.contains(&value)
 }

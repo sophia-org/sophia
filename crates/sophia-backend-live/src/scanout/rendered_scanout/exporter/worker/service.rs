@@ -53,15 +53,34 @@ pub(super) struct WorkerOutputState {
     pub(super) slot_damage: WorkerSlotDamage,
     leases: BTreeMap<LiveRendererWorkerLeaseId, WorkerLeaseBuffer>,
     free_cpu_buffers: Vec<ReusableCpuBuffer>,
+    attempt_reports: super::attempt_report::AttemptReports,
+    exports_files: bool,
     #[cfg(feature = "experimental-combined-frame-job")]
     combined: Option<super::combined::OutputRoute>,
 }
 
 impl WorkerOutputState {
+    fn report_attempts(
+        &mut self,
+        outcome: &WorkerOutcome,
+        output: LiveRendererWorkerOutputKey,
+        request: LiveRendererWorkerRequestId,
+        frame: &str,
+    ) {
+        let attempts = sophia_renderer_live::take_live_scanout_attempts();
+        for record in
+            self.attempt_reports
+                .records(outcome, &attempts, output.raw(), request.0, frame)
+        {
+            tracing::warn!(target: "sophia_scanout_evidence", "{record}");
+        }
+    }
+
     pub(super) fn new(
         reply: sophia_wake::SignalSender<WorkerResult>,
         frame_slot_metrics: LiveRendererFrameSlotMetricsHandle,
         claim: Arc<OutputClaim>,
+        exports_files: bool,
     ) -> Self {
         Self {
             reply,
@@ -70,6 +89,8 @@ impl WorkerOutputState {
             slot_damage: WorkerSlotDamage::new(),
             leases: BTreeMap::new(),
             free_cpu_buffers: Vec::new(),
+            attempt_reports: Default::default(),
+            exports_files,
             #[cfg(feature = "experimental-combined-frame-job")]
             combined: None,
         }
@@ -301,6 +322,7 @@ pub(super) fn run_worker<D>(
                 reply,
                 frame_slot_metrics,
                 claim,
+                exports_files,
             } => {
                 if claim.is_detached() {
                     continue;
@@ -319,7 +341,7 @@ pub(super) fn run_worker<D>(
                 }
                 outputs.insert(
                     output,
-                    WorkerOutputState::new(reply, frame_slot_metrics, claim),
+                    WorkerOutputState::new(reply, frame_slot_metrics, claim, exports_files),
                 );
             }
             #[cfg(feature = "experimental-combined-frame-job")]
@@ -387,6 +409,7 @@ pub(super) fn run_worker<D>(
                         )
                     },
                 );
+                state.report_attempts(&outcome, output, request_id, frame_kind);
                 state
                     .frame_slots
                     .metrics_handle()
@@ -716,6 +739,8 @@ fn render_frame_in_slot<D>(
 where
     D: AsFd,
 {
+    // Refusals of other work on this thread are not this frame's.
+    let _ = sophia_renderer_live::take_live_scanout_attempts();
     let target_set = output.target_set();
     let frame_slot = slot_token.slot_id().index();
     let native = super::frame_correlation(&frame, None).native;
@@ -876,6 +901,11 @@ where
         return WorkerOutcome::Failed(LiveRendererScanoutBufferExportDetail::ExportedOwnerMissing);
     };
     let descriptor = buffer.descriptor();
+    let files = state.frame_files(|| {
+        buffer
+            .export_scanout_dma_buf_fds()
+            .map(|files| (files.plane_count(), files.into_plane_fds()))
+    });
     let lease = WorkerLeaseBuffer {
         backing: LeaseBacking::Gbm(buffer),
         cpu,
@@ -892,5 +922,6 @@ where
         descriptor,
         lease_id,
         slot_token,
+        files,
     }
 }

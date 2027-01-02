@@ -105,6 +105,7 @@ mod frame_correlation {
                     descriptor: has_descriptor.then(|| scanout_descriptor(size)),
                     owner: has_owner.then(|| Owner(drops.clone())),
                     correlation: Some(metadata(41)),
+                    donor_refusal: None,
                 };
                 let checked = if normalize {
                     export.normalized()

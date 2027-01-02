@@ -10,6 +10,8 @@ pub struct NativeGbmRendererWorkerScanoutLease {
     slot_token: LiveRendererFrameSlotToken,
     command_sender: CommandSender,
     release_enqueue_failures: Arc<AtomicUsize>,
+    /// Only for an output whose card did not draw the frame.
+    files: Option<WorkerFrameFiles>,
 }
 
 impl NativeGbmRendererWorkerScanoutLease {
@@ -37,10 +39,15 @@ impl NativeGbmRendererWorkerScanoutLease {
         self.slot_token
     }
 
+    /// None on the card that drew the frame: it uses the GEM handle, and must
+    /// not import its own buffer.
     pub fn export_scanout_dma_buf_fds(
         &self,
     ) -> io::Result<Option<(u8, [Option<std::os::fd::OwnedFd>; 4])>> {
-        Ok(None)
+        self.files
+            .as_ref()
+            .map(WorkerFrameFiles::duplicate)
+            .transpose()
     }
 }
 

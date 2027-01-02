@@ -388,3 +388,15 @@ fn contextual_errors_keep_their_typed_source_and_cyclic_sources_are_bounded() {
     );
     assert_eq!(cycle.0.get(), 16);
 }
+
+#[test]
+fn a_hotplug_refusal_remembers_that_only_the_dock_failed() {
+    let cause = io::Error::from_raw_os_error(22);
+    let dock = LiveBorrowedScreenRefusal::new(cause);
+    let refusal = RuntimeOutputRefusal::new("construction", &dock);
+    assert!(refusal.borrowed_screen);
+    assert_eq!(refusal.errno, 22);
+    let other = io::Error::from_raw_os_error(22);
+    assert!(!RuntimeOutputRefusal::new("construction", &other).borrowed_screen);
+    assert!(!RuntimeOutputRefusal::validation("rejected", 22).borrowed_screen);
+}

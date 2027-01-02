@@ -38,7 +38,10 @@ if let Some(error) = initial_native_activation_failure.take() {
         wm.abandon_unstarted_output_topology_for_rebuild()?;
     }
     let native = native_scanout.as_mut().ok_or("startup recovery lost its failed owner")?;
-    let silent = silent_monitors.observe(error.as_ref(), Some(&*native));
+    let silent = silent_monitors.observe(error.as_ref(), Some(&*native))
+        || silent_monitors.observe_refused_picture(
+            error.as_ref(), config.output_profile.current(), Some(&*native),
+        );
     let report = runtime.as_mut().ok_or("startup recovery lost its runtime")?
         .abandon_native_resume(native, &outputs, Duration::from_secs(2))?;
     close_native_owner!("startup_apply_refused", RetirementMode::from_resume_abandonment(report));

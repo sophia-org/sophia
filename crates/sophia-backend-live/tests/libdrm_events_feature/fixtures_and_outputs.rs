@@ -609,6 +609,7 @@ impl LiveRenderedScanoutBufferExporter for FakeRenderedScanoutExporter {
             descriptor: self.descriptor,
             owner: self.owner.take(),
             correlation: None,
+            donor_refusal: None,
         }
     }
 }

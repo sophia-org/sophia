@@ -1,10 +1,12 @@
 use super::*;
 use sophia_backend_live::{
-    LiveFirstPictureTimeout, LivePageFlipHardStall, LiveProductionNativeScanout,
+    LiveBorrowedFlipRefusal, LiveBorrowedPictureRefusal, LiveFirstPictureTimeout,
+    LivePageFlipHardStall, LiveProductionNativeScanout,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Connected monitors that gave no picture in time, or whose page flip is overdue. The others are chosen as if
+/// Connected monitors that gave no picture in time, whose page flip is overdue,
+/// or whose first picture or flip failed on a borrowed renderer. The others are chosen as if
 /// these were not there. Whatever starts a new recovery series clears the list:
 /// a topology notice, a seat return, a changed profile. Only a monitor whose
 /// last picture is still unreported stays on it.
@@ -64,6 +66,81 @@ impl SilentMonitors {
         native.go_on_without_stalled_head();
         self.note_stall(stalled, connectors);
         true
+    }
+
+    /// Whether the session goes on without a screen that refused its first flip,
+    /// which is then noted. Nothing of it is still out.
+    pub fn observe_refused_flip(
+        &mut self,
+        refused: LiveBorrowedFlipRefusal,
+        native: &mut LiveProductionNativeScanout,
+    ) -> bool {
+        let connectors = connectors_of(native, &[refused.head]);
+        native.go_on_without_refused_flip(refused);
+        self.note_refused_flip(refused, connectors)
+    }
+
+    fn note_refused_flip(
+        &mut self,
+        refused: LiveBorrowedFlipRefusal,
+        connectors: Vec<String>,
+    ) -> bool {
+        for connector in &connectors {
+            tracing::warn!(connector, error = %refused, "monitor left out: first flip refused");
+            self.connectors.entry(connector.clone()).or_insert_with(now);
+        }
+        !connectors.is_empty()
+    }
+
+    /// Whether an adaptive session goes on without the borrowed screen whose first
+    /// picture `error` refuses, which is then noted. Nothing of it was shown. An
+    /// only screen is not left out, and no screen twice, so this ends by itself:
+    /// the ordinary recovery answers instead.
+    pub fn observe_refused_picture(
+        &mut self,
+        error: &(dyn Error + 'static),
+        profile: &DesktopOutputCandidate,
+        native: Option<&LiveProductionNativeScanout>,
+    ) -> bool {
+        self.note_refused_picture(error, profile, |head| {
+            let native = native?;
+            let output = native
+                .heads
+                .iter()
+                .find(|other| other.head == head)?
+                .output
+                .id;
+            native
+                .heads
+                .iter()
+                .any(|other| other.enabled && other.output.id != output)
+                .then(|| connectors_of(native, &[head]))
+        })
+    }
+
+    /// `beside_others` names the connector of a head that is not the only output.
+    fn note_refused_picture(
+        &mut self,
+        error: &(dyn Error + 'static),
+        profile: &DesktopOutputCandidate,
+        beside_others: impl FnOnce(sophia_engine::RenderHeadId) -> Option<Vec<String>>,
+    ) -> bool {
+        if profile.availability != sophia_config::DesktopOutputAvailability::Adaptive {
+            return false;
+        }
+        let Some(refused) = error.downcast_ref::<LiveBorrowedPictureRefusal>() else {
+            return false;
+        };
+        let mut noted = false;
+        for connector in beside_others(refused.head).unwrap_or_default() {
+            if self.connectors.contains_key(&connector) {
+                continue;
+            }
+            tracing::warn!(connector, error = %refused, "monitor left out: first picture refused");
+            self.connectors.insert(connector, now());
+            noted = true;
+        }
+        noted
     }
 
     fn note_stall(&mut self, stalled: LivePageFlipHardStall, connectors: Vec<String>) {

@@ -77,6 +77,9 @@ impl<S: Subscriber> Layer<S> for ScanoutDiagnostics {
                             // reduces each by phase and status or reason.
                             | "sophia_live_output_resolution"
                             | "sophia_live_output_adjustment"
+                            // Why a screen got no prepared picture; Session
+                            // keeps only known reasons and integers.
+                            | "sophia_live_scanout_prepare"
                     )
                 ))
         {

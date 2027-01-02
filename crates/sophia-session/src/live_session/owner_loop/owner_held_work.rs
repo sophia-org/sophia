@@ -23,6 +23,7 @@ OwnerHeldWork {
         || pending_hardware_output_publication.is_some()
         || output_topology_owner.monitor_notice_pending
         || output_topology_owner.rebuild_owed.is_some()
+        || native_scanout.as_ref().is_some_and(|native| native.borrowed_flip_refusal().is_some())
         // Waiting without a native owner has no local presentation work.
         // Ordinary maintenance still polls notices and serves control, while
         // retirement above independently requests service until it finishes.

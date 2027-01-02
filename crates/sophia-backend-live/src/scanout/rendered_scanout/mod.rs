@@ -7,6 +7,8 @@ mod exporter;
 #[cfg(feature = "libdrm-events")]
 mod layout_probe;
 mod prepare;
+#[cfg(feature = "libdrm-events")]
+mod refusal;
 mod retire;
 mod retire_report;
 mod runtime_adapter;

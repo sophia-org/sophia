@@ -37,6 +37,10 @@ const RESOLUTION_REFUSED: &str = "sophia_live_output_resolution schema=1 phase=r
 const ADJUSTMENT: &str =
     "sophia_live_output_adjustment schema=1 phase=startup reason=MirrorUnavailable head=2 output=1";
 
+const PREPARE_IMPORT: &str = "sophia_live_scanout_prepare schema=1 status=refused output=2 head=2 stage=Import reason=BufferImportFailed errno=95";
+const PREPARE_DONOR: &str = "sophia_live_scanout_prepare schema=1 status=refused output=2 head=2 stage=DonorFrame reason=DonorNotLinear";
+const PREPARE_RENDERER: &str = "sophia_live_scanout_prepare schema=1 status=refused output=2 head=2 stage=Renderer reason=RendererExportFailed detail=GbmSurfaceUnavailable";
+
 struct Fixture(PathBuf);
 
 impl Fixture {
@@ -123,6 +127,22 @@ fn capture_child(path: &Path) {
         "sophia_live_output_adjustment schema=1 phase=runtime reason=mode head=1"
     );
     tracing::info!(target: "another_backend", "{}", RESOLUTION_REFUSED);
+    // Why a screen got no picture: the step, the reason and the error number.
+    tracing::warn!(target: EXPORTER_TARGET, "{} path=/private/account", PREPARE_IMPORT);
+    tracing::warn!(target: EXPORTER_TARGET, "{}", PREPARE_DONOR);
+    tracing::warn!(target: EXPORTER_TARGET, "{}", PREPARE_RENDERER);
+    tracing::warn!(target: "another_backend", "{}", PREPARE_IMPORT);
+    // An unknown reason or status drops the record. Bad values are left out,
+    // and the stage is the reason's own.
+    for malformed in [
+        "sophia_live_scanout_prepare schema=1 status=refused output=2 head=2 stage=Import reason=/private/account errno=95",
+        "sophia_live_scanout_prepare schema=1 status=refused output=2 head=2 stage=Import errno=95",
+        "sophia_live_scanout_prepare schema=1 status=private reason=BufferImportFailed",
+        "sophia_live_scanout_prepare_extra schema=1 status=refused reason=BufferImportFailed",
+        "sophia_live_scanout_prepare schema=1 status=refused output=DVI-I-1 head=2 stage=private reason=InvalidBuffer detail=private errno=private",
+    ] {
+        tracing::warn!(target: EXPORTER_TARGET, "{}", malformed);
+    }
     // A detail that is not exactly a compiler-owned variant name is dropped.
     tracing::warn!(
         target: EXPORTER_TARGET,
@@ -327,6 +347,10 @@ fn scanout_records_reach_capture_independently_of_console_logging() {
             NATIVE_STALL,
             RESOLUTION_REFUSED,
             ADJUSTMENT,
+            PREPARE_IMPORT,
+            PREPARE_DONOR,
+            PREPARE_RENDERER,
+            "sophia_live_scanout_prepare schema=1 status=refused head=2 stage=Buffer reason=InvalidBuffer",
             "sophia_renderer_worker schema=3 status=failed output=2 request=18",
             "sophia_renderer_worker schema=3 status=failed output=2 request=19",
             PRESENT_WRITTEN,

@@ -144,6 +144,11 @@ where
                     return Ok(buffer);
                 }
                 Ok(_) => {
+                    note_refusal(
+                        NativeScanoutAttemptStage::KeptTarget,
+                        NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor,
+                        None,
+                    );
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
                 #[cfg(all(target_os = "linux", feature = "experimental-native-exchange"))]
@@ -158,6 +163,7 @@ where
                     return Err(detail);
                 }
                 Err(detail) => {
+                    note_refusal(NativeScanoutAttemptStage::KeptTarget, detail, None);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                 }
             }
@@ -169,12 +175,18 @@ where
             self.destroy_persistent_composition_target(persistent);
         }
         for candidate in rendered_scanout_candidates(&reduced, admission.format()) {
+            let request = Some(NativeScanoutRequest::of(&candidate));
             let Some(config) = choose_scanout_config_for_format(
                 &self.egl,
                 self.display,
                 candidate.config_attributes,
                 candidate.format,
             ) else {
+                note_refusal(
+                    NativeScanoutAttemptStage::Config,
+                    NativeGbmScanoutBufferExportDetail::EglConfigUnavailable,
+                    request,
+                );
                 continue;
             };
             let created = self.create_render_target(RenderTargetSpec {
@@ -187,6 +199,7 @@ where
                 Ok(created) => created,
                 Err(detail) => {
                     admission.target_refused(detail);
+                    note_refusal(NativeScanoutAttemptStage::Target, detail, request);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                     continue;
                 }
@@ -312,6 +325,11 @@ where
                         preferred_modifiers: reduced.clone(),
                         generation,
                     });
+                    note_refusal(
+                        NativeScanoutAttemptStage::Draw,
+                        NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor,
+                        request,
+                    );
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
                 Err(detail) => {
@@ -322,6 +340,7 @@ where
                         preferred_modifiers: reduced.clone(),
                         generation,
                     });
+                    note_refusal(NativeScanoutAttemptStage::Draw, detail, request);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                 }
             }
@@ -403,9 +422,15 @@ where
                     return Ok(buffer);
                 }
                 Ok(_) => {
+                    note_refusal(
+                        NativeScanoutAttemptStage::KeptTarget,
+                        NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor,
+                        None,
+                    );
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
                 Err(detail) => {
+                    note_refusal(NativeScanoutAttemptStage::KeptTarget, detail, None);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                 }
             }
@@ -417,12 +442,18 @@ where
             self.destroy_persistent_composition_target(persistent);
         }
         for candidate in rendered_scanout_candidates(&reduced, None) {
+            let request = Some(NativeScanoutRequest::of(&candidate));
             let Some(config) = choose_scanout_config_for_format(
                 &self.egl,
                 self.display,
                 candidate.config_attributes,
                 candidate.format,
             ) else {
+                note_refusal(
+                    NativeScanoutAttemptStage::Config,
+                    NativeGbmScanoutBufferExportDetail::EglConfigUnavailable,
+                    request,
+                );
                 continue;
             };
             let created = self.create_render_target(RenderTargetSpec {
@@ -434,6 +465,7 @@ where
             let (mut target, surface, _) = match created {
                 Ok(created) => created,
                 Err(detail) => {
+                    note_refusal(NativeScanoutAttemptStage::Target, detail, request);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                     continue;
                 }
@@ -472,10 +504,16 @@ where
                 }
                 Ok(_) => {
                     self.destroy_native_render_target(target);
+                    note_refusal(
+                        NativeScanoutAttemptStage::Draw,
+                        NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor,
+                        request,
+                    );
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
                 Err(detail) => {
                     self.destroy_native_render_target(target);
+                    note_refusal(NativeScanoutAttemptStage::Draw, detail, request);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                 }
             }
@@ -494,7 +532,15 @@ where
             width,
             height,
             pixels,
-        )?;
+        )
+        .inspect_err(|detail| {
+            let request = NativeScanoutRequest::new(
+                gbm::Format::Xrgb8888,
+                &[],
+                CPU_SCANOUT_USAGE,
+            );
+            note_refusal(NativeScanoutAttemptStage::CpuBuffer, *detail, Some(request));
+        })?;
         trace_native_lifecycle("cpu_frame_direct_written");
         self.stats.frame_uploads = self.stats.frame_uploads.saturating_add(1);
         Ok(buffer)
@@ -576,9 +622,15 @@ where
                     return Ok(buffer);
                 }
                 Ok(_) => {
+                    note_refusal(
+                        NativeScanoutAttemptStage::KeptTarget,
+                        NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor,
+                        None,
+                    );
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
                 Err(detail) => {
+                    note_refusal(NativeScanoutAttemptStage::KeptTarget, detail, None);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                 }
             }
@@ -590,12 +642,18 @@ where
             self.destroy_persistent_composition_target(persistent);
         }
         for candidate in rendered_scanout_candidates(&reduced, None) {
+            let request = Some(NativeScanoutRequest::of(&candidate));
             let Some(config) = choose_scanout_config_for_format(
                 &self.egl,
                 self.display,
                 candidate.config_attributes,
                 candidate.format,
             ) else {
+                note_refusal(
+                    NativeScanoutAttemptStage::Config,
+                    NativeGbmScanoutBufferExportDetail::EglConfigUnavailable,
+                    request,
+                );
                 continue;
             };
             let created = self.create_render_target(RenderTargetSpec {
@@ -607,6 +665,7 @@ where
             let (mut target, surface, _) = match created {
                 Ok(created) => created,
                 Err(detail) => {
+                    note_refusal(NativeScanoutAttemptStage::Target, detail, request);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                     continue;
                 }
@@ -646,10 +705,16 @@ where
                 }
                 Ok(_) => {
                     self.destroy_native_render_target(target);
+                    note_refusal(
+                        NativeScanoutAttemptStage::Draw,
+                        NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor,
+                        request,
+                    );
                     last_detail = NativeGbmScanoutBufferExportDetail::InvalidBufferDescriptor;
                 }
                 Err(detail) => {
                     self.destroy_native_render_target(target);
+                    note_refusal(NativeScanoutAttemptStage::Draw, detail, request);
                     last_detail = preferred_scanout_failure_detail(last_detail, detail);
                 }
             }
@@ -658,6 +723,10 @@ where
     }
 
 }
+
+const CPU_SCANOUT_USAGE: gbm::BufferObjectFlags = gbm::BufferObjectFlags::SCANOUT
+    .union(gbm::BufferObjectFlags::WRITE)
+    .union(gbm::BufferObjectFlags::LINEAR);
 
 fn write_direct_cpu_xrgb8888_scanout_buffer<T: std::os::fd::AsFd>(
     gbm_device: &gbm::Device<T>,
@@ -670,11 +739,9 @@ fn write_direct_cpu_xrgb8888_scanout_buffer<T: std::os::fd::AsFd>(
             width,
             height,
             gbm::Format::Xrgb8888,
-            gbm::BufferObjectFlags::SCANOUT
-                | gbm::BufferObjectFlags::WRITE
-                | gbm::BufferObjectFlags::LINEAR,
+            CPU_SCANOUT_USAGE,
         )
-        .map_err(|_| NativeGbmScanoutBufferExportDetail::GbmSurfaceUnavailable)?;
+        .map_err(|error| refused_allocation(&error))?;
     let source_stride = usize::try_from(width)
         .ok()
         .and_then(|width| width.checked_mul(4))

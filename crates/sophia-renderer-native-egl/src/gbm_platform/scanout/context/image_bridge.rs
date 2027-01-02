@@ -42,7 +42,16 @@ impl NativeLinearImageBridge {
                 std::iter::once(gbm::Modifier::Linear),
                 gbm::BufferObjectFlags::RENDERING,
             )
-            .map_err(|_| E::GbmSurfaceUnavailable)?;
+            .map_err(|error| {
+                let detail = refused_allocation(&error);
+                let request = NativeScanoutRequest::new(
+                    format,
+                    &[gbm::Modifier::Linear],
+                    gbm::BufferObjectFlags::RENDERING,
+                );
+                note_refusal(NativeScanoutAttemptStage::ImageBridge, detail, Some(request));
+                detail
+            })?;
         if bo.modifier() != gbm::Modifier::Linear || bo.plane_count() != 1 {
             return Err(E::InvalidBufferDescriptor);
         }

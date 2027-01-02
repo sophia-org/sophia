@@ -6,6 +6,12 @@ use std::{
     time::Instant,
 };
 
+mod attempts;
+pub use attempts::{
+    NativeScanoutAttempt, NativeScanoutAttemptStage, NativeScanoutAttempts,
+    NativeScanoutModifierMode, NativeScanoutRequest, take_native_scanout_attempts,
+};
+use attempts::{note_refusal, refused_allocation};
 mod import_cache;
 pub(crate) use import_cache::create_dma_buf_image;
 #[path = "scanout/context/image_transfer_policy.rs"]

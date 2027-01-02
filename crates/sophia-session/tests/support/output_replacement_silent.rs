@@ -271,3 +271,118 @@ fn a_login_that_ends_with_a_silent_monitor_says_so_once_and_stores_no_connector(
         Some("sophia_live_output_topology schema=1 status=ended_unreported monitors=2")
     );
 }
+
+#[test]
+fn a_screen_that_refused_its_first_flip_is_left_out_until_an_event() {
+    let refused = LiveBorrowedFlipRefusal {
+        head: sophia_engine::RenderHeadId::from_raw(2),
+    };
+    let probes = two_probes();
+    for availability in BOTH {
+        let profile = two_named(availability);
+        let mut silent = SilentMonitors::default();
+        assert!(silent.note_refused_flip(refused, vec![SECOND.to_owned()]));
+        for _ in 0..2 {
+            let chosen = choose(&silent, &probes, &profile).unwrap();
+            assert_eq!(lit(&chosen), [FIRST], "no rebuild brings it back");
+        }
+        assert!(!silent.reported(), "nothing of it is still out");
+        silent.clear();
+        let chosen = choose(&silent, &probes, &profile).unwrap();
+        assert_eq!(lit(&chosen), [FIRST, SECOND]);
+    }
+    let mut silent = SilentMonitors::default();
+    assert!(!silent.note_refused_flip(refused, Vec::new()), "unknown");
+}
+
+fn refused_picture() -> sophia_backend_live::LiveBorrowedPictureRefusal {
+    sophia_backend_live::LiveBorrowedPictureRefusal::new(
+        sophia_engine::RenderHeadId::from_raw(2),
+        "no drawing target",
+    )
+}
+
+/// A panel away from 60 Hz that also advertises a larger 60 Hz mode, and a dock.
+fn panel_and_dock() -> ([LiveNativeOutputProbe; 2], DesktopOutputCandidate) {
+    let mut panel = probe(FIRST);
+    panel.modes = vec![
+        LibdrmNativeOutputTiming::new(1280, 800, 75_000),
+        LibdrmNativeOutputTiming::new(3840, 2160, 60_000),
+    ];
+    panel.preferred_mode = Some(panel.modes[0]);
+    let mut profile = profile();
+    profile.enable_unnamed = true;
+    profile.fallback_policy_key = None;
+    ([panel, probe(SECOND)], profile)
+}
+
+#[test]
+fn a_refused_borrowed_picture_leaves_the_panel_as_it_was_until_an_event() {
+    let (probes, profile) = panel_and_dock();
+    let mut silent = SilentMonitors::default();
+    let both = choose(&silent, &probes, &profile).unwrap();
+    assert_eq!(lit(&both), [FIRST, SECOND]);
+    assert!(
+        silent.note_refused_picture(&refused_picture(), &profile, |head| {
+            assert_eq!(head.raw(), 2);
+            Some(vec![SECOND.to_owned()])
+        })
+    );
+    // At a login nothing is committed yet; in a running session both were.
+    for previous in [None, Some(&both)] {
+        let resolution = resolve_probe_policy(&probes, &profile, previous).unwrap();
+        let DesktopOutputResolution::Active(chosen) = silent
+            .leave_out(resolution, &probes, &profile, previous)
+            .unwrap()
+        else {
+            panic!("the panel is there")
+        };
+        assert_eq!(lit(&chosen), [FIRST]);
+        let panel = |chosen: &DesktopOutputReconciliation| {
+            let mut outputs = chosen.outputs.iter();
+            outputs.find(|output| output.connector == FIRST).cloned()
+        };
+        assert_eq!(panel(&chosen), panel(&both));
+        assert!(chosen.adjustments.is_empty());
+    }
+    silent.clear();
+    assert_eq!(
+        lit(&choose(&silent, &probes, &profile).unwrap()),
+        [FIRST, SECOND]
+    );
+}
+
+#[test]
+fn only_a_named_adaptive_refusal_beside_another_screen_is_answered_and_only_once() {
+    let (_, mut profile) = panel_and_dock();
+    let dock = |_| Some(vec![SECOND.to_owned()]);
+    let mut silent = SilentMonitors::default();
+    let unnamed: Box<dyn Error> = "topology renderer preparation failed".into();
+    assert!(!silent.note_refused_picture(unnamed.as_ref(), &profile, dock));
+    assert!(!silent.note_refused_picture(&refused_picture(), &profile, |_| None));
+    assert!(!silent.note_refused_picture(&refused_picture(), &profile, |_| Some(Vec::new())));
+    profile.availability = DesktopOutputAvailability::Strict;
+    assert!(!silent.note_refused_picture(&refused_picture(), &profile, dock));
+    assert!(silent.since().is_empty());
+
+    profile.availability = DesktopOutputAvailability::Adaptive;
+    assert!(silent.note_refused_picture(&refused_picture(), &profile, dock));
+    assert!(!silent.reported(), "nothing of it is still out");
+    assert!(
+        !silent.note_refused_picture(&refused_picture(), &profile, dock),
+        "a second refusal spends the ordinary allowance"
+    );
+}
+
+/// Startup answers it, and so does a rebuild long after startup.
+#[test]
+fn both_owner_loop_paths_ask_about_a_refused_picture() {
+    let startup = include_str!("../../src/live_session/owner_loop/physical_input_loop.rs");
+    assert!(startup.contains("|| silent_monitors.observe_refused_picture("));
+    let rebuild = include_str!("../../src/live_session/owner_loop/topology_phase.rs");
+    let (_, silent) = rebuild
+        .split_once("let silent = startup_topology_recovery_pending")
+        .unwrap();
+    let (silent, _) = silent.split_once(';').unwrap();
+    assert!(silent.contains("|| silent_monitors.observe_refused_picture("));
+}

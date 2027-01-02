@@ -1,5 +1,3 @@
-#[cfg(feature = "gbm-probe")]
-use super::RealAtomicScanoutRenderDeviceDiscovery;
 use super::{
     RealAtomicScanoutCard, RealAtomicScanoutCardSelection, RealAtomicScanoutCardSelectionStatus,
 };
@@ -32,6 +30,8 @@ pub struct RealAtomicScanoutPageFlipSession {
     cursor_crtcs_sanitized: bool,
     #[cfg(feature = "gbm-probe")]
     cursor_asset: sophia_engine::CursorAsset,
+    #[cfg(feature = "gbm-probe")]
+    pub(super) render_donor: super::RenderDonor,
 }
 
 #[cfg(feature = "gbm-probe")]
@@ -553,11 +553,6 @@ impl RealAtomicScanoutPageFlipSession {
         Ok((connector, crtc))
     }
 
-    #[cfg(feature = "gbm-probe")]
-    pub fn render_device_discovery(&self) -> io::Result<RealAtomicScanoutRenderDeviceDiscovery> {
-        RealAtomicScanoutRenderDeviceDiscovery::from_card(&self.card)
-    }
-
     #[cfg(all(feature = "gbm-probe", feature = "libinput-events"))]
     pub fn run_tick_with_native_gbm_rendered_primary_plane_scanout<P, E>(
         &mut self,
@@ -817,6 +812,8 @@ impl RealAtomicScanoutCardSelection {
                 cursor_crtcs_sanitized: false,
                 #[cfg(feature = "gbm-probe")]
                 cursor_asset: sophia_engine::x11_core_left_ptr_cursor(1),
+                #[cfg(feature = "gbm-probe")]
+                render_donor: Default::default(),
             }),
         }
     }
@@ -973,6 +970,8 @@ impl RealAtomicScanoutSelectionSet {
                 cursor_crtcs_sanitized: false,
                 #[cfg(feature = "gbm-probe")]
                 cursor_asset: sophia_engine::x11_core_left_ptr_cursor(1),
+                #[cfg(feature = "gbm-probe")]
+                render_donor: Default::default(),
             });
         }
         let output_count = used.len();

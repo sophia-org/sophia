@@ -176,7 +176,9 @@ fn exported(outcome: &WorkerOutcome) -> Result<Lease, LiveRendererScanoutBufferE
             descriptor,
             lease_id,
             slot_token,
+            files,
         } => {
+            assert!(files.is_none(), "this card draws its own frames");
             assert!(capture.is_none(), "the seam constructs no capture");
             assert_eq!(descriptor.format, LIVE_RENDERER_SCANOUT_FORMAT_XRGB8888);
             Ok((*lease_id, *slot_token))
