@@ -11,10 +11,11 @@ tags: [investigation, shell, outputs]
 
 One Session connection served both bars while an output disappeared
 and returned during a copy. The surviving bar stayed interactive.
-Both independent clients passed the combined case in two disposable
-Linux guests on Sophia `4d0ffd421`. The fixture supplied the outputs,
-flips, held copy and input. The clients, connection, allocations,
-composed pictures and Session's routing were real.
+Both independent clients passed in two disposable Linux guests on
+Sophia `4d0ffd421` and again on [public Sophia `7231040bd`](#public-sophia-repeat).
+The fixture supplied the outputs, flips, held copy and input.
+The clients, connection, allocations, composed pictures and Session's
+routing were real.
 
 The [t543 exit](../plans/ex9t6sny-component-contracts-for-a-full-native-desktop-shell.md#t543)
 also requires the [packaged Konche desktop](dia1s2co-can-one-packaged-konche-serve-two-screens-independently.md)
@@ -82,16 +83,18 @@ record as stale. The new stream still closed normally. In
 the closing stream received no renewed credit and its neighbour
 kept presenting. Both tests also passed on `ba3808632`.
 
-On private test commit `3564e70b6`,
-`a_retired_permit_alone_cannot_spend_the_returned_bars_credit`
-opens a stream, removes its output and brings it back with the same
+Commit `3564e70b6` added the Runtime test
+`a_retired_permit_alone_cannot_spend_the_returned_bars_credit`.
+It opens a stream, removes its output and brings it back with the same
 output number. The new stream has one credit. Runtime refused a commit
 using the new binding, allocation and picture with the retired permit.
 Changing just the permit to the current one admitted the commit. In a
 scratch copy, substituting the current permit before validation made
 the test fail with `Accepted` at the stale check. All 36 tests in
 `output_admission` passed before and after the control. This exercises
-Runtime directly. The socket test above covers the wire.
+Runtime directly. The socket test above covers the wire. Both passed on
+the published `7231040bd`, as did the late reply test below. The unplug
+guest replays old targets. It never sends that stale permit.
 
 Under `~/.local/state/sophia/t543-p4-preference/t543-scale-1/` on Crunch,
 the SHA-256 of `permit-control.log` is
@@ -109,6 +112,25 @@ identity check independently changed the pending state to rejected.
 These are decoded action replies at the Session boundary. Pointer
 acknowledgements use connection-wide sequences.
 
+## Row order and rollback
+
+**m16.** In C, `reordered` in `src/tests/r22_change_test.c` swapped the
+binding rows while a copy was outstanding. Rust did the same in
+`rows_that_change_places_change_nothing_else`. Both scripted peers ran
+on `cfb43fd11` with and without pointer support. Each client kept both
+allocations. Live Session always sorts the rows by output ID. Its move
+guests on `2060e61c7` kept each binding and source with its output
+when the positions changed. Those receipts claim m15 only. In the same
+series, Session test `a_bar_is_clicked_only_where_its_output_is_now`
+rejected a click at the old location and delivered one at the new one.
+
+**m18.** Session tests
+`a_change_taken_back_before_its_publication_settles_nothing_and_restores_input`
+and `a_change_taken_back_after_its_publication_still_ends_the_old_binding_once`
+distinguish when the old binding must end. Runtime test
+`a_returned_output_ends_its_old_bar_once_before_its_new_binding`
+checks the wire order. All three passed on `f75622d49` and `7231040bd`.
+
 ## Cases and evidence
 
 The [matrix](../decisions/xy78yqjg-let-one-bar-connection-serve-every-output.md#test-matrix)
@@ -125,9 +147,9 @@ groups. The manifest lists the precise receipts and client hashes.
 | m09 | Mirror guests | Two logical outputs and three supplied heads. Both mirrored heads eventually show the same picture. |
 | m11–m14 | Change and unplug guests, supplemented above | Addition, removal, copy and same-number return |
 | m15 | Move guests | Reservations and clicks follow the placement |
-| m16 | C `src/tests/r22_change_test.c` and Rust `rows_that_change_places_change_nothing_else`, scripted peer on `cfb43fd11` | The peer reversed the binding rows. The move guests support binding identity across placement changes. Live Session sorts the rows. |
+| m16 | [Scripted C and Rust peers and Session move checks](#row-order-and-rollback) | Binding identity follows the output, regardless of row order. |
 | m17 | Change guests | Scale change on one output |
-| m18 | `a_change_taken_back_` in Session and `a_returned_output_ends_its_old_bar_once_before_its_new_binding` in Runtime | Rollback before and after publication on `f75622d49` |
+| m18 | [Session and Runtime tests](#row-order-and-rollback) | Rollback before and after publication |
 | m19 | Lock guests | Both idle bars return |
 | m20 | Pressure guests | Injected cancellation and independent repaint |
 | m21 | Fixed guests | A press on the other bar dismisses without activating it |
@@ -135,8 +157,8 @@ groups. The manifest lists the precise receipts and client hashes.
 | m25 | Change guests | Second bar without a second launch |
 | m26 | `m26_no_source_for_first_bar` | Launch refused before the first source |
 | m27, m28, m30 | `m27_legacy_client_multi_selection`, `m28_capable_client_existing_entry`, `m30_legacy_on_other_build` | Incompatible offers refused over 9P, helpers reaped and charges drained |
-| m29 | Fixed legacy guests in `legacy-series-5-passed` and `legacy-1` | Both clients use a single output. |
-| m31 | Both vertical runs in `legacy-1` | With DP-3 absent, both clients chose the committed primary on output 2. |
+| m29 | Fixed legacy guests in `legacy-series-5-passed`, `legacy-1` and the [public repeat](#public-sophia-repeat) | Both clients use a single output. |
+| m31 | Both vertical runs in `legacy-1` and all three vertical fixed runs in the [public repeat](#public-sophia-repeat) | With DP-3 absent, both clients chose the committed primary on output 2. |
 | m32, m33 | Loss guests | Losing the selected output causes a new launch. A neighbour change preserves the bar. |
 
 ### Selection and legacy fallback
@@ -156,6 +178,46 @@ selected output 1. The receipt checker rejected 7,972 altered transcripts.
 The four guest runs used the same client hashes as the loss series.
 The SHA-256 of `~/.local/state/sophia/t543-p4-preference/legacy-1/SHA256SUMS` is
 `b521965008011229e26c7c42cb8b45721f3f300238819855ee953f29ad544fdd`.
+
+## Public Sophia repeat
+
+On 2027-01-02 Crunch ran signed Sophia
+`7231040bde05c88da9872354476d16c37f9f7d2d` on Linux `6.18.71_1`.
+The SDK trees matched the earlier run on `79ee86a24`. We reused its six
+binaries built from C `d6945183573de4c69fb05979fb771178ee7e5de7`
+and Rust `d236c0e248e598ae551e34dc0b553b5e9285a109`.
+The kit at `~/.local/state/sophia/t543-in/final-7231040bd/` records
+the script, source bundle, tree and digests of the binaries and build
+logs in `../clients-final-2/`. Its `frozen.sums` has SHA-256
+`adcc638f194e6da9229a3ab26daed1552c63e7f81d37c9030a3248fe969f87ce`.
+
+Each series first checked an `inspect` grant on a disposable desktop
+and confirmed shutdown. All 12 guests passed on the first run with
+both clients and empty process groups. Every JSON receipt matched
+its counterpart in `final-2` on `79ee86a24` byte for byte.
+
+| Series | Guests | Cases | SHA-256 of SHA256SUMS |
+| --- | ---: | --- | --- |
+| `unplug` | 2 | m11–m14 | `2fad114c227f3d21b7432cda5288c03b42329a304928398109bce3ee3c8fe4c8` |
+| `fixed` | 4 | m29 in both layouts, m31 in vertical | `18ace403d80ef1104fb24d8420dce3d15405dd88bd102615a5a49ca996513b9f` |
+| `loss` | 4 | m32, m33 | `0831eb9a908da4ed646c022369ac2addc9992cdbaf7a9606bb05ec9b36f74afb` |
+| `host` | 2 | m29, m31–m33 | `7a275312ed85f98a1d729527e3373bb549e90e69c9b37dde677d44bd7a102f51` |
+
+The horizontal base and vertical pointer runs repeated the unplug
+sequence with revision 22. While the second output was retiring in
+the vertical run, its entire 400×300 logical area remained available.
+Its new bar reserved 24 rows only after the held copy settled.
+
+The revision 20 clients ran both layouts with output bindings
+(`legacy`) and without them (`legacy-off`). The vertical fixed case
+chose output 2 despite output 1 being active. The loss case kept the
+same bar through changes to its neighbour. Losing the selected output
+revoked the bar and a new process drew it on the survivor.
+
+The `host` series repeated both vertical cases with the two-output
+host compiled in (`legacy-host`). Only the profile name changed in
+each receipt relative to both other builds. This checks compatibility
+in the fixture. The packaged Konche bar uses revision 22.
 
 ## Receipt index
 
@@ -184,6 +246,7 @@ for Session. The Mini holds the Linux receipts under
 
 | Log | SHA-256 |
 | --- | --- |
+| `gate-7231040bd/gate.log` | `cd5932046b92ef6bf7ed8adba5001ab6fa8e55ef981e9e69f2f666bdcba6c09b` |
 | `gate-cfb43fd11/gate.log` | `de6825f0dd685dae8a1a0960c7058290759a6fba21fb66dce473682559a8c3ec` |
 | `gate-7407a6d33/gate.log` | `87eb278bd0dc744fb6daaae9dca6d4b718a732a474ccc60b67e15d0e2e952b1a` |
 | `controls-7407a6d33/gate.log` | `35a0e94d09b7afe5a1ff8d54386a756616fb63596832ac703741caa9d4f99092` |
@@ -195,7 +258,8 @@ for Session. The Mini holds the Linux receipts under
 
 ## Remaining work
 
-Keep the changing desktop, release pins, full workspace check and
-affected reruns on the [critical path](../plans/queue-01-critical-path.md#first-two-output-candidate).
-The guests supplied software displays and input. They cannot establish
-the physical connector mapping, scanout or DisplayLink operation.
+Verify the [selected desktop](../plans/queue-01-critical-path.md#first-two-output-candidate)
+and its nested pins separately. Repeat the affected checks if those
+sources change. These guests used software displays and supplied input.
+They cannot establish physical connector mapping, scanout or DisplayLink
+operation.
