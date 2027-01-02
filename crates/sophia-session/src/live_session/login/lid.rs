@@ -4,6 +4,8 @@
 //! is unknown reads as open, so a host without the service, or one that lost
 //! it, keeps its built-in panel.
 use super::{BUS, CALL_TIMEOUT, Login, MANAGER, NAME, ROOT};
+use async_io::Timer;
+use futures_lite::{StreamExt, future};
 use std::collections::HashMap;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -12,7 +14,8 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use zbus::blocking::{MessageIterator, connection::Builder};
+use zbus::MessageStream;
+use zbus::blocking::connection::Builder;
 use zbus::message::{Message, Sequence, Type};
 use zbus::zvariant::OwnedValue;
 
@@ -25,6 +28,8 @@ const LID: &str = "LidClosed";
 const STARTUP_LIMIT: Duration = Duration::from_millis(500);
 /// How long the end of a session waits for the worker.
 const STOP_LIMIT: Duration = Duration::from_millis(250);
+/// Some login services update LidClosed without emitting PropertiesChanged.
+const RECHECK: Duration = Duration::from_millis(500);
 const RETRY_FIRST: Duration = Duration::from_secs(1);
 const RETRY_LAST: Duration = Duration::from_secs(30);
 
@@ -213,7 +218,7 @@ fn follow_connection(
     let login = Login(connection);
     // Listen first, then read: a change in between is then only seen twice.
     // One iterator carries both signals, in the order the bus sent them.
-    let messages = MessageIterator::from(&login.0);
+    let mut messages = MessageStream::from(login.0.inner());
     for rule in [
         format!(
             "type='signal',sender='{BUS_NAME}',path='{BUS_PATH}',interface='{BUS_NAME}',\
@@ -230,29 +235,61 @@ fn follow_connection(
     }
     let mut source = refresh(shared, &login)?;
     answered();
-    for message in messages {
-        let message = message?;
+    let mut timer = Timer::after(RECHECK);
+    loop {
+        // A steady stream of unrelated signals must not postpone the next read.
+        let due = async {
+            (&mut timer).await;
+            None
+        };
+        let incoming = async { Some(messages.next().await) };
+        let event = async_io::block_on(future::or(due, incoming));
         if shared.stopped() {
             return Ok(());
         }
-        if message.message_type() != Type::Signal
-            || source
-                .as_ref()
-                .is_some_and(|source| message.recv_position() < source.read_at)
-        {
+        let message = match event {
+            Some(Some(message)) => message?,
+            Some(None) => return Ok(()),
+            None => {
+                if let Some(source) = &mut source {
+                    source.recheck(shared, &login)?;
+                }
+                timer.set_after(RECHECK);
+                continue;
+            }
+        };
+        if message.message_type() != Type::Signal {
             continue;
         }
+        // A property read does not verify ownership. Process owner changes even
+        // when one was queued before the last reply from the old service.
         if owner_changed(&message) {
             // The old owner's word ended with it, before anyone else is asked.
             shared.publish(LidState::Open);
             source = refresh(shared, &login)?;
         } else if let Some(source) = &source
+            && message.recv_position() >= source.read_at
             && let Some(state) = changed_lid(&message, &source.owner)
         {
             shared.publish(state);
         }
     }
-    Ok(())
+}
+
+impl Source {
+    /// Ask the same verified connection. Never accept a signal queued before
+    /// this reply as a newer lid state.
+    fn recheck(&mut self, shared: &Shared, login: &Login) -> zbus::Result<()> {
+        match login.lid(&self.owner) {
+            Ok((state, position)) => {
+                self.read_at = position;
+                shared.publish(state);
+            }
+            Err(error) if lost(&error) => return Err(error),
+            Err(_) => shared.publish(LidState::Open),
+        }
+        Ok(())
+    }
 }
 
 /// Finds the service, checks it and reads the lid. No trusted service is an

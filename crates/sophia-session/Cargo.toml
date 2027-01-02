@@ -101,6 +101,8 @@ tracing.workspace = true
 sha2.workspace = true
 rustix = { version = "1.1", default-features = false, features = ["process", "rand", "system", "fs", "time", "pipe", "event", "thread"] }
 x11rb = { version = "0.13.1", features = ["xtest"] }
+async-io = { version = "2.6", optional = true }
+futures-lite = { version = "2.6", optional = true }
 zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
@@ -170,6 +172,8 @@ native-session = [
     "dep:serde",
     "dep:serde_json",
     "dep:sophia-linux-peer",
+    "dep:async-io",
+    "dep:futures-lite",
     "dep:zbus",
     "dep:sophia-factotum",
     "dep:sophia-launch-authentication",

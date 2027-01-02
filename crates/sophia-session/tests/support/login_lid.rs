@@ -87,6 +87,25 @@ impl Bus {
     fn watch(&self, wake: &Wake) -> LidWatch {
         LidWatch::start_at(&self.path, wake.notifier())
     }
+
+    fn wait_for_reads(&self, count: usize) {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let reads = self
+                .script
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
+                .filter(|c| *c == "Get")
+                .count();
+            if reads >= count {
+                return;
+            }
+            assert!(Instant::now() < deadline, "only {reads} lid reads");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 impl Drop for Bus {
@@ -295,6 +314,60 @@ fn closing_and_opening_ring_once_each_and_a_repeat_rings_nothing() {
     expect_quiet(&wake);
     bus.send(&lid_signal(OWNER, false));
     expect(&watch, &wake, LidState::Open);
+}
+
+#[test]
+fn a_service_that_never_signals_still_follows_the_lid_both_ways() {
+    let bus = Bus::new(false);
+    let wake = Wake::new().unwrap();
+    let watch = bus.watch(&wake);
+    assert_eq!(watch.state(), LidState::Open);
+    bus.set(|s| s.lid = true.into());
+    expect(&watch, &wake, LidState::Closed);
+    wake.clear().unwrap();
+    expect_quiet(&wake);
+    bus.set(|s| s.lid = false.into());
+    expect(&watch, &wake, LidState::Open);
+    assert_eq!(bus.script.lock().unwrap().connections, 1);
+}
+
+#[test]
+fn unchanged_reads_and_signals_older_than_the_reply_do_not_ring() {
+    let bus = Bus::new(false);
+    let wake = Wake::new().unwrap();
+    let watch = bus.watch(&wake);
+    bus.set(|s| s.before_read.push(lid_signal(OWNER, true)));
+    bus.wait_for_reads(3);
+    expect_quiet(&wake);
+    assert_eq!(watch.state(), LidState::Open);
+}
+
+#[test]
+fn a_service_replaced_during_a_read_must_be_verified_again() {
+    let bus = Bus::new(true);
+    let wake = Wake::new().unwrap();
+    let watch = bus.watch(&wake);
+    assert_eq!(watch.state(), LidState::Closed);
+    bus.set(|s| {
+        s.before_read.push(owner_signal(OWNER, NEXT_OWNER));
+        s.uid = 1000;
+    });
+    expect(&watch, &wake, LidState::Open);
+    bus.send(&lid_signal(OWNER, true));
+    expect_quiet(&wake);
+}
+
+#[test]
+fn a_periodic_read_can_be_interrupted_at_shutdown() {
+    let bus = Bus::new(false);
+    let wake = Wake::new().unwrap();
+    let watch = bus.watch(&wake);
+    bus.set(|s| s.silence = Silence::Get);
+    bus.wait_for_reads(2);
+    let shared = Arc::downgrade(&watch.shared);
+    drop(watch);
+    assert!(shared.upgrade().is_none(), "the worker was left behind");
+    expect_quiet(&wake);
 }
 
 #[test]
